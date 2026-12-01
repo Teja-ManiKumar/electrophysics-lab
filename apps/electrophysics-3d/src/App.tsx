@@ -324,7 +324,11 @@ export function App() {
       store.set({ integrity: { verified: res.verified, total: res.total, allVerified: res.allVerified, done: true } });
     });
 
-    const governor = createQualityGovernor(renderer);
+    const governor = createQualityGovernor(renderer, (next) => {
+      if (store.get().graphicsPreset !== next) {
+        store.set({ graphicsPreset: next });
+      }
+    });
     let frameId = 0;
     let lastHudPush = 0;
     let frames = 0;

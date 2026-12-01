@@ -171,14 +171,31 @@ export function createRenderer(container: HTMLElement): RendererBundle {
  * FPS watchdog for integrated GPUs: if average FPS drops below thresholds for
  * a sustained window, step quality down (never back up, to avoid oscillation).
  */
-export function createQualityGovernor(bundle: RendererBundle): (deltaMs: number) => void {
-  let windowStart = performance.now();
+export function createQualityGovernor(
+  bundle: RendererBundle,
+  onAutoStep?: (level: QualityLevel) => void
+): (deltaMs: number) => void {
+  const WARMUP_MS = 1500;
+  let lastObserved: QualityLevel = bundle.quality;
+  let warmupUntil = performance.now() + WARMUP_MS;
+  let windowStart = warmupUntil;
   let frames = 0;
   let degradedOnce = false;
   return (deltaMs: number) => {
     void deltaMs;
-    frames++;
     const now = performance.now();
+    // Explicit preset switch from the user resets the warmup & measurement window
+    // so one-time shader recompilation does not immediately override user intent.
+    if (bundle.quality !== lastObserved) {
+      lastObserved = bundle.quality;
+      warmupUntil = now + WARMUP_MS;
+      windowStart = warmupUntil;
+      frames = 0;
+      degradedOnce = false;
+      return;
+    }
+    if (now < warmupUntil) return;
+    frames++;
     if (now - windowStart >= 2000) {
       const fps = (frames * 1000) / (now - windowStart);
       frames = 0;
@@ -188,6 +205,10 @@ export function createQualityGovernor(bundle: RendererBundle): (deltaMs: number)
         if (lower && !(bundle.quality === 'medium' && degradedOnce)) {
           if (lower === 'low') degradedOnce = true;
           bundle.setQuality(lower);
+          lastObserved = lower;
+          warmupUntil = now + WARMUP_MS;
+          windowStart = warmupUntil;
+          onAutoStep?.(lower);
         } else if (bundle.quality === 'low' && !degradedOnce) {
           degradedOnce = true;
         }
