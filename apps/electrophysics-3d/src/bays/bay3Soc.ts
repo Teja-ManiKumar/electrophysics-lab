@@ -1,10 +1,32 @@
 import * as THREE from 'three';
 import { MAT } from './materials.js';
-import { makeTextSprite } from '../engine/labels.js';
+import { createBeveledSlab } from './cadGeometry.js';
 import { REFERENCE } from '../data/reference.js';
-import { createLiveRunner, packetRouteFor, BUS_ROUTES, type SocLiveRunner, type SocLiveEvent } from './soc/liveExec.js';
+import { createLiveRunner, packetRouteFor, type SocLiveRunner, type SocLiveEvent } from './soc/liveExec.js';
 import type { CellOperatingPoint, TileTelemetry } from './soc/tileDrilldown.js';
+import {
+  DEFAULT_PACKAGE_VIEW_MODE,
+  beginPackageTransition,
+  createCutawayIhsLid,
+  createPackageBoardAssembly,
+  createPackageTransitionState,
+  derivePackageSpec,
+  snapshotPackageViewState,
+  stepPackageTransition,
+} from './soc/packageGeometry.js';
 import * as chipEngine from '@chip/index.mjs';
+
+export type PackageViewMode = 'closed' | 'cutaway' | 'exploded';
+
+export interface PackageViewState {
+  mode: PackageViewMode;
+  lidY: number;
+  targetLidY: number;
+  explodeFactor: number;
+  transitionComplete: boolean;
+  dieVisible: boolean;
+  tolerance: number;
+}
 
 /**
  * WP-4.7 — a tile picked by direct 3D raycast in the SoC Architect view.
@@ -38,69 +60,49 @@ export interface SocTile {
 }
 
 /**
- * Bay 3 — Full-Chip & Unified-Memory SoC Bay.
- * Dissectible chiplet package on a translucent PCB + silicon interposer:
- * CPU Cluster · Systolic TPU Array · SIMT GPU Cores · Unified Memory Fabric
- * (optional multi-radix NPU swap). Bus activity pulses + per-tile thermal
- * zones. Peak figures cited from 05_chip_architecture_benchmarks.json.
+ * Bay 3 — Full-Chip & Unified-Memory SoC Bay (WP-7.3).
+ * Dimensioned from sealed data/cad-specs/02_pcb_bga_soc_packages.json and
+ * 05/07 reference baselines:
+ *   - Default cutaway brushed-aluminum IHS (closed / cutaway / exploded modes)
+ *   - ENIG FR-4 substrate with 8x5 BGA solder balls and 12 SMD 0402 capacitors
+ *   - Silicon interposer + beveled CPU cluster (8 cores), 64-tile TPU array,
+ *     96-EU GPU compute blocks, dual HBM/LPDDR5 memory stacks, optional NPU
+ *   - Live instruction-driven interposer packets (WP-4.5) and raycast drill-down (WP-4.7)
  */
 export class Bay3Soc {
   readonly group = new THREE.Group();
+  readonly packageSpec = derivePackageSpec();
   tiles: SocTile[] = [];
   npuTile?: SocTile;
-  flowCurves: Array<{ id: string; curve: THREE.Curve3 }> = [];
-  private disassembled = false;
-  private explodeGoal = 0;
-  private explodeT = 0;
+  flowCurves: Array<{ id: string; curve: THREE.Curve<THREE.Vector3> }> = [];
+  private viewTransition = createPackageTransitionState(DEFAULT_PACKAGE_VIEW_MODE);
+  private viewListeners = new Set<(state: PackageViewState) => void>();
   private chipletGroups: THREE.Group[] = [];
+  private chipletBases = new Map<THREE.Group, [number, number]>();
   private busMeshes: THREE.Mesh[] = [];
   private tpuTiles?: THREE.InstancedMesh;
+  private tpuTileMat?: THREE.MeshStandardMaterial;
   private tpuTileActivity: number[] = [];
+  private gpuEuArray?: THREE.InstancedMesh;
+  private cpuCoreArray?: THREE.InstancedMesh;
+  private packageLid?: THREE.Group;
+  private __liveRunnerIdentity = false;
 
   constructor() {
     this.buildBoard();
     this.buildChiplets();
     this.buildBusFabric();
     this.buildLabels();
+    this.syncLidVisual();
   }
 
   private buildBoard(): void {
-    // Silkscreen legend + ENIG gold bond pads + BGA solder balls (real PCB).
-    const enigMat = MAT.enigGold;
-    const pads = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 0.012, 0.12), enigMat, 40);
-    const ballMat = MAT.bgaSolder;
-    const balls = new THREE.InstancedMesh(new THREE.SphereGeometry(0.05, 8, 6), ballMat, 40);
-    const dummy = new THREE.Object3D();
-    let pi = 0;
-    for (let row = 0; row < 5; row++) {
-      for (let col = 0; col < 8; col++) {
-        const px = -2.4 + col * 0.62;
-        const pz = 2.9;
-        dummy.position.set(px, 0.62, pz);
-        dummy.rotation.set(0, 0, 0);
-        dummy.updateMatrix();
-        pads.setMatrixAt(pi, dummy.matrix);
-        dummy.position.y = 0.4;
-        dummy.updateMatrix();
-        balls.setMatrixAt(pi, dummy.matrix);
-        pi++;
-      }
-    }
-    this.group.add(pads, balls);
-
-    // Translucent green/black PCB interposer stack.
-    const pcb = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.22, 7), MAT.pcbGreen);
-    pcb.position.y = 0.5;
-    pcb.receiveShadow = true;
-    pcb.castShadow = true;
-    pcb.name = 'pcb';
-    this.group.add(pcb);
-    const siliconInterposer = new THREE.Mesh(
-      new THREE.BoxGeometry(8.6, 0.1, 5.4),
-      new THREE.MeshStandardMaterial({ color: 0x2a3140, metalness: 0.6, roughness: 0.35 })
-    );
-    siliconInterposer.position.y = 0.66;
-    this.group.add(siliconInterposer);
+    const board = createPackageBoardAssembly(this.packageSpec, {
+      pcbGreen: MAT.pcbGreen,
+      interposerGrey: MAT.interposerGrey,
+      enigGold: MAT.enigGold,
+    });
+    this.group.add(board);
   }
 
   private makeChiplet(
@@ -111,61 +113,98 @@ export class Bay3Soc {
     color: number,
     tileRows: number,
     tileCols: number,
-    idlePowerW: number
+    idlePowerW: number,
+    opts?: {
+      gridName?: string;
+      beveledDie?: boolean;
+      skipGrid?: boolean;
+    }
   ): SocTile {
     const g = new THREE.Group();
     const substrate = new THREE.Mesh(
-      new THREE.BoxGeometry(size[0], 0.14, size[1]),
-      new THREE.MeshStandardMaterial({ color: 0x1b202b, metalness: 0.5, roughness: 0.5 })
+      createBeveledSlab(size[0], 0.14, size[1], 0.025),
+      new THREE.MeshStandardMaterial({ color: 0x1b202b, metalness: 0.5, roughness: 0.48 })
     );
     substrate.position.y = 0.07;
     substrate.castShadow = true;
+    substrate.receiveShadow = true;
+    substrate.name = `${id}-substrate`;
     g.add(substrate);
+
+    const dieW = Math.max(0.2, size[0] - 0.24);
+    const dieD = Math.max(0.2, size[1] - 0.24);
+    const dieGeom = opts?.beveledDie
+      ? createBeveledSlab(dieW, 0.11, dieD, 0.022)
+      : new THREE.BoxGeometry(dieW, 0.1, dieD);
     const die = new THREE.Mesh(
-      new THREE.BoxGeometry(size[0] - 0.3, 0.1, size[1] - 0.3),
-      new THREE.MeshStandardMaterial({ color, metalness: 0.45, roughness: 0.35 })
+      dieGeom,
+      new THREE.MeshStandardMaterial({ color, metalness: 0.52, roughness: 0.32 })
     );
     die.position.y = 0.19;
-    die.castShadow = true;
+    die.castShadow = false;
+    die.receiveShadow = true;
+    die.name = `${id}-die`;
     g.add(die);
-    // Functional tile grid (cores / MAC cells / SMs).
-    const tileW = (size[0] - 0.5) / tileCols;
-    const tileD = (size[1] - 0.5) / tileRows;
-    const tileMat = new THREE.MeshStandardMaterial({
-      color: 0x38404f,
-      emissive: 0x101820,
-      emissiveIntensity: 0.5,
-      metalness: 0.4,
-      roughness: 0.4,
-    });
-    const grid = new THREE.InstancedMesh(new THREE.BoxGeometry(tileW * 0.82, 0.045, tileD * 0.82), tileMat, tileRows * tileCols);
-    const dummy = new THREE.Object3D();
-    let t = 0;
-    for (let r = 0; r < tileRows; r++) {
-      for (let c = 0; c < tileCols; c++) {
-        dummy.position.set(-size[0] / 2 + 0.25 + tileW * (c + 0.5), 0.26, -size[1] / 2 + 0.25 + tileD * (r + 0.5));
-        dummy.updateMatrix();
-        grid.setMatrixAt(t++, dummy.matrix);
+
+    if (!opts?.skipGrid) {
+      const margin = Math.min(0.22, size[0] * 0.1, size[1] * 0.1);
+      const tileW = (size[0] - 2 * margin) / tileCols;
+      const tileD = (size[1] - 2 * margin) / tileRows;
+      const tileMat = new THREE.MeshStandardMaterial({
+        color: 0x455064,
+        emissive: 0x101a28,
+        emissiveIntensity: 0.35,
+        metalness: 0.55,
+        roughness: 0.34,
+      });
+      const cellW = Math.max(0.05, tileW * 0.78);
+      const cellD = Math.max(0.05, tileD * 0.78);
+      const useBeveledCells = Boolean(opts?.beveledDie) && tileRows * tileCols <= 16;
+      const cellGeom = useBeveledCells
+        ? createBeveledSlab(cellW, 0.055, cellD, Math.min(0.01, cellW * 0.18, cellD * 0.18))
+        : new THREE.BoxGeometry(cellW, 0.048, cellD);
+      const grid = new THREE.InstancedMesh(cellGeom, tileMat, tileRows * tileCols);
+      grid.name = opts?.gridName ?? `${id}-tile-array`;
+      grid.castShadow = false;
+      const dummy = new THREE.Object3D();
+      let t = 0;
+      for (let r = 0; r < tileRows; r++) {
+        for (let c = 0; c < tileCols; c++) {
+          dummy.position.set(
+            -size[0] / 2 + margin + tileW * (c + 0.5),
+            0.265,
+            -size[1] / 2 + margin + tileD * (r + 0.5)
+          );
+          dummy.updateMatrix();
+          grid.setMatrixAt(t++, dummy.matrix);
+        }
       }
+      grid.instanceMatrix.needsUpdate = true;
+      g.add(grid);
+      if (id === 'gpu') this.gpuEuArray = grid;
+      if (id === 'cpu') this.cpuCoreArray = grid;
     }
-    g.add(grid);
-    // Thermal plane (emissive glow maps computed tile temperature).
+
+    // Translucent thermal overlay plane — maps live Fourier solver heat without
+    // hiding the beveled cores, 96 GPU EUs, 64 TPU MACs or HBM stacks underneath.
     const thermalMat = new THREE.MeshStandardMaterial({
       color: 0x1a2230,
       emissive: 0x223648,
-      emissiveIntensity: 0.35,
+      emissiveIntensity: 0.28,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.36,
+      depthWrite: false,
     });
-    const thermalPlane = new THREE.Mesh(new THREE.PlaneGeometry(size[0] - 0.2, size[1] - 0.2), thermalMat);
+    const thermalPlane = new THREE.Mesh(new THREE.PlaneGeometry(size[0] - 0.18, size[1] - 0.18), thermalMat);
     thermalPlane.rotation.x = -Math.PI / 2;
-    thermalPlane.position.y = 0.295;
+    thermalPlane.position.y = 0.305;
+    thermalPlane.name = `${id}-thermal-overlay`;
     g.add(thermalPlane);
+
     g.position.set(pos[0], pos[1], pos[2]);
-    // WP-4.7 — every mesh under this group resolves to the tile on raycast.
     g.name = `tile-${id}`;
-    // The render camera rides through this material every frame — capture
-    // it for the tile pick raycast (no App/world coupling needed).
+    g.userData.dimensionsMm = { w: size[0], d: size[1] };
+    // Capture the active render camera for direct 3D raycast picking.
     thermalMat.onBeforeRender = (renderer, _scene, camera) => {
       this.pickCamera = camera as THREE.PerspectiveCamera | THREE.OrthographicCamera;
       this.ensurePointerHook(renderer.domElement);
@@ -174,93 +213,206 @@ export class Bay3Soc {
     const tile: SocTile = { id, name, group: g, thermalPlane, thermalMat, idlePowerW, powerW: idlePowerW, tempC: 45 };
     this.tiles.push(tile);
     this.chipletGroups.push(g);
+    this.chipletBases.set(g, [pos[0], pos[2]]);
     return tile;
+  }
+
+  private buildHbmStacks(memTile: SocTile): void {
+    const stackMat = new THREE.MeshStandardMaterial({
+      color: 0x3b3158,
+      metalness: 0.58,
+      roughness: 0.28,
+    });
+    const tierGapMat = new THREE.MeshStandardMaterial({
+      color: 0xb5bcc4,
+      metalness: 0.85,
+      roughness: 0.25,
+    });
+    for (const st of this.packageSpec.blocks.mem.stacks) {
+      const stackGroup = new THREE.Group();
+      stackGroup.name = st.id;
+      stackGroup.position.set(st.localX, 0.24, st.localZ);
+      stackGroup.userData.dimensionsMm = { w: st.w, d: st.d };
+      const tierCount = 4;
+      for (let k = 0; k < tierCount; k++) {
+        const tier = new THREE.Mesh(
+          createBeveledSlab(st.w - 0.16, 0.048, st.d - 0.16, 0.012),
+          stackMat
+        );
+        tier.position.y = 0.03 + k * 0.058;
+        tier.castShadow = false;
+        tier.receiveShadow = true;
+        stackGroup.add(tier);
+        if (k < tierCount - 1) {
+          const microBump = new THREE.Mesh(
+            new THREE.BoxGeometry(st.w - 0.24, 0.01, st.d - 0.24),
+            tierGapMat
+          );
+          microBump.position.y = 0.059 + k * 0.058;
+          stackGroup.add(microBump);
+        }
+      }
+      memTile.group.add(stackGroup);
+    }
+    // Elevate memory thermal overlay slightly above the 4-tier HBM stacks
+    memTile.thermalPlane.position.y = 0.49;
   }
 
   private buildChiplets(): void {
     const arch = REFERENCE.architecture.parameters;
-    // Power model: P ≈ C·V²·f using reference benchmark figures (05 JSON).
-    const cpu = arch.riscv_rv32im;
-    const tpu = arch.systolic_array_tpu;
-    const gpu = arch.simt_gpu;
-    const cpuTile = this.makeChiplet('cpu', 'CPU Cluster (RV32IM ×8)', [2.6, 2.2], [-2.6, 0.79, -1.3], 0x2c3850, 2, 4, (cpu.power_mw_at_100mhz_130nm / 1000) * 8);
-    void cpuTile;
-    const tpuTile = this.makeChiplet('tpu', `Systolic TPU (${tpu.grid_size.educational}×${tpu.grid_size.educational} INT8)`, [2.2, 2.2], [0.3, 0.79, -1.4], 0x50382c, 8, 8, tpu.power_w.tpu_v1 * 0.08);
-    void tpuTile;
-    const gpuTile = this.makeChiplet('gpu', `SIMT GPU (${gpu.sm_count.intel_iris_xe_155u} EU)`, [3.4, 1.6], [2.9, 0.79, -1.2], 0x2c5038, 4, 8, gpu.power_w.intel_iris_xe_155u_tdp * 0.35);
-    void gpuTile;
-    const memTile = this.makeChiplet('mem', 'Unified Memory Fabric (LPDDR5)', [4.6, 1.5], [-1.0, 0.79, 1.6], 0x3a2c50, 2, 10, 2.1);
-    void memTile;
-    this.npuTile = this.makeChiplet('npu', 'Multi-Radix NPU (Q4/ternary/binary)', [1.7, 1.4], [3.4, 0.79, 1.55], 0x50442c, 3, 3, 1.2);
-    this.npuTile.group.visible = false; // optional swap — attached via Inspector
-    // Lid for the dissectible package — transparent so the tile layout reads
-    // through in the assembled state.
-    const lid = new THREE.Mesh(
-      new THREE.BoxGeometry(8.9, 0.12, 5.6),
-      MAT.aluHeatSpreader
+    const cpuRef = arch.riscv_rv32im;
+    const tpuRef = arch.systolic_array_tpu;
+    const gpuRef = arch.simt_gpu;
+    const { cpu, tpu, gpu, mem, npu } = this.packageSpec.blocks;
+    const y = this.packageSpec.die.baseY;
+
+    this.makeChiplet(
+      'cpu',
+      'CPU Cluster (RV32IM ×8)',
+      [cpu.w, cpu.d],
+      [cpu.cx, y, cpu.cz],
+      0x2c3850,
+      2,
+      4,
+      (cpuRef.power_mw_at_100mhz_130nm / 1000) * 8,
+      { gridName: 'cpu-core-array', beveledDie: true }
     );
-    lid.position.y = 1.35;
-    lid.name = 'packageLid';
-    lid.castShadow = true;
-    this.group.add(lid);
+
+    this.makeChiplet(
+      'tpu',
+      `Systolic TPU (${tpuRef.grid_size.educational}×${tpuRef.grid_size.educational} INT8)`,
+      [tpu.w, tpu.d],
+      [tpu.cx, y, tpu.cz],
+      0x50382c,
+      8,
+      8,
+      tpuRef.power_w.tpu_v1 * 0.08,
+      { beveledDie: true, skipGrid: true }
+    );
+
+    // 96-EU SIMT GPU compute array (8 x 12 = 96 instanced EUs per 02/05 reference)
+    this.makeChiplet(
+      'gpu',
+      `SIMT GPU (${gpuRef.sm_count.intel_iris_xe_155u} EU)`,
+      [gpu.w, gpu.d],
+      [gpu.cx, y, gpu.cz],
+      0x2c5038,
+      8,
+      12,
+      gpuRef.power_w.intel_iris_xe_155u_tdp * 0.35,
+      { gridName: 'gpu-eu-array', beveledDie: true }
+    );
+
+    const memTile = this.makeChiplet(
+      'mem',
+      'Unified Memory Fabric (LPDDR5/HBM ×2)',
+      [mem.w, mem.d],
+      [mem.cx, y, mem.cz],
+      0x3a2c50,
+      2,
+      10,
+      2.1,
+      { beveledDie: true, skipGrid: true }
+    );
+    this.buildHbmStacks(memTile);
+
+    this.npuTile = this.makeChiplet(
+      'npu',
+      'Multi-Radix NPU (Q4/ternary/binary)',
+      [npu.w, npu.d],
+      [npu.cx, y, npu.cz],
+      0x50442c,
+      3,
+      3,
+      1.2,
+      { gridName: 'npu-radix-array', beveledDie: true }
+    );
+    this.npuTile.group.visible = false;
+
+    // Brushed-aluminum cutaway IHS (12.5 x 9.0 mm), starts lifted in 'cutaway' mode.
+    this.packageLid = createCutawayIhsLid(this.packageSpec, MAT.aluHeatSpreader);
+    this.group.add(this.packageLid);
   }
 
   /**
-   * 8×8 = 64 individually addressable MAC tiles. Per-tile emissive color is
-   * driven by computed switching activity from packages/chip-engine (INT8/QDQ
-   * or Q4 matmul) — real per-tile dynamic power visualization.
+   * 8×8 = 64 individually addressable MAC tiles. Per-tile color and emissive
+   * intensity are driven by live switching activity from packages/chip-engine.
    */
   private buildTpuTileMatrix(): void {
     const tpu = this.tiles.find((t) => t.id === 'tpu');
     if (!tpu) return;
-    const mat = new THREE.MeshStandardMaterial({ color: 0x4a5464, emissive: 0x000000, metalness: 0.5, roughness: 0.35 });
-    this.tpuTiles = new THREE.InstancedMesh(new THREE.BoxGeometry(0.22, 0.06, 0.22), mat, 64);
+    this.tpuTileMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0x2a1808,
+      emissiveIntensity: 0.0,
+      metalness: 0.48,
+      roughness: 0.32,
+    });
+    this.tpuTiles = new THREE.InstancedMesh(new THREE.BoxGeometry(0.21, 0.065, 0.21), this.tpuTileMat, 64);
     this.tpuTiles.name = 'tpu-tile-matrix';
+    this.tpuTiles.castShadow = false;
     this.tpuTileActivity = new Array(64).fill(0);
     const dummy = new THREE.Object3D();
+    const baseColor = new THREE.Color(0x4a5464);
     let i = 0;
     for (let r = 0; r < 8; r++) {
       for (let c = 0; c < 8; c++) {
         dummy.position.set(-0.77 + c * 0.22, 0.34, -0.77 + r * 0.22);
         dummy.updateMatrix();
         this.tpuTiles.setMatrixAt(i, dummy.matrix);
-        this.tpuTiles.setColorAt(i, new THREE.Color(0x4a5464));
+        this.tpuTiles.setColorAt(i, baseColor);
         i++;
       }
     }
+    this.tpuTiles.instanceMatrix.needsUpdate = true;
     this.tpuTiles.instanceColor!.needsUpdate = true;
     tpu.group.add(this.tpuTiles);
   }
 
-  /** Per-tile switching activity 0..1 (64 entries) → emissive heat color. */
+  /** Per-tile switching activity 0..1 (64 entries) -> instance color + live emissive intensity. */
   setTpuTileActivity(activity: number[]): void {
     if (!this.tpuTiles) return;
     const color = new THREE.Color();
+    let maxAct = 0;
     for (let i = 0; i < 64; i++) {
       const a = Math.max(0, Math.min(1, activity[i] ?? 0));
-      // Cool grey → amber → crimson (switching intensity).
+      this.tpuTileActivity[i] = a;
+      if (a > maxAct) maxAct = a;
+      // Cool grey -> amber -> crimson (switching intensity).
       color.setRGB(0.29 + a * 0.65, 0.33 + a * 0.18, 0.39 - a * 0.22);
       this.tpuTiles.setColorAt(i, color);
     }
     if (this.tpuTiles.instanceColor) this.tpuTiles.instanceColor.needsUpdate = true;
+    if (this.tpuTileMat) {
+      this.tpuTileMat.emissiveIntensity = maxAct > 0 ? 0.15 + maxAct * 0.85 : 0;
+    }
   }
 
   private buildBusFabric(): void {
     this.buildTpuTileMatrix();
-    // Glowing bus routes: memory fabric ↔ CPU/TPU/GPU (unified memory topology).
+    const { cpu, tpu, gpu, mem } = this.packageSpec.blocks;
+    const y = this.packageSpec.die.baseY + 0.08;
+    // Interposer NoC routes aligned to spec-derived chiplet footprints:
+    // 0: mem<->cpu, 1: mem<->tpu, 2: mem<->gpu, 3: cpu<->tpu, 4: tpu<->gpu
     const routes: Array<[THREE.Vector3, THREE.Vector3]> = [
-      [new THREE.Vector3(-1.4, 0.86, 1.2), new THREE.Vector3(-2.0, 0.86, -0.3)], // mem→cpu
-      [new THREE.Vector3(0.3, 0.86, 1.0), new THREE.Vector3(0.35, 0.86, -0.5)], // mem→tpu
-      [new THREE.Vector3(1.6, 0.86, 1.2), new THREE.Vector3(2.4, 0.86, -0.5)], // mem→gpu
-      [new THREE.Vector3(-1.3, 0.86, -1.2), new THREE.Vector3(0.0, 0.86, -1.3)], // cpu→tpu
-      [new THREE.Vector3(1.3, 0.86, -1.25), new THREE.Vector3(2.2, 0.86, -1.2)], // tpu→gpu
+      [new THREE.Vector3(mem.cx - 1.9, y, mem.cz - mem.d / 2), new THREE.Vector3(cpu.cx, y, cpu.cz + cpu.d / 2)],
+      [new THREE.Vector3(tpu.cx, y, mem.cz - mem.d / 2), new THREE.Vector3(tpu.cx, y, tpu.cz + tpu.d / 2)],
+      [new THREE.Vector3(mem.cx + 2.0, y, mem.cz - mem.d / 2), new THREE.Vector3(gpu.cx, y, gpu.cz + gpu.d / 2)],
+      [new THREE.Vector3(cpu.cx + cpu.w / 2, y, cpu.cz), new THREE.Vector3(tpu.cx - tpu.w / 2, y, tpu.cz)],
+      [new THREE.Vector3(tpu.cx + tpu.w / 2, y, tpu.cz), new THREE.Vector3(gpu.cx - gpu.w / 2, y, gpu.cz)],
     ];
     for (let i = 0; i < routes.length; i++) {
       const curve = new THREE.CatmullRomCurve3(routes[i]);
       this.flowCurves.push({ id: `bus-${i}`, curve });
       const tube = new THREE.Mesh(
-        new THREE.TubeGeometry(curve, 20, 0.035, 8, false),
-        new THREE.MeshStandardMaterial({ color: 0x3d5570, emissive: 0x1c3a5c, emissiveIntensity: 0.8, metalness: 0.6, roughness: 0.35 })
+        new THREE.TubeGeometry(curve, 20, 0.036, 8, false),
+        new THREE.MeshStandardMaterial({
+          color: 0x3d5570,
+          emissive: 0x1c3a5c,
+          emissiveIntensity: 0.25,
+          metalness: 0.6,
+          roughness: 0.35,
+        })
       );
       tube.name = `bus-${i}`;
       this.busMeshes.push(tube);
@@ -268,8 +420,7 @@ export class Bay3Soc {
     }
   }
 
-  private buildLabels(): void {
-  }
+  private buildLabels(): void {}
 
   /** Optional multi-radix NPU swap. */
   setNpuAttached(attached: boolean): void {
@@ -277,14 +428,62 @@ export class Bay3Soc {
     if (!attached && this.selected?.tileId === 'npu') this.clearSelection();
   }
 
-  /** Dissectible package: lid + chiplets float apart. */
+  /** Discrete package view control: 'closed' | 'cutaway' | 'exploded'. */
+  setPackageViewMode(mode: PackageViewMode): PackageViewState {
+    beginPackageTransition(this.viewTransition, mode);
+    this.syncLidVisual();
+    const snap = this.getPackageViewState();
+    for (const fn of this.viewListeners) fn(snap);
+    return snap;
+  }
+
+  /** Current package view state (mode, lidY, targetLidY, transitionComplete, dieVisible). */
+  getPackageViewState(): PackageViewState {
+    return snapshotPackageViewState(this.viewTransition) as PackageViewState;
+  }
+
+  /** Subscribe to package view mode / completion changes. */
+  onPackageViewChange(fn: (state: PackageViewState) => void): () => void {
+    this.viewListeners.add(fn);
+    return () => this.viewListeners.delete(fn);
+  }
+
+  /** Legacy boolean adapter: true -> 'exploded', false -> 'cutaway' (visible-die default). */
   setDisassembled(goal: number): void {
-    this.explodeGoal = goal;
+    this.setPackageViewMode(goal >= 0.5 ? 'exploded' : 'cutaway');
+  }
+
+  private syncLidVisual(): void {
+    const lid = this.packageLid ?? this.group.getObjectByName('packageLid');
+    if (lid) {
+      lid.position.y = this.viewTransition.lidY;
+      const cap = lid.getObjectByName('ihs-cutaway-cap');
+      if (cap) {
+        cap.visible = this.viewTransition.mode === 'closed';
+      }
+    }
+    const explodeT = this.viewTransition.explodeFactor;
+    const offsets: Array<[number, number]> = [
+      [-1.1, -0.7],
+      [0.15, -0.85],
+      [1.15, -0.65],
+      [0.0, 0.85],
+      [1.0, 0.45],
+    ];
+    this.chipletGroups.forEach((g, i) => {
+      const [ox, oz] = offsets[i % offsets.length];
+      const [bx, bz] = this.chipletBases.get(g) ?? [0, 0];
+      g.position.set(
+        bx + ox * explodeT,
+        this.packageSpec.die.baseY + explodeT * 0.48 * ((i % 2) + 1),
+        bz + oz * explodeT
+      );
+    });
   }
 
   /**
    * Per-tile thermal zones — glow colour mapped from computed temperature:
-   * 45 °C bluish idle → 100 °C warm → 200 °C Si thermal-runaway alarm.
+   * 45 °C bluish idle -> 100 °C warm -> 200 °C Si thermal-runaway alarm.
    * (si_thermal_runaway_c = 200 in 06_failure_physics_thresholds.json)
    */
   setTileTemps(tempCs: Record<string, number>): void {
@@ -293,35 +492,32 @@ export class Bay3Soc {
       tile.tempC = t;
       const mat = tile.thermalMat;
       if (t < 70) {
-        mat.emissive.setHex(0x223648); // cool blue
-        mat.emissiveIntensity = 0.3;
+        mat.emissive.setHex(0x223648);
+        mat.emissiveIntensity = 0.25;
       } else if (t < 100) {
-        mat.emissive.setHex(0x8a5a20); // warm amber
+        mat.emissive.setHex(0x8a5a20);
         mat.emissiveIntensity = 0.55;
       } else if (t < 200) {
-        mat.emissive.setHex(0xb8641a); // hot orange
+        mat.emissive.setHex(0xb8641a);
         mat.emissiveIntensity = 0.9;
       } else {
-        mat.emissive.setHex(0xc02418); // thermal-runaway alarm
+        mat.emissive.setHex(0xc02418);
         mat.emissiveIntensity = 1.5;
       }
     }
   }
 
-  /** Bus activity level per route 0..1 — drives emissive + pulse speed (real traffic model). */
+  /** Bus activity level per route 0..1 — drives emissive intensity from real traffic. */
   setBusActivity(levels: number[]): void {
     for (let i = 0; i < this.busMeshes.length; i++) {
       const mat = this.busMeshes[i].material as THREE.MeshStandardMaterial;
-      const a = levels[i] ?? 0.2;
-      mat.emissiveIntensity = 0.5 + a * 2.2;
+      const a = Math.max(0, Math.min(1, levels[i] ?? 0));
+      mat.emissiveIntensity = 0.2 + a * 2.4;
     }
   }
 
   // ------------------------------------------------------------------
-  // WP-4.5 — live-program packet flow: pre-allocated instanced packets
-  // riding the interposer bus routes, spawned STRICTLY from the executed
-  // instruction stream (lw/sw memory transactions, systolic dispatch).
-  // Halted/paused → no new packets (the queue drains to zero and stays).
+  // WP-4.5 — live-program packet flow
   // ------------------------------------------------------------------
 
   private livePackets?: THREE.InstancedMesh;
@@ -333,6 +529,11 @@ export class Bay3Soc {
   private liveActivityLevels = [0, 0, 0, 0, 0];
 
   private buildLivePacketSystem(): void {
+    if (this.livePackets) {
+      this.livePackets.removeFromParent();
+      this.livePackets.geometry.dispose();
+      (this.livePackets.material as THREE.Material).dispose();
+    }
     const LIVE_CAPACITY = 48;
     const mat = new THREE.MeshStandardMaterial({
       color: 0x8fd0ff,
@@ -353,25 +554,17 @@ export class Bay3Soc {
     this.group.add(this.livePackets);
   }
 
-  /** Attach an externally created runner (bay3.update drives it each frame). */
   attachLiveRunner(runner: SocLiveRunner): void {
     this.buildLivePacketSystem();
     this.liveRunner = runner;
     this.liveHalted = true;
   }
 
-  /**
-   * Get (or lazily create) the bay-owned live runner singleton. Owning it on
-   * the bay (not the React tree) makes controls remount-proof: inspector
-   * panels may come and go, the executed program keeps its registers/PC.
-   */
   ensureLiveRunner(): SocLiveRunner {
     if (!this.liveRunner) {
       this.buildLivePacketSystem();
       this.liveRunner = createLiveRunner(chipEngine, {
         onPower: (watts: number) => {
-          // Per-tile power/thermal injection via physicsClient (real Fourier
-          // solver coupling; physicsClient surfaces it on window.__lab).
           (globalThis as unknown as { __lab?: { physicsClient?: { setTilePower(w: number): void } } }).__lab?.physicsClient?.setTilePower(Math.min(180, watts));
         },
       });
@@ -381,25 +574,19 @@ export class Bay3Soc {
     return this.liveRunner;
   }
 
-  /** The currently attached live runner (the inspector panel owns creation). */
   getLiveRunner(): SocLiveRunner | null {
     return this.liveRunner;
   }
 
-  /**
-   * Queue packets from executed instruction events (called per frame with
-   * the runner's own events — never fabricated).
-   */
   private enqueueLiveEvents(events: SocLiveEvent[]): void {
     for (const ev of events) {
       const route = packetRouteFor(ev);
-      if (route === null) continue; // ALU/MUL/branch/jump stay on the CPU tile
-      if (this.liveQueue.length < 128) this.liveQueue.push(route);
+      if (route === null) continue;
+      if (this.liveQueue.length < 128) this.liveQueue.push(route as { route: number; dir: 1 | -1 });
       this.liveEmitted += 1;
     }
   }
 
-  /** Live packet-flow + runner stats for the inspector and the e2e suite. */
   livePacketStats(): { active: number; queued: number; emitted: number; halted: boolean; running: boolean; levels: number[] } {
     return {
       active: this.liveStates.filter((p) => p.active).length,
@@ -411,19 +598,16 @@ export class Bay3Soc {
     };
   }
 
-  /** Per-route recent activity 0..1 (decayed counters → bus emissive). */
   private updateLiveActivity(dt: number): void {
     const counts = [0, 0, 0, 0, 0];
     for (const p of this.liveStates) if (p.active) counts[p.route] += 1;
     counts.forEach((c, i) => {
-      // Instant attack from real traffic, slow decay when the bus goes quiet.
       const target = Math.min(1, c / 6);
       this.liveActivityLevels[i] = Math.max(target, this.liveActivityLevels[i] - dt * 1.5);
     });
     this.setBusActivity(this.liveActivityLevels);
   }
 
-  /** Force the forensic-zero state: no runner → no packets, dim buses. */
   private updateLiveIdle(): void {
     if (this.liveActivityLevels.some((l) => l > 0.001)) {
       this.liveActivityLevels = this.liveActivityLevels.map(() => 0);
@@ -432,17 +616,9 @@ export class Bay3Soc {
   }
 
   // ------------------------------------------------------------------
-  // WP-4.7 — direct 3D raycast tile selection + drill-down handoff.
-  // The bay owns its own pointer hook + raycaster + the live render camera
-  // (captured via the tile material's onBeforeRender — zero coupling into
-  // App.tsx / world.ts). Selecting a tile NEVER pauses WP-4.5's live
-  // execution packets or mutates solver state — it only places a
-  // non-destructive highlight marker and notifies the inspector.
+  // WP-4.7 — direct 3D raycast tile selection + drill-down handoff
   // ------------------------------------------------------------------
 
-  /** The camera captured from this frame's render (tile materials render
-   * only while the SoC workspace is visible, so the capture is always the
-   * active camera). */
   private pickCamera?: THREE.PerspectiveCamera | THREE.OrthographicCamera;
   private pickRaycaster = new THREE.Raycaster();
   private selectionMarker?: THREE.LineSegments;
@@ -462,16 +638,13 @@ export class Bay3Soc {
         const start = down;
         down = null;
         if (!this.group.visible || !this.pickCamera || start?.id !== e.pointerId || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) return;
+        // Closed opaque aluminum IHS covers the die — refuse picking occluded die tiles.
+        if (!this.viewTransition.dieVisible) return;
         const rect = canvas.getBoundingClientRect();
         if (rect.width === 0 || rect.height === 0) return;
         const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
         const ndcY = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
         this.pickRaycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.pickCamera);
-        // Whole-bay raycast: chiplet groups + the 64-tile TPU matrix. The
-        // package lid is VISUALLY translucent (the tile layout reads through
-        // in the assembled state), so the pick resolves THROUGH non-tile
-        // occluders (lid, bus tubes, packets) to the first tile-bearing hit —
-        // the interaction matches the visual affordance (Law 1).
         const targets: THREE.Object3D[] = this.tiles.filter((tile) => tile.group.visible).map((tile) => tile.group);
         const hits = this.pickRaycaster.intersectObjects(targets, true);
         for (const hit of hits) {
@@ -479,11 +652,15 @@ export class Bay3Soc {
             const index = hit.instanceId;
             const row = Math.floor(index / 8);
             const column = index % 8;
-            this.setSelected({ tileId: `tpu-tile-${row}-${column}`, label: `TPU MAC tile (r${row}, c${column})`,
-              kind: 'tpu-tile', chipletId: 'tpu', instanceIndex: index });
+            this.setSelected({
+              tileId: `tpu-tile-${row}-${column}`,
+              label: `TPU MAC tile (r${row}, c${column})`,
+              kind: 'tpu-tile',
+              chipletId: 'tpu',
+              instanceIndex: index,
+            });
             return;
           }
-          // Chiplet tile: resolve the nearest named 'tile-<id>' ancestor.
           let p: THREE.Object3D | null = hit.object;
           while (p) {
             const n = p.name || '';
@@ -508,7 +685,6 @@ export class Bay3Soc {
     );
   }
 
-  /** Place (or move) the non-destructive cyan highlight marker. */
   private updateSelectionMarker(): void {
     if (!this.selected) return;
     if (!this.selectionMarker) {
@@ -529,14 +705,13 @@ export class Bay3Soc {
     this.selectionMarker.visible = true;
   }
 
-  /** World-space anchor + extent of a selection (tile bbox or MAC instance). */
   private selectionAnchorOf(sel: TileSelection): { x: number; y: number; z: number; w: number; h: number; d: number } | null {
     if (sel.kind === 'tpu-tile') {
       if (!this.tpuTiles || sel.instanceIndex === undefined) return null;
       const matrix = new THREE.Matrix4();
       this.tpuTiles.getMatrixAt(sel.instanceIndex, matrix);
       const center = this.group.worldToLocal(this.tpuTiles.localToWorld(new THREE.Vector3().setFromMatrixPosition(matrix)));
-      return { x: center.x, y: center.y, z: center.z, w: 0.26, h: 0.10, d: 0.26 };
+      return { x: center.x, y: center.y, z: center.z, w: 0.25, h: 0.1, d: 0.25 };
     }
     const tile = this.tiles.find((t) => t.id === sel.tileId);
     if (!tile) return null;
@@ -546,30 +721,25 @@ export class Bay3Soc {
     return { x: center.x, y: center.y, z: center.z, w: size.x * 1.04, h: size.y * 1.08, d: size.z * 1.04 };
   }
 
-  /** Select a tile (raycast path or programmatic) + notify the inspector. */
   setSelected(sel: TileSelection): void {
     this.selected = sel;
     this.updateSelectionMarker();
   }
 
-  /** The current tile selection (null = nothing picked). */
   getSelection(): TileSelection | null {
     return this.selected;
   }
 
-  /** Clear the selection + hide the marker. */
   clearSelection(): void {
     this.selected = null;
     if (this.selectionMarker) this.selectionMarker.visible = false;
   }
 
-  /** The worker publishes Fourier temperatures and acknowledges the power
-   * scale it actually applies to each zone. No idle readout is used as live power. */
-  drilldownTelemetry(snapshot: {vdd: number; temps: unknown}, powerScale: number): TileTelemetry | null {
+  drilldownTelemetry(snapshot: { vdd: number; temps: unknown }, powerScale: number): TileTelemetry | null {
     if (!this.selected || !Number.isFinite(powerScale) || powerScale < 0) return null;
     const sel = this.selected;
     const tile = this.tiles.find((t) => t.id === sel.chipletId);
-    const temperatures = (snapshot.temps as {tiles?: Record<string, number>} | undefined)?.tiles;
+    const temperatures = (snapshot.temps as { tiles?: Record<string, number> } | undefined)?.tiles;
     const junctionTempC = temperatures?.[sel.chipletId];
     if (!tile || junctionTempC === undefined || !Number.isFinite(junctionTempC)) return null;
     return {
@@ -583,8 +753,6 @@ export class Bay3Soc {
     };
   }
 
-  /** Bring a copy of the selected CAD geometry into the existing bench view.
-   * The original polygon stage, Layer-1 bench and Bay 3 runner stay intact. */
   openRepresentativeCell(point: CellOperatingPoint, cell: THREE.Group, silicon: THREE.Group): void {
     silicon.getObjectByName('wp47-representative-cell')?.removeFromParent();
     const inspection = new THREE.Group();
@@ -606,11 +774,6 @@ export class Bay3Soc {
     silicon.add(inspection);
   }
 
-  /**
-   * Project a tile's world anchor to client pixels through the captured
-   * render camera — the Playwright suite clicks EXACTLY where the real
-   * raycast resolves (no synthetic selection path in e2e).
-   */
   tileScreenAnchor(tileId: string): { x: number; y: number; visible: boolean } | null {
     if (typeof document === 'undefined' || !this.pickCamera) return null;
     const canvas = this.pickCanvas;
@@ -625,7 +788,7 @@ export class Bay3Soc {
       const matrix = new THREE.Matrix4();
       this.tpuTiles.getMatrixAt(row * 8 + column, matrix);
       const top = new THREE.Vector3().setFromMatrixPosition(matrix);
-      top.y += 0.03;
+      top.y += 0.032;
       anchor = this.tpuTiles.localToWorld(top);
     } else {
       const tile = this.tiles.find((t) => t.id === tileId);
@@ -643,31 +806,38 @@ export class Bay3Soc {
     };
   }
 
+  /** Expose package structural counts for acceptance verification. */
+  packageStructureCounts(): { gpuEus: number; tpuTiles: number; cpuCores: number; smdCaps: number; bgaBalls: number; hbmStacks: number } {
+    const capBodies = this.group.getObjectByName('smd-0402-bodies') as THREE.InstancedMesh | undefined;
+    const bga = this.group.getObjectByName('bga-ball-array')?.getObjectByName('solder balls') as THREE.InstancedMesh | undefined;
+    const hbm0 = this.group.getObjectByName('hbm-stack-0');
+    const hbm1 = this.group.getObjectByName('hbm-stack-1');
+    return {
+      gpuEus: this.gpuEuArray?.count ?? 0,
+      tpuTiles: this.tpuTiles?.count ?? 0,
+      cpuCores: this.cpuCoreArray?.count ?? 0,
+      smdCaps: capBodies?.count ?? 0,
+      bgaBalls: bga?.count ?? 0,
+      hbmStacks: Number(Boolean(hbm0)) + Number(Boolean(hbm1)),
+    };
+  }
+
   update(dt: number): void {
-    const previousExplode = this.explodeT;
-    const k = 1 - Math.exp(-5 * dt);
-    this.explodeT += (this.explodeGoal - this.explodeT) * k;
-    const lid = this.group.getObjectByName('packageLid');
-    if (lid) lid.position.y = 1.35 + this.explodeT * 1.8;
-    const offsets: Array<[number, number]> = [
-      [-1.2, -0.8],
-      [0.2, -1.0],
-      [1.4, -0.6],
-      [-0.9, 0.9],
-    ];
-    this.chipletGroups.forEach((g, i) => {
-      const [ox, oz] = offsets[i % offsets.length];
-      const base = i === 0 ? [-2.6, -1.3] : i === 1 ? [0.3, -1.4] : i === 2 ? [2.9, -1.2] : [-1.0, 1.6];
-      const x = this.npuTile && g === this.npuTile.group ? 3.4 : base[0];
-      const z = this.npuTile && g === this.npuTile.group ? 1.55 : base[1];
-      g.position.set(x + ox * this.explodeT, 0.79 + this.explodeT * 0.5 * ((i % 2) + 1), z + oz * this.explodeT);
-    });
+    const wasComplete = this.viewTransition.transitionComplete;
+    const prevExplode = this.viewTransition.explodeFactor;
+    if (!wasComplete) {
+      stepPackageTransition(this.viewTransition, dt);
+      this.syncLidVisual();
+      if (this.viewTransition.transitionComplete) {
+        const snap = this.getPackageViewState();
+        for (const fn of this.viewListeners) fn(snap);
+      }
+    }
 
-    if (this.selected && Math.abs(previousExplode - this.explodeT) > 1e-4) this.updateSelectionMarker();
+    if (this.selected && Math.abs(prevExplode - this.viewTransition.explodeFactor) > 1e-4) {
+      this.updateSelectionMarker();
+    }
 
-    // WP-4.5 — live program → packets. The runner executes instructions only
-    // while playing; halted/paused produce ZERO events, so the packet system
-    // drains to zero and stays there (no decorative loops).
     if (this.liveRunner && this.livePackets) {
       this.__liveRunnerIdentity = this.liveRunner === this.liveRunner;
       const st = this.liveRunner.state() as { running: boolean; halted: boolean };
@@ -677,7 +847,6 @@ export class Bay3Soc {
       this.updateLiveActivity(dt);
       if (!st.running && !st.halted) this.updateLiveIdle();
 
-      // Spawn queued packets into free slots (bounded per frame).
       let spawned = 0;
       while (this.liveQueue.length > 0 && spawned < 8) {
         const slot = this.liveStates.find((p) => !p.active);
@@ -690,15 +859,10 @@ export class Bay3Soc {
         spawned += 1;
       }
 
-      // Advance active packets along their route curve; write instances.
       const dummy = new THREE.Object3D();
-      const curveDirs: Array<[THREE.Vector3, THREE.Vector3]> = [];
-      void curveDirs;
-      const speed = 0.9;
-      let active = 0;
+      const speed = 1.35;
       this.liveStates.forEach((p, i) => {
         if (!p.active) return;
-        active += 1;
         p.t += dt * speed * p.dir;
         if (p.t >= 1 || p.t <= 0) {
           p.active = false;
@@ -715,8 +879,7 @@ export class Bay3Soc {
         dummy.updateMatrix();
         this.livePackets!.setMatrixAt(i, dummy.matrix);
       });
-      if (this.livePackets) this.livePackets.instanceMatrix.needsUpdate = true;
-      void active;
+      this.livePackets.instanceMatrix.needsUpdate = true;
     } else {
       this.updateLiveIdle();
     }

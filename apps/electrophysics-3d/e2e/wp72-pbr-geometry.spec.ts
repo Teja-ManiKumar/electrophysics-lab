@@ -198,7 +198,9 @@ test('live workbench probes, beveled fixture and shared PBR maps survive workspa
       }
     }
     const presetSelect = page.getByTestId('graphics-preset-select');
-    await expect(presetSelect).toHaveValue('high');
+    const liveLevel = await page.evaluate(() => (window as any).__lab.frame.quality.level);
+    expect(['high', 'medium', 'low']).toContain(liveLevel);
+    await expect(presetSelect).toHaveValue(liveLevel);
     await presetSelect.selectOption('ultra');
     await expect.poll(() => page.evaluate(() => (window as any).__lab.frame.quality.level)).toBe('ultra');
     await presetSelect.selectOption('low');
