@@ -1,15 +1,57 @@
 import * as THREE from 'three';
 import { MAT } from './materials.js';
-import { makeTextSprite } from '../engine/labels.js';
 import { createBeveledSlab, createSpringProbeNeedle } from './cadGeometry.js';
-import { SKY130, Q4_PRIMITIVES } from '../data/reference.js';
+import { Q4_PRIMITIVES } from '../data/reference.js';
 import { parseSky130Spec } from './silicon/sky130Spec.mjs';
 import { Sky130PolyCellViewer } from './silicon/sky130CellViewer.js';
 import { attachDirectEditing, type SiliconEditController } from './silicon/directEditing.js';
-// WP-3.4 geometry source of truth — SHA-256 sealed in data/cad-specs/MANIFEST.json.
+import {
+  DEFAULT_SILICON_VIEW_MODE,
+  applyCameraPose,
+  captureCameraPose,
+  computeQ4CameraFrame,
+  createProbeContactState,
+  createQ4StageTransform,
+  retargetProbeContact,
+  stepProbeContact,
+  validateSiliconViewMode,
+} from './silicon/waferView.js';
 import sky130CadSpecRaw from '../../../../data/cad-specs/01_sky130_primitives_geometry.json';
 
 const probeMaterials = { stainless: MAT.stainless, gold: MAT.brushedGold, barrel: MAT.opticalBench };
+
+export type SiliconViewMode = 'wafer' | 'q4-stack';
+
+export interface SiliconViewState {
+  mode: SiliconViewMode;
+  q4Mounted: boolean;
+  scaleTransform: {
+    units: 'um';
+    sceneUnitsPerUm: number;
+    origin: readonly number[];
+    verticalExaggeration: number;
+    substrateClipUm: number;
+    substrateTrueThicknessUm: number;
+    source: string;
+  };
+  probeContactCount: number;
+  savedCameraPose: boolean;
+}
+
+export interface ProbeContactTelemetry {
+  id: number | string;
+  kind: 'builtin' | 'user';
+  targetId: string | null;
+  x: number;
+  y: number;
+  z: number;
+  contactY: number;
+  contacted: boolean;
+  springCompression: number;
+  node: string | null;
+  voltageV: number | null;
+  frameId: number | null;
+}
 
 export const SKY130_LAYERS = [
   { key: 'substrate', name: 'Substrate', thickness: 0.22 },
@@ -36,38 +78,65 @@ interface LayerRecord {
   materials: THREE.MeshStandardMaterial[];
 }
 
-/**
- * Bay 2 — Silicon Foundry & Multi-Radix Microscope.
- * Reflective dark wafer + the true SKY130A multi-layer 3D metal stack
- * (Substrate → nwell/psub → Diffusion/Poly → li1 → mcon → met1 → via → met2 →
- * via2 → met3) hosting the 4 verified Phase 0 SKY130A Q4 primitives
- * (q4_thresh_det, q4_inv, q4_mux4, q4_half_adder) plus binary inverter/adder
- * comparison cells, with a live Layer-Peel Slicer (L hotkey).
- * Sheet resistances and thicknesses: 02_semiconductor_pdk_silicon.json.
- * WP-3.4: the polygon-accurate cell-inspection stage (`polyCellViewer`,
- * generated from data/cad-specs/01_sky130_primitives_geometry.json) rides the
- * same Layer panel (visibility/opacity) and Layer-Peel Slicer as this rig.
- */
+interface AnimatedProbeEntry {
+  mesh: ReturnType<typeof createSpringProbeNeedle>;
+  state: ReturnType<typeof createProbeContactState>;
+  plungerBaseY: number;
+  tipBaseY: number;
+}
+
+interface LabRuntimeBridge {
+  cameraRig?: {
+    target: THREE.Vector3;
+    goalTarget: THREE.Vector3;
+    radius: number;
+    goalRadius: number;
+    azimuth: number;
+    goalAzimuth: number;
+    elevation: number;
+    goalElevation: number;
+  };
+  store?: {
+    get(): { activeTool?: string; placingKind?: string; pendingWireFrom?: string | null; probes?: Array<{ id: number; targetId: string }> };
+    set(patch: Record<string, unknown>): void;
+  };
+  worldRef?: {
+    current?: {
+      bay4?: { group: THREE.Group };
+      refreshHoverTargets?: () => void;
+      setGhost?: (kind: string | null, pos: [number, number] | null) => void;
+    };
+  };
+}
+
+function labBridge(): LabRuntimeBridge | undefined {
+  return typeof window !== 'undefined'
+    ? (window as unknown as { __lab?: LabRuntimeBridge }).__lab
+    : undefined;
+}
+
 export class Bay2Foundry {
   readonly group = new THREE.Group();
-  /** WP-3.4 — true-to-scale per-primitive polygon stage (see silicon/ modules). */
+  /** WP-7.4 — separate visible root hosting the scale-matched Q4 Cell Stack (1 unit = 1 µm). */
+  readonly q4Root = new THREE.Group();
+  /** WP-3.4 / WP-7.4 — polygon-accurate SKY130A Q4 primitive stage. */
   readonly polyCellViewer: Sky130PolyCellViewer;
+  readonly q4Transform: ReturnType<typeof createQ4StageTransform>;
+  private viewMode: SiliconViewMode = DEFAULT_SILICON_VIEW_MODE;
+  private viewListeners = new Set<(state: SiliconViewState) => void>();
+  private savedWaferCamera: ReturnType<typeof captureCameraPose> = null;
+  private savedWaferTool: { activeTool?: string; placingKind?: string; pendingWireFrom?: string | null } | null = null;
+  private hiddenWaferChildren = new Map<THREE.Object3D, boolean>();
   private layers: LayerRecord[] = [];
   private primitiveCells: Array<{ cell: THREE.Group; label: THREE.Sprite | null }> = [];
-  private peelT = 0; // animated parameter 0..1 toward goal
+  private peelT = 0;
   private peelGoal = 0;
-  private crossDepthGoal: number = SKY130_LAYERS.length; // 0 = met3 only … 11 = everything
+  private crossDepthGoal: number = SKY130_LAYERS.length;
   private crossDepthT: number = SKY130_LAYERS.length;
-  /** Flow paths registered for the electron-pulse system (VDD/GND rails). */
-  flowCurves: Array<{ id: string; curve: THREE.Curve3; radix: 'binary' | 'q4' }> = [];
-  /**
-   * WP-2.5 — direct Place/Route/Probe editing controller. Attached lazily on
-   * the first `update` after the world registers itself on `window.__lab`
-   * (the controller needs the store/history/frame singletons + the world
-   * surface for mesh sync). Exposed for the Playwright probes.
-   */
+  flowCurves: Array<{ id: string; curve: THREE.Curve<THREE.Vector3>; radix: 'binary' | 'q4' }> = [];
   editController: SiliconEditController | null = null;
-  private probePinMeshes = new Map<number, ReturnType<typeof createSpringProbeNeedle>>();
+  private builtinProbes: AnimatedProbeEntry[] = [];
+  private probePinMeshes = new Map<number, AnimatedProbeEntry>();
 
   constructor() {
     this.buildWafer();
@@ -75,14 +144,23 @@ export class Bay2Foundry {
     this.buildPrimitives();
     this.buildTransistorFins();
     this.buildProbePins();
-    // WP-3.4 — polygon-accurate Q4-primitive stage. It sits clear of the
-    // default Silicon camera frustum (wafer + die + bench stay the default
-    // composition) on the lab floor at 1 stage unit = 1 µm cell scale;
-    // zoom out (orbit radius ≥ ~30) or pan right to inspect it. Sandbox/place
-    // interaction stays ground-plane-based, so there is no click interference.
+
+    // WP-7.4: Q4 Cell Stack lives on its own separate root at declared 1 unit = 1 um
+    // scale centered at (0, 0, 0). Detached & hidden in default Wafer Bench mode so
+    // zero stray Q4 towers or Q4 picks exist on the wafer bench.
     this.polyCellViewer = new Sky130PolyCellViewer(parseSky130Spec(sky130CadSpecRaw));
-    this.polyCellViewer.group.position.set(17, 0, 9);
-    this.group.add(this.polyCellViewer.group);
+    this.q4Transform = createQ4StageTransform(this.polyCellViewer.presentation);
+    this.q4Root.name = 'q4-cell-stack-root';
+    this.q4Root.position.set(this.q4Transform.origin[0], this.q4Transform.origin[1], this.q4Transform.origin[2]);
+    this.q4Root.userData = {
+      wp: 'WP-7.4',
+      scaleTransform: this.q4Transform,
+    };
+    this.q4Root.add(this.polyCellViewer.group);
+    this.q4Root.visible = false;
+    this.polyCellViewer.group.visible = false;
+    this.polyCellViewer.setInteractive(false);
+
     this.applyPeel(0, this.crossDepthGoal, true);
   }
 
@@ -93,9 +171,9 @@ export class Bay2Foundry {
     wafer.receiveShadow = true;
     wafer.name = 'wafer';
     this.group.add(wafer);
-    // Notch marker + PDK label.
     const notch = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.3), MAT.plasticDark);
     notch.position.set(-2.56, 0.62, 0);
+    notch.name = 'wafer-notch';
     this.group.add(notch);
   }
 
@@ -132,7 +210,6 @@ export class Bay2Foundry {
     const dieW = 4.2;
     const dieD = 2.9;
     let y = 0.7 + SKY130_LAYERS[0].thickness / 2;
-    let viasBelow = 0;
     for (let i = 0; i < SKY130_LAYERS.length; i++) {
       const spec = SKY130_LAYERS[i];
       const { mat, kind } = this.materialForLayer(spec.key);
@@ -147,7 +224,6 @@ export class Bay2Foundry {
         slab.castShadow = true;
         slab.receiveShadow = true;
         layerGroup.add(slab);
-        // Cut-away rail pattern on metal layers (real interconnect look).
         if (spec.key.startsWith('met')) {
           const railMat = new THREE.MeshStandardMaterial({ color: 0x9aa2b2, metalness: 0.95, roughness: 0.3 });
           const rails = new THREE.InstancedMesh(new THREE.BoxGeometry(dieW * 0.94, spec.thickness * 0.35, 0.14), railMat, 7);
@@ -160,7 +236,6 @@ export class Bay2Foundry {
           layerGroup.add(rails);
         }
       } else {
-        // Via/mcon layer: instanced cylindrical vias in a grid.
         const cols = 16;
         const rows = 10;
         const vias = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.045, 0.045, spec.thickness, 8), mat, cols * rows);
@@ -178,19 +253,9 @@ export class Bay2Foundry {
       layerGroup.position.y = y;
       this.group.add(layerGroup);
       this.layers.push({ key: spec.key, name: spec.name, group: layerGroup, baseY: y, materials: [mat] });
-
-      // Vias visually bridge: place a thin link slab under via layers is skipped;
-      // instead vias span between consecutive layer heights.
-      void viasBelow;
       y += spec.thickness / 2 + (i + 1 < SKY130_LAYERS.length ? SKY130_LAYERS[i + 1].thickness / 2 : 0);
-      viasBelow++;
     }
-    const stackTop = y;
-    for (const layer of this.layers) {
-    }
-    this.stackTopY = stackTop;
-    // Supply rails on met2 (VDD) and met3 (GND return) — real current paths.
-    // Tubes + flow curves are parented to their metal layer so they ride the peel.
+    this.stackTopY = y;
     const met2 = this.layers.find((l) => l.key === 'met2')!;
     const met3 = this.layers.find((l) => l.key === 'met3')!;
     const railPts = (zOff: number, localY: number) =>
@@ -217,7 +282,6 @@ export class Bay2Foundry {
     }
   }
 
-  /** KLayout-style per-layer opacity (0..1) for the layer panel. */
   setLayerOpacity(key: string, opacity: number): void {
     const layer = this.layers.find((l) => l.key === key);
     if (layer) {
@@ -226,21 +290,17 @@ export class Bay2Foundry {
         mat.opacity = Math.max(0.05, Math.min(1, opacity));
       }
     }
-    // WP-3.4: the polygon viewer reuses the same Layer panel control.
     this.polyCellViewer.setLayerOpacity(key, opacity);
   }
 
-  /** KLayout-style per-layer visibility toggle (M13 layer panel). */
   setLayerVisibility(visible: Record<string, boolean>): void {
     for (const layer of this.layers) {
       const show = visible[layer.key] ?? true;
       layer.group.visible = show;
     }
-    // WP-3.4: the polygon viewer reuses the same Layer panel control.
     this.polyCellViewer.setLayerVisibility(visible);
   }
 
-  /** Current peel offset (world Y) of a layer — lets flow pulses ride the peel. */
   getLayerOffsetY(key: LayerKey): number {
     const layer = this.layers.find((l) => l.key === key);
     return layer ? layer.group.position.y - layer.baseY : 0;
@@ -248,13 +308,12 @@ export class Bay2Foundry {
 
   private stackTopY = 0;
 
-  /** 4 verified Q4 primitives + binary comparison cells on met3 (ride the peel). */
   private buildPrimitives(): void {
     const met3 = this.layers.find((l) => l.key === 'met3')!;
     const polyFingersGroup = new THREE.Group();
     met3.group.add(polyFingersGroup);
     const met3Base = met3.baseY;
-    const zTop = this.stackTopY + 0.08 - met3Base; // local to met3 group
+    const zTop = this.stackTopY + 0.08 - met3Base;
     const cells = [
       ...Q4_PRIMITIVES.map((p) => ({ name: p.cell_name, note: p.function, radix: 'q4' as const })),
       { name: 'binary_inv', note: 'binary inverter (radix-2 comparison)', radix: 'binary' as const },
@@ -277,7 +336,6 @@ export class Bay2Foundry {
       const body = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.07, 0.62), bodyMat);
       body.castShadow = true;
       cell.add(body);
-      // Sub-cell gate blocks (gate_count from the verified manifest).
       const gateCount = i < 4 ? Q4_PRIMITIVES[i].gate_count : 6;
       const blocks = new THREE.InstancedMesh(
         new THREE.BoxGeometry(0.1, 0.05, 0.1),
@@ -294,8 +352,6 @@ export class Bay2Foundry {
       cell.position.set(cx, zTop + 0.04, cz);
       met3.group.add(cell);
 
-      // Cell-detail geometry: brick-red poly gate fingers, tungsten li1 stubs,
-      // met1 pads — routed to the cell's verified gate_count from Phase 0.
       const fingers = new THREE.InstancedMesh(
         new THREE.BoxGeometry(0.06, 0.055, 0.5),
         new THREE.MeshStandardMaterial({ color: 0x8a3f38, metalness: 0.3, roughness: 0.5 }),
@@ -326,12 +382,10 @@ export class Bay2Foundry {
         pad.setMatrixAt(f, fd.matrix);
       }
       polyFingersGroup.add(fingers, liStub, pad);
-      this.primitiveCells.push({ cell, label: null as unknown as THREE.Sprite });
+      this.primitiveCells.push({ cell, label: null });
     }
-    // Verified badge.
   }
 
-  /** Silicon transistors visible at the diffusion/poly level (fin array). */
   private buildTransistorFins(): void {
     const finY = this.layers.find((l) => l.key === 'diffusion')!.baseY + 0.045;
     const fins = new THREE.InstancedMesh(
@@ -352,29 +406,189 @@ export class Bay2Foundry {
     this.group.add(fins);
   }
 
+  private applyProbeSpringVisual(entry: AnimatedProbeEntry): void {
+    entry.mesh.position.set(entry.state.x, entry.state.currentY, entry.state.z);
+    const plunger = entry.mesh.getObjectByName('spring plunger');
+    const tip = entry.mesh.getObjectByName('gold pogo tip');
+    if (plunger) plunger.position.y = entry.plungerBaseY - entry.state.springCompression;
+    if (tip) tip.position.y = entry.tipBaseY - entry.state.springCompression;
+    entry.mesh.userData.probeContact = {
+      contacted: entry.state.contacted,
+      springCompression: entry.state.springCompression,
+      contactY: entry.state.contactY,
+      targetId: entry.state.targetId,
+    };
+  }
+
   private buildProbePins(): void {
     const met3 = this.layers.find((l) => l.key === 'met3')!;
     const topY = this.stackTopY + 0.16 - met3.baseY;
-    const p1 = createSpringProbeNeedle(1.0, 0xffc46b, probeMaterials);
-    p1.position.set(-2.15, topY, 0);
-    met3.group.add(p1);
-    const p2 = createSpringProbeNeedle(1.0, 0x62d0ff, probeMaterials);
-    p2.position.set(2.15, topY, 0.2);
-    met3.group.add(p2);
-    const p3 = createSpringProbeNeedle(1.0, 0xff6d8a, probeMaterials);
-    p3.position.set(2.05, topY, -0.7);
-    met3.group.add(p3);
+    const specs: Array<[string, number, number, number]> = [
+      ['vdd-pad', -2.15, 0, 0xffc46b],
+      ['vout-pad', 2.15, 0.2, 0x62d0ff],
+      ['gnd-pad', 2.05, -0.7, 0xff6d8a],
+    ];
+    for (let i = 0; i < specs.length; i++) {
+      const [padId, px, pz, color] = specs[i];
+      const probe = createSpringProbeNeedle(1.0, color, probeMaterials);
+      const plunger = probe.getObjectByName('spring plunger');
+      const tip = probe.getObjectByName('gold pogo tip');
+      const state = createProbeContactState(`builtin-${i}`, padId, px, topY, pz, { immediate: true });
+      const entry: AnimatedProbeEntry = {
+        mesh: probe,
+        state,
+        plungerBaseY: plunger ? plunger.position.y : 0.5,
+        tipBaseY: tip ? tip.position.y : 1.07,
+      };
+      this.applyProbeSpringVisual(entry);
+      met3.group.add(probe);
+      this.builtinProbes.push(entry);
+    }
   }
 
-  /**
-   * Layer-Peel Slicer.
-   * @param exploded 0..1 — L-key toggle separates the stack (met3 stays, silicon drops away).
-   * @param crossDepth 0..12 — microscope focal plane: layers above the plane lift & fade.
-   */
+  /** WP-7.4: switch between Wafer Bench (default) and scale-matched Q4 Cell Stack. */
+  setViewMode(nextMode: SiliconViewMode): SiliconViewState {
+    const mode = validateSiliconViewMode(nextMode) as SiliconViewMode;
+    if (mode === this.viewMode) return this.getViewState();
+
+    const bridge = labBridge();
+    const rig = bridge?.cameraRig;
+    const world = bridge?.worldRef?.current;
+
+    if (mode === 'q4-stack') {
+      // Save wafer camera pose & active tool state before entering Q4 Cell Stack.
+      if (rig) this.savedWaferCamera = captureCameraPose(rig);
+      const st = bridge?.store?.get();
+      if (st) {
+        this.savedWaferTool = {
+          activeTool: st.activeTool,
+          placingKind: st.placingKind,
+          pendingWireFrom: st.pendingWireFrom,
+        };
+      }
+      world?.setGhost?.(null, null);
+
+      // Hide all wafer bench children of bay2.group (preserving prior visibility flags).
+      this.hiddenWaferChildren.clear();
+      for (const child of this.group.children) {
+        if (child === this.q4Root) continue;
+        this.hiddenWaferChildren.set(child, child.visible);
+        child.visible = false;
+      }
+      if (world?.bay4) world.bay4.group.visible = false;
+
+      // Mount and activate the separate Q4 Cell Stack root at (0, 0, 0).
+      if (this.q4Root.parent !== this.group) this.group.add(this.q4Root);
+      this.q4Root.visible = true;
+      this.polyCellViewer.group.visible = true;
+      this.polyCellViewer.setInteractive(true);
+      this.viewMode = 'q4-stack';
+
+      // Frame camera onto the Q4 Cell Stack root.
+      if (rig) {
+        const frame = computeQ4CameraFrame(this.polyCellViewer.stageSpanUm.width, this.polyCellViewer.stageSpanUm.stackTop);
+        applyCameraPose(rig, frame, true);
+      }
+    } else {
+      // Detach and deactivate Q4 Cell Stack root so zero Q4 towers or picks remain on the wafer bench.
+      this.polyCellViewer.setInteractive(false);
+      this.polyCellViewer.group.visible = false;
+      this.q4Root.visible = false;
+      this.q4Root.removeFromParent();
+
+      // Restore wafer bench children & bay4 exactly.
+      for (const [child, wasVisible] of this.hiddenWaferChildren) {
+        if (child.parent === this.group) child.visible = wasVisible;
+      }
+      this.hiddenWaferChildren.clear();
+      if (world?.bay4) world.bay4.group.visible = true;
+      this.viewMode = 'wafer';
+
+      // Restore exact saved camera pose and tool state.
+      if (rig && this.savedWaferCamera) {
+        applyCameraPose(rig, this.savedWaferCamera, true);
+      }
+      if (bridge?.store && this.savedWaferTool) {
+        bridge.store.set({
+          activeTool: this.savedWaferTool.activeTool ?? 'select',
+          placingKind: this.savedWaferTool.placingKind ?? 'nmos',
+          pendingWireFrom: this.savedWaferTool.pendingWireFrom ?? null,
+        });
+      }
+    }
+
+    world?.refreshHoverTargets?.();
+    const snap = this.getViewState();
+    for (const fn of this.viewListeners) fn(snap);
+    return snap;
+  }
+
+  getViewMode(): SiliconViewMode {
+    return this.viewMode;
+  }
+
+  getViewState(): SiliconViewState {
+    const contactedCount =
+      this.builtinProbes.filter((p) => p.state.contacted).length +
+      [...this.probePinMeshes.values()].filter((p) => p.state.contacted).length;
+    return {
+      mode: this.viewMode,
+      q4Mounted: this.q4Root.parent === this.group && this.q4Root.visible,
+      scaleTransform: this.q4Transform,
+      probeContactCount: contactedCount,
+      savedCameraPose: this.savedWaferCamera !== null,
+    };
+  }
+
+  onViewModeChange(fn: (state: SiliconViewState) => void): () => void {
+    this.viewListeners.add(fn);
+    return () => this.viewListeners.delete(fn);
+  }
+
+  /** Live spring-loaded probe contact & solver-frame telemetry (built-in + user probes). */
+  getProbeContactTelemetry(): ProbeContactTelemetry[] {
+    const out: ProbeContactTelemetry[] = [];
+    for (const entry of this.builtinProbes) {
+      out.push({
+        id: entry.state.id,
+        kind: 'builtin',
+        targetId: entry.state.targetId,
+        x: entry.state.x,
+        y: entry.state.currentY,
+        z: entry.state.z,
+        contactY: entry.state.contactY,
+        contacted: entry.state.contacted,
+        springCompression: Number(entry.state.springCompression.toFixed(6)),
+        node: entry.state.targetId,
+        voltageV: null,
+        frameId: null,
+      });
+    }
+    const storeProbes = labBridge()?.store?.get()?.probes ?? [];
+    for (const [pid, entry] of this.probePinMeshes) {
+      const frameSample = this.editController?.probeFrames.get(pid);
+      const sp = storeProbes.find((p) => p.id === pid);
+      out.push({
+        id: pid,
+        kind: 'user',
+        targetId: sp?.targetId ?? entry.state.targetId,
+        x: entry.state.x,
+        y: entry.state.currentY,
+        z: entry.state.z,
+        contactY: entry.state.contactY,
+        contacted: entry.state.contacted,
+        springCompression: Number(entry.state.springCompression.toFixed(6)),
+        node: frameSample?.node ?? null,
+        voltageV: frameSample?.frameRead ? frameSample.value : null,
+        frameId: frameSample?.frameRead ? frameSample.frameId : null,
+      });
+    }
+    return out;
+  }
+
   setPeelTargets(exploded: number, crossDepth: number): void {
     this.peelGoal = exploded;
     this.crossDepthGoal = crossDepth;
-    // WP-3.4: the polygon viewer rides the same Layer-Peel Slicer.
     this.polyCellViewer.setPeelTargets(exploded, crossDepth);
   }
 
@@ -382,13 +596,10 @@ export class Bay2Foundry {
     this.peelT = exploded;
     this.crossDepthT = crossDepth;
     const count = this.layers.length;
-    const peeledCount = Math.min(count, Math.max(0, crossDepth)); // top layers peeled away
+    const peeledCount = Math.min(count, Math.max(0, crossDepth));
     this.layers.forEach((layer, i) => {
       const gap = 0.55;
-      // Exploded separation: bottom layers stay put, top layers lift highest.
       const explodeLift = exploded * gap * i;
-      // Microscope focal plane: the topmost `peeledCount` layers lift + fade,
-      // peeling from Metal 3 downwards to the silicon transistors.
       const isPeeled = i >= count - peeledCount;
       const sectionLift = isPeeled ? (i - (count - peeledCount) + 1) * 0.42 : 0;
       const targetOpacity = isPeeled ? 0.12 : 1;
@@ -401,8 +612,6 @@ export class Bay2Foundry {
   }
 
   update(dt: number): void {
-    // WP-2.5 — attach the direct-editing controller once the world is live
-    // (worldRef.current is set right after construction in App.tsx).
     if (!this.editController && typeof window !== 'undefined') {
       const lab = (window as unknown as { __lab?: { worldRef?: { current?: unknown } } }).__lab;
       if (lab?.worldRef?.current) {
@@ -417,7 +626,21 @@ export class Bay2Foundry {
       this.applyPeel(this.peelT, Math.round(this.crossDepthT));
     }
     this.polyCellViewer.update(dt);
-    // Primitive cells gently pulse with verified-status glow (visual status only).
+
+    // Animate spring-loaded probe contact engagement for both built-in & placed probes.
+    for (const entry of this.builtinProbes) {
+      if (!entry.state.contacted || entry.state.progress < 1) {
+        stepProbeContact(entry.state, dt);
+        this.applyProbeSpringVisual(entry);
+      }
+    }
+    for (const entry of this.probePinMeshes.values()) {
+      if (!entry.state.contacted || entry.state.progress < 1) {
+        stepProbeContact(entry.state, dt);
+        this.applyProbeSpringVisual(entry);
+      }
+    }
+
     const time = performance.now() * 0.001;
     this.primitiveCells.forEach(({ cell }, i) => {
       const body = cell.children[0] as THREE.Mesh;
@@ -426,35 +649,55 @@ export class Bay2Foundry {
     });
   }
 
-  /** Die-space Y of a layer for FX anchoring (arc FX targets met1 gates). */
   layerY(key: LayerKey): number {
     return this.layers.find((l) => l.key === key)?.baseY ?? this.stackTopY;
   }
 
   /**
-   * WP-2.5 — sync the 3D probe pin meshes with the store probes. One pin per
-   * probe whose target component exists, placed at the component's bench
-   * position using the same bench→scene transform as the placed components
-   * (`src/world.ts setSandboxComponents`), standing on the met3 surface.
-   * Pin meshes carry no text — the hover callout stays the only telemetry
-   * surface (zero permanent floating labels).
+   * Sync user-placed 3D spring-loaded probes with store probes.
+   * Each probe animates down onto its target component contact plane and compresses
+   * its spring plunger once seated; visibility respects active Silicon view mode.
    */
-  syncProbePins(pins: Array<{ id: number; color: string; x: number; z: number }>): void {
+  syncProbePins(pins: Array<{ id: number; color: string; x: number; z: number; targetId?: string }>): void {
     const wanted = new Set(pins.map((p) => p.id));
-    for (const [id, mesh] of [...this.probePinMeshes]) {
+    for (const [id, entry] of [...this.probePinMeshes]) {
       if (!wanted.has(id)) {
-        mesh.dispose();
+        this.hiddenWaferChildren.delete(entry.mesh);
+        entry.mesh.dispose();
         this.probePinMeshes.delete(id);
       }
     }
+    const storeProbes = labBridge()?.store?.get()?.probes ?? [];
     for (const p of pins) {
-      if (this.probePinMeshes.has(p.id)) continue;
+      const worldX = -2 + p.x * 1.4;
+      const contactY = this.layerY('met3') + 0.48;
+      const worldZ = -1.4 + p.z * 1.2;
+      const targetId = p.targetId ?? storeProbes.find((sp) => sp.id === p.id)?.targetId ?? null;
+      const existing = this.probePinMeshes.get(p.id);
+      if (existing) {
+        retargetProbeContact(existing.state, worldX, contactY, worldZ, targetId);
+        this.applyProbeSpringVisual(existing);
+        continue;
+      }
       const colorHex = new THREE.Color(p.color).getHex();
       const pin = createSpringProbeNeedle(0.9, colorHex, probeMaterials);
       pin.name = `probe-pin-${p.id}`;
-      pin.position.set(-2 + p.x * 1.4, this.layerY('met3') + 0.5, -1.4 + p.z * 1.2);
+      const plunger = pin.getObjectByName('spring plunger');
+      const tip = pin.getObjectByName('gold pogo tip');
+      const state = createProbeContactState(p.id, targetId, worldX, contactY, worldZ, { immediate: false });
+      const entry: AnimatedProbeEntry = {
+        mesh: pin,
+        state,
+        plungerBaseY: plunger ? plunger.position.y : 0.45,
+        tipBaseY: tip ? tip.position.y : 0.963,
+      };
+      this.applyProbeSpringVisual(entry);
+      if (this.viewMode !== 'wafer') {
+        pin.visible = false;
+        this.hiddenWaferChildren.set(pin, true);
+      }
       this.group.add(pin);
-      this.probePinMeshes.set(p.id, pin);
+      this.probePinMeshes.set(p.id, entry);
     }
   }
 }
