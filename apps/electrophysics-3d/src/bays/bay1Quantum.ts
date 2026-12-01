@@ -8,44 +8,65 @@ import type { QuantumRigGeometry } from './quantum/rigTypes.js';
 
 export type Bay1Mode = 'fridge' | 'mzi' | 'tweezer';
 
-/**
- * Bay 1 — Quantum Cryo & Optics Bay.
- *  - Dilution refrigerator (300 K → 4 K → 100 mK → 15 mK) with coaxial
- *    microwave lines, attenuator barrels, thermal straps and the dark
- *    sapphire 16-qubit transmon die on the 15 mK mixing chamber.
- *  - Modes: dilution fridge · Silicon Photonic MZI chip · Neutral-atom
- *    tweezer grid inside the UHV chamber.
- *
- * WP-5.4: EVERY rig dimension is derived parametrically from
- * `data/cad-specs/03_quantum_hardware_rigs.json` (see `quantum/rigSpec.mjs`
- * — the pure derivation layer shared with the Node unit tests). There are
- * no hardcoded scene dimensions in this file; stage temperatures are parsed
- * from the JSON stage labels, PBR materials from the JSON material strings,
- * and the Al superconducting transition (quench threshold) from the JSON
- * transmon note.
- */
+export interface Bay1ModalityReadout {
+  mode: Bay1Mode;
+  provenance: 'SIMULATED_PHYSICS_MODEL' | 'SIMULATED_OPTICAL_MODEL' | 'SIMULATED_QUANTUM_MODEL';
+  sourceId: string;
+  pulseLevel: number;
+  fridge: {
+    stageTempsK: number[];
+    mixingChamberMk: number;
+    quenched: boolean;
+    alTcK: number;
+    flangeCount: number;
+    smaCollarCount: number;
+    strapCollarCount: number;
+  };
+  mzi: {
+    heaterPowerMw: number;
+    piPowerMw: number;
+    phaseRad: number;
+    barTransmission: number;
+    crossTransmission: number;
+    wavelengthNm: number;
+    hasPhysicalCladding: boolean;
+  };
+  tweezer: {
+    atomCount: number;
+    blockadeHaloCount: number;
+    rydbergDrive: number;
+    rydbergWavelengthNm: number;
+    trapWavelengthNm: number;
+    vacuumTorr: number;
+    cfFlangeCount: number;
+  };
+}
+
 export class Bay1Quantum {
   readonly group = new THREE.Group();
-  /** Raw sealed cad-spec JSON (e2e asserts the app ships exactly this object graph). */
   readonly specSource = QUANTUM_RIG_SPEC_JSON;
-  /** Derived geometry bindings — the single source the rigs render from. */
   readonly geometry: QuantumRigGeometry;
-  /** Stage temps (K) parsed from the JSON labels; driven by the cryo thermal model. */
   stageTempsK: number[];
+  private activeMode: Bay1Mode = 'fridge';
   private modes: Record<Bay1Mode, THREE.Group>;
   private modeGroups: THREE.Group[];
   private fridgePlates: THREE.Mesh[] = [];
   private atomGrid?: THREE.InstancedMesh;
   private qubitHolo?: THREE.Mesh;
   private coldLight: THREE.PointLight;
-  /** Superconducting transition (K) parsed from the JSON transmon note (Al Tc ≈ 1.2 K). */
   private superconductingTransitionK: number;
-  // Live 3D Bloch spheres (real density-matrix readouts from the worker).
   private blochGroups: THREE.Group[] = [];
   private blochArrows: THREE.Group[] = [];
   private blochPurityShells: THREE.Mesh[] = [];
   private pulseBeam?: THREE.Mesh;
   pulseBeamLevel = 0;
+
+  // Live optical/tweezer model parameters (explicitly simulation-labeled).
+  private mziHeaterPowerMw = 2.5;
+  private readonly mziPiPowerMw = 5.0;
+  private tweezerRydbergDrive = 0.5;
+  private mziFieldShader?: THREE.ShaderMaterial;
+  private tweezerWaistShader?: THREE.ShaderMaterial;
 
   constructor() {
     this.geometry = deriveAll(QUANTUM_RIG_SPEC_JSON);
@@ -61,6 +82,9 @@ export class Bay1Quantum {
     this.modeGroups = [fridge, mzi, tweezer];
     this.group.add(fridge, mzi, tweezer);
 
+    this.mziFieldShader = mzi.userData.opticalFieldShader as THREE.ShaderMaterial | undefined;
+    this.tweezerWaistShader = tweezer.userData.opticalWaistShader as THREE.ShaderMaterial | undefined;
+
     this.coldLight = new THREE.PointLight(0x6fc8ff, 6, 6, 2);
     this.coldLight.position.set(0, this.geometry.transmon.dieCenterYCm + 0.65, 0);
     this.group.add(this.coldLight);
@@ -71,6 +95,8 @@ export class Bay1Quantum {
     this.collectFridgePlates(fridge);
     this.qubitHolo = (fridge.getObjectByName('qubitHolo') as THREE.Mesh) ?? undefined;
     this.atomGrid = (tweezer.getObjectByName('atomGrid') as THREE.InstancedMesh) ?? undefined;
+    this.setMziHeaterPowerMw(this.mziHeaterPowerMw);
+    this.setTweezerRydbergDrive(this.tweezerRydbergDrive);
   }
 
   private collectFridgePlates(fridge: THREE.Group): void {
@@ -79,9 +105,8 @@ export class Bay1Quantum {
       .filter((m): m is THREE.Mesh => m instanceof THREE.Mesh);
   }
 
-  /** Three interactive Bloch spheres above the cryostat (q0..q2 readouts). */
   private buildBlochSpheres(): void {
-    const r = this.geometry.bloch.sphereRadiusCm; // cad-specs 03 bloch_instrumentation
+    const r = this.geometry.bloch.sphereRadiusCm;
     for (const position of this.geometry.bloch.positions) {
       const g = new THREE.Group();
       g.position.set(position[0], position[1], position[2]);
@@ -90,7 +115,6 @@ export class Bay1Quantum {
         new THREE.MeshStandardMaterial({ color: 0x2a5a80, wireframe: true, transparent: true, opacity: 0.4 })
       );
       g.add(shell);
-      // Equator + axes.
       const equator = new THREE.Mesh(
         new THREE.TorusGeometry(r, 0.006, 6, 40),
         new THREE.MeshBasicMaterial({ color: 0x3a7ab0, transparent: true, opacity: 0.5 })
@@ -102,14 +126,12 @@ export class Bay1Quantum {
         new THREE.MeshBasicMaterial({ color: 0x5a8ab8, transparent: true, opacity: 0.5 })
       );
       g.add(axis);
-      // Purity shell: opaque blob scaled by Tr(ρ²).
       const purity = new THREE.Mesh(
         new THREE.SphereGeometry(r, 16, 12),
         new THREE.MeshStandardMaterial({ color: 0x62d0ff, transparent: true, opacity: 0.22, roughness: 0.3 })
       );
       g.add(purity);
       this.blochPurityShells.push(purity);
-      // State arrow.
       const arrow = new THREE.Group();
       const shaft = new THREE.Mesh(
         new THREE.CylinderGeometry(0.022, 0.022, 0.34, 8),
@@ -130,7 +152,6 @@ export class Bay1Quantum {
     }
   }
 
-  /** Microwave/laser drive beam synced to the solver pulse timeline. */
   private buildPulseBeam(): void {
     const beam = new THREE.Mesh(
       new THREE.CylinderGeometry(0.05, 0.02, 1.6, 10, 1, true),
@@ -143,14 +164,10 @@ export class Bay1Quantum {
     this.pulseBeam = beam;
   }
 
-  /**
-   * Live Bloch state update — vectors come straight from the Lindblad
-   * density matrix in the quantum worker (no decorative animation).
-   */
   setBlochState(index: number, x: number, y: number, z: number, purity: number): void {
     if (index < 0 || index >= this.blochArrows.length) return;
     const arrow = this.blochArrows[index];
-    const v = new THREE.Vector3(x, z, -y); // physics z-up → render y-up, handedness flip
+    const v = new THREE.Vector3(x, z, -y);
     const len = v.length();
     if (len > 1e-4) {
       arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v.clone().normalize());
@@ -162,36 +179,132 @@ export class Bay1Quantum {
     (shell.material as THREE.MeshStandardMaterial).opacity = 0.1 + 0.25 * p;
   }
 
-  /** Drive beam intensity 0..1 following the pulse envelope Ω(t). */
+  /** Drive beam intensity 0..1 following the pulse envelope; also modulates active MZI/tweezer optics. */
   setPulseLevel(level: number): void {
-    this.pulseBeamLevel = level;
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(level) ? level : 0));
+    this.pulseBeamLevel = clamped;
     if (this.pulseBeam) {
-      (this.pulseBeam.material as THREE.MeshBasicMaterial).opacity = 0.65 * Math.min(1, level);
+      (this.pulseBeam.material as THREE.MeshBasicMaterial).opacity = 0.65 * clamped;
+    }
+    if (this.mziFieldShader) {
+      this.mziFieldShader.uniforms.uIntensity.value = 0.38 + 0.32 * clamped;
+    }
+    if (this.tweezerWaistShader) {
+      this.tweezerWaistShader.uniforms.uIntensity.value = 0.3 + 0.35 * Math.max(this.tweezerRydbergDrive, clamped);
     }
   }
 
-  /** HUD overlay toggle: in-scene Bloch spheres default OFF (docked panel). */
+  /** Set MZI thermo-optic heater power (mW) and update optical phase & arm brightness. */
+  setMziHeaterPowerMw(powerMw: number): void {
+    if (!Number.isFinite(powerMw) || powerMw < 0) {
+      throw new RangeError(`Invalid MZI heater power (mW): ${String(powerMw)}`);
+    }
+    this.mziHeaterPowerMw = Math.min(25, powerMw);
+    const phase = (Math.PI * this.mziHeaterPowerMw) / this.mziPiPowerMw;
+    const bar = Math.cos(phase / 2) ** 2;
+    const cross = Math.sin(phase / 2) ** 2;
+    if (this.mziFieldShader) {
+      this.mziFieldShader.uniforms.uPhase.value = phase;
+    }
+    const wg0 = this.modes.mzi.getObjectByName('mzi-waveguide-0') as THREE.Mesh | undefined;
+    const wg1 = this.modes.mzi.getObjectByName('mzi-waveguide-1') as THREE.Mesh | undefined;
+    if (wg0) (wg0.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.8 + 1.2 * bar;
+    if (wg1) (wg1.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.8 + 1.2 * cross;
+    const h0 = this.modes.mzi.getObjectByName('mzi-heater-0') as THREE.Mesh | undefined;
+    if (h0) {
+      const hm = h0.material as THREE.MeshStandardMaterial;
+      hm.emissive.setHex(0xd96b27);
+      hm.emissiveIntensity = Math.min(1.5, (this.mziHeaterPowerMw / this.mziPiPowerMw) * 0.7);
+    }
+  }
+
+  /** Set neutral-atom Rydberg laser excitation drive 0..1 and update waist + blockade halos. */
+  setTweezerRydbergDrive(drive: number): void {
+    if (!Number.isFinite(drive) || drive < 0 || drive > 1) {
+      throw new RangeError(`Invalid tweezer Rydberg drive: ${String(drive)}`);
+    }
+    this.tweezerRydbergDrive = drive;
+    if (this.tweezerWaistShader) {
+      this.tweezerWaistShader.uniforms.uIntensity.value = 0.25 + 0.4 * drive;
+    }
+    const halos = this.modes.tweezer.getObjectByName('blockade-halos') as THREE.InstancedMesh | undefined;
+    if (halos) {
+      (halos.material as THREE.MeshBasicMaterial).opacity = 0.1 + 0.24 * drive;
+    }
+  }
+
   setBlochOverlay(on: boolean): void {
     for (const g of this.blochGroups) g.visible = on;
   }
 
   setMode(mode: Bay1Mode): void {
+    this.activeMode = mode;
     for (const key of Object.keys(this.modes) as Bay1Mode[]) {
       this.modes[key].visible = key === mode;
     }
   }
 
-  /**
-   * Cryo stage thermal state — plate glow + qubit hologram driven by real
-   * stage temperatures (K). Quench: T > Al Tc (≈ 1.2 K, from the JSON)
-   * dissolves the hologram.
-   */
+  getMode(): Bay1Mode {
+    return this.activeMode;
+  }
+
+  /** Live modality readout across all three quantum rigs with honest simulation provenance. */
+  getModalityReadout(): Bay1ModalityReadout {
+    const baseIdx = this.geometry.cryostat.stages.length - 1;
+    const mixingK = this.stageTempsK[baseIdx] ?? 0.015;
+    const phase = (Math.PI * this.mziHeaterPowerMw) / this.mziPiPowerMw;
+    let flangeCount = 0;
+    let cfFlangeCount = 0;
+    this.modes.fridge.traverse((o) => { if (o.name.startsWith('cryo-flange-')) flangeCount++; });
+    this.modes.tweezer.traverse((o) => { if (o.name.startsWith('uhv-cf-flange-')) cfFlangeCount++; });
+    const sma = this.modes.fridge.getObjectByName('cryo-sma-collars') as THREE.InstancedMesh | undefined;
+    const clamps = this.modes.fridge.getObjectByName('cryo-strap-collars') as THREE.InstancedMesh | undefined;
+
+    return {
+      mode: this.activeMode,
+      provenance:
+        this.activeMode === 'fridge'
+          ? 'SIMULATED_PHYSICS_MODEL'
+          : this.activeMode === 'mzi'
+          ? 'SIMULATED_OPTICAL_MODEL'
+          : 'SIMULATED_QUANTUM_MODEL',
+      sourceId: this.geometry.sourceId,
+      pulseLevel: Number(this.pulseBeamLevel.toFixed(4)),
+      fridge: {
+        stageTempsK: [...this.stageTempsK],
+        mixingChamberMk: Number((mixingK * 1000).toFixed(2)),
+        quenched: mixingK >= this.superconductingTransitionK,
+        alTcK: this.superconductingTransitionK,
+        flangeCount,
+        smaCollarCount: sma?.count ?? 0,
+        strapCollarCount: clamps?.count ?? 0,
+      },
+      mzi: {
+        heaterPowerMw: this.mziHeaterPowerMw,
+        piPowerMw: this.mziPiPowerMw,
+        phaseRad: Number(phase.toFixed(6)),
+        barTransmission: Number((Math.cos(phase / 2) ** 2).toFixed(6)),
+        crossTransmission: Number((Math.sin(phase / 2) ** 2).toFixed(6)),
+        wavelengthNm: 1550,
+        hasPhysicalCladding: Boolean(this.modes.mzi.getObjectByName('mzi-silica-cladding')),
+      },
+      tweezer: {
+        atomCount: this.geometry.tweezer.atoms.positions.length,
+        blockadeHaloCount: this.geometry.tweezer.halos.positions.length,
+        rydbergDrive: this.tweezerRydbergDrive,
+        rydbergWavelengthNm: 480,
+        trapWavelengthNm: 780.24,
+        vacuumTorr: 1e-10,
+        cfFlangeCount,
+      },
+    };
+  }
+
   setStageTemps(tempsK: number[]): void {
     this.stageTempsK = tempsK;
     for (let i = 0; i < this.fridgePlates.length && i < tempsK.length; i++) {
       const mat = this.fridgePlates[i].material as THREE.MeshStandardMaterial;
       const t = tempsK[i];
-      // Cold blue → brushed gold → warming orange → alarm red (visual ramp).
       if (t <= 4) {
         mat.emissive.setHex(0x16303f);
         mat.emissiveIntensity = 0.9;
@@ -223,10 +336,11 @@ export class Bay1Quantum {
       this.qubitHolo.rotation.y += dt * 0.6;
       this.qubitHolo.rotation.x = Math.sin(time * 0.6) * 0.12;
     }
-    if (this.atomGrid?.visible) {
-      // Atom motional jitter — heating rate 0.01 mK/s scale is far below visual
-      // threshold; render a subtle fixed-scale shimmer instead (not a physics claim).
-      void dt;
+    if (this.modes.mzi.visible && this.mziFieldShader) {
+      this.mziFieldShader.uniforms.uTime.value = time;
+    }
+    if (this.modes.tweezer.visible && this.tweezerWaistShader) {
+      this.tweezerWaistShader.uniforms.uTime.value = time;
     }
   }
 }

@@ -2,25 +2,45 @@ import * as THREE from 'three';
 import { materialFor, emissiveMaterialFor } from './quantumMaterials.js';
 import type { QuantumRigGeometry } from './rigTypes.js';
 import { makeProbePin } from '../../engine/probes.js';
+import { createMachinedFlange } from '../cadGeometry.js';
 
-/**
- * WP-5.4 — dilution cryostat + 16-qubit transmon die builder.
- *
- * Pure mesh assembly: every position/size/material comes from the
- * `QuantumRigGeometry` values derived by `rigSpec.mjs` from
- * `data/cad-specs/03_quantum_hardware_rigs.json`. Mesh names are contract
- * surface for the geometry-from-JSON Playwright assertions
- * (e2e/quantum-rigs-geometry.spec.mjs).
- */
+const UP = new THREE.Vector3(0, 1, 0);
 
-/** Build the multi-stage dilution cryostat with the transmon die on its 15 mK stage. */
+/** Build the multi-stage dilution cryostat with machined flanges, thermal strap collars & SMA coax collars. */
 export function buildCryostatRig(g: QuantumRigGeometry): THREE.Group {
   const group = new THREE.Group();
   const cryo = g.cryostat;
   const goldMat = materialFor(cryo.stages[0].material);
+  const flangeGoldMat = materialFor({
+    colorHex: cryo.stages[0].material.colorHex,
+    metalness: 0.94,
+    roughness: 0.2,
+    clearcoat: 0.4,
+    label: 'cryo-flange-gold',
+  });
+  const smaGoldMat = materialFor({
+    colorHex: 0xdcb84a,
+    metalness: 0.95,
+    roughness: 0.18,
+    clearcoat: 0.45,
+    label: 'cryo-sma-gold',
+  });
+  const strapBrassMat = materialFor({
+    colorHex: 0xcfa442,
+    metalness: 0.93,
+    roughness: 0.24,
+    clearcoat: 0.3,
+    label: 'cryo-strap-brass',
+  });
+  const steelBoltMat = materialFor({
+    colorHex: 0x9aa2ad,
+    metalness: 0.9,
+    roughness: 0.28,
+    clearcoat: 0,
+    label: 'cf-flange-steel',
+  });
 
-  // Support frame rods (spec: 4 × stainless steel) + G10 spacers at the
-  // intermediate stage boundaries.
+  // Support frame rods + G10 spacers.
   const rodGeo = new THREE.CylinderGeometry(cryo.supportRods.radiusCm, cryo.supportRods.radiusCm, cryo.supportRods.lengthCm, 10);
   const rodMat = materialFor(cryo.supportRods.material);
   const rodRing = cryo.supportRods.ringRadiusCm;
@@ -51,7 +71,7 @@ export function buildCryostatRig(g: QuantumRigGeometry): THREE.Group {
     }
   }
 
-  // Pulse-tube canister on top of the 300 K plate (spec radius/height).
+  // Pulse-tube canister on top of the 300 K plate + machined mounting flange.
   const canister = new THREE.Mesh(
     new THREE.CylinderGeometry(cryo.canister.radiusCm, cryo.canister.radiusCm, cryo.canister.heightCm, 28),
     materialFor(cryo.canister.material)
@@ -61,7 +81,22 @@ export function buildCryostatRig(g: QuantumRigGeometry): THREE.Group {
   canister.name = 'cryo-canister';
   group.add(canister);
 
-  // Stage plates (gold-plated OFHC copper) + central cold-finger links.
+  const canisterFlange = createMachinedFlange(
+    cryo.canister.radiusCm * 1.18,
+    cryo.canister.radiusCm * 0.94,
+    0.045,
+    10
+  );
+  canisterFlange.position.y = cryo.stages[0].yCm + cryo.stages[0].thicknessCm * 0.5 + 0.0225;
+  canisterFlange.name = 'cryo-canister-flange';
+  canisterFlange.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    m.material = m.name === 'socket-head fasteners' ? steelBoltMat : steelBoltMat;
+  });
+  group.add(canisterFlange);
+
+  // Stage plates (gold-plated OFHC copper) + machined bolted perimeter flanges + central cold-finger links.
   const stageGeos = cryo.stages.map((s) => new THREE.CylinderGeometry(s.radiusCm, s.radiusCm, s.thicknessCm, 40));
   for (let i = 0; i < cryo.stages.length; i++) {
     const s = cryo.stages[i];
@@ -69,8 +104,21 @@ export function buildCryostatRig(g: QuantumRigGeometry): THREE.Group {
     plate.position.y = s.yCm;
     plate.castShadow = true;
     plate.receiveShadow = true;
-    plate.name = s.name; // e.g. "stage-300K" — asserted by e2e against the JSON.
+    plate.name = s.name; // exact WP-5.4 contract
     group.add(plate);
+
+    // WP-7.5 machined bolted flange ring seated cleanly on the plate rim (separate object, never mutates stage-* bounds).
+    const flangeThick = Math.max(0.024, s.thicknessCm * 0.36);
+    const flange = createMachinedFlange(s.radiusCm * 0.985, s.radiusCm * 0.84, flangeThick, i === 0 ? 12 : 8);
+    flange.position.y = s.yCm + s.thicknessCm * 0.5 + flangeThick * 0.45;
+    flange.name = `cryo-flange-${s.name.replace('stage-', '')}`;
+    flange.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      m.material = m.name === 'socket-head fasteners' ? steelBoltMat : flangeGoldMat;
+      m.castShadow = false;
+    });
+    group.add(flange);
 
     if (i > 0) {
       const link = cryo.coldLinks[i - 1];
@@ -84,21 +132,37 @@ export function buildCryostatRig(g: QuantumRigGeometry): THREE.Group {
     }
   }
 
-  // Braided OFHC thermal straps (spec routing: 4 K→100 mK, 100 mK→15 mK).
+  // Braided OFHC thermal straps + instanced brass/gold clamp collars (1 draw call).
   const strapMat = materialFor(cryo.thermalStraps.material);
+  const strapClampMatrices: THREE.Matrix4[] = [];
+  const qRot = new THREE.Quaternion();
+  const sOne = new THREE.Vector3(1, 1, 1);
   cryo.thermalStraps.routes.forEach((route, i) => {
     const pts = route.points.map((p) => new THREE.Vector3(p.x, p.y, p.z));
+    const curve = new THREE.CatmullRomCurve3(pts);
     const strap = new THREE.Mesh(
-      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 20, cryo.thermalStraps.radiusCm, 8, false),
+      new THREE.TubeGeometry(curve, 20, cryo.thermalStraps.radiusCm, 8, false),
       strapMat
     );
     strap.castShadow = true;
     strap.name = `cryo-thermal-strap-${i}`;
     group.add(strap);
+    for (const t of [0.18, 0.5, 0.82]) {
+      qRot.setFromUnitVectors(UP, curve.getTangentAt(t).normalize());
+      strapClampMatrices.push(new THREE.Matrix4().compose(curve.getPointAt(t), qRot, sOne));
+    }
   });
+  const strapClamps = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(cryo.thermalStraps.radiusCm * 1.48, cryo.thermalStraps.radiusCm * 1.48, 0.055, 12),
+    strapBrassMat,
+    strapClampMatrices.length
+  );
+  strapClampMatrices.forEach((m, idx) => strapClamps.setMatrixAt(idx, m));
+  strapClamps.instanceMatrix.needsUpdate = true;
+  strapClamps.name = 'cryo-strap-collars';
+  group.add(strapClamps);
 
-  // Coaxial microwave lines (spec: 7 × stainless SMA bundles) with
-  // attenuator barrels at each stage below 300 K.
+  // Coaxial microwave lines (7 stainless bundles) + attenuator barrels (21) + instanced gold SMA collars (21).
   const coaxMat = materialFor(cryo.coaxLines.material);
   const barrelGeo = new THREE.CylinderGeometry(
     cryo.coaxLines.barrels[0]?.radiusCm ?? cryo.coaxLines.tubeRadiusCm,
@@ -108,10 +172,12 @@ export function buildCryostatRig(g: QuantumRigGeometry): THREE.Group {
   );
   const barrelMat = emissiveMaterialFor(cryo.coaxLines.material, 0.35);
   const barrelInstances: THREE.Matrix4[] = [];
+  const smaCollarMatrices: THREE.Matrix4[] = [];
   for (let i = 0; i < cryo.coaxLines.count; i++) {
     const angle = (i / cryo.coaxLines.count) * Math.PI * 2 + 0.3;
     const pts = cryo.coaxLines.waypoints(angle).map((p) => new THREE.Vector3(p.x, p.y, p.z));
-    const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, cryo.coaxLines.tubeRadiusCm, 8, false), coaxMat);
+    const curve = new THREE.CatmullRomCurve3(pts);
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, cryo.coaxLines.tubeRadiusCm, 8, false), coaxMat);
     tube.castShadow = true;
     tube.name = `cryo-coax-${i}`;
     group.add(tube);
@@ -120,18 +186,30 @@ export function buildCryostatRig(g: QuantumRigGeometry): THREE.Group {
       m.setPosition(Math.cos(angle) * b.ringRadiusCm, b.yCm, Math.sin(angle) * b.ringRadiusCm);
       barrelInstances.push(m);
     }
+    for (const t of [0.14, 0.52, 0.88]) {
+      qRot.setFromUnitVectors(UP, curve.getTangentAt(t).normalize());
+      smaCollarMatrices.push(new THREE.Matrix4().compose(curve.getPointAt(t), qRot, sOne));
+    }
   }
   const barrels = new THREE.InstancedMesh(barrelGeo, barrelMat, barrelInstances.length);
   barrelInstances.forEach((m, i) => barrels.setMatrixAt(i, m));
   barrels.name = 'cryo-attenuator-barrels';
   group.add(barrels);
 
+  const smaCollars = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(cryo.coaxLines.tubeRadiusCm * 1.8, cryo.coaxLines.tubeRadiusCm * 1.8, 0.048, 10),
+    smaGoldMat,
+    smaCollarMatrices.length
+  );
+  smaCollarMatrices.forEach((m, idx) => smaCollars.setMatrixAt(idx, m));
+  smaCollars.instanceMatrix.needsUpdate = true;
+  smaCollars.name = 'cryo-sma-collars';
+  group.add(smaCollars);
+
   // Transmon die on the 15 mK mixing-chamber stage.
   group.add(buildTransmonDie(g));
 
-  // Qubit coherence hologram above the base stage — dissolves on quench
-  // (T > Al Tc parsed from the cad-spec JSON). Radius is a presentation
-  // fraction of the die size.
+  // Qubit coherence hologram above the base stage.
   const holoRadiusCm = g.transmon.sizeCm * 0.68;
   const holo = new THREE.Mesh(
     new THREE.IcosahedronGeometry(holoRadiusCm, 2),
@@ -148,7 +226,6 @@ export function buildCryostatRig(g: QuantumRigGeometry): THREE.Group {
   holo.name = 'qubitHolo';
   group.add(holo);
 
-  // Instrument probes at the base stage (unchanged hover targets).
   const probe1 = makeProbePin(1.0, 0x62d0ff);
   probe1.position.set(-0.75, g.transmon.dieCenterYCm - 0.03, 0.45);
   probe1.name = 'cryo-probe-1';
@@ -161,7 +238,7 @@ export function buildCryostatRig(g: QuantumRigGeometry): THREE.Group {
   return group;
 }
 
-/** Dark sapphire substrate + 4×4 gold pads + 3 CPW resonators + 16 JJ markers. */
+/** Dark sapphire substrate + 4x4 gold pads + 3 CPW resonators + 16 JJ markers. */
 export function buildTransmonDie(g: QuantumRigGeometry): THREE.Group {
   const t = g.transmon;
   const dieGroup = new THREE.Group();
@@ -172,7 +249,6 @@ export function buildTransmonDie(g: QuantumRigGeometry): THREE.Group {
   die.name = 'transmon-die';
   dieGroup.add(die);
 
-  // Qubit pads: spec "4×4 gold pads, 0.1 cm pitch".
   const pads = new THREE.InstancedMesh(
     new THREE.BoxGeometry(t.pads.sizeCm, t.pads.thicknessCm, t.pads.sizeCm),
     materialFor(t.pads.material),
@@ -187,7 +263,6 @@ export function buildTransmonDie(g: QuantumRigGeometry): THREE.Group {
   pads.name = 'transmon-pads';
   dieGroup.add(pads);
 
-  // λ/4 CPW resonators: spec rows/meander span/conductor width, niobium.
   const cpwMat = materialFor(t.cpw.material);
   t.cpw.paths.forEach((path, i) => {
     const pts = path.map((p) => new THREE.Vector3(p.x, t.padsYCm, p.z));
@@ -196,7 +271,6 @@ export function buildTransmonDie(g: QuantumRigGeometry): THREE.Group {
     dieGroup.add(tube);
   });
 
-  // Al/AlOx/Al junction markers at the pad intersections.
   const jj = new THREE.InstancedMesh(
     new THREE.BoxGeometry(t.junctions.sizeCm, t.junctions.thicknessCm, t.junctions.sizeCm),
     materialFor(t.junctions.material),

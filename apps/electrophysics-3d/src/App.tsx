@@ -840,6 +840,11 @@ export function App() {
           <InspectorPanels bay={state.workspace === 'quantum' ? 1 : state.workspace === 'silicon' ? 2 : state.workspace === 'soc' ? 3 : 5} state={state} dispatch={(patch) => store.set(patch)} />
         </div>
 
+        {/* Reference Library workspace: mounted engineering specification browser (WP-7.5) */}
+        {state.workspace === 'library' && (
+          <LibraryOverlay mode="workspace" onClose={() => store.set({ workspace: 'quantum' })} />
+        )}
+
         {/* Bottom instrument dock */}
         <BottomDock />
       </div>
@@ -860,8 +865,10 @@ export function App() {
         }}
       />
 
-      {/* Bay 5 library overlay */}
-      {state.libraryOpen && <LibraryOverlay onClose={() => store.set({ libraryOpen: false })} />}
+      {/* Bay 5 library overlay (modal when opened outside Reference Library workspace) */}
+      {state.libraryOpen && state.workspace !== 'library' && (
+        <LibraryOverlay mode="modal" onClose={() => store.set({ libraryOpen: false })} />
+      )}
 
       <footer
         data-testid="cad-status-bar"
