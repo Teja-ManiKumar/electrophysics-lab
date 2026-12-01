@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createPbrTextureCache, PBR_SURFACES } from './pbrTextures.js';
+import { getGraphicsPresetConfig } from '../engine/graphicsPresets.mjs';
 
 export type PbrSurface = 'aluminum' | 'gold' | 'brass' | 'copper' | 'silicon' |
   'fr4-green' | 'fr4-black' | 'glass' | 'sapphire';
@@ -30,6 +31,21 @@ export function applyProceduralPbr<T extends THREE.MeshStandardMaterial>(materia
     material.metalnessMap = maps.metalness;
   }
   material.userData.pbrSurface = surface;
+  material.userData.baseNormalScale = material.normalScale.x;
+  if (material instanceof THREE.MeshPhysicalMaterial) {
+    material.userData.baseTransmission = material.transmission;
+    material.userData.baseClearcoat = material.clearcoat;
+    material.userData.baseIridescence = material.iridescence;
+    material.userData.baseOpacity = material.opacity;
+    material.userData.baseTransparent = material.transparent;
+    if (material.transmission > 0) {
+      // Default 'high' tier uses single-pass specular clearcoat glass;
+      // multi-pass refractive transmission activates on 'ultra'.
+      material.transmission = 0;
+      material.transparent = true;
+      material.opacity = Math.max(material.userData.baseOpacity, 0.24);
+    }
+  }
   const dispose = () => {
     material.removeEventListener('dispose', dispose);
     release();
@@ -97,6 +113,64 @@ export const MAT = {
   }), 'glass'),
   dangerStripe: new THREE.MeshStandardMaterial({ color: 0xc9a227, metalness: 0.25, roughness: 0.55 }),
 } as const;
+
+function applyPresetToMaterial(material: THREE.Material, cfg: ReturnType<typeof getGraphicsPresetConfig>): void {
+  if (material instanceof THREE.MeshStandardMaterial && typeof material.userData.baseNormalScale === 'number') {
+    material.normalScale.setScalar(material.userData.baseNormalScale * cfg.normalScaleFactor);
+  }
+  if (material instanceof THREE.MeshPhysicalMaterial) {
+    let needsUpdate = false;
+    if (typeof material.userData.baseTransmission === 'number' && material.userData.baseTransmission > 0) {
+      const nextTransmission = cfg.transmission ? material.userData.baseTransmission : 0;
+      const nextOpacity = cfg.transmission
+        ? (material.userData.baseOpacity ?? material.opacity)
+        : Math.max(material.userData.baseOpacity ?? 0.24, 0.24);
+      const nextTransparent = cfg.transmission ? Boolean(material.userData.baseTransparent) : true;
+      if (material.transmission !== nextTransmission) {
+        material.transmission = nextTransmission;
+        needsUpdate = true;
+      }
+      if (material.transparent !== nextTransparent) {
+        material.transparent = nextTransparent;
+        needsUpdate = true;
+      }
+      material.opacity = nextOpacity;
+    }
+    if (typeof material.userData.baseClearcoat === 'number') {
+      material.clearcoat = material.userData.baseClearcoat * cfg.clearcoatScale;
+    }
+    if (typeof material.userData.baseIridescence === 'number') {
+      material.iridescence = material.userData.baseIridescence * cfg.iridescenceScale;
+    }
+    if (needsUpdate) material.needsUpdate = true;
+  }
+}
+
+/**
+ * Apply Universal Graphics Quality Preset rules to shared PBR materials and
+ * any scene-owned MeshPhysicalMaterials (e.g. UHV glass viewports) without
+ * detaching the shared wp72: procedural texture maps.
+ */
+export function applyGraphicsMaterialTier(level: 'ultra' | 'high' | 'medium' | 'low', scene?: THREE.Scene): void {
+  const cfg = getGraphicsPresetConfig(level);
+  const visited = new Set<THREE.Material>();
+  for (const mat of Object.values(MAT)) {
+    visited.add(mat);
+    applyPresetToMaterial(mat, cfg);
+  }
+  if (scene) {
+    scene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.material) return;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const mat of mats) {
+        if (visited.has(mat)) continue;
+        visited.add(mat);
+        applyPresetToMaterial(mat, cfg);
+      }
+    });
+  }
+}
 
 /** Dispose helper for bay rebuilds (mode switches). */
 export function disposeGroup(group: THREE.Group): void {

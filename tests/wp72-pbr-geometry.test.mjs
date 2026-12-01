@@ -136,3 +136,21 @@ test('WP-7.2 binds probe and capacitor source bytes to the sealed CAD manifest',
   assert.throws(() => cad.createBgaBallArray(8, 5, 0.41, 0.225), RangeError);
   assert.throws(() => cad.createCoaxBundle(null, NaN, 5), RangeError);
 });
+
+test('WP-7.2 universal graphics presets scale DPR, shadows, bloom and transmission fail-closed', async () => {
+  const presets = await import('../apps/electrophysics-3d/src/engine/graphicsPresets.mjs');
+  assert.deepEqual(presets.GRAPHICS_PRESETS, ['ultra', 'high', 'medium', 'low']);
+  assert.equal(presets.getGraphicsPresetConfig('ultra').transmission, true);
+  assert.equal(presets.getGraphicsPresetConfig('high').transmission, false);
+  assert.equal(presets.getGraphicsPresetConfig('medium').shadows, false);
+  assert.equal(presets.getGraphicsPresetConfig('low').bloom, false);
+  assert.equal(presets.computePresetPixelRatio('ultra', 2), 2);
+  assert.equal(presets.computePresetPixelRatio('high', 2), 1.5);
+  assert.equal(presets.computePresetPixelRatio('medium', 2), 1);
+  assert.equal(presets.computePresetPixelRatio('low', 2), 0.75);
+  assert.equal(presets.nextLowerPreset('ultra'), 'high');
+  assert.equal(presets.nextLowerPreset('high'), 'medium');
+  assert.equal(presets.nextLowerPreset('medium'), 'low');
+  assert.equal(presets.nextLowerPreset('low'), null);
+  assert.throws(() => presets.getGraphicsPresetConfig('extreme'), RangeError);
+});

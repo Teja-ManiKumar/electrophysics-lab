@@ -5,8 +5,14 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { mountStudioEnvironment } from './studioEnv.js';
+import { applyGraphicsMaterialTier } from '../bays/materials.js';
+import {
+  computePresetPixelRatio,
+  getGraphicsPresetConfig,
+  nextLowerPreset,
+} from './graphicsPresets.mjs';
 
-export type QualityLevel = 'high' | 'medium' | 'low';
+export type QualityLevel = 'ultra' | 'high' | 'medium' | 'low';
 
 export interface RendererBundle {
   renderer: THREE.WebGLRenderer;
@@ -32,8 +38,8 @@ export interface RendererBundle {
  */
 export function createRenderer(container: HTMLElement): RendererBundle {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  const maxPixelRatio = Math.min(window.devicePixelRatio, 1.75);
-  renderer.setPixelRatio(maxPixelRatio);
+  const initialPixelRatio = computePresetPixelRatio('high', window.devicePixelRatio);
+  renderer.setPixelRatio(initialPixelRatio);
   renderer.setSize(container.clientWidth, container.clientHeight);
   renderer.toneMapping = THREE.AgXToneMapping;
   renderer.toneMappingExposure = 1.2;
@@ -82,25 +88,17 @@ export function createRenderer(container: HTMLElement): RendererBundle {
   let quality: QualityLevel = 'high';
 
   function applyQuality(level: QualityLevel): void {
+    const cfg = getGraphicsPresetConfig(level);
     quality = level;
-    if (level === 'high') {
-      renderer.setPixelRatio(maxPixelRatio);
-      bloomPass.enabled = true;
-      renderer.shadowMap.enabled = true;
-    } else if (level === 'medium') {
-      renderer.setPixelRatio(1);
-      bloomPass.enabled = true;
-      renderer.shadowMap.enabled = false;
-    } else {
-      renderer.setPixelRatio(1);
-      bloomPass.enabled = false;
-      renderer.shadowMap.enabled = false;
-    }
+    const dpr = computePresetPixelRatio(level, window.devicePixelRatio);
+    renderer.setPixelRatio(dpr);
+    bloomPass.enabled = cfg.bloom;
+    renderer.shadowMap.enabled = cfg.shadows;
     renderer.shadowMap.needsUpdate = true;
-    composer.setPixelRatio(renderer.getPixelRatio());
-    // WP-1.5: publish the automatic iGPU quality-governor state on the frame
-    // surface so acceptance tests can verify it stays live and automatic.
-    frameStore.setQuality(level, renderer.getPixelRatio());
+    composer.setPixelRatio(dpr);
+    applyGraphicsMaterialTier(level, scene);
+    // WP-1.5 / WP-7.2: publish active graphics preset & DPR on the frame surface.
+    frameStore.setQuality(level, dpr);
   }
 
   function render(delta: number): void {
@@ -186,11 +184,10 @@ export function createQualityGovernor(bundle: RendererBundle): (deltaMs: number)
       frames = 0;
       windowStart = now;
       if (fps < 55) {
-        if (bundle.quality === 'high') {
-          bundle.setQuality('medium');
-        } else if (bundle.quality === 'medium' && !degradedOnce) {
-          degradedOnce = true;
-          bundle.setQuality('low');
+        const lower = nextLowerPreset(bundle.quality) as QualityLevel | null;
+        if (lower && !(bundle.quality === 'medium' && degradedOnce)) {
+          if (lower === 'low') degradedOnce = true;
+          bundle.setQuality(lower);
         } else if (bundle.quality === 'low' && !degradedOnce) {
           degradedOnce = true;
         }

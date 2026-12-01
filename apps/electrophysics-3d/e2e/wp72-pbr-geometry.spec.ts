@@ -197,6 +197,16 @@ test('live workbench probes, beveled fixture and shared PBR maps survive workspa
         expect(material.colorSpaces).toEqual(['srgb', '', '']);
       }
     }
+    const presetSelect = page.getByTestId('graphics-preset-select');
+    await expect(presetSelect).toHaveValue('high');
+    await presetSelect.selectOption('ultra');
+    await expect.poll(() => page.evaluate(() => (window as any).__lab.frame.quality.level)).toBe('ultra');
+    await presetSelect.selectOption('low');
+    await expect.poll(() => page.evaluate(() => (window as any).__lab.frame.quality.level)).toBe('low');
+    await expect.poll(() => page.evaluate(() => (window as any).__lab.frame.quality.pixelRatio)).toBe(0.75);
+    await presetSelect.selectOption('high');
+    await expect.poll(() => page.evaluate(() => (window as any).__lab.frame.quality.level)).toBe('high');
+
     const restored = await reviewWorkspace(page, 'silicon');
     expect(restored.materials).toEqual(silicon.materials);
     expect(restored.frameId).toBeGreaterThan(silicon.frameId);
