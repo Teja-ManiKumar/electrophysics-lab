@@ -53,7 +53,7 @@ export interface SolverFrameState {
   soc: { tileActivity: Float64Array; busLevels: Float64Array };
   provenance: { badge: string; solver: string };
   view: { q: Float64Array; azimuth: number; elevation: number; radius: number; ortho: boolean; frameStamp: number };
-  quality: { level: 'high' | 'medium' | 'low'; pixelRatio: number; changes: number };
+  quality: { level: 'ultra' | 'high' | 'medium' | 'low'; pixelRatio: number; changes: number };
   stats: { ingested: number; quantumIngests: number; lastIngestMs: number };
 }
 
@@ -75,7 +75,7 @@ export interface SolverFrameStore extends SolverFrameState {
   ingestSnapshot(snapshot: SolverFrameSnapshot, opts?: { live?: boolean }): SolverFrameState;
   ingestQuantum(bloch: Array<{ x: number; y: number; z: number; purity: number }>, gateFidelity: number | null): SolverFrameState;
   setView(quat: { x: number; y: number; z: number; w: number }, view?: FrameViewOpts): SolverFrameState;
-  setQuality(level: 'high' | 'medium' | 'low', pixelRatio: number): SolverFrameState;
+  setQuality(level: 'ultra' | 'high' | 'medium' | 'low', pixelRatio: number): SolverFrameState;
   resetTopology(): SolverFrameState;
   readNode(key: string): number;
   readCurrent(key: string): number;
@@ -101,7 +101,7 @@ export function createSolverFrameState(): SolverFrameState;
 export function ingestSnapshot(state: SolverFrameState, snapshot: SolverFrameSnapshot, opts?: { live?: boolean }): SolverFrameState;
 export function ingestQuantum(state: SolverFrameState, bloch: Array<{ x: number; y: number; z: number; purity: number }>, gateFidelity: number | null): SolverFrameState;
 export function setView(state: SolverFrameState, quat: { x: number; y: number; z: number; w: number }, view?: FrameViewOpts): SolverFrameState;
-export function setQuality(state: SolverFrameState, level: 'high' | 'medium' | 'low', pixelRatio: number): SolverFrameState;
+export function setQuality(state: SolverFrameState, level: 'ultra' | 'high' | 'medium' | 'low', pixelRatio: number): SolverFrameState;
 export function resetTopology(state: SolverFrameState): SolverFrameState;
 export function readNode(state: SolverFrameState, key: string): number;
 export function readCurrent(state: SolverFrameState, key: string): number;

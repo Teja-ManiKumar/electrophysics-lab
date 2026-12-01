@@ -78,13 +78,18 @@ export function buildTweezerRig(g: QuantumRigGeometry): THREE.Group {
   const glassMat = new THREE.MeshPhysicalMaterial({
     color: 0xdde8f2,
     transparent: true,
-    opacity: 0.18,
+    opacity: 0.24,
     roughness: 0.05,
     metalness: 0,
-    transmission: 0.9,
+    clearcoat: 0.7,
+    transmission: 0,
     side: THREE.DoubleSide,
     name: 'uhv-viewport-glass',
   });
+  glassMat.userData.baseTransmission = 0.9;
+  glassMat.userData.baseClearcoat = 0.7;
+  glassMat.userData.baseOpacity = 0.18;
+  glassMat.userData.baseTransparent = true;
   for (let v = 0; v < tw.chamber.viewportCount; v++) {
     const angle = (v / tw.chamber.viewportCount) * Math.PI * 2;
     const viewport = new THREE.Mesh(

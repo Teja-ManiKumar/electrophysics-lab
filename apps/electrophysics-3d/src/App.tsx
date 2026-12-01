@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import * as THREE from 'three';
-import { createRenderer, createQualityGovernor, type RendererBundle } from './engine/renderer.js';
+import { createRenderer, createQualityGovernor, type QualityLevel, type RendererBundle } from './engine/renderer.js';
 import { CameraRig } from './engine/cameraRig.js';
 import { LabWorld, WORKSPACES, type WorkspaceId } from './world.js';
 import { worldRef } from './worldRef.js';
@@ -324,7 +324,11 @@ export function App() {
       store.set({ integrity: { verified: res.verified, total: res.total, allVerified: res.allVerified, done: true } });
     });
 
-    const governor = createQualityGovernor(renderer);
+    const governor = createQualityGovernor(renderer, (next) => {
+      if (store.get().graphicsPreset !== next) {
+        store.set({ graphicsPreset: next });
+      }
+    });
     let frameId = 0;
     let lastHudPush = 0;
     let frames = 0;
@@ -567,6 +571,14 @@ export function App() {
     b.renderer.useOrtho = state.ortho;
   }, [state.ortho]);
 
+  useEffect(() => {
+    const b = bundleRef.current;
+    if (!b) return;
+    if (b.renderer.quality !== state.graphicsPreset) {
+      b.renderer.setQuality(state.graphicsPreset);
+    }
+  }, [state.graphicsPreset]);
+
   // Keyboard: V/C/W/P tools · L peel · T thermal · O ortho · Space run/pause ·
   // Step · 1–4 workspaces · Tab inspector · Esc topmost-close.
   useEffect(() => {
@@ -704,6 +716,29 @@ export function App() {
         <button style={toolBtn} onClick={() => store.set({ ortho: !state.ortho })} title="Ortho/Persp [O]">
           {state.ortho ? 'Ortho O' : 'Persp O'}
         </button>
+        <select
+          data-testid="graphics-preset-select"
+          aria-label="Graphics quality preset"
+          title="Graphics quality preset (Ultra / High / Medium / Low)"
+          value={state.graphicsPreset}
+          onChange={(e) => {
+            const next = e.target.value as QualityLevel;
+            store.set({ graphicsPreset: next });
+            flashToast(`Graphics preset: ${next.toUpperCase()}`);
+          }}
+          style={{
+            ...toolBtn,
+            padding: '0 6px',
+            background: '#1c212b',
+            color: '#eceff4',
+            cursor: 'pointer',
+          }}
+        >
+          <option value="ultra">Ultra</option>
+          <option value="high">High</option>
+          <option value="medium">Medium</option>
+          <option value="low">Low</option>
+        </select>
         <span style={{ width: 1, height: 22, background: '#3a4250' }} />
         <button style={{ ...toolBtn, color: state.playing ? '#8ef0b2' : '#eceff4' }} onClick={() => {
           const next = !store.get().playing;

@@ -78,6 +78,7 @@ export interface LabState {
   dockTab: 'scope' | 'autopsy' | 'ai' | 'bloch';
   playing: boolean;
   ortho: boolean;
+  graphicsPreset: 'ultra' | 'high' | 'medium' | 'low';
   hover: { name: string; meta: string; x: number; y: number } | null;
   cursor: { x: number; y: number; z: number } | null;
   workspace: 'quantum' | 'silicon' | 'soc' | 'library';
@@ -138,6 +139,7 @@ const initial: LabState = {
   dockTab: 'scope',
   playing: true,
   ortho: false,
+  graphicsPreset: 'high',
   hover: null,
   cursor: null,
   workspace: 'quantum',
