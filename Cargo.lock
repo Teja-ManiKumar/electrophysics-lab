@@ -99,6 +99,9 @@ dependencies = [
  "ep-chip",
  "ep-circuit",
  "ep-core",
+ "ep-logic",
+ "ep-quantum",
+ "ep-thermal",
  "serde",
  "serde_json",
 ]
@@ -108,6 +111,7 @@ name = "ep-kernel-wasm"
 version = "0.1.0"
 dependencies = [
  "ep-core",
+ "ep-kernel",
  "serde",
  "serde_json",
  "wasm-bindgen",

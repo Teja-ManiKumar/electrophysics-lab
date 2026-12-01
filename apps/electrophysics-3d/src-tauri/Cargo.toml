@@ -1,3 +1,5 @@
+[workspace]
+
 [package]
 name = "electrophysics-lab"
 version = "3.0.0"
@@ -12,11 +14,8 @@ tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+ep-kernel = { path = "../../../crates/ep-kernel" }
 
-# The desktop binary is an OPTIONAL build target (WP-1.1). The web app
-# (npm run dev / vite preview) remains the primary product and CI path.
-# Building the .exe requires Rust stable + the Tauri CLI:
-#   cd apps/electrophysics-3d && npm run desktop:build   (npx tauri build)
 [features]
 default = []
 

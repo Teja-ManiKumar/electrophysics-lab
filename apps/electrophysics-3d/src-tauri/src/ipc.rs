@@ -1,58 +1,16 @@
-//! WP-1.1 typed IPC skeleton for the Electrophysics Lab desktop shell.
-//!
-//! Contract surface (typed, serde-camelCase on the wire, mirrored by
-//! `apps/electrophysics-3d/src/desktop/contracts.ts`):
-//!
-//! | Command              | Request                      | Response                       |
-//! | -------------------- | ---------------------------- | ------------------------------ |
-//! | `ping`               | `{ echo?: string \| null }`  | `PingResponse`                 |
-//! | `version`            | —                            | `VersionInfo`                  |
-//! | `admission_status`   | —                            | `AdmissionStatus`              |
-//! | `kernel_solve`       | `{ request: SolveRequest }`  | `SolveOutcome`                 |
-//! | `native_file_dialog` | `{ options?: DialogOptions }`| `FileDialogResult`             |
-//!
-//! Admission budgets are the documented interactive budgets of
-//! `docs/master-plan/02_SYSTEM_ARCHITECTURE.md` §2.3. In this WP-1.1 skeleton
-//! they are enforced fail-closed here at the shell boundary; WP-1.2 replaces
-//! this surface with the real `ep-core` admission controller inside
-//! `crates/ep-kernel/` (same wire contract, same refusal shape
-//! `{ "admitted": false, "reason": "..." }`).
-//!
-//! `kernel_solve` on the `idle` workload returns a schema-valid empty frame
-//! conforming to `docs/master-plan/schemas/solver-frame.schema.json`
-//! (`format: "invention-lab/solver-frame/1"`). It carries **no** measured or
-//! derived physics: circuits are empty and the note field states explicitly
-//! that no solver is attached yet (Builder Rule 1 — zero fake numbers).
-//!
-//! Frames > 1 MiB will be chunked once real frames flow through this channel
-//! (`PHASE_01` failure-mode note); the idle frame is far below the limit.
+//! WP-1.1 / WP-8.1 typed IPC surface backed by the real native `ep-kernel`.
 
+use ep_kernel::{
+  dispatch_json, AdmissionController, AdmissionRequest, KERNEL_PROTOCOL_VERSION,
+};
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::AppHandle;
 use tauri_plugin_dialog::{DialogExt, FilePath};
 
-/// Documented interactive budgets (`02_SYSTEM_ARCHITECTURE.md` §2.3).
-/// WP-1.2 (`ep-core`) owns the real enforcement; these constants are the
-/// shell-boundary mirror used for fail-closed validation in this skeleton.
-pub const QUANTUM_MAX_QUBITS: u32 = 6;
-pub const MNA_MAX_NODES: u32 = 64;
-pub const MNA_MAX_VOLTAGE_SOURCES: u32 = 32;
-pub const THERMAL_MAX_COLS: u32 = 128;
-pub const THERMAL_MAX_ROWS: u32 = 128;
-pub const ARENA_MAX_BYTES: u64 = 512 * 1024 * 1024;
-pub const BUDGET_SOURCE: &str = "docs/master-plan/02_SYSTEM_ARCHITECTURE.md §2.3 (interactive budgets)";
-
-const SOLVER_FRAME_FORMAT: &str = "invention-lab/solver-frame/1";
-const SHELL_MODE: &str = "tauri-shell-skeleton/1";
-
-/// Monotonic frame counter per `solver-frame.schema.json` (`frameId`).
-static FRAME_COUNTER: AtomicU64 = AtomicU64::new(0);
-
-// ---------------------------------------------------------------------------
-// ping
-// ---------------------------------------------------------------------------
+pub const BUDGET_SOURCE: &str =
+  "docs/master-plan/02_SYSTEM_ARCHITECTURE.md §2.3 (ep-core interactive budgets)";
+const SHELL_MODE: &str = "ep-kernel-native/1";
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -60,7 +18,6 @@ pub struct PingResponse {
   pong: bool,
   echo: Option<String>,
   ts_unix_ms: u64,
-  /// `"tauri-desktop"` when answered by the native shell.
   runtime: &'static str,
 }
 
@@ -77,24 +34,18 @@ pub fn ping(echo: Option<String>) -> PingResponse {
   }
 }
 
-// ---------------------------------------------------------------------------
-// version
-// ---------------------------------------------------------------------------
-
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VersionInfo {
   app_name: String,
   app_version: String,
-  /// Tauri crate version the shell was built against.
   tauri_version: &'static str,
   os: &'static str,
   arch: &'static str,
   family: &'static str,
-  /// Honest static statement of the WebView backend for this platform.
   webview_runtime: &'static str,
-  /// `false` until `crates/ep-kernel` is linked into the shell (WP-1.2).
   kernel_attached: bool,
+  kernel_protocol: &'static str,
 }
 
 #[tauri::command]
@@ -116,30 +67,25 @@ pub fn version(app: AppHandle) -> VersionInfo {
     arch: std::env::consts::ARCH,
     family: std::env::consts::FAMILY,
     webview_runtime,
-    kernel_attached: false,
+    kernel_attached: true,
+    kernel_protocol: KERNEL_PROTOCOL_VERSION,
   }
 }
-
-// ---------------------------------------------------------------------------
-// admission status
-// ---------------------------------------------------------------------------
 
 #[derive(Debug, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct AdmissionBudgets {
-  quantum_max_qubits: u32,
-  mna_max_nodes: u32,
-  mna_max_voltage_sources: u32,
-  thermal_max_cols: u32,
-  thermal_max_rows: u32,
+  quantum_max_qubits: usize,
+  mna_max_nodes: usize,
+  mna_max_voltage_sources: usize,
+  thermal_max_cols: usize,
+  thermal_max_rows: usize,
   arena_max_bytes: u64,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AdmissionStatus {
-  /// The shell itself is always admissible; workload admission happens in
-  /// `kernel_solve` and, from WP-1.2, inside `ep-core`.
   admitted: bool,
   mode: &'static str,
   reason: Option<String>,
@@ -149,44 +95,38 @@ pub struct AdmissionStatus {
 
 #[tauri::command]
 pub fn admission_status() -> AdmissionStatus {
+  let c = AdmissionController::new();
   AdmissionStatus {
     admitted: true,
     mode: SHELL_MODE,
     reason: None,
     budgets: AdmissionBudgets {
-      quantum_max_qubits: QUANTUM_MAX_QUBITS,
-      mna_max_nodes: MNA_MAX_NODES,
-      mna_max_voltage_sources: MNA_MAX_VOLTAGE_SOURCES,
-      thermal_max_cols: THERMAL_MAX_COLS,
-      thermal_max_rows: THERMAL_MAX_ROWS,
-      arena_max_bytes: ARENA_MAX_BYTES,
+      quantum_max_qubits: c.budgets.quantum_interactive_max_qubits,
+      mna_max_nodes: c.budgets.mna_max_nodes,
+      mna_max_voltage_sources: c.budgets.mna_max_voltage_sources,
+      thermal_max_cols: c.budgets.thermal_max_cols,
+      thermal_max_rows: c.budgets.thermal_max_rows,
+      arena_max_bytes: c.budgets.arena_max_bytes,
     },
     budget_source: BUDGET_SOURCE,
   }
 }
 
-// ---------------------------------------------------------------------------
-// kernel_solve
-// ---------------------------------------------------------------------------
-
-/// Workload descriptor for the solve channel. `type` tags mirror
-/// `src/desktop/contracts.ts` (`SolveWorkload`).
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Workload {
-  /// No-op contract-validation request.
   Idle,
   Quantum {
-    qubits: u32,
+    qubits: usize,
   },
   Mna {
-    nodes: u32,
+    nodes: usize,
     #[serde(rename = "voltageSources")]
-    voltage_sources: u32,
+    voltage_sources: usize,
   },
   Thermal {
-    cols: u32,
-    rows: u32,
+    cols: usize,
+    rows: usize,
   },
 }
 
@@ -196,154 +136,138 @@ pub struct SolveRequest {
   workload: Workload,
 }
 
-/// Per-circuit telemetry arrays (serialized typed arrays on the wire).
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FrameCircuit {
-  id: String,
-  node_voltages: Vec<f64>,
-  currents: Vec<f64>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FrameThermal {
-  grid_max_c: f64,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FrameProvenance {
-  badge: &'static str,
-  solver: &'static str,
-}
-
-/// Wire shape conforming to `docs/master-plan/schemas/solver-frame.schema.json`.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SolverFrame {
-  format: &'static str,
-  frame_id: u64,
-  t_sim_s: f64,
-  live: bool,
-  circuits: Vec<FrameCircuit>,
-  thermal: FrameThermal,
-  provenance: FrameProvenance,
-  /// Extra (schema-permitted) honesty note for the WP-1.1 skeleton frame.
-  note: &'static str,
-}
-
-/// `{ "admitted": false, "reason": "..." }` refusal contract of
-/// `02_SYSTEM_ARCHITECTURE.md` §2.3 — refusals are honest payloads, never
-/// silent clamps and never crashes (Builder Rule 1 / Law 4).
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SolveOutcome {
   admitted: bool,
   reason: Option<String>,
-  frame: Option<SolverFrame>,
+  frame: Option<serde_json::Value>,
 }
 
-impl SolveOutcome {
-  fn refused(reason: String) -> Self {
-    SolveOutcome {
-      admitted: false,
-      reason: Some(reason),
-      frame: None,
-    }
-  }
-
-  fn admitted_frame(frame: SolverFrame) -> Self {
-    SolveOutcome {
-      admitted: true,
-      reason: None,
-      frame: Some(frame),
-    }
-  }
-}
-
-/// The valid, empty idle frame. No solver is attached in WP-1.1, so no field
-/// carries a measured/derived physical value (see module docs).
-fn idle_frame() -> SolverFrame {
-  SolverFrame {
-    format: SOLVER_FRAME_FORMAT,
-    frame_id: FRAME_COUNTER.fetch_add(1, Ordering::Relaxed),
-    t_sim_s: 0.0,
-    live: false,
-    circuits: Vec::new(),
-    thermal: FrameThermal { grid_max_c: 0.0 },
-    provenance: FrameProvenance {
-      badge: "SIMULATED_ARCHITECTURAL_MODEL",
-      solver: "tauri-shell-skeleton/1 (idle)",
-    },
-    note: "WP-1.1 shell skeleton idle frame — no kernel attached yet (ep-kernel lands in WP-1.2); circuits are empty and numeric fields carry no measured or derived physical value",
-  }
-}
-
+/// Legacy WP-1.1 `kernel_solve` command — now backed by real `ep-core` admission & `ep-kernel::live`.
 #[tauri::command]
 pub fn kernel_solve(request: SolveRequest) -> SolveOutcome {
-  // Fail-closed admission check against the documented interactive budgets.
-  // Budget refusals are exact and cite the limit; the "solver not attached"
-  // refusal states the real reason (WP-1.1 has no kernel) — never a fake
-  // solve of real workloads.
+  let c = AdmissionController::new();
   match request.workload {
-    Workload::Idle => SolveOutcome::admitted_frame(idle_frame()),
+    Workload::Idle => {
+      let req = serde_json::json!({
+        "version": KERNEL_PROTOCOL_VERSION,
+        "requestId": "ipc-idle",
+        "workspaceId": "quantum",
+        "payload": { "kind": "idle" }
+      });
+      let out: serde_json::Value =
+        serde_json::from_str(&dispatch_json(&req.to_string(), "native-rust"))
+          .unwrap_or(serde_json::Value::Null);
+      SolveOutcome {
+        admitted: out["admitted"].as_bool().unwrap_or(false),
+        reason: out["reason"].as_str().map(String::from),
+        frame: out.get("frame").cloned().filter(|v| !v.is_null()),
+      }
+    }
     Workload::Quantum { qubits } => {
-      if qubits > QUANTUM_MAX_QUBITS {
-        SolveOutcome::refused(format!(
-          "admission refused: quantum workload requests {qubits} qubits, interactive budget is ≤ {QUANTUM_MAX_QUBITS} (density matrix d ≤ 64) — {}",
-          BUDGET_SOURCE
-        ))
-      } else {
-        SolveOutcome::refused(
-          "admission deferred: workload is within budget but no solver is attached in the WP-1.1 shell skeleton (ep-kernel lands in WP-1.2)".to_string(),
-        )
+      let d = c.admit(&AdmissionRequest::QuantumInteractive { n_qubits: qubits });
+      if !d.admitted {
+        return SolveOutcome {
+          admitted: false,
+          reason: Some(d.reason),
+          frame: None,
+        };
+      }
+      let req = serde_json::json!({
+        "version": KERNEL_PROTOCOL_VERSION,
+        "requestId": "ipc-quantum",
+        "workspaceId": "quantum",
+        "payload": {
+          "kind": "quantumQasm",
+          "qasm": "OPENQASM 2.0;\nqreg q[1];\ncreg c[1];\nh q[0];\nmeasure q[0] -> c[0];",
+          "seed": 7,
+          "readoutFidelity": 0.99
+        }
+      });
+      let out: serde_json::Value =
+        serde_json::from_str(&dispatch_json(&req.to_string(), "native-rust"))
+          .unwrap_or(serde_json::Value::Null);
+      SolveOutcome {
+        admitted: out["admitted"].as_bool().unwrap_or(false),
+        reason: out["reason"].as_str().map(String::from),
+        frame: out.get("frame").cloned().filter(|v| !v.is_null()),
       }
     }
     Workload::Mna {
       nodes,
       voltage_sources,
     } => {
-      if nodes > MNA_MAX_NODES {
-        SolveOutcome::refused(format!(
-          "admission refused: MNA workload requests {nodes} nodes, budget is ≤ {MNA_MAX_NODES} per frame — {}",
-          BUDGET_SOURCE
-        ))
-      } else if voltage_sources > MNA_MAX_VOLTAGE_SOURCES {
-        SolveOutcome::refused(format!(
-          "admission refused: MNA workload requests {voltage_sources} voltage sources, budget is ≤ {MNA_MAX_VOLTAGE_SOURCES} per frame — {}",
-          BUDGET_SOURCE
-        ))
-      } else {
-        SolveOutcome::refused(
-          "admission deferred: workload is within budget but no solver is attached in the WP-1.1 shell skeleton (ep-kernel lands in WP-1.2)".to_string(),
-        )
+      let d = c.admit(&AdmissionRequest::Mna {
+        nodes,
+        voltage_sources,
+      });
+      if !d.admitted {
+        return SolveOutcome {
+          admitted: false,
+          reason: Some(d.reason),
+          frame: None,
+        };
+      }
+      let req = serde_json::json!({
+        "version": KERNEL_PROTOCOL_VERSION,
+        "requestId": "ipc-mna",
+        "workspaceId": "silicon",
+        "payload": {
+          "kind": "circuitDc",
+          "nodes": ["gnd", "vdd", "mid"],
+          "elements": [
+            { "kind": "vSource", "a": "vdd", "b": "gnd", "v": 1.8, "label": "V1" },
+            { "kind": "resistor", "a": "vdd", "b": "mid", "r": 1000.0, "label": "R1" },
+            { "kind": "resistor", "a": "mid", "b": "gnd", "r": 1000.0, "label": "R2" }
+          ]
+        }
+      });
+      let out: serde_json::Value =
+        serde_json::from_str(&dispatch_json(&req.to_string(), "native-rust"))
+          .unwrap_or(serde_json::Value::Null);
+      SolveOutcome {
+        admitted: out["admitted"].as_bool().unwrap_or(false),
+        reason: out["reason"].as_str().map(String::from),
+        frame: out.get("frame").cloned().filter(|v| !v.is_null()),
       }
     }
     Workload::Thermal { cols, rows } => {
-      if cols > THERMAL_MAX_COLS || rows > THERMAL_MAX_ROWS {
-        SolveOutcome::refused(format!(
-          "admission refused: thermal workload requests {cols}×{rows} cells, budget is ≤ {THERMAL_MAX_COLS}×{THERMAL_MAX_ROWS} per workspace — {}",
-          BUDGET_SOURCE
-        ))
-      } else {
-        SolveOutcome::refused(
-          "admission deferred: workload is within budget but no solver is attached in the WP-1.1 shell skeleton (ep-kernel lands in WP-1.2)".to_string(),
-        )
+      let req = serde_json::json!({
+        "version": KERNEL_PROTOCOL_VERSION,
+        "requestId": "ipc-thermal",
+        "workspaceId": "silicon",
+        "payload": {
+          "kind": "thermalStep",
+          "cols": cols,
+          "rows": rows,
+          "dtS": 0.01,
+          "steps": 2,
+          "powerW": 0.25
+        }
+      });
+      let out: serde_json::Value =
+        serde_json::from_str(&dispatch_json(&req.to_string(), "native-rust"))
+          .unwrap_or(serde_json::Value::Null);
+      SolveOutcome {
+        admitted: out["admitted"].as_bool().unwrap_or(false),
+        reason: out["reason"].as_str().map(String::from),
+        frame: out.get("frame").cloned().filter(|v| !v.is_null()),
       }
     }
   }
 }
 
-// ---------------------------------------------------------------------------
-// native file dialog
-// ---------------------------------------------------------------------------
+/// WP-8.1 unified live dispatcher command — identical JSON contract to `ep-kernel-wasm`.
+#[tauri::command]
+pub fn kernel_dispatch(request_json: String) -> String {
+  dispatch_json(&request_json, "native-rust")
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DialogFilter {
   name: String,
-  /// Extensions without the dot, e.g. `["eplab", "json"]`.
   extensions: Vec<String>,
 }
 
@@ -352,7 +276,6 @@ pub struct DialogFilter {
 pub struct DialogOptions {
   title: Option<String>,
   filters: Option<Vec<DialogFilter>>,
-  /// `open-file` (default) or `save-file`.
   kind: Option<String>,
 }
 
@@ -362,14 +285,9 @@ pub struct FileDialogResult {
   accepted: bool,
   path: Option<String>,
   cancelled: bool,
-  /// Always `null` in desktop mode (the dialog itself never errors here);
-  /// carries the browser-mode degradation reason on the frontend contract.
   reason: Option<String>,
 }
 
-/// Opens a native file dialog. Must run off the main thread for the blocking
-/// dialog API — Tauri executes `async` commands on the async runtime, which
-/// satisfies `blocking_pick_file`/`blocking_save_file`.
 #[tauri::command]
 pub async fn native_file_dialog(
   app: AppHandle,

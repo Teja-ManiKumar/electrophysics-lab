@@ -24,3 +24,4 @@ benchmarks/evidence/phase29/
 /target/
 crates/ep-kernel-wasm/pkg/
 /pkg/
+apps/electrophysics-3d/public/wasm/

@@ -11,7 +11,8 @@
     "test:e2e:wp11": "playwright test e2e/wp11-desktop-shell.spec.ts",
     "desktop:check": "cargo check --manifest-path src-tauri/Cargo.toml",
     "desktop:build": "tauri build",
-    "desktop:smoke": "node scripts/wp11-desktop-smoke.mjs"
+    "desktop:smoke": "node scripts/wp11-desktop-smoke.mjs",
+    "build:wasm": "node ../../scripts/build-kernel-wasm.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",

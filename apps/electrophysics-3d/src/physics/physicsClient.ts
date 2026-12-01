@@ -10,6 +10,7 @@
 
 import * as THREE from 'three';
 import { store } from '../state/store.js';
+import { kernelClient } from '../desktop/kernelClient.js';
 import {
   normalizeForensicEvent,
   provenanceBadges,
@@ -271,6 +272,19 @@ class PhysicsClient {
 
   setParams(patch: Record<string, unknown>): void {
     this.ensure().postMessage({ type: 'params', patch });
+    if (typeof patch.vdd === 'number' && Number.isFinite(patch.vdd)) {
+      void kernelClient.solveDivider('silicon', patch.vdd);
+    } else if (typeof patch.drivePowerW === 'number' && Number.isFinite(patch.drivePowerW)) {
+      void kernelClient.dispatch('quantum', {
+        kind: 'thermalStep',
+        cols: 8,
+        rows: 8,
+        dtS: 0.01,
+        steps: 4,
+        powerW: 0.1,
+        drivePowerW: patch.drivePowerW,
+      });
+    }
   }
 
   resume(): void {

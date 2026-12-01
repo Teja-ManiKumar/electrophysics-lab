@@ -1,25 +1,24 @@
-/**
- * WP-1.1 desktop shell bridge — public surface.
- *
- * Usage:
- *   import { desktopBridge } from './desktop/index.js';
- *   if (desktopBridge.isDesktop()) { ... } // native shell only
- *
- * Every method degrades cleanly (typed, honest, non-throwing) when the app
- * runs in a plain browser (`npm run dev`, `vite preview`, Playwright web CI).
- */
 export { createDesktopBridge, desktopBridge, type DesktopBridge } from './bridge.js';
-export type {
-  AdmissionBudgets,
-  AdmissionStatus,
-  DesktopRuntime,
-  FileDialogOptions,
-  FileDialogResult,
-  PingResponse,
-  SolveOutcome,
-  SolveRequest,
-  SolverFrame,
-  SolverFrameCircuit,
-  SolveWorkload,
-  VersionInfo,
+export { createKernelClient, kernelClient, type KernelClient } from './kernelClient.js';
+export {
+  KERNEL_PROTOCOL_VERSION,
+  type AdmissionBudgets,
+  type AdmissionStatus,
+  type CircuitElementInput,
+  type DesktopRuntime,
+  type FileDialogOptions,
+  type FileDialogResult,
+  type KernelAdmissionRequest,
+  type KernelBackendKind,
+  type KernelStatus,
+  type LivePayload,
+  type LiveRequest,
+  type LiveResponse,
+  type PingResponse,
+  type SolveOutcome,
+  type SolveRequest,
+  type SolverFrame,
+  type SolverFrameCircuit,
+  type SolveWorkload,
+  type VersionInfo,
 } from './contracts.js';

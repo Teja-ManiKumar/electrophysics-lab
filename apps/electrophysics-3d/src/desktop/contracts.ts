@@ -1,29 +1,18 @@
 /**
- * WP-1.1 — typed contracts for the desktop shell IPC surface.
- *
- * These types mirror `apps/electrophysics-3d/src-tauri/src/ipc.rs` (serde
- * camelCase on the wire) and the schemas in `docs/master-plan/`:
- *  - `solver-frame.schema.json`  → `SolverFrame`
- *  - `02_SYSTEM_ARCHITECTURE.md` §2.3 → budgets + refusal contract
- *
- * The shell's Rust commands: ping / version / admission_status / kernel_solve
- * / native_file_dialog. Keep both sides in sync when extending.
+ * WP-1.1 / WP-8.1 — typed contracts for the desktop shell IPC and shared Rust/WASM live kernel.
  */
 
 export type DesktopRuntime = 'tauri-desktop' | 'browser';
+export const KERNEL_PROTOCOL_VERSION = 'ep-kernel/live/1' as const;
 
-/** Response of the `ping` IPC command (shell liveness round-trip). */
 export interface PingResponse {
-  /** `true` only when the native shell answered; `false` in browser mode. */
   pong: boolean;
   echo: string | null;
   tsUnixMs: number;
   runtime: DesktopRuntime;
-  /** Present when the shell answered with an IPC-level failure. */
   error?: string;
 }
 
-/** Response of the `version` IPC command. */
 export interface VersionInfo {
   appName: string | null;
   appVersion: string | null;
@@ -32,12 +21,11 @@ export interface VersionInfo {
   arch: string | null;
   family: string | null;
   webviewRuntime: string | null;
-  /** `false` until `crates/ep-kernel` is linked into the shell (WP-1.2). */
   kernelAttached: boolean;
+  kernelProtocol?: string | null;
   mode: DesktopRuntime;
 }
 
-/** Documented interactive budgets (`02_SYSTEM_ARCHITECTURE.md` §2.3). */
 export interface AdmissionBudgets {
   quantumMaxQubits: number;
   mnaMaxNodes: number;
@@ -47,18 +35,15 @@ export interface AdmissionBudgets {
   arenaMaxBytes: number;
 }
 
-/** Response of the `admission_status` IPC command. */
 export interface AdmissionStatus {
   admitted: boolean;
   mode: string | null;
   reason: string | null;
   budgets: AdmissionBudgets | null;
   budgetSource: string | null;
-  /** `false` in browser mode (no native admission surface). */
   available: boolean;
 }
 
-/** Workload descriptor for `kernel_solve` (tagged by `type`). */
 export type SolveWorkload =
   | { type: 'idle' }
   | { type: 'quantum'; qubits: number }
@@ -69,50 +54,120 @@ export interface SolveRequest {
   workload: SolveWorkload;
 }
 
-/** Per-circuit telemetry arrays of a solver frame. */
 export interface SolverFrameCircuit {
   id: string;
   nodeVoltages: number[];
   currents: number[];
+  vgsMax?: number;
+  vgsMaxNode?: string | null;
 }
 
-/** Subset of `docs/master-plan/schemas/solver-frame.schema.json` on the wire. */
 export interface SolverFrame {
   format: 'invention-lab/solver-frame/1';
   frameId: number;
   tSimS: number;
   live?: boolean;
   circuits: SolverFrameCircuit[];
-  thermal: { gridMaxC: number };
+  thermal: {
+    gridMaxC: number;
+    tiles?: Record<string, number>;
+    traceC?: number;
+    junctionC?: number;
+    cryoK?: number;
+  };
   provenance: { badge: string; solver?: string };
-  /** Schema-permitted honesty note (WP-1.1 idle frame). */
   note?: string;
 }
 
-/**
- * `kernel_solve` outcome — admission refusals are honest payloads
- * (`{ admitted: false, reason }`), never throws for budget/refusal cases.
- */
 export interface SolveOutcome {
   admitted: boolean;
   reason: string | null;
   frame: SolverFrame | null;
 }
 
-/** Options for the native file dialog hook. */
 export interface FileDialogOptions {
   title?: string;
   filters?: Array<{ name: string; extensions: string[] }>;
-  /** Defaults to `open-file`; `save-file` opens a native save dialog. */
   kind?: 'open-file' | 'save-file';
 }
 
-/** Result of the native file dialog hook. */
 export interface FileDialogResult {
-  /** `false` in browser mode (no native dialog surface). */
   available: boolean;
   accepted: boolean;
   path: string | null;
   cancelled: boolean;
   reason: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// WP-8.1 shared Native Rust IPC / WASM live dispatcher contracts
+// ---------------------------------------------------------------------------
+
+export type KernelBackendKind = 'native-rust' | 'wasm' | 'starting' | 'error';
+
+export type CircuitElementInput =
+  | { kind: 'resistor'; a: string; b: string; r: number; label: string }
+  | { kind: 'vSource'; a: string; b: string; v: number; label: string }
+  | { kind: 'iSource'; a: string; b: string; i: number; label: string }
+  | {
+      kind: 'mosfet';
+      mosType: 'n' | 'p';
+      g: string;
+      d: string;
+      s: string;
+      vth: number;
+      kp: number;
+      lambda: number;
+      label: string;
+    };
+
+export type KernelAdmissionRequest =
+  | { kind: 'quantum_interactive'; nQubits: number }
+  | { kind: 'mna'; nodes: number; voltageSources: number }
+  | { kind: 'thermal_grid'; cols: number; rows: number }
+  | { kind: 'arena'; bytes: number };
+
+export type LivePayload =
+  | { kind: 'idle' }
+  | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
+  | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
+  | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }
+  | { kind: 'logicAnalyze'; radix: number; gate: string }
+  | { kind: 'logicAlu'; family: 'binary' | 'balanced_ternary' | 'unbalanced_ternary' | 'q4' }
+  | { kind: 'chipStep'; programWords?: number[]; maxCycles?: number; m?: number; n?: number; k?: number; tileTempsC?: number[] }
+  | { kind: 'quantumQasm'; qasm: string; seed?: number; readoutFidelity?: number }
+  | { kind: 'quantumQec'; code: 'bitflip' | 'surface'; p: number; trials: number; seed?: number }
+  | { kind: 'quantumMps'; nQubits: number; chiMax: number };
+
+export interface LiveRequest {
+  version: typeof KERNEL_PROTOCOL_VERSION;
+  requestId: string;
+  workspaceId: string;
+  payload: LivePayload;
+}
+
+export interface LiveResponse {
+  version: string;
+  requestId: string;
+  workspaceId: string;
+  backend: string;
+  admitted: boolean;
+  reason: string | null;
+  referenceVerified: boolean;
+  provenance: { badge: string; solver: string };
+  frame: SolverFrame | null;
+  data: Record<string, unknown> | null;
+}
+
+export interface KernelStatus {
+  backend: KernelBackendKind;
+  state: 'starting' | 'ready' | 'refused' | 'error';
+  label: string;
+  referenceVerified: boolean;
+  lastRequestId: string | null;
+  lastWorkspaceId: string | null;
+  lastRefusalReason: string | null;
+  lastFrame: SolverFrame | null;
+  lastResponse: LiveResponse | null;
+  error: string | null;
 }
