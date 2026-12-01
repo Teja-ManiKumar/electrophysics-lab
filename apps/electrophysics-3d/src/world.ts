@@ -173,10 +173,18 @@ export class LabWorld {
       g.visible = key === id;
     }
     this.bay4.group.visible = id === 'silicon';
-    // Hover targets: rig contents + SOA bench when in silicon.
+    this.refreshHoverTargets();
+  }
+
+  /** Rebuild hoverable target list from currently mounted visible objects. */
+  refreshHoverTargets(): void {
+    const id = this.activeWorkspace;
     this.hoverTargets = [];
-    (this.workspaceGroups[id] as THREE.Group).traverse((o) => this.hoverTargets.push(o));
-    if (id === 'silicon') this.bay4.group.traverse((o) => this.hoverTargets.push(o));
+    const root = this.workspaceGroups[id];
+    if (root) root.traverseVisible((o) => this.hoverTargets.push(o));
+    if (id === 'silicon' && this.bay4.group.visible) {
+      this.bay4.group.traverseVisible((o) => this.hoverTargets.push(o));
+    }
   }
 
   setBay1Mode(mode: Bay1Mode): void {
@@ -322,7 +330,14 @@ export class LabWorld {
     if (this.hoverTargets.length === 0) return null;
     this.hoverNdcScratch.set(ndcX, ndcY);
     this.raycaster.setFromCamera(this.hoverNdcScratch, camera);
-    const hits = this.raycaster.intersectObjects(this.hoverTargets, true);
+    const hits = this.raycaster.intersectObjects(this.hoverTargets, true).filter((hit) => {
+      let cur: THREE.Object3D | null = hit.object;
+      while (cur) {
+        if (!cur.visible) return false;
+        cur = cur.parent;
+      }
+      return true;
+    });
     if (hits.length === 0) return null;
     const obj = hits[0].object;
     let name = obj.name || '';

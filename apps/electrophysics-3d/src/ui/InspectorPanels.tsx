@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { SandboxComponent } from '../state/store.js';
 import { PackageViewControl } from './soc/PackageViewControl.js';
+import { WaferModeControl } from './silicon/WaferModeControl.js';
 
 import * as chipEngine from '@chip/index.mjs';
 const { compareArchitectures, systolicMatmul, createRV32, asm } = chipEngine;
@@ -303,6 +304,10 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
   if (bay === 2) {
     return (
       <div>
+        <div style={sectionStyle}>
+          <div style={labelStyle}>INSPECTION SCALE MODE</div>
+          <WaferModeControl getBay2={() => worldRef.current?.bay2} btnStyle={btnStyle} />
+        </div>
         <div style={sectionStyle}>
           <div style={labelStyle}>LIVE ELECTRO-THERMAL BENCH (MNA + HEAT PDE)</div>
           <div style={{ color: '#eceff4', fontSize: 12, fontFamily: 'monospace', lineHeight: 1.7 }}>

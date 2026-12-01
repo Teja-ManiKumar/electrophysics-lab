@@ -1,31 +1,8 @@
 import * as THREE from 'three';
+import { createBeveledSlab } from '../cadGeometry.js';
 import { buildAllCellLayouts } from './sky130Layout.mjs';
 import type { Sky130Spec } from './sky130Spec.mjs';
 
-/**
- * WP-3.4 — Polygon-accurate SKY130A Q4-primitive 3D layer viewer.
- *
- * A dedicated "cell inspection microscope stage" inside Bay 2: one true-to-scale
- * (1 horizontal scene unit = 1 µm) multi-layer rig per verified primitive —
- * substrate → nwell → psub → diffusion → poly → li1 → mcon → met1 → via →
- * met2 → via2 → met3 — generated 100% parametrically from
- * `data/cad-specs/01_sky130_primitives_geometry.json` (zero binary .glb assets,
- * zero hardcoded dimensions: every size/color traces to the JSON, see
- * `sky130Layout.mjs` for the full derivation ledger).
- *
- * KLayout-style layer behavior (reuses the existing Bay 2 Layer panel — no UI
- * changes): per-layer visibility, per-layer opacity and the Layer-Peel Slicer
- * all drive this viewer through Bay2Foundry's existing public API.
- *
- * Law 1/5 (honesty): no permanent floating labels — identification is via the
- * hover callout (meshes carry `cell/role` names) and stage userData carries the
- * exact presentation scale (declared ×3 film exaggeration + declared substrate
- * clip) so no scale is ever hidden.
- * Law 4 (iGPU 60 FPS): one shared unit-box geometry, one InstancedMesh per
- * polygon role, no shadows, no per-frame allocations.
- */
-
-/** Layout polygons grouped per layer (inferred from the JSDoc-typed .mjs modules). */
 interface LayoutPolygon {
   x: number;
   z: number;
@@ -63,30 +40,33 @@ interface CellLayout {
 
 interface ViewerLayerRecord {
   key: string;
-  /** One group per cell rig (all carry the same layer key). */
   groups: THREE.Group[];
-  /** Shared per-key materials — opacity applies across all 4 cells at once. */
   materials: THREE.MeshStandardMaterial[];
+  baseOpacity: number;
+  baseTransparent: boolean;
   baseY: number;
 }
 
+const METAL_LAYERS = new Set(['li1', 'met1', 'met2', 'met3']);
+const DIELECTRIC_LAYERS = new Set(['nwell', 'psub', 'diffusion']);
+
 export class Sky130PolyCellViewer {
-  /** Stage root — parented to bay2.group. 1 unit = 1 µm at cell scale. */
+  /** Dedicated Q4 Cell Stack root (1 scene unit = 1 um). */
   readonly group = new THREE.Group();
-  /** Per-cell rigs keyed by cell name. */
+  /** Per-cell rigs keyed by verified cell name. */
   readonly cells = new Map<string, THREE.Group>();
-  /** Layer-key records driving KLayout-style visibility/opacity/peel. */
   private layerRecords: ViewerLayerRecord[] = [];
   private layouts = new Map<string, CellLayout>();
-  // Initialized settled at the app's boot default (assembled, no peel) so the
-  // mount-time `setLayerPeel(false, 0)` is a no-op — no wasteful fold-in
-  // animation, and layer-panel state is deterministic immediately (Law 4).
   private peelT = 0;
   private peelGoal = 0;
   private crossDepthT = 0;
   private crossDepthGoal = 0;
   private sharedBox = new THREE.BoxGeometry(1, 1, 1);
-  /** Declared presentation parameters (surfaced for status/e2e — never hidden). */
+  // Normalized unit beveled slab for crisp metal edges without footprint distortion.
+  private sharedBeveledMetal = createBeveledSlab(1, 1, 1, 0.08);
+  private interactive = false;
+  readonly stageSpanUm: { width: number; stackTop: number };
+
   readonly presentation: {
     units: 'um';
     verticalExaggeration: number;
@@ -104,40 +84,76 @@ export class Sky130PolyCellViewer {
       substrateTrueThicknessUm: spec.substrateThicknessUm,
       source: 'data/cad-specs/01_sky130_primitives_geometry.json',
     };
+    const gap = spec.gatePitchUm;
+    const totalWidth = spec.cells.reduce((sum, c) => sum + c.footprintWUm, 0) + gap * (spec.cells.length - 1);
+    this.stageSpanUm = { width: totalWidth, stackTop: 4.2 };
     this.group.userData = {
-      wp: 'WP-3.4',
+      wp: 'WP-7.4',
       ...this.presentation,
       layerOrder: spec.layers.map((l) => l.key),
-      note: `1 scene unit = 1 µm; film stack vertically exaggerated ×${spec.verticalExaggeration} (declared in spec scene_note); substrate clipped at ${spec.substrateClipUm} µm (largest verified cell height; true wafer thickness ${spec.substrateThicknessUm} µm shown by the bay wafer rig)`,
+      note: `1 scene unit = 1 µm; film stack vertically exaggerated ×${spec.verticalExaggeration} (declared in spec scene_note); substrate clipped at ${spec.substrateClipUm} µm (true wafer thickness ${spec.substrateThicknessUm} µm shown by the Wafer Bench)`,
     };
     this.build(spec);
   }
 
   private build(spec: Sky130Spec): void {
     this.layouts = buildAllCellLayouts(spec) as unknown as Map<string, CellLayout>;
-    // Shared per-layer materials (one per layer key across all cell rigs).
-    // Colors come verbatim from the spec `materials` strings (parsed hex);
-    // substrate uses the declared clearcoat silicon presentation.
-    const materialsByKey = new Map<string, THREE.MeshStandardMaterial>();
+    const materialsByKey = new Map<string, { mat: THREE.MeshStandardMaterial; baseOpacity: number; baseTransparent: boolean }>();
+
     for (const layer of spec.layers) {
-      const mat =
-        layer.clearcoat && layer.key === 'substrate'
-          ? new THREE.MeshPhysicalMaterial({ color: layer.colorHex, metalness: 0.5, roughness: 0.32, clearcoat: 0.65, clearcoatRoughness: 0.18 })
-          : new THREE.MeshStandardMaterial({
-              color: layer.colorHex,
-              metalness: layer.key.startsWith('met') || layer.key === 'li1' ? 0.9 : 0.35,
-              roughness: layer.key.startsWith('met') || layer.key === 'li1' ? 0.24 : 0.48,
-            });
-      materialsByKey.set(layer.key, mat);
+      if (layer.clearcoat && layer.key === 'substrate') {
+        const mat = new THREE.MeshPhysicalMaterial({
+          color: layer.colorHex,
+          metalness: 0.45,
+          roughness: 0.28,
+          clearcoat: 0.7,
+          clearcoatRoughness: 0.16,
+        });
+        mat.userData.materialKind = 'clearcoat-substrate';
+        materialsByKey.set(layer.key, { mat, baseOpacity: 1, baseTransparent: false });
+      } else if (DIELECTRIC_LAYERS.has(layer.key)) {
+        // Glossy translucent dielectric / well layers (single-pass clearcoat — zero multi-pass transmission cost).
+        const baseOpacity = 0.72;
+        const mat = new THREE.MeshPhysicalMaterial({
+          color: layer.colorHex,
+          metalness: 0.08,
+          roughness: 0.18,
+          clearcoat: 0.85,
+          clearcoatRoughness: 0.12,
+          transparent: true,
+          opacity: baseOpacity,
+          depthWrite: false,
+        });
+        mat.userData.materialKind = 'glossy-translucent-dielectric';
+        materialsByKey.set(layer.key, { mat, baseOpacity, baseTransparent: true });
+      } else if (METAL_LAYERS.has(layer.key)) {
+        const mat = new THREE.MeshStandardMaterial({
+          color: layer.colorHex,
+          metalness: 0.92,
+          roughness: 0.22,
+        });
+        mat.userData.materialKind = 'beveled-metal';
+        materialsByKey.set(layer.key, { mat, baseOpacity: 1, baseTransparent: false });
+      } else {
+        const isVia = layer.key === 'mcon' || layer.key === 'via' || layer.key === 'via2';
+        const mat = new THREE.MeshStandardMaterial({
+          color: layer.colorHex,
+          metalness: isVia ? 0.88 : 0.35,
+          roughness: isVia ? 0.26 : 0.46,
+        });
+        mat.userData.materialKind = isVia ? 'via-plug' : 'poly-gate';
+        materialsByKey.set(layer.key, { mat, baseOpacity: 1, baseTransparent: false });
+      }
     }
 
-    // Inter-cell spacing on the stage = one gate pitch (the spec's own grid).
     const gap = spec.gatePitchUm;
     const totalWidth = spec.cells.reduce((sum, c) => sum + c.footprintWUm, 0) + gap * (spec.cells.length - 1);
     let x = -totalWidth / 2;
+    let maxTop = 0;
     const recordsByKey = new Map<string, ViewerLayerRecord>();
 
     for (const [cellName, layout] of this.layouts) {
+      if (layout.stackTopScene > maxTop) maxTop = layout.stackTopScene;
       const rig = new THREE.Group();
       rig.name = `poly-cell-${cellName}`;
       rig.position.set(x + layout.cell.footprintWUm / 2, 0, 0);
@@ -146,8 +162,6 @@ export class Sky130PolyCellViewer {
         gates: layout.cell.gates,
         footprintUm: `${layout.cell.footprintWUm} × ${layout.cell.footprintHUm}`,
         pins: layout.pins.map((p) => ({ name: p.name, x: p.x, z: p.z, layer: p.layer })),
-        // Full traceability for status/e2e: per-layer JSON thickness + the
-        // exact scene band the viewer derived (declared scale contract).
         layerSceneBands: layout.layers.map((l) => ({
           key: l.key,
           thicknessUm: l.thicknessUm,
@@ -160,13 +174,20 @@ export class Sky130PolyCellViewer {
       for (const layer of layout.layers) {
         const layerGroup = new THREE.Group();
         layerGroup.name = `poly-cell-${cellName}-layer-${layer.key}`;
-        layerGroup.position.y = 0; // polygons carry absolute cell-local Y
-        const mat = materialsByKey.get(layer.key)!;
-        this.addRoleMeshes(layerGroup, cellName, layer, mat);
+        layerGroup.position.y = 0;
+        const entry = materialsByKey.get(layer.key)!;
+        this.addRoleMeshes(layerGroup, cellName, layer, entry.mat);
         rig.add(layerGroup);
         let record = recordsByKey.get(layer.key);
         if (!record) {
-          record = { key: layer.key, groups: [], materials: [mat], baseY: layer.yBase };
+          record = {
+            key: layer.key,
+            groups: [],
+            materials: [entry.mat],
+            baseOpacity: entry.baseOpacity,
+            baseTransparent: entry.baseTransparent,
+            baseY: layer.yBase,
+          };
           recordsByKey.set(layer.key, record);
         }
         record.groups.push(layerGroup);
@@ -175,11 +196,10 @@ export class Sky130PolyCellViewer {
       this.cells.set(cellName, rig);
       x += layout.cell.footprintWUm + gap;
     }
-    // Bottom → top records (substrate first … met3 last) for peel indexing.
+    this.stageSpanUm.stackTop = maxTop || 4.2;
     this.layerRecords = spec.layers.map((l) => recordsByKey.get(l.key)!);
   }
 
-  /** One InstancedMesh per polygon role (uniform sizes within a role). */
   private addRoleMeshes(layerGroup: THREE.Group, cellName: string, layer: LayoutLayer, mat: THREE.MeshStandardMaterial): void {
     const byRole = new Map<string, LayoutPolygon[]>();
     for (const poly of layer.polygons) {
@@ -187,8 +207,11 @@ export class Sky130PolyCellViewer {
       list.push(poly);
       byRole.set(poly.role, list);
     }
+    const useBeveled = METAL_LAYERS.has(layer.key);
+    const geom = useBeveled ? this.sharedBeveledMetal : this.sharedBox;
+
     for (const [role, polys] of byRole) {
-      const mesh = new THREE.InstancedMesh(this.sharedBox, mat, polys.length);
+      const mesh = new THREE.InstancedMesh(geom, mat, polys.length);
       mesh.name = `${cellName}/${role}`;
       const dummy = new THREE.Object3D();
       polys.forEach((poly, i) => {
@@ -198,12 +221,75 @@ export class Sky130PolyCellViewer {
         mesh.setMatrixAt(i, dummy.matrix);
       });
       mesh.instanceMatrix.needsUpdate = true;
-      mesh.userData = { cell: cellName, layer: layer.key, role, trace: polys[0].trace };
+      mesh.computeBoundingBox();
+      mesh.computeBoundingSphere();
+      mesh.userData = {
+        cell: cellName,
+        layer: layer.key,
+        role,
+        trace: polys[0].trace,
+        beveled: useBeveled,
+      };
+      // Guard raycasting: never yield picks when Q4 Cell Stack is inactive or hidden.
+      const nativeRaycast = mesh.raycast.bind(mesh);
+      mesh.raycast = (raycaster, intersects) => {
+        if (!this.interactive || !this.group.visible || !this.group.parent) return;
+        nativeRaycast(raycaster, intersects);
+      };
       layerGroup.add(mesh);
     }
   }
 
-  /** KLayout-style per-layer visibility (M13 layer panel, reused). */
+  /** Enable or disable Q4 stage raycast interactivity (false in Wafer Bench mode). */
+  setInteractive(enabled: boolean): void {
+    this.interactive = enabled;
+  }
+
+  /** Sealed 12-layer audit (IDs, bounds, material kind, geometry type) for acceptance checks. */
+  getLayerAudit(cellName = 'q4_inv'): Array<{
+    key: string;
+    id: string;
+    polygonCount: number;
+    yBase: number;
+    yTop: number;
+    thicknessUm: number;
+    geometryTypes: string[];
+    materialKind: string;
+    transparent: boolean;
+  }> {
+    const layout = this.layouts.get(cellName);
+    const rig = this.cells.get(cellName);
+    if (!layout || !rig) return [];
+    return layout.layers.map((layer) => {
+      const id = `poly-cell-${cellName}-layer-${layer.key}`;
+      const layerGroup = rig.getObjectByName(id);
+      const geomTypes = new Set<string>();
+      let materialKind = '';
+      let transparent = false;
+      let count = 0;
+      layerGroup?.traverse((o) => {
+        const m = o as THREE.InstancedMesh;
+        if (!m.isInstancedMesh) return;
+        count += m.count;
+        geomTypes.add(m.geometry.type);
+        const mat = m.material as THREE.MeshStandardMaterial;
+        materialKind = String(mat.userData?.materialKind ?? '');
+        transparent = Boolean(mat.transparent);
+      });
+      return {
+        key: layer.key,
+        id,
+        polygonCount: count,
+        yBase: layer.yBase,
+        yTop: layer.yTop,
+        thicknessUm: layer.thicknessUm,
+        geometryTypes: [...geomTypes],
+        materialKind,
+        transparent,
+      };
+    });
+  }
+
   setLayerVisibility(visible: Record<string, boolean>): void {
     for (const record of this.layerRecords) {
       const show = visible[record.key] ?? true;
@@ -211,7 +297,6 @@ export class Sky130PolyCellViewer {
     }
   }
 
-  /** KLayout-style per-layer opacity 0..1 (Bay 2 layer panel, reused). */
   setLayerOpacity(key: string, opacity: number): void {
     const record = this.layerRecords.find((r) => r.key === key);
     if (!record) return;
@@ -221,7 +306,6 @@ export class Sky130PolyCellViewer {
     }
   }
 
-  /** Layer-Peel Slicer (L hotkey) — same semantics as the Bay 2 die rig. */
   setPeelTargets(exploded: number, crossDepth: number): void {
     this.peelGoal = exploded;
     this.crossDepthGoal = crossDepth;
@@ -237,16 +321,15 @@ export class Sky130PolyCellViewer {
       const explodeLift = exploded * gapLift * i;
       const isPeeled = i >= count - peeledCount;
       const sectionLift = isPeeled ? (i - (count - peeledCount) + 1) * 0.42 : 0;
-      const targetOpacity = isPeeled ? 0.12 : 1;
+      const targetOpacity = isPeeled ? 0.12 : record.baseOpacity;
       for (const g of record.groups) g.position.y = explodeLift + sectionLift;
       for (const mat of record.materials) {
-        mat.transparent = true;
+        mat.transparent = isPeeled || record.baseTransparent || targetOpacity < 0.999;
         mat.opacity = instant ? targetOpacity : mat.opacity + (targetOpacity - mat.opacity) * 0.3;
       }
     });
   }
 
-  /** True once peel/cross-depth animation has settled (deterministic e2e + UX hook). */
   get isIdle(): boolean {
     return Math.abs(this.peelT - this.peelGoal) <= 0.001 && Math.abs(this.crossDepthT - this.crossDepthGoal) <= 0.001;
   }
@@ -261,7 +344,6 @@ export class Sky130PolyCellViewer {
     }
   }
 
-  /** Polygon instance count for a cell/layer (optionally by role) — e2e + unit assertions. */
   countPolygons(cellName: string, layerKey: string, role?: string): number {
     const rig = this.cells.get(cellName);
     if (!rig) return 0;
@@ -279,12 +361,10 @@ export class Sky130PolyCellViewer {
     return total;
   }
 
-  /** Verified external pin coordinates (met3 landings) for a cell. */
   pins(cellName: string): LayoutPin[] {
     return (this.layouts.get(cellName)?.pins ?? []) as LayoutPin[];
   }
 
-  /** Total polygon instances across the whole stage (budget sanity for Law 4). */
   totalPolygons(): number {
     let total = 0;
     for (const cellName of this.cells.keys()) {
@@ -299,5 +379,6 @@ export class Sky130PolyCellViewer {
 
   dispose(): void {
     this.sharedBox.dispose();
+    this.sharedBeveledMetal.dispose();
   }
 }

@@ -180,6 +180,7 @@ export function App() {
     worldRef.current = world;
     if (typeof window !== 'undefined' && window.__lab) {
       window.__lab.worldRef.current = world;
+      (window.__lab as unknown as Record<string, unknown>).cameraRig = rig;
       window.__lab.physicsClient = physicsClient;
       // WP-1.4 — history manager + mutation surface for the command pattern.
       window.__lab.history = historyManager;
@@ -359,8 +360,8 @@ export function App() {
         const hitPoint = hit ? hitPointOf(p.x, p.y, renderer.activeCamera) : null;
         store.set({ hover: hit ? { ...hit, x: p.clientX, y: p.clientY } : null });
         if (hitPoint) store.set({ cursor: { x: hitPoint.x, y: hitPoint.y, z: hitPoint.z } });
-        // Place-tool ghost preview (grid-snapped bench position).
-        if (store.get().activeTool === 'place' && store.get().workspace === 'silicon' && hitPoint) {
+        // Place-tool ghost preview (grid-snapped bench position; wafer mode only).
+        if (store.get().activeTool === 'place' && store.get().workspace === 'silicon' && world.bay2.getViewMode() === 'wafer' && hitPoint) {
           const benchX = (hitPoint.x + 2) / 1.4;
           const benchZ = (hitPoint.z + 1.4) / 1.2;
           world.setGhost(store.get().placingKind, [benchX, benchZ]);
@@ -413,7 +414,7 @@ export function App() {
     const onViewportClick = (e: PointerEvent) => {
       const tool = store.get().activeTool;
       if (tool !== 'place' && tool !== 'wire' && tool !== 'probe') return;
-      if (store.get().workspace !== 'silicon') return;
+      if (store.get().workspace !== 'silicon' || world.bay2.getViewMode() !== 'wafer') return;
       const hit = benchHitOf(e);
       if (!hit) return;
       const comps = store.get().sandboxComponents;
@@ -775,21 +776,6 @@ export function App() {
         </span>
       </div>
 
-      {/* ViewCube gizmo (top-right of viewport) */}
-      <ViewCube
-        getCameraQuaternion={() => {
-          const cam = bundleRef.current?.renderer.activeCamera;
-          const q = new THREE.Quaternion();
-          if (cam) {
-            const m = new THREE.Matrix4().lookAt(cam.position, new THREE.Vector3(0, 0, 0), cam.up);
-            q.setFromRotationMatrix(m);
-          }
-          return q;
-        }}
-        onView={(dir, up) => {
-          bundleRef.current?.rig.setPresetView(dir, up);
-        }}
-      />
       <div style={{ position: 'relative', flex: '1 1 0', minHeight: 0 }}>
         <div ref={mountRef} data-testid="cad-viewport" style={{ position: 'absolute', inset: 0, overflow: 'hidden' }} />
 
@@ -857,6 +843,22 @@ export function App() {
         {/* Bottom instrument dock */}
         <BottomDock />
       </div>
+
+      {/* ViewCube gizmo (top-right of viewport) */}
+      <ViewCube
+        getCameraQuaternion={() => {
+          const cam = bundleRef.current?.renderer.activeCamera;
+          const q = new THREE.Quaternion();
+          if (cam) {
+            const m = new THREE.Matrix4().lookAt(cam.position, new THREE.Vector3(0, 0, 0), cam.up);
+            q.setFromRotationMatrix(m);
+          }
+          return q;
+        }}
+        onView={(dir, up) => {
+          bundleRef.current?.rig.setPresetView(dir, up);
+        }}
+      />
 
       {/* Bay 5 library overlay */}
       {state.libraryOpen && <LibraryOverlay onClose={() => store.set({ libraryOpen: false })} />}

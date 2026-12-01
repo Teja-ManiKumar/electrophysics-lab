@@ -52,10 +52,14 @@ async function boot(page) {
   // the legacy v3-workbench boot wait (6/6) can never pass. Integrity of the
   // WP-3.4 geometry source (cad-specs 01) is asserted directly below.
   await expect(page.getByRole('button', { name: /Silicon CAD/ })).toBeVisible({ timeout: 40_000 });
-  await page.evaluate(() => window.__lab.store.set({ workspace: 'silicon' }));
+  await page.evaluate(() => {
+    window.__lab.store.set({ workspace: 'silicon' });
+    window.__lab.worldRef.current.bay2.setViewMode('q4-stack');
+  });
   await page.waitForFunction(() => {
-    const viewer = window.__lab?.worldRef?.current?.bay2?.polyCellViewer;
-    return Boolean(viewer && viewer.cells && viewer.cells.size === 4);
+    const bay = window.__lab?.worldRef?.current?.bay2;
+    const viewer = bay?.polyCellViewer;
+    return Boolean(bay?.getViewMode?.() === 'q4-stack' && viewer && viewer.cells && viewer.cells.size === 4);
   }, undefined, { timeout: 40_000 });
   // The mount-time peel fold-in (crossDepth 12→0) must settle before any
   // layer-panel interaction: applyPeel re-writes material opacity each tick.
@@ -78,7 +82,7 @@ test.describe('WP-3.4 polygon-accurate Q4 primitive viewer', () => {
       return {
         present: true,
         cells: [...viewer.cells.keys()],
-        mounted: viewer.group.parent === world.bay2.group && world.bay2.group.visible,
+        mounted: viewer.group.parent === world.bay2.q4Root && world.bay2.q4Root.parent === world.bay2.group && world.bay2.q4Root.visible && world.bay2.group.visible,
         presentation: viewer.presentation,
         rigNames: names.map((n) => Boolean(world.bay2.group.getObjectByName('poly-cell-' + n))),
       };
@@ -265,14 +269,14 @@ test.describe('WP-3.4 polygon-accurate Q4 primitive viewer', () => {
         if (m.isMesh) {
           meshes++;
           if (m.isInstancedMesh) instanced++;
-          if (m.geometry?.type !== 'BoxGeometry') nonBox++;
+          if (!['BoxGeometry', 'ExtrudeGeometry'].includes(m.geometry?.type)) nonBox++;
         }
       });
       return { meshes, instanced, nonBox, sprites };
     });
     expect(audit.meshes).toBeGreaterThan(40); // 4 cells × 12 layers of polygons
     expect(audit.instanced).toBe(audit.meshes);
-    expect(audit.nonBox, 'every polygon is parametric BoxGeometry — no binary .glb imports').toBe(0);
+    expect(audit.nonBox, 'every polygon is parametric BoxGeometry or beveled metal ExtrudeGeometry — no binary .glb imports').toBe(0);
     expect(audit.sprites, 'zero permanent floating label sprites (hover callout only)').toBe(0);
     // Law 4 budget sanity for the iGPU 60 FPS contract: the whole stage is a
     // handful of instanced draws (tens of meshes), not thousands of objects.
