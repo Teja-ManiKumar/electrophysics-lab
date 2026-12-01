@@ -89,6 +89,10 @@ parameters carry no engineering measurement claims.
   Integrate these factories into the real probe and fixture path. Expose the
   material samples through inspection of the selected part.
 - [ ] Bound texture sizes, share identical assets and dispose resources.
+- [ ] Add user-selectable Graphics Quality Presets (`Ultra`, `High`, `Medium`,
+  `Low`) governing texture resolution, shadows, bloom and pixel ratio while
+  keeping the Law 4 automatic governor active and restoring >=55 median FPS
+  on integrated graphics per [Law 8](../01_BUILDER_RULES.md#law-8--standalone-runtime-and-open-invention-freedom).
 
 **Failure modes**
 

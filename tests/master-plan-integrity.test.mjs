@@ -68,6 +68,8 @@ const plan = path.join(root, 'docs', 'master-plan');
 const phases = path.join(plan, 'phases');
 const phase07 = 'PHASE_07_PHOTOREALISTIC_STUDIO_RENDERING.md';
 const phase08 = 'PHASE_08_NATIVE_RUST_KERNEL_AND_LIVE_STUDIOS.md';
+const phase09 = 'PHASE_09_STATISTICAL_BUILD_SUCCESS.md';
+const phase10 = 'PHASE_10_EMBEDDED_BOARD_MCU_SENSORS.md';
 
 function headingAnchor(heading) {
   return heading.trim().toLowerCase().replace(/[^\p{L}\p{N}_ -]/gu, '').replace(/ /g, '-');
@@ -78,13 +80,14 @@ test('integrity: the ledger has one row per work package and the v4 baseline sta
   const rows = [...ledger.matchAll(/^\| (WP-(?:0A|\d+)\.\d+) \|[^|]*\| (\w+) \| ([^|]*)\|([^|]*)\|(.*)\|[ \t]*$/gm)];
   const byId = new Map(rows.map(([, id, status, dependencies, verification, evidence]) =>
     [id, { status, dependencies: dependencies.trim(), verification, evidence }]));
-  assert.equal(rows.length, 49, 'the v5 lock defines 49 work packages');
+  assert.equal(rows.length, 57, 'the v5.1 standalone lock defines 57 work packages');
   assert.equal(rows.length, byId.size, 'duplicate work package rows');
-  assert.equal([...byId.keys()].filter((id) => !/^WP-[78]\./.test(id)).length, 39);
+  const isV5Plus = (id) => /^WP-(?:7|8|9|10)\./.test(id);
+  assert.equal([...byId.keys()].filter((id) => !isV5Plus(id)).length, 39);
 
   for (const [id, row] of byId) {
     assert.ok(['VERIFIED', 'IN_PROGRESS', 'NOT_STARTED'].includes(row.status), `${id} has a valid status`);
-    if (!/^WP-[78]\./.test(id)) assert.equal(row.status, 'VERIFIED', `${id} is a verified v4 baseline`);
+    if (!isV5Plus(id)) assert.equal(row.status, 'VERIFIED', `${id} is a verified v4 baseline`);
   }
 
   for (const file of readdirSync(phases).filter((file) => /^PHASE_.*\.md$/.test(file))) {
@@ -106,8 +109,16 @@ test('integrity: the ledger has one row per work package and the v4 baseline sta
     'WP-8.3': 'WP-8.1, WP-8.2',
     'WP-8.4': 'WP-8.1',
     'WP-8.5': 'WP-8.2, WP-8.3, WP-8.4',
+    'WP-9.1': 'WP-8.1',
+    'WP-9.2': 'WP-9.1',
+    'WP-9.3': 'WP-9.2',
+    'WP-9.4': 'WP-8.5, WP-9.3',
+    'WP-10.1': 'WP-8.2, WP-8.5',
+    'WP-10.2': 'WP-8.1, WP-10.1',
+    'WP-10.3': 'WP-10.2',
+    'WP-10.4': 'WP-9.4, WP-10.3',
   };
-  for (const [phase, file] of [[7, phase07], [8, phase08]]) {
+  for (const [phase, file] of [[7, phase07], [8, phase08], [9, phase09], [10, phase10]]) {
     const playbook = readFileSync(path.join(phases, file), 'utf8');
     const sections = playbook.split(/^## (?=WP-)/m).slice(1);
     const ids = Object.keys(dependencies).filter((id) => id.startsWith(`WP-${phase}.`));
@@ -130,17 +141,22 @@ test('integrity: the ledger has one row per work package and the v4 baseline sta
   }
 });
 
-test('integrity: Phase 07 and Phase 08 are indexed and governed by Law 7', () => {
+test('integrity: Phases 07-10 are indexed and governed by Laws 7 and 8', () => {
   const rules = readFileSync(path.join(plan, '01_BUILDER_RULES.md'), 'utf8');
   assert.match(rules, /^## Law 7 — End-to-End Desktop Visibility\s*$/m);
+  assert.match(rules, /^## Law 8 — Standalone Runtime and Open Invention Freedom\s*$/m);
+  assert.ok(existsSync(path.join(root, 'CONTRIBUTING.md')), 'CONTRIBUTING.md exists');
   for (const name of ['00_INDEX.md', '02_SYSTEM_ARCHITECTURE.md', '04_ROADMAP_MASTER.md']) {
     const document = readFileSync(path.join(plan, name), 'utf8');
-    for (const file of [phase07, phase08]) {
-      assert.ok(document.includes(`](phases/${file})`), `${name} links to ${file}`);
+    for (const file of [phase07, phase08, phase09, phase10]) {
+      assert.ok(document.includes(`](${'phases/' + file})`), `${name} links to ${file}`);
     }
   }
-  for (const file of [phase07, phase08]) {
+  for (const file of [phase07, phase08, phase09, phase10]) {
     assert.match(readFileSync(path.join(phases, file), 'utf8'), /\[Law 7\]/, `${file} makes Law 7 explicit`);
+  }
+  for (const file of [phase09, phase10]) {
+    assert.match(readFileSync(path.join(phases, file), 'utf8'), /\[Law 8\]/, `${file} makes Law 8 explicit`);
   }
 });
 
@@ -151,7 +167,7 @@ test('integrity: zero broken relative markdown links or heading anchors in docs/
     return entry.name.endsWith('.md') ? [file] : [];
   });
   const files = markdownFiles(plan);
-  assert.ok(files.length >= 15, 'master-plan markdown inventory complete');
+  assert.ok(files.length >= 17, 'master-plan markdown inventory complete');
   const linkRe = /\]\((?![a-z]+:)([^)#]*)(?:#([^)]*))?\)/gi;
   for (const file of files) {
     const md = readFileSync(file, 'utf8');
