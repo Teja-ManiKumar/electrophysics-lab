@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { SandboxComponent } from '../state/store.js';
+import { PackageViewControl } from './soc/PackageViewControl.js';
 
 import * as chipEngine from '@chip/index.mjs';
 const { compareArchitectures, systolicMatmul, createRV32, asm } = chipEngine;
@@ -511,6 +512,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
         <SocTileDrilldownPanel verified={state.integrity.allVerified} />
         <div style={sectionStyle}>
           <div style={labelStyle}>PACKAGE</div>
+          <PackageViewControl getBay3={() => worldRef.current?.bay3} btnStyle={btnStyle} />
           <button style={btnStyle(state.npuAttached, '#b08cff')} onClick={() => dispatch({ npuAttached: !state.npuAttached })}>
             {state.npuAttached ? 'NPU attached ✓' : 'Swap in multi-radix NPU'}
           </button>

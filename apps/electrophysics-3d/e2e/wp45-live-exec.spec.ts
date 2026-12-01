@@ -210,23 +210,38 @@ test.describe('WP-4.5 live execution → 3D packets', () => {
     expect(tpu.tiles).toEqual(['cpu', 'tpu', 'gpu', 'mem', 'npu']);
     expect(tpu.tpuCount).toBe(64);
 
-    // IHS lift intact: drive the SoC disassemble API → lid rises.
+    // WP-7.3: discrete mode, explicit transition completion, exact endpoint-with-tolerance and die visibility.
     await page.evaluate(() => {
       (window.__lab!.worldRef.current as unknown as { setSoCDisassembled(v: boolean): void }).setSoCDisassembled(true);
     });
-    await page.waitForTimeout(900);
-    const lifted = await page.evaluate(() => {
-      const world = window.__lab!.worldRef.current as unknown as { bay3: { group: { getObjectByName(n: string): { position: { y: number } } | null } } };
-      const lid = world.bay3.group.getObjectByName('packageLid');
-      return lid ? lid.position.y : 0;
+    await expect.poll(() => page.evaluate(() => {
+      const bay = (window as any).__lab.worldRef.current.bay3;
+      return bay.getPackageViewState().transitionComplete;
+    }), { timeout: 10_000 }).toBe(true);
+    const exploded = await page.evaluate(() => {
+      const bay = (window as any).__lab.worldRef.current.bay3;
+      const lid = bay.group.getObjectByName('packageLid');
+      return { state: bay.getPackageViewState(), lidY: lid ? lid.position.y : 0 };
     });
-    // Lid lift = peel goal (base 1.35 + explode*1.8); assert it lifted above
-    // the assembled position (delta > 1.0 covers the exponential-lerp settle).
-    expect(lifted).toBeGreaterThan(2.3);
+    expect(exploded.state.mode).toBe('exploded');
+    expect(exploded.state.dieVisible).toBe(true);
+    expect(Math.abs(exploded.lidY - exploded.state.targetLidY)).toBeLessThanOrEqual(exploded.state.tolerance);
 
     await page.evaluate(() => {
       (window.__lab!.worldRef.current as unknown as { setSoCDisassembled(v: boolean): void }).setSoCDisassembled(false);
     });
+    await expect.poll(() => page.evaluate(() => {
+      const bay = (window as any).__lab.worldRef.current.bay3;
+      return bay.getPackageViewState().transitionComplete;
+    }), { timeout: 10_000 }).toBe(true);
+    const cutaway = await page.evaluate(() => {
+      const bay = (window as any).__lab.worldRef.current.bay3;
+      const lid = bay.group.getObjectByName('packageLid');
+      return { state: bay.getPackageViewState(), lidY: lid ? lid.position.y : 0 };
+    });
+    expect(cutaway.state.mode).toBe('cutaway');
+    expect(cutaway.state.dieVisible).toBe(true);
+    expect(Math.abs(cutaway.lidY - cutaway.state.targetLidY)).toBeLessThanOrEqual(cutaway.state.tolerance);
     expect(errors.filter((e) => !/favicon/i.test(e))).toEqual([]);
   });
 });
