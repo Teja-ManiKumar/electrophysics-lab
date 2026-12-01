@@ -1,4 +1,4 @@
-# System Architecture (v5 Lock)
+# System Architecture (v5.1 Standalone Lock)
 
 ## 1. Desktop Shell
 
@@ -79,4 +79,5 @@ Save/Open → .eplab schema and SHA-256 seal → project storage
 - Single-workspace mounting and cached rigs. Workloads, highlights and flow effects belong to the active workspace and request.
 - Keep hover callouts, status, ViewCube, ortho/perspective, layer visibility and ghost placement. The bottom dock stays within 32% of viewport height and the right inspector starts collapsed.
 - The Law 4 quality governor stays automatic. Dispose renderer targets, geometries and procedural textures when their owning rig or renderer is retired.
-- Laws 3, 5 and 7 govern procedural assets, provenance and live desktop evidence. The v5 plan's [rendering](phases/PHASE_07_PHOTOREALISTIC_STUDIO_RENDERING.md) and [live studios](phases/PHASE_08_NATIVE_RUST_KERNEL_AND_LIVE_STUDIOS.md) playbooks define each WP's observable gates.
+- Laws 3, 5, 7 and 8 govern procedural assets, provenance, live desktop evidence and 100% standalone offline execution with open sandbox freedom.
+- The v5.1 playbooks define each WP's observable gates: [Phase 07 rendering & graphics presets](phases/PHASE_07_PHOTOREALISTIC_STUDIO_RENDERING.md), [Phase 08 live native/WASM studios](phases/PHASE_08_NATIVE_RUST_KERNEL_AND_LIVE_STUDIOS.md), [Phase 09 standalone statistical Build-Success %](phases/PHASE_09_STATISTICAL_BUILD_SUCCESS.md), and [Phase 10 standalone 3D board, MCU and 38-sensor lab](phases/PHASE_10_EMBEDDED_BOARD_MCU_SENSORS.md).

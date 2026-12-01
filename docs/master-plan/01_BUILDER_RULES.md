@@ -1,4 +1,4 @@
-# Builder Rules — Hard Enforceable Laws (v5 Lock)
+# Builder Rules — Hard Enforceable Laws (v5.1 Standalone Lock)
 
 These laws bind every agent and engineer working on this repository. They are
 enforced by CI (workflows + `tests/master-plan-integrity.test.mjs` + the
@@ -102,6 +102,28 @@ Phase 30/39 provenance gates) and by PR review. Violations are reverted.
   iGPU run from software-rendered CI, and treat missing hardware evidence
   as an open gate. Follow Law 5 for every visible simulation claim.
 
+## Law 8 — Standalone Runtime and Open Invention Freedom
+
+- **100% Standalone Runtime:** Every interactive and batch simulation shipped
+  inside Electrophysics Lab (circuit MNA/BSIM, thermal PDE, multi-radix logic
+  and custom ICs, RV32IM/SIMT/TPU/NoC, quantum Lindblad/DRAG/QASM/QEC/MPS,
+  Monte Carlo build-success yield, and embedded MCU/sensor execution) runs
+  inside our own Rust kernel (`crates/ep-kernel/` native desktop + `wasm32`)
+  using SHA-256-sealed offline `data/**` vaults.
+- **Zero External Runtime Engine Dependency:** External tools (`ngspice`,
+  `QEMU`, `ONNX Runtime`, `Magic`, `Netgen`, `Yosys`) remain strictly
+  optional dev/CI verification oracles and file-export targets. The desktop
+  and web application must install, boot and simulate completely offline with
+  none of those tools installed.
+- **Universal PC/Laptop Scalability:** Provide user-selectable Graphics
+  Quality Presets (`Ultra`, `High`, `Medium`, `Low`) layered with the
+  Law 4 automatic governor so both high-end GPUs and low-spec laptops run
+  smoothly without breaking solver fidelity.
+- **Open Sandbox Freedom:** Every studio must let users create, place, wire,
+  parameterize, modify, save and invent custom hardware, chips, radices,
+  architectures and circuits from scratch—never locking users into fixed
+  read-only demos.
+
 ## Enforcement Summary
 
 | Law | Automated check |
@@ -113,3 +135,4 @@ Phase 30/39 provenance gates) and by PR review. Violations are reverted.
 | 5 Honesty | provenance-badge grep audit + review |
 | 6 Parity | kernel oracle tests vs ESM packages |
 | 7 Desktop visibility | Playwright interaction, live screenshots and telemetry, native WebView2 smoke, asset audit |
+| 8 Standalone & open freedom | Offline kernel execution tests (zero external binary calls), graphics preset checks, interactive create/edit E2E |
