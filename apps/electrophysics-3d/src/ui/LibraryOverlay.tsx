@@ -1,188 +1,379 @@
-import React, { useMemo, useState, useSyncExternalStore } from 'react';
-import { REFERENCE, type ReferenceLibrary } from '../data/reference.js';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { REFERENCE, verifyReferenceIntegrity, type IntegrityResult } from '../data/reference.js';
+import { buildVerifiedSpecCatalog, type SpecCategory, type SpecCatalogEntry } from '../bays/bay5Library.js';
 import { store } from '../state/store.js';
 
-interface LibraryEntry {
-  file: string;
-  title: string;
-  path: string;
-  valueText: string;
-  unit: string;
-  note: string;
-}
+const CATEGORIES: Array<{ id: SpecCategory; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'constants', label: 'Constants' },
+  { id: 'materials-pdk', label: 'Materials & PDK' },
+  { id: 'multiradix-cells', label: 'Multi-Radix & Cells' },
+  { id: 'quantum', label: 'Quantum' },
+  { id: 'architecture', label: 'SoC & Arch' },
+  { id: 'failures', label: 'Failure Physics' },
+];
 
-const FILE_TITLES: Record<string, string> = {
-  '01_fundamental_constants.json': 'Fundamental constants (CODATA 2022)',
-  '02_semiconductor_pdk_silicon.json': 'Semiconductor PDK & materials',
-  '03_multiradix_logic_baselines.json': 'Multi-radix logic baselines',
-  '04_quantum_hardware_modalities.json': 'Quantum hardware modalities',
-  '05_chip_architecture_benchmarks.json': 'Chip architecture benchmarks',
-  '06_failure_physics_thresholds.json': 'Failure physics thresholds',
+const DATASETS_BY_FILE: Record<string, unknown> = {
+  '01_fundamental_constants.json': REFERENCE.constants,
+  '02_semiconductor_pdk_silicon.json': REFERENCE.semiconductor,
+  '03_multiradix_logic_baselines.json': REFERENCE.multiradix,
+  '04_quantum_hardware_modalities.json': REFERENCE.quantum,
+  '05_chip_architecture_benchmarks.json': REFERENCE.architecture,
+  '06_failure_physics_thresholds.json': REFERENCE.failures,
+  '07_soc_interposer_memory_baselines.json': REFERENCE.socMemory,
+  '08_standard_and_multiradix_cells.json': REFERENCE.cells,
 };
 
-function fmt(v: unknown): string {
-  if (typeof v === 'number') {
-    if (Number.isInteger(v)) return String(v);
-    if (Math.abs(v) >= 1e5 || (Math.abs(v) < 1e-3 && v !== 0)) return v.toExponential(3);
-    return String(Number(v.toPrecision(6)));
-  }
-  if (Array.isArray(v)) return v.map((x) => (typeof x === 'number' ? fmt(x) : JSON.stringify(x))).join(', ');
-  if (typeof v === 'object' && v !== null) return JSON.stringify(v);
-  return String(v);
-}
+// Persist browser state across workspace switches (WP-7.5 failure-mode guard).
+const persistedBrowserState: {
+  query: string;
+  category: SpecCategory;
+  selectedId: string | null;
+} = {
+  query: '',
+  category: 'all',
+  selectedId: null,
+};
 
-/** Flatten a JSON tree into searchable, unit-aware rows. */
-function flatten(file: string, node: unknown, path: string, out: LibraryEntry[]): void {
-  if (node === null || node === undefined) return;
-  if (typeof node !== 'object') {
-    out.push({ file, title: FILE_TITLES[file] ?? file, path, valueText: fmt(node), unit: '', note: '' });
-    return;
-  }
-  const obj = node as Record<string, unknown>;
-  const hasValue = 'value' in obj && (typeof obj.value === 'number' || typeof obj.value === 'string');
-  if (hasValue) {
-    out.push({
-      file,
-      title: FILE_TITLES[file] ?? file,
-      path,
-      valueText: fmt(obj.value),
-      unit: typeof obj.unit === 'string' ? obj.unit : '',
-      note: typeof obj.note === 'string' ? obj.note : '',
-    });
-    return;
-  }
-  for (const [k, v] of Object.entries(obj)) {
-    flatten(file, v, path ? `${path}.${k}` : k, out);
-  }
-}
-
-function buildEntries(ref: ReferenceLibrary): LibraryEntry[] {
-  const out: LibraryEntry[] = [];
-  const files: Array<[string, unknown]> = [
-    ['01_fundamental_constants.json', ref.constants],
-    ['02_semiconductor_pdk_silicon.json', ref.semiconductor],
-    ['03_multiradix_logic_baselines.json', ref.multiradix],
-    ['04_quantum_hardware_modalities.json', ref.quantum],
-    ['05_chip_architecture_benchmarks.json', ref.architecture],
-    ['06_failure_physics_thresholds.json', ref.failures],
-  ];
-  for (const [file, json] of files) {
-    const root = json as Record<string, unknown>;
-    for (const section of ['parameters', 'derived', 'failure_thresholds', 'valid_operating_envelope', 'material_properties', 'equations'] as const) {
-      if (section in root) flatten(file, root[section], section, out);
-    }
-    // equations array entries as rows
-    if (Array.isArray(root.equations)) {
-      for (const eq of root.equations as string[]) {
-        out.push({ file, title: FILE_TITLES[file] ?? file, path: 'equations', valueText: eq, unit: '', note: '' });
-      }
-    }
-  }
-  return out;
+let cachedIntegrityPromise: Promise<IntegrityResult> | null = null;
+function getIntegrityDetails(): Promise<IntegrityResult> {
+  if (!cachedIntegrityPromise) cachedIntegrityPromise = verifyReferenceIntegrity();
+  return cachedIntegrityPromise;
 }
 
 const getStore = () => store.get();
 const subscribeStore = (fn: () => void) => store.subscribe(fn);
 
-/** Bay 5 — searchable offline physics library over the 6 verified JSON files. */
-export function LibraryOverlay({ onClose }: { onClose: () => void }): React.ReactElement {
-  const integrity = useSyncExternalStore(subscribeStore, getStore).integrity;
-  const [query, setQuery] = useState('');
-  const entries = useMemo(() => buildEntries(REFERENCE), []);
+interface LibraryOverlayProps {
+  onClose: () => void;
+  mode?: 'workspace' | 'modal';
+}
+
+export function LibraryOverlay({ onClose, mode = 'modal' }: LibraryOverlayProps): React.ReactElement {
+  const integritySummary = useSyncExternalStore(subscribeStore, getStore).integrity;
+  const [integrityDetails, setIntegrityDetails] = useState<IntegrityResult | null>(null);
+  const [query, setQuery] = useState(persistedBrowserState.query);
+  const [category, setCategory] = useState<SpecCategory>(persistedBrowserState.category);
+  const [selectedId, setSelectedId] = useState<string | null>(persistedBrowserState.selectedId);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void getIntegrityDetails().then((res) => {
+      if (alive) setIntegrityDetails(res);
+    });
+    return () => { alive = false; };
+  }, []);
+
+  useEffect(() => {
+    persistedBrowserState.query = query;
+    persistedBrowserState.category = category;
+    persistedBrowserState.selectedId = selectedId;
+  }, [query, category, selectedId]);
+
+  const catalog = useMemo(() => {
+    if (!integrityDetails) {
+      return { entries: [] as SpecCatalogEntry[], flagged: [], verifiedCount: 0, totalCount: REFERENCE.manifest.files.length, allVerified: false };
+    }
+    return buildVerifiedSpecCatalog(DATASETS_BY_FILE, REFERENCE.manifest, integrityDetails);
+  }, [integrityDetails]);
+
   const filtered = useMemo(() => {
-    if (!query.trim()) return entries;
-    const q = query.toLowerCase();
-    return entries.filter(
-      (e) =>
+    const q = query.trim().toLowerCase();
+    return catalog.entries.filter((e) => {
+      if (category !== 'all' && e.category !== category) return false;
+      if (!q) return true;
+      return (
         e.path.toLowerCase().includes(q) ||
-        e.note.toLowerCase().includes(q) ||
         e.valueText.toLowerCase().includes(q) ||
-        e.file.toLowerCase().includes(q) ||
-        e.title.toLowerCase().includes(q)
-    );
-  }, [entries, query]);
+        e.unit.toLowerCase().includes(q) ||
+        e.sourceId.toLowerCase().includes(q) ||
+        e.title.toLowerCase().includes(q) ||
+        e.citation.toLowerCase().includes(q) ||
+        e.note.toLowerCase().includes(q)
+      );
+    });
+  }, [catalog.entries, category, query]);
+
+  const selectedEntry = useMemo(() => {
+    if (filtered.length === 0) return null;
+    return filtered.find((e) => e.id === selectedId) ?? filtered[0];
+  }, [filtered, selectedId]);
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (filtered.length === 0) return;
+      e.preventDefault();
+      const idx = selectedEntry ? filtered.findIndex((x) => x.id === selectedEntry.id) : 0;
+      const nextIdx =
+        e.key === 'ArrowDown'
+          ? Math.min(filtered.length - 1, idx + 1)
+          : Math.max(0, idx - 1);
+      setSelectedId(filtered[nextIdx].id);
+    } else if (e.key === 'Enter' && selectedEntry) {
+      setSelectedId(selectedEntry.id);
+    } else if (e.key === 'Escape') {
+      if (mode === 'modal') onClose();
+      else if (query) setQuery('');
+    }
+  };
+
+  const containerStyle: React.CSSProperties =
+    mode === 'workspace'
+      ? {
+          position: 'absolute',
+          inset: 0,
+          background: 'rgba(17, 21, 27, 0.98)',
+          zIndex: 85,
+          padding: 18,
+          boxSizing: 'border-box',
+          display: 'flex',
+          flexDirection: 'column',
+          outline: 'none',
+        }
+      : {
+          position: 'absolute',
+          top: 40,
+          left: 0,
+          bottom: 30,
+          width: Math.min(920, typeof window !== 'undefined' ? window.innerWidth - 40 : 920),
+          background: 'rgba(17, 21, 27, 0.98)',
+          borderRight: '1px solid #3a4250',
+          zIndex: 140,
+          padding: 18,
+          boxSizing: 'border-box',
+          display: 'flex',
+          flexDirection: 'column',
+          outline: 'none',
+        };
 
   return (
-    <div
-      style={{
-        position: 'absolute',
-        top: 0,
-        left: 0,
-        width: 480,
-        height: '100%',
-        background: 'rgba(20,23,28,0.97)',
-        borderRight: '1px solid #3a4250',
-        zIndex: 140,
-        padding: 18,
-        boxSizing: 'border-box',
-        display: 'flex',
-        flexDirection: 'column',
-      }}
+    <section
+      data-testid="reference-spec-browser"
+      aria-label="Engineering Specification Browser"
+      onKeyDown={handleKeyDown}
+      style={containerStyle}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-        <h2 style={{ color: '#e8eef7', fontSize: 16, margin: 0 }}>Offline Physics Library</h2>
-        <button onClick={onClose} style={{ background: 'none', border: 'none', color: '#4e5d70', cursor: 'pointer', fontSize: 16 }}>
-          ✕
-        </button>
+      {/* Header & SHA-256 verification status */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 10 }}>
+        <div>
+          <h2 style={{ color: '#eceff4', fontSize: 16, margin: 0 }}>
+            Engineering Specification Browser
+          </h2>
+          <div
+            data-testid="spec-browser-integrity"
+            style={{
+              marginTop: 4,
+              fontSize: 12,
+              fontFamily: 'monospace',
+              color: catalog.allVerified && integritySummary.allVerified ? '#8ef0b2' : '#f07a4f',
+            }}
+          >
+            {integrityDetails
+              ? `SHA-256 ${catalog.verifiedCount}/${catalog.totalCount} ${catalog.allVerified ? '✓' : '✗ INTEGRITY FAILURE'}`
+              : 'Verifying SHA-256 vault…'}{' '}
+            · provenance verified_offline_standard · manifest {REFERENCE.manifest.generatedAt.slice(0, 10)}
+          </div>
+        </div>
+        {mode === 'modal' && (
+          <button
+            type="button"
+            aria-label="Close specification browser"
+            onClick={onClose}
+            style={{ background: 'none', border: '1px solid #3a4250', borderRadius: 6, color: '#eceff4', cursor: 'pointer', padding: '4px 10px', fontSize: 14 }}
+          >
+            ✕
+          </button>
+        )}
       </div>
-      <div
-        style={{
-          marginTop: 6,
-          marginBottom: 10,
-          fontSize: 12,
-          color: integrity.allVerified ? '#5fd48a' : '#8ea1b8',
-          fontFamily: 'monospace',
-        }}
-      >
-        {integrity.done
-          ? `SHA-256 ${integrity.verified}/${integrity.total} verified ${integrity.allVerified ? '✓' : '✗ INTEGRITY FAILURE'}`
-          : 'verifying…'}{' '}
-        · provenance verified_offline_standard
+
+      {/* Tamper / malformed warning banner */}
+      {catalog.flagged.length > 0 && (
+        <div
+          role="alert"
+          data-testid="spec-tamper-alert"
+          style={{
+            background: 'rgba(179, 32, 32, 0.2)',
+            border: '1px solid #f07a4f',
+            borderRadius: 8,
+            padding: '8px 12px',
+            marginBottom: 10,
+            color: '#ffb4a0',
+            fontSize: 12,
+            fontFamily: 'monospace',
+          }}
+        >
+          Flagged vault datasets (values withheld):{' '}
+          {catalog.flagged.map((f) => `${f.file} (${f.reason})`).join('; ')}
+        </div>
+      )}
+
+      {/* Category tabs & search input */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }} role="tablist" aria-label="Specification categories">
+        {CATEGORIES.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            role="tab"
+            aria-selected={category === c.id}
+            data-testid={`spec-cat-${c.id}`}
+            onClick={() => setCategory(c.id)}
+            style={{
+              background: category === c.id ? '#2e6ea6' : 'rgba(26,32,41,0.9)',
+              color: '#eceff4',
+              border: '1px solid #3a4250',
+              borderRadius: 6,
+              padding: '4px 10px',
+              fontSize: 12,
+              cursor: 'pointer',
+              fontWeight: category === c.id ? 600 : 400,
+            }}
+          >
+            {c.label}
+          </button>
+        ))}
       </div>
+
       <input
-        autoFocus
+        ref={searchRef}
+        type="search"
+        role="searchbox"
+        aria-label="Search engineering specifications"
+        data-testid="spec-search-input"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder="Search constants, PDK params, thresholds… (e.g. 1.95, quench, sheet)"
+        placeholder="Search constants, PDK parameters, failure thresholds, citations… (e.g. 1.95, 1085, planck, cryo)"
         style={{
-          background: '#101823',
-          border: '1px solid #2a3a52',
+          background: '#10151e',
+          border: '1px solid #3a4250',
           borderRadius: 8,
-          color: '#e8eef7',
-          padding: '8px 10px',
+          color: '#eceff4',
+          padding: '8px 12px',
           fontSize: 13,
           marginBottom: 12,
           outline: 'none',
         }}
       />
-      <div style={{ flex: 1, overflowY: 'auto' }}>
-        {filtered.length === 0 && <div style={{ color: '#4e5d70', fontSize: 13 }}>No entries match “{query}”.</div>}
-        {filtered.map((e, i) => (
-          <div
-            key={`${e.file}-${e.path}-${i}`}
-            style={{
-              padding: '8px 10px',
-              marginBottom: 6,
-              background: 'rgba(22,30,42,0.55)',
-              borderRadius: 8,
-              border: '1px solid #1c2838',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#9fb4cc', fontSize: 11, fontFamily: 'monospace' }}>{e.path}</span>
-              <span style={{ color: '#3f5068', fontSize: 10 }}>{e.title}</span>
+
+      {/* Master-detail split view */}
+      <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(320px, 1.2fr) minmax(300px, 1fr)', gap: 14 }}>
+        <div
+          role="listbox"
+          aria-label="Verified specification entries"
+          data-testid="spec-results-list"
+          style={{ overflowY: 'auto', paddingRight: 4 }}
+        >
+          {filtered.length === 0 && (
+            <div style={{ color: '#8fa0b4', fontSize: 13, padding: 10 }}>
+              No verified entries match “{query}”.
             </div>
-            <div style={{ color: '#e8eef7', fontSize: 13.5, marginTop: 3, fontFamily: 'monospace', wordBreak: 'break-word' }}>
-              {e.valueText}
-              {e.unit && <span style={{ color: '#6fd0ff' }}> {e.unit}</span>}
-            </div>
-            {e.note && <div style={{ color: '#6f8aa8', fontSize: 11.5, marginTop: 3, lineHeight: 1.45 }}>{e.note}</div>}
-          </div>
-        ))}
+          )}
+          {filtered.slice(0, 200).map((e) => {
+            const active = selectedEntry?.id === e.id;
+            return (
+              <button
+                key={e.id}
+                type="button"
+                role="option"
+                aria-selected={active}
+                data-testid={`spec-row-${e.id}`}
+                onClick={() => setSelectedId(e.id)}
+                style={{
+                  width: '100%',
+                  textAlign: 'left',
+                  padding: '8px 10px',
+                  marginBottom: 6,
+                  background: active ? 'rgba(46, 110, 166, 0.28)' : 'rgba(22, 30, 42, 0.65)',
+                  borderRadius: 8,
+                  border: active ? '1px solid #62d0ff' : '1px solid #263242',
+                  cursor: 'pointer',
+                  display: 'block',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                  <span style={{ color: '#9fb4cc', fontSize: 11, fontFamily: 'monospace' }}>{e.path}</span>
+                  <span style={{ color: '#6f8aa8', fontSize: 10.5 }}>{e.sourceId}</span>
+                </div>
+                <div style={{ color: '#eceff4', fontSize: 13.5, marginTop: 3, fontFamily: 'monospace', wordBreak: 'break-word' }}>
+                  {e.valueText}
+                  {e.unit && <span style={{ color: '#6fd0ff' }}> {e.unit}</span>}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Citation & Provenance Inspector */}
+        <div
+          data-testid="spec-detail-pane"
+          style={{
+            background: 'rgba(22, 28, 37, 0.92)',
+            border: '1px solid #3a4250',
+            borderRadius: 10,
+            padding: 14,
+            overflowY: 'auto',
+          }}
+        >
+          {selectedEntry ? (
+            <>
+              <div style={{ color: '#6fd0ff', fontSize: 11, fontFamily: 'monospace', marginBottom: 4 }}>
+                {selectedEntry.title}
+              </div>
+              <div style={{ color: '#eceff4', fontSize: 14, fontFamily: 'monospace', fontWeight: 700, wordBreak: 'break-word' }}>
+                {selectedEntry.path}
+              </div>
+              <div style={{ marginTop: 12, padding: '10px 12px', background: '#10151e', borderRadius: 8, border: '1px solid #2a3646' }}>
+                <div style={{ color: '#8fa0b4', fontSize: 10.5, fontFamily: 'monospace' }}>VERIFIED VALUE</div>
+                <div style={{ color: '#8ef0b2', fontSize: 18, fontFamily: 'monospace', fontWeight: 700, marginTop: 4 }}>
+                  <span data-testid="spec-detail-value">{selectedEntry.valueText}</span>
+                  {selectedEntry.unit && (
+                    <span data-testid="spec-detail-unit" style={{ color: '#6fd0ff', fontSize: 14 }}>
+                      {' '}{selectedEntry.unit}
+                    </span>
+                  )}
+                </div>
+              </div>
+              {selectedEntry.note && (
+                <div style={{ marginTop: 10, color: '#cbd5e1', fontSize: 12, lineHeight: 1.5 }}>
+                  {selectedEntry.note}
+                </div>
+              )}
+              <div style={{ marginTop: 14, borderTop: '1px solid #2a3646', paddingTop: 10, fontSize: 11.5, lineHeight: 1.65, fontFamily: 'monospace', color: '#aeb9c8' }}>
+                <div>
+                  <strong style={{ color: '#eceff4' }}>Source ID:</strong>{' '}
+                  <span data-testid="spec-detail-source-id">{selectedEntry.sourceId}</span>
+                </div>
+                <div>
+                  <strong style={{ color: '#eceff4' }}>File:</strong> {selectedEntry.file}
+                </div>
+                <div>
+                  <strong style={{ color: '#eceff4' }}>Citation:</strong>{' '}
+                  <span data-testid="spec-detail-citation">{selectedEntry.citation}</span>
+                </div>
+                <div style={{ wordBreak: 'break-all' }}>
+                  <strong style={{ color: '#eceff4' }}>Reference URL:</strong> {selectedEntry.sourceUrl}
+                </div>
+                <div>
+                  <strong style={{ color: '#eceff4' }}>License:</strong> {selectedEntry.license}
+                </div>
+                <div>
+                  <strong style={{ color: '#eceff4' }}>Provenance:</strong> {selectedEntry.provenanceStatus}
+                </div>
+                <div style={{ wordBreak: 'break-all' }}>
+                  <strong style={{ color: '#eceff4' }}>SHA-256:</strong>{' '}
+                  <span data-testid="spec-detail-sha256">{selectedEntry.sha256}</span>
+                </div>
+              </div>
+            </>
+          ) : (
+            <div style={{ color: '#8fa0b4', fontSize: 12.5 }}>Select a specification row to inspect its verified citation and SHA-256 digest.</div>
+          )}
+        </div>
       </div>
-      <div style={{ color: '#3f5068', fontSize: 11, marginTop: 8 }}>
-        {filtered.length} of {entries.length} entries · all data offline · no network fetch
+
+      <div style={{ color: '#6f8aa8', fontSize: 11, marginTop: 8, fontFamily: 'monospace' }}>
+        {filtered.length} of {catalog.entries.length} verified entries · Up/Down arrows navigate · offline vault (zero network requests)
       </div>
-    </div>
+    </section>
   );
 }

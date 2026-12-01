@@ -1,22 +1,23 @@
 import * as THREE from 'three';
-import { materialFor, emissiveMaterialFor, beamMaterialFor } from './quantumMaterials.js';
+import {
+  materialFor,
+  emissiveMaterialFor,
+  beamMaterialFor,
+  opticalGlassMaterial,
+  createOpticalFieldShader,
+} from './quantumMaterials.js';
 import type { QuantumRigGeometry } from './rigTypes.js';
+import { createMachinedFlange } from '../cadGeometry.js';
 
 /**
- * WP-5.4 — neutral-atom UHV chamber + optical tweezer array builder.
- *
- * Every position/size/material comes from the derived QuantumRigGeometry
- * (cad-specs 03 JSON): matte-black optical table, stainless UHV chamber
- * with glass viewports (vacuum 1e-10 torr), 8×8 87Rb tweezer lattice, 12
- * Rydberg blockade halos, 480 nm Rydberg beam with focus cones and the
- * 780.24 nm trap beam — hues derived from the spec wavelengths. Mesh names
- * are asserted by the e2e geometry-from-JSON spec.
+ * WP-5.4 / WP-7.5 — Neutral-atom UHV chamber + optical tweezer array with
+ * machined CF viewport flanges, anti-reflective borosilicate glass and coherent
+ * optical waist shader while keeping the 8x8 87Rb lattice & blockade halos legible and pickable.
  */
 export function buildTweezerRig(g: QuantumRigGeometry): THREE.Group {
   const group = new THREE.Group();
   const tw = g.tweezer;
 
-  // Optical table (spec: matte black, 2.4×1.8 cm).
   const table = new THREE.Mesh(
     new THREE.BoxGeometry(tw.table.widthCm, tw.table.thicknessCm, tw.table.depthCm),
     materialFor(tw.table.material)
@@ -27,16 +28,15 @@ export function buildTweezerRig(g: QuantumRigGeometry): THREE.Group {
   table.name = 'tweezer-table';
   group.add(table);
 
-  // UHV chamber: stainless shell rendered as a translucent cutaway so the
-  // tweezer array, blockade halos and beams stay visible (instrument-render
-  // presentation) + opaque lid and base ring on the table.
+  // UHV chamber cutaway shell (non-blocking raycast so internal 87Rb lattice stays interactive).
   const chamberY = tw.chamber.centerYCm;
   const shellMat = new THREE.MeshPhysicalMaterial({
     color: 0x5a626c,
-    metalness: 0.6,
-    roughness: 0.25,
+    metalness: 0.65,
+    roughness: 0.22,
+    clearcoat: 0.35,
     transparent: true,
-    opacity: 0.26,
+    opacity: 0.22,
     side: THREE.DoubleSide,
     depthWrite: false,
     name: 'uhv-chamber-steel',
@@ -57,7 +57,9 @@ export function buildTweezerRig(g: QuantumRigGeometry): THREE.Group {
   shell.position.y = chamberY;
   shell.renderOrder = 2;
   shell.name = 'uhv-chamber-shell';
+  shell.raycast = () => {}; // never block picking of atoms or blockade halos
   group.add(shell);
+
   const lid = new THREE.Mesh(
     new THREE.CylinderGeometry(tw.chamber.radiusCm, tw.chamber.radiusCm, tw.chamber.wallThicknessCm, 36),
     materialFor(tw.chamber.material)
@@ -65,6 +67,7 @@ export function buildTweezerRig(g: QuantumRigGeometry): THREE.Group {
   lid.position.y = chamberY + tw.chamber.heightCm / 2;
   lid.name = 'uhv-chamber-lid';
   group.add(lid);
+
   const baseRing = new THREE.Mesh(
     new THREE.TorusGeometry(tw.chamber.radiusCm, tw.chamber.wallThicknessCm, 8, 36),
     materialFor(tw.chamber.material)
@@ -74,36 +77,52 @@ export function buildTweezerRig(g: QuantumRigGeometry): THREE.Group {
   baseRing.name = 'uhv-chamber-base-ring';
   group.add(baseRing);
 
-  // Glass viewports on the atom focal plane (two on the Rydberg beam axis).
-  const glassMat = new THREE.MeshPhysicalMaterial({
-    color: 0xdde8f2,
-    transparent: true,
-    opacity: 0.24,
-    roughness: 0.05,
-    metalness: 0,
-    clearcoat: 0.7,
-    transmission: 0,
-    side: THREE.DoubleSide,
-    name: 'uhv-viewport-glass',
+  // Physical borosilicate glass viewports + machined ConFlat (CF) bolted vacuum flanges.
+  const glassMat = opticalGlassMaterial('uhv-viewport-glass', 1.47, 0.2, 0xddecf8);
+  const cfSteelMat = materialFor({
+    colorHex: 0xa2aab5,
+    metalness: 0.92,
+    roughness: 0.26,
+    clearcoat: 0,
+    label: 'cf-flange-steel',
   });
-  glassMat.userData.baseTransmission = 0.9;
-  glassMat.userData.baseClearcoat = 0.7;
-  glassMat.userData.baseOpacity = 0.18;
-  glassMat.userData.baseTransparent = true;
   for (let v = 0; v < tw.chamber.viewportCount; v++) {
     const angle = (v / tw.chamber.viewportCount) * Math.PI * 2;
+    const vx = Math.cos(angle) * tw.chamber.radiusCm;
+    const vz = Math.sin(angle) * tw.chamber.radiusCm;
+
     const viewport = new THREE.Mesh(
       new THREE.CylinderGeometry(tw.chamber.viewportRadiusCm, tw.chamber.viewportRadiusCm, tw.chamber.wallThicknessCm * 0.8, 20),
       glassMat
     );
-    viewport.position.set(Math.cos(angle) * tw.chamber.radiusCm, tw.chamber.viewportYCm, Math.sin(angle) * tw.chamber.radiusCm);
+    viewport.position.set(vx, tw.chamber.viewportYCm, vz);
     viewport.rotation.z = Math.PI / 2;
     viewport.rotation.y = -angle;
     viewport.name = `uhv-viewport-${v}`;
+    viewport.raycast = () => {}; // transparent optical window never blocks internal atom picks
     group.add(viewport);
+
+    const cfFlange = createMachinedFlange(
+      tw.chamber.viewportRadiusCm * 1.32,
+      tw.chamber.viewportRadiusCm * 0.96,
+      tw.chamber.wallThicknessCm * 1.15,
+      8
+    );
+    cfFlange.position.set(vx, tw.chamber.viewportYCm, vz);
+    cfFlange.rotation.z = Math.PI / 2;
+    cfFlange.rotation.y = -angle;
+    cfFlange.name = `uhv-cf-flange-${v}`;
+    cfFlange.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh) {
+        m.material = cfSteelMat;
+        m.castShadow = false;
+      }
+    });
+    group.add(cfFlange);
   }
 
-  // 87Rb tweezer lattice (spec rows/cols/pitch/atom radius/color).
+  // 8x8 87Rb tweezer lattice.
   const atomMat = emissiveMaterialFor(tw.atoms.material, 1.6);
   const grid = new THREE.InstancedMesh(new THREE.SphereGeometry(tw.atoms.radiusCm, 10, 8), atomMat, tw.atoms.positions.length);
   const dummy = new THREE.Object3D();
@@ -115,9 +134,8 @@ export function buildTweezerRig(g: QuantumRigGeometry): THREE.Group {
   grid.name = 'atomGrid';
   group.add(grid);
 
-  // Rydberg blockade halos — translucent rings around atoms inside each
-  // other's blockade radius (V = C6/r⁶, C6 = 500 GHz·µm⁶ per 04 JSON).
-  const haloMat = beamMaterialFor(tw.atoms.material.colorHex, 0.16, 'blockade-halos');
+  // Rydberg blockade halos.
+  const haloMat = beamMaterialFor(tw.atoms.material.colorHex, 0.18, 'blockade-halos');
   const halos = new THREE.InstancedMesh(
     new THREE.RingGeometry(tw.halos.innerRadiusCm, tw.halos.radiusCm, 20),
     haloMat,
@@ -133,7 +151,7 @@ export function buildTweezerRig(g: QuantumRigGeometry): THREE.Group {
   halos.name = 'blockade-halos';
   group.add(halos);
 
-  // Rydberg 480 nm excitation beam through the X-axis viewports + focus cones.
+  // Rydberg 480 nm excitation beam + focus cones + coherent optical waist shader.
   const ryd = tw.lasers.rydberg;
   const rydMat = beamMaterialFor(ryd.colorHex, 0.35, 'laser-rydberg-480nm');
   const rydberg = new THREE.Mesh(new THREE.CylinderGeometry(ryd.beamRadiusCm, ryd.beamRadiusCm, ryd.lengthCm, 10), rydMat);
@@ -141,20 +159,31 @@ export function buildTweezerRig(g: QuantumRigGeometry): THREE.Group {
   rydberg.position.set(0, ryd.planeYCm, 0);
   rydberg.name = 'laser-rydberg-beam';
   group.add(rydberg);
+
+  const waistShader = createOpticalFieldShader(ryd.colorHex, 'tweezer-optical-waist-shader');
+  group.userData.opticalWaistShader = waistShader;
+  const waist = new THREE.Mesh(
+    new THREE.CylinderGeometry(ryd.beamRadiusCm * 2.4, ryd.beamRadiusCm * 2.4, ryd.lengthCm * 0.85, 12, 1, true),
+    waistShader
+  );
+  waist.rotation.z = Math.PI / 2;
+  waist.position.set(0, ryd.planeYCm, 0);
+  waist.name = 'tweezer-optical-waist';
+  waist.raycast = () => {};
+  group.add(waist);
+
   for (const side of [-1, 1]) {
     const cone = new THREE.Mesh(
       new THREE.ConeGeometry(ryd.coneRadiusCm, ryd.coneLengthCm, 12),
       beamMaterialFor(ryd.colorHex, 0.22, 'laser-rydberg-cone')
     );
-    cone.rotation.z = side > 0 ? Math.PI / 2 : -Math.PI / 2; // focus inward
+    cone.rotation.z = side > 0 ? Math.PI / 2 : -Math.PI / 2;
     cone.position.set(side * (ryd.lengthCm / 2 - ryd.coneLengthCm / 2), ryd.planeYCm, 0);
     cone.name = `laser-rydberg-cone-${side > 0 ? 'p' : 'n'}`;
     group.add(cone);
   }
 
-  // Trap 780.24 nm tweezer beam through the Z-axis viewports (the atom
-  // plane is pinned to the viewport plane by the derivation, so this beam
-  // runs horizontal, crossing the 480 nm beam at the lattice center).
+  // Trap 780.24 nm tweezer beam.
   const trap = tw.lasers.trap;
   const trapMat = beamMaterialFor(trap.colorHex, 0.3, 'laser-trap-780nm');
   const trapBeam = new THREE.Mesh(new THREE.CylinderGeometry(trap.beamRadiusCm, trap.beamRadiusCm, trap.lengthCm, 8), trapMat);
