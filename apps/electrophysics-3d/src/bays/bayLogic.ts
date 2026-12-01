@@ -1,0 +1,203 @@
+import * as THREE from 'three';
+import { MAT } from './materials.js';
+
+export type LogicRadixFamily = 'binary' | 'ternary-balanced' | 'ternary-unbalanced' | 'q4' | 'custom';
+
+export interface LogicPinPreview {
+  name: string;
+  direction: 'input' | 'output' | 'power' | 'ground';
+  radix: 'binary' | 'ternary' | 'quaternary' | 'custom' | 'analog';
+  digit: number;
+  voltageV: number;
+}
+
+export interface InstantiatedCustomIc3D {
+  instanceId: string;
+  icId: string;
+  label: string;
+  radixDomain: string;
+  pinCount: number;
+  widthUm: number;
+  heightUm: number;
+  position: [number, number];
+}
+
+const RADIX_COLORS: Record<string, number> = {
+  binary: 0x3b82f6,
+  ternary: 0x10b981,
+  quaternary: 0xf59e0b,
+  custom: 0xa855f7,
+  analog: 0xd4af37,
+};
+
+/**
+ * Bay 6 — Logic & Custom ICs 3D workbench rig (WP-8.2):
+ *  - FR-4 / ENIG test socket carrier board
+ *  - Active multi-radix IC package with color-coded radix pin array and live
+ *    pin-level voltage bars
+ *  - Re-instantiated Custom 3D ICs placed onto the socket carrier
+ */
+export class BayLogic {
+  readonly group = new THREE.Group();
+  private activePackageGroup = new THREE.Group();
+  private instantiatedGroup = new THREE.Group();
+  private pinMeshes = new Map<string, THREE.Mesh>();
+
+  constructor() {
+    this.group.name = 'bay-logic';
+    this.buildCarrierBoard();
+    this.activePackageGroup.name = 'logic-active-ic';
+    this.instantiatedGroup.name = 'logic-instantiated-ics';
+    this.group.add(this.activePackageGroup);
+    this.group.add(this.instantiatedGroup);
+    this.rebuildActivePackage('q4_gate', 'quaternary', [
+      { name: 'A', direction: 'input', radix: 'quaternary', digit: 2, voltageV: 1.2 },
+      { name: 'B', direction: 'input', radix: 'quaternary', digit: 1, voltageV: 0.6 },
+      { name: 'Y', direction: 'output', radix: 'quaternary', digit: 1, voltageV: 0.6 },
+    ]);
+  }
+
+  private buildCarrierBoard(): void {
+    // FR-4 green test board
+    const board = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.14, 3.8), MAT.pcbGreen);
+    board.position.set(0, 0.88, 0);
+    board.receiveShadow = true;
+    board.castShadow = true;
+    board.name = 'logic-carrier-pcb';
+    this.group.add(board);
+
+    // ENIG gold ground ring
+    const ring = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.02, 3.4), MAT.enigGold);
+    ring.position.set(0, 0.96, 0);
+    ring.name = 'logic-enig-ring';
+    this.group.add(ring);
+
+    const inner = new THREE.Mesh(new THREE.BoxGeometry(4.95, 0.025, 3.15), MAT.pcbBlack);
+    inner.position.set(0, 0.965, 0);
+    inner.name = 'logic-socket-cavity';
+    this.group.add(inner);
+
+    // Brass standoffs
+    for (const [dx, dz] of [[-2.5, -1.6], [2.5, -1.6], [-2.5, 1.6], [2.5, 1.6]]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.88, 12), MAT.matteSteel);
+      leg.position.set(dx, 0.44, dz);
+      this.group.add(leg);
+    }
+  }
+
+  rebuildActivePackage(icId: string, radixDomain: string, pins: LogicPinPreview[]): void {
+    while (this.activePackageGroup.children.length > 0) {
+      const child = this.activePackageGroup.children.pop()!;
+      child.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.geometry) m.geometry.dispose();
+      });
+    }
+    this.pinMeshes.clear();
+
+    const pkgW = Math.max(1.5, Math.min(2.6, 1.1 + pins.length * 0.18));
+    const pkgD = 1.35;
+    const pkgH = 0.24;
+
+    // Epoxy DIP/QFP package body
+    const body = new THREE.Mesh(new THREE.BoxGeometry(pkgW, pkgH, pkgD), MAT.epoxyDie);
+    body.position.set(-0.9, 1.11, 0);
+    body.castShadow = true;
+    body.name = `logic-pkg-${icId}`;
+    this.activePackageGroup.add(body);
+
+    // Brushed aluminum heat-spreader lid with radix accent bar
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(pkgW * 0.78, 0.03, pkgD * 0.72), MAT.aluHeatSpreader);
+    lid.position.set(-0.9, 1.245, 0);
+    lid.name = 'logic-pkg-lid';
+    this.activePackageGroup.add(lid);
+
+    const accentColor = RADIX_COLORS[radixDomain] ?? RADIX_COLORS.custom;
+    const stripeMat = new THREE.MeshStandardMaterial({
+      color: accentColor,
+      emissive: accentColor,
+      emissiveIntensity: 0.45,
+      roughness: 0.3,
+      metalness: 0.4,
+    });
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(pkgW * 0.72, 0.02, 0.12), stripeMat);
+    stripe.position.set(-0.9, 1.265, -pkgD * 0.24);
+    stripe.name = 'logic-radix-stripe';
+    this.activePackageGroup.add(stripe);
+
+    // Pins on north & south edges
+    const count = Math.max(1, pins.length);
+    for (let i = 0; i < count; i++) {
+      const pin = pins[i];
+      const south = i % 2 === 0;
+      const col = Math.floor(i / 2);
+      const cols = Math.ceil(count / 2);
+      const x = -0.9 - pkgW * 0.36 + (cols > 1 ? (col / (cols - 1)) * (pkgW * 0.72) : pkgW * 0.36);
+      const z = south ? pkgD * 0.56 : -pkgD * 0.56;
+
+      const pinColor = RADIX_COLORS[pin.radix] ?? RADIX_COLORS.analog;
+      const intensity = 0.2 + Math.min(1, Math.max(0, pin.voltageV / 1.8)) * 0.75;
+      const mat = new THREE.MeshStandardMaterial({
+        color: pinColor,
+        emissive: pinColor,
+        emissiveIntensity: intensity,
+        metalness: 0.75,
+        roughness: 0.25,
+      });
+      const lead = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.06, 0.28), mat);
+      lead.position.set(x, 1.02, z);
+      lead.name = `logic-pin-${pin.name}`;
+      this.activePackageGroup.add(lead);
+      this.pinMeshes.set(pin.name, lead);
+    }
+  }
+
+  syncInstantiatedIcs(instances: InstantiatedCustomIc3D[]): void {
+    while (this.instantiatedGroup.children.length > 0) {
+      const child = this.instantiatedGroup.children.pop()!;
+      child.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.geometry) m.geometry.dispose();
+      });
+    }
+
+    instances.forEach((inst, idx) => {
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      const x = 0.85 + col * 1.15;
+      const z = -0.85 + row * 0.85;
+      const w = Math.max(0.62, Math.min(0.95, inst.widthUm / 25));
+      const d = Math.max(0.48, Math.min(0.75, inst.heightUm / 25));
+
+      const chip = new THREE.Mesh(new THREE.BoxGeometry(w, 0.18, d), MAT.epoxyDie);
+      chip.position.set(x, 1.08, z);
+      chip.castShadow = true;
+      chip.name = `custom-ic-instance-${inst.instanceId}`;
+      this.instantiatedGroup.add(chip);
+
+      const accent = RADIX_COLORS[inst.radixDomain] ?? RADIX_COLORS.custom;
+      const capMat = new THREE.MeshStandardMaterial({
+        color: accent,
+        emissive: accent,
+        emissiveIntensity: 0.5,
+        metalness: 0.6,
+        roughness: 0.28,
+      });
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(w * 0.74, 0.025, d * 0.68), capMat);
+      cap.position.set(x, 1.18, z);
+      cap.name = `custom-ic-cap-${inst.instanceId}`;
+      this.instantiatedGroup.add(cap);
+
+      // Gold gull-wing pins
+      const pairs = Math.max(2, Math.min(4, Math.ceil(inst.pinCount / 2)));
+      for (let p = 0; p < pairs; p++) {
+        const px = x - w * 0.32 + (pairs > 1 ? (p / (pairs - 1)) * (w * 0.64) : w * 0.32);
+        for (const side of [-1, 1]) {
+          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.04, 0.14), MAT.enigGold);
+          leg.position.set(px, 1.01, z + side * (d * 0.55));
+          this.instantiatedGroup.add(leg);
+        }
+      }
+    });
+  }
+}

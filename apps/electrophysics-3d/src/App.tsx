@@ -28,6 +28,8 @@ import { quantumClient, type BlochState, type BreakthroughBundle } from './physi
 import { AcademyDrawer } from './ui/academy/AcademyDrawer.js';
 import { createAcademyProgress } from './academy/progress.js';
 import { LibraryOverlay } from './ui/LibraryOverlay.js';
+import { LogicStudio } from './ui/logic/LogicStudio.js';
+import { getRadixSpec, simulateLogicCircuit } from './ui/logic/logicEngine.js';
 import { historyManager, makePlaceComponent, makeDeleteComponent, makeRouteWire, makeSetParam, committedHeadSnapshot } from './state/history.js';
 import { InspectorPanels } from './ui/InspectorPanels.js';
 import { BottomDock } from './ui/cad/BottomDock.js';
@@ -565,7 +567,20 @@ export function App() {
     b.world.setNpuAttached(state.npuAttached);
     b.world.setSandboxComponents(state.sandboxComponents);
     b.world.bay1.setBlochOverlay(state.blochOverlay);
-  }, [state.bay1Mode, state.peelMode, state.peelDepth, state.npuAttached, state.sandboxComponents, state.blochOverlay]);
+    const lSpec = getRadixSpec(state.logic.family, state.logic.customRadix);
+    const lSim = simulateLogicCircuit(state.logic);
+    const pinRadix = (lSpec.domain === 'mixed' ? 'custom' : lSpec.domain) as 'binary' | 'ternary' | 'quaternary' | 'custom';
+    b.world.bayLogic.rebuildActivePackage(
+      state.logic.selectedIcId ?? `${state.logic.family}_active`,
+      pinRadix,
+      [
+        { name: 'A', direction: 'input', radix: pinRadix, digit: state.logic.inputs.a, voltageV: lSpec.levelsV[state.logic.inputs.a] ?? 0 },
+        { name: 'B', direction: 'input', radix: pinRadix, digit: state.logic.inputs.b, voltageV: lSpec.levelsV[state.logic.inputs.b] ?? 0 },
+        { name: 'Y', direction: 'output', radix: pinRadix, digit: lSim.ok ? lSim.outputDigit : 0, voltageV: lSim.ok ? lSim.outputV : 0 },
+      ]
+    );
+    b.world.bayLogic.syncInstantiatedIcs(state.logic.instantiatedIcs);
+  }, [state.bay1Mode, state.peelMode, state.peelDepth, state.npuAttached, state.sandboxComponents, state.blochOverlay, state.logic]);
 
   // Workspace switching → single-workspace mounting.
   useEffect(() => {
@@ -622,8 +637,8 @@ export function App() {
         return; // other chords are not tool hotkeys
       }
       const num = parseInt(e.key);
-      if (num >= 1 && num <= 4) {
-        const ids: WorkspaceId[] = ['quantum', 'silicon', 'soc', 'library'];
+      if (num >= 1 && num <= 5) {
+        const ids: WorkspaceId[] = ['quantum', 'silicon', 'logic', 'soc', 'library'];
         store.set({ workspace: ids[num - 1], inspectorOpen: false, libraryOpen: false });
         return;
       }
@@ -876,6 +891,11 @@ export function App() {
           </div>
           <InspectorPanels bay={state.workspace === 'quantum' ? 1 : state.workspace === 'silicon' ? 2 : state.workspace === 'soc' ? 3 : 5} state={state} dispatch={(patch) => store.set(patch)} />
         </div>
+
+        {/* Logic & Custom ICs workspace (WP-8.2) */}
+        {state.workspace === 'logic' && (
+          <LogicStudio onClose={() => store.set({ workspace: 'quantum' })} />
+        )}
 
         {/* Reference Library workspace: mounted engineering specification browser (WP-7.5) */}
         {state.workspace === 'library' && (

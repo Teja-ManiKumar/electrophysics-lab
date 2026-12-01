@@ -69,6 +69,59 @@ export interface Probe {
   samples: Array<{ t: number; value: number }>;
 }
 
+export interface LogicGateNode {
+  id: string;
+  kind: string;
+  label: string;
+  radix: number;
+  position: [number, number];
+}
+
+export interface LogicWireEdge {
+  from: string;
+  to: string;
+  port: string;
+  fromRadix: number;
+  toRadix: number;
+}
+
+export interface CustomIcRecord {
+  format: string;
+  icId: string;
+  label?: string;
+  pins: Array<{ name: string; direction: string; radix: string; voltageLevelsV?: number[] }>;
+  radixDomain: string;
+  implementation: Record<string, unknown>;
+  macroModel: Record<string, unknown>;
+  footprint: { kind: string; dimensionsUm: { w: number; h: number }; parametricSpecRef?: string };
+  verification: { status: string; checkedAt: string; solver: string };
+  contentSeal: string;
+}
+
+export interface LogicWorkspaceState {
+  family: string;
+  customRadix: number;
+  gates: LogicGateNode[];
+  wires: LogicWireEdge[];
+  inputs: { a: number; b: number };
+  customIcs: CustomIcRecord[];
+  instantiatedIcs: Array<{
+    instanceId: string;
+    icId: string;
+    label: string;
+    radixDomain: string;
+    pinCount: number;
+    widthUm: number;
+    heightUm: number;
+    position: [number, number];
+  }>;
+  selectedIcId: string | null;
+  alu: { family: string; opcode: string; operandA: number; operandB: number };
+  lastRefusal: string | null;
+  undoStack: string[];
+  redoStack: string[];
+}
+
 export interface LabState {
   placingKind: string;
   pendingWireFrom: string | null;
@@ -81,7 +134,8 @@ export interface LabState {
   graphicsPreset: 'ultra' | 'high' | 'medium' | 'low';
   hover: { name: string; meta: string; x: number; y: number } | null;
   cursor: { x: number; y: number; z: number } | null;
-  workspace: 'quantum' | 'silicon' | 'soc' | 'library';
+  workspace: 'quantum' | 'silicon' | 'logic' | 'soc' | 'library';
+  logic: LogicWorkspaceState;
   blochOverlay: boolean;
   soc: SocExec;
   sandboxOpen: boolean;
@@ -143,6 +197,24 @@ const initial: LabState = {
   hover: null,
   cursor: null,
   workspace: 'quantum',
+  logic: {
+    family: 'q4',
+    customRadix: 5,
+    gates: [{ id: 'gate_0', kind: 'AND', label: 'AND_0', radix: 4, position: [0, 0] }],
+    wires: [
+      { from: 'IN_A', to: 'gate_0', port: 'a', fromRadix: 4, toRadix: 4 },
+      { from: 'IN_B', to: 'gate_0', port: 'b', fromRadix: 4, toRadix: 4 },
+      { from: 'gate_0', to: 'OUT_Y', port: 'y', fromRadix: 4, toRadix: 4 },
+    ],
+    inputs: { a: 2, b: 1 },
+    customIcs: [],
+    instantiatedIcs: [],
+    selectedIcId: null,
+    alu: { family: 'q4', opcode: 'ADD', operandA: 2, operandB: 3 },
+    lastRefusal: null,
+    undoStack: [],
+    redoStack: [],
+  },
   blochOverlay: false,
   placingKind: 'nmos',
   pendingWireFrom: null,

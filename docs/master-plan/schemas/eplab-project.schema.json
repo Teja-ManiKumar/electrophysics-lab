@@ -17,7 +17,7 @@
         "type": "object",
         "required": ["id", "components", "wires", "probes"],
         "properties": {
-          "id": { "enum": ["quantum", "silicon", "soc", "library"] },
+          "id": { "enum": ["quantum", "silicon", "logic", "soc", "library"] },
           "components": {
             "type": "array",
             "items": {
@@ -34,7 +34,8 @@
           },
           "wires": { "type": "array", "items": { "type": "object", "required": ["from", "to"], "properties": { "from": { "type": "string" }, "to": { "type": "string" } } } },
           "probes": { "type": "array", "items": { "type": "string" } },
-          "quantumCircuit": { "type": "object", "description": "QHAL program for the quantum workspace (gates, pulses, modality)" }
+          "quantumCircuit": { "type": "object", "description": "QHAL program for the quantum workspace (gates, pulses, modality)" },
+          "logicCircuit": { "type": "object", "description": "Multi-radix logic diagram, custom ICs and ALU state for the logic workspace" }
         }
       }
     },

@@ -43,7 +43,8 @@ export const EPLAB_FORMAT = 'invention-lab/eplab-project/1';
 export const AUTOSAVE_KEY = 'eplab.autosave.v1';
 
 /** Workspace ids in the container (schema enum, fixed order for round-trips). */
-export const WORKSPACE_IDS = ['quantum', 'silicon', 'soc', 'library'];
+export const WORKSPACE_IDS = ['quantum', 'silicon', 'logic', 'soc', 'library'];
+export const LEGACY_V4_WORKSPACE_IDS = ['quantum', 'silicon', 'soc', 'library'];
 
 /**
  * Validation failure — thrown, never returned as a partial state.
@@ -119,6 +120,19 @@ export function snapshotFromState(state, wires) {
       },
       modality: state.bay1Mode,
     },
+    logic: state.logic
+      ? {
+          family: state.logic.family,
+          customRadix: state.logic.customRadix,
+          gates: state.logic.gates,
+          wires: state.logic.wires,
+          inputs: state.logic.inputs,
+          customIcs: state.logic.customIcs,
+          instantiatedIcs: state.logic.instantiatedIcs,
+          selectedIcId: state.logic.selectedIcId,
+          alu: state.logic.alu,
+        }
+      : null,
     experiments: state.quantumExp && state.quantumExp.bundle ? [state.quantumExp.bundle] : [],
     session: {
       workspace: state.workspace,
@@ -179,6 +193,7 @@ export async function buildEplabProject(snapshot, opts) {
     wires: id === 'silicon' ? (snapshot.wires || []) : [],
     probes: id === 'silicon' ? snapshot.probes.map((p) => p.targetId + '|' + p.color) : [],
     ...(id === 'quantum' ? { quantumCircuit: snapshot.quantum } : {}),
+    ...(id === 'logic' && snapshot.logic ? { logicCircuit: snapshot.logic } : {}),
   }));
 
   const project = {
@@ -239,13 +254,16 @@ function requireSealedContainer(json) {
   if (typeof json.name !== 'string' || json.name.length === 0 || json.name.length > 120) {
     throw new EplabValidationError('Open refused: name must be a non-empty string ≤ 120 chars');
   }
-  if (!Array.isArray(json.workspaces) || json.workspaces.length !== WORKSPACE_IDS.length) {
-    throw new EplabValidationError(`Open refused: workspaces must list exactly ${WORKSPACE_IDS.length} workspaces`);
+  if (
+    !Array.isArray(json.workspaces) ||
+    (json.workspaces.length !== WORKSPACE_IDS.length && json.workspaces.length !== LEGACY_V4_WORKSPACE_IDS.length)
+  ) {
+    throw new EplabValidationError(`Open refused: workspaces must list ${WORKSPACE_IDS.length} workspaces (or ${LEGACY_V4_WORKSPACE_IDS.length} legacy v4 workspaces)`);
   }
   const seen = [];
   for (const ws of json.workspaces) {
     if (!isPlainObject(ws)) throw new EplabValidationError('Open refused: workspace entries must be objects');
-    requireClosedProps(ws, ['id', 'components', 'wires', 'probes', 'quantumCircuit'], 'workspace');
+    requireClosedProps(ws, ['id', 'components', 'wires', 'probes', 'quantumCircuit', 'logicCircuit'], 'workspace');
     if (!WORKSPACE_IDS.includes(ws.id)) throw new EplabValidationError(`Open refused: unknown workspace id "${String(ws.id)}"`);
     if (seen.includes(ws.id)) throw new EplabValidationError(`Open refused: duplicate workspace "${ws.id}"`);
     seen.push(ws.id);
@@ -277,6 +295,9 @@ function requireSealedContainer(json) {
     }
     if (ws.quantumCircuit !== undefined && !isPlainObject(ws.quantumCircuit)) {
       throw new EplabValidationError(`Open refused: workspace ${ws.id} quantumCircuit must be an object`);
+    }
+    if (ws.logicCircuit !== undefined && !isPlainObject(ws.logicCircuit)) {
+      throw new EplabValidationError(`Open refused: workspace ${ws.id} logicCircuit must be an object`);
     }
   }
   if (json.experiments !== undefined) {
@@ -350,6 +371,25 @@ export async function validateEplabProject(json, expected) {
 
   const silicon = json.workspaces.find((w) => w.id === 'silicon');
   const quantum = json.workspaces.find((w) => w.id === 'quantum');
+  const logicWs = json.workspaces.find((w) => w.id === 'logic');
+  const defaultLogic = {
+    family: 'q4',
+    customRadix: 5,
+    gates: [{ id: 'gate_0', kind: 'AND', label: 'AND_0', radix: 4, position: [0, 0] }],
+    wires: [
+      { from: 'IN_A', to: 'gate_0', port: 'a', fromRadix: 4, toRadix: 4 },
+      { from: 'IN_B', to: 'gate_0', port: 'b', fromRadix: 4, toRadix: 4 },
+      { from: 'gate_0', to: 'OUT_Y', port: 'y', fromRadix: 4, toRadix: 4 },
+    ],
+    inputs: { a: 2, b: 1 },
+    customIcs: [],
+    instantiatedIcs: [],
+    selectedIcId: null,
+    alu: { family: 'q4', opcode: 'ADD', operandA: 2, operandB: 3 },
+    lastRefusal: null,
+    undoStack: [],
+    redoStack: [],
+  };
   const probes = silicon.probes.map((entry, i) => {
     const sep = entry.lastIndexOf('|');
     if (sep <= 0) throw new EplabValidationError(`Open refused: probe entry ${i} "${entry}" must be "<targetId>|<color>"`);
@@ -369,6 +409,7 @@ export async function validateEplabProject(json, expected) {
     activeBay: json.session.activeBay,
     bay1Mode: json.session.bay1Mode,
     pulseParams: { ...circuit.pulses },
+    logic: logicWs && logicWs.logicCircuit ? { ...defaultLogic, ...logicWs.logicCircuit, lastRefusal: null, undoStack: [], redoStack: [] } : defaultLogic,
   };
   return { state, wires: silicon.wires, name: json.name, payloadSHA256: json.integrity.payloadSHA256 };
 }
