@@ -3,13 +3,14 @@ name = "ep-kernel-wasm"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "wasm-bindgen exports of the ep-core admission controller + reference verification for browser dev preview and CI"
+description = "WASM exports of the shared ep-kernel live dispatcher, admission controller and reference verification"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 ep-core = { path = "../ep-kernel/ep-core" }
+ep-kernel = { path = "../ep-kernel" }
 wasm-bindgen = "0.2"
 serde = { workspace = true }
 serde_json = { workspace = true }

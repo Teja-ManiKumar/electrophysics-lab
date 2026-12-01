@@ -287,7 +287,7 @@ test.describe('WP-1.1 shell configuration sanity', () => {
     const handler = main.match(/generate_handler!\[([\s\S]*?)\]/)?.[1] ?? '';
     const commands = [...handler.matchAll(/ipc::(\w+)/g)].map((m) => m[1]);
     expect(commands).toEqual(
-      expect.arrayContaining(['ping', 'version', 'admission_status', 'kernel_solve', 'native_file_dialog'])
+      expect.arrayContaining(['ping', 'version', 'admission_status', 'kernel_solve', 'kernel_dispatch', 'native_file_dialog'])
     );
     const attributeCount = (ipc.match(/#\[tauri::command\]/g) ?? []).length;
     expect(attributeCount).toBeGreaterThanOrEqual(commands.length);

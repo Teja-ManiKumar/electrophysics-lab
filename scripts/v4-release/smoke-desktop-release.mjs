@@ -77,7 +77,7 @@ async function smoke(app, exe) {
     assert.equal(ping.echo, 'wp65-release');
     const version = await invoke('version');
     assert.equal(version.os, 'windows');
-    assert.equal(version.kernelAttached, false);
+    assert.equal(version.kernelAttached, true);
     const admission = await invoke('admission_status');
     assert.equal(admission.admitted, true);
     assert.equal(admission.budgets.quantumMaxQubits, 6);
@@ -86,7 +86,7 @@ async function smoke(app, exe) {
     assert.equal(idle.frame.format, 'invention-lab/solver-frame/1');
     const refused = await invoke('kernel_solve', { request: { workload: { type: 'quantum', qubits: 8 } } });
     assert.equal(refused.admitted, false);
-    assert.match(refused.reason, /budget/);
+    assert.match(refused.reason, /8 qubits > 6|budget|cap/);
     assert.deepEqual(errors, [], 'WebView2 console errors');
     console.log(JSON.stringify({ webview2: true, sha256: '8/8', academyMissions: 11,
       ipc: ['ping', 'version', 'admission_status', 'kernel_solve'],

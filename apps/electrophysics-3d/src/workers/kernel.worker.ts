@@ -1,0 +1,106 @@
+// WP-8.1 — Browser WASM kernel worker (runs ep-kernel-wasm off the UI thread).
+
+interface WasmKernelExports {
+  memory: WebAssembly.Memory;
+  ep_wasm_alloc(len: number): number;
+  ep_wasm_free(ptr: number, len: number): void;
+  ep_wasm_dispatch(ptr: number, len: number): number;
+  ep_wasm_out_ptr(): number;
+  ep_wasm_out_len(): number;
+}
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+let exportsRef: WasmKernelExports | null = null;
+let initError: string | null = null;
+
+function buildDynamicImports(mod: WebAssembly.Module, getMem: () => WebAssembly.Memory | null): WebAssembly.Imports {
+  const imports: Record<string, Record<string, WebAssembly.ImportValue>> = {};
+  for (const imp of WebAssembly.Module.imports(mod)) {
+    if (!imports[imp.module]) imports[imp.module] = {};
+    if (imp.kind !== 'function') continue;
+    if (imp.name.includes('wbindgen_throw')) {
+      imports[imp.module][imp.name] = (ptr: number, len: number) => {
+        const mem = getMem();
+        const msg = mem ? decoder.decode(new Uint8Array(mem.buffer, ptr, len)) : 'wasm panic';
+        throw new Error(msg);
+      };
+    } else {
+      imports[imp.module][imp.name] = () => 0;
+    }
+  }
+  return imports;
+}
+
+async function initWasm(wasmUrl: string): Promise<void> {
+  if (exportsRef) return;
+  const resp = await fetch(wasmUrl);
+  if (!resp.ok) {
+    throw new Error(`Failed to fetch ep_kernel_wasm.wasm (${resp.status} ${resp.statusText})`);
+  }
+  const bytes = await resp.arrayBuffer();
+  const mod = await WebAssembly.compile(bytes);
+  let instanceMem: WebAssembly.Memory | null = null;
+  const imports = buildDynamicImports(mod, () => instanceMem);
+  const instance = await WebAssembly.instantiate(mod, imports);
+  const exp = instance.exports as unknown as WasmKernelExports;
+  if (
+    !exp.memory ||
+    typeof exp.ep_wasm_alloc !== 'function' ||
+    typeof exp.ep_wasm_dispatch !== 'function' ||
+    typeof exp.ep_wasm_out_ptr !== 'function' ||
+    typeof exp.ep_wasm_out_len !== 'function' ||
+    typeof exp.ep_wasm_free !== 'function'
+  ) {
+    throw new Error('ep_kernel_wasm.wasm missing required WP-8.1 C-ABI exports');
+  }
+  instanceMem = exp.memory;
+  exportsRef = exp;
+  initError = null;
+}
+
+function dispatchSync(requestJson: string): string {
+  if (!exportsRef) {
+    throw new Error(initError ?? 'ep-kernel-wasm is not initialized');
+  }
+  const reqBytes = encoder.encode(requestJson);
+  const ptr = exportsRef.ep_wasm_alloc(reqBytes.length);
+  try {
+    new Uint8Array(exportsRef.memory.buffer, ptr, reqBytes.length).set(reqBytes);
+    const outLen = exportsRef.ep_wasm_dispatch(ptr, reqBytes.length);
+    const outPtr = exportsRef.ep_wasm_out_ptr();
+    const actualLen = exportsRef.ep_wasm_out_len();
+    const len = Math.min(outLen, actualLen);
+    return decoder.decode(new Uint8Array(exportsRef.memory.buffer, outPtr, len));
+  } finally {
+    exportsRef.ep_wasm_free(ptr, reqBytes.length);
+  }
+}
+
+self.onmessage = async (event: MessageEvent) => {
+  const msg = event.data as
+    | { type: 'init'; id: string; wasmUrl: string }
+    | { type: 'dispatch'; id: string; requestJson: string };
+
+  if (msg.type === 'init') {
+    try {
+      await initWasm(msg.wasmUrl);
+      (self as unknown as Worker).postMessage({ type: 'initResult', id: msg.id, ok: true });
+    } catch (err) {
+      initError = err instanceof Error ? err.message : String(err);
+      (self as unknown as Worker).postMessage({ type: 'initResult', id: msg.id, ok: false, error: initError });
+    }
+    return;
+  }
+
+  if (msg.type === 'dispatch') {
+    try {
+      const responseJson = dispatchSync(msg.requestJson);
+      (self as unknown as Worker).postMessage({ type: 'dispatchResult', id: msg.id, ok: true, responseJson });
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      (self as unknown as Worker).postMessage({ type: 'dispatchResult', id: msg.id, ok: false, error });
+    }
+  }
+};

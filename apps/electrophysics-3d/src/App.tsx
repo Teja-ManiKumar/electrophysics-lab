@@ -5,6 +5,7 @@ import { CameraRig } from './engine/cameraRig.js';
 import { LabWorld, WORKSPACES, type WorkspaceId } from './world.js';
 import { worldRef } from './worldRef.js';
 import { store, flashToast, type LabState } from './state/store.js';
+import { kernelClient, type KernelStatus } from './desktop/kernelClient.js';
 import {
   buildEplabProject,
   validateEplabProject,
@@ -86,6 +87,17 @@ function useWP16Instruments(): void {
 }
 
 export function App() {
+  const [kernelStatus, setKernelStatus] = useState<KernelStatus>(() => kernelClient.getStatus());
+
+  useEffect(() => {
+    const unsub = kernelClient.subscribe(setKernelStatus);
+    if (window.__lab) {
+      (window.__lab as unknown as Record<string, unknown>).kernel = kernelClient;
+    }
+    void kernelClient.init().then((st) => setKernelStatus(st));
+    return unsub;
+  }, []);
+
   useWP16Instruments();
   const mountRef = useRef<HTMLDivElement>(null);
   const bundleRef = useRef<{ renderer: RendererBundle; rig: CameraRig; world: LabWorld } | null>(null);
@@ -771,6 +783,31 @@ export function App() {
         <span style={{ color: state.fps >= 55 ? '#8ef0b2' : state.fps >= 42 ? '#f0c94f' : '#f07a4f', fontWeight: 700, fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>
           {state.fps} FPS
         </span>
+        <span
+          data-testid="kernel-status-badge"
+          title={kernelStatus.lastRefusalReason ?? kernelStatus.error ?? kernelStatus.label}
+          style={{
+            color:
+              kernelStatus.state === 'error'
+                ? '#f07a4f'
+                : kernelStatus.state === 'refused'
+                ? '#f0c94f'
+                : kernelStatus.backend === 'native-rust' || kernelStatus.backend === 'wasm'
+                ? '#8ef0b2'
+                : '#8fa0b4',
+            fontSize: 11,
+            fontFamily: 'monospace',
+            fontWeight: 700,
+            padding: '2px 6px',
+            borderRadius: 5,
+            border: '1px solid #3a4250',
+            background: 'rgba(22, 28, 37, 0.85)',
+            flexShrink: 0,
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {kernelStatus.label}
+        </span>
         <span style={{ color: state.integrity.allVerified ? '#8ef0b2' : '#8fa0b4', fontSize: 11, fontFamily: 'monospace' }}>
           {state.integrity.done ? `SHA-256 ${state.integrity.verified}/${state.integrity.total}${state.integrity.allVerified ? ' ✓' : ' ✗'}` : 'SHA-256 …'}
         </span>
@@ -894,6 +931,25 @@ export function App() {
         )}
         <div style={{ flex: 1 }} />
         {/* WP-1.6 — admission refusals surface in the status bar too. */}
+        {kernelStatus.lastRefusalReason && (
+          <span
+            data-testid="kernel-refusal-badge"
+            title={kernelStatus.lastRefusalReason}
+            style={{
+              flexShrink: 0,
+              color: '#f07a4f',
+              fontSize: 11,
+              fontFamily: 'monospace',
+              fontWeight: 700,
+              padding: '1px 6px',
+              borderRadius: 4,
+              border: '1px solid rgba(240, 122, 79, 0.45)',
+              background: 'rgba(179, 32, 32, 0.18)',
+            }}
+          >
+            REFUSED: {kernelStatus.lastRefusalReason}
+          </span>
+        )}
         <AdmissionBanner compact />
         <span>{WORKSPACES.find((w) => w.id === state.workspace)?.name}</span>
       </footer>

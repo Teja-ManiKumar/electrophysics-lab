@@ -1,9 +1,6 @@
-//! `ep-kernel` — native kernel entry (WP-1.2).
-//!
-//! Re-exports `ep-core` (units, SHA-256-verified reference data, schema
-//! mirrors, admission controller) as the single kernel surface. Tauri IPC
-//! commands (Phase 1) call into this crate; wasm targets use
-//! `crates/ep-kernel-wasm` which wraps the same `ep-core`.
+//! `ep-kernel` — native and WASM kernel entry (WP-1.2 / WP-8.1).
+
+pub mod live;
 
 pub use ep_core::admission::{
     AdmissionBudgets, AdmissionController, AdmissionDecision, AdmissionRequest,
@@ -11,6 +8,9 @@ pub use ep_core::admission::{
 pub use ep_core::reference::{verify_library_dir, LibraryError};
 pub use ep_core::schema_types::{ProvenanceBadge, SolverFrame};
 pub use ep_core::{Ampere, Celsius, Kelvin, Ohm, Volt, Watt};
+pub use live::{
+    dispatch, dispatch_json, LivePayload, LiveRequest, LiveResponse, KERNEL_PROTOCOL_VERSION,
+};
 
 /// Native entry: verify the reference library under `dir` and return the
 /// number of verified files (fail-closed on any byte mismatch).
@@ -33,7 +33,6 @@ mod tests {
         });
         assert!(!d.admitted);
 
-        // crates/ep-kernel → repo root is two levels up (ep-core is three).
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .ancestors()
             .nth(2)

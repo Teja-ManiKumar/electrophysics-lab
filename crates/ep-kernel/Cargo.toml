@@ -3,16 +3,14 @@ name = "ep-kernel"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Native kernel entry: re-exports ep-core (units, verified reference data, admission) behind the Tauri IPC boundary"
+description = "Native and WASM kernel entry: shared live dispatcher over ep-core, ep-circuit, ep-thermal, ep-logic, ep-chip and ep-quantum"
 
 [dependencies]
 ep-core = { path = "ep-core" }
-# WP-4.6: read-only oracle-dump example surfaces the ep-chip strict RV32IM
-# core and the WP-4.3 systolic TPU to scripts/v4-oracles/ (library unchanged).
-ep-chip = { path = "ep-chip" }
-# WP-2.4: read-only oracle-dump example surfaces the ep-circuit DC MNA solver
-# (divider/inverter/cascade/RC/breakdown/bridge suite) to scripts/v4-oracles/
-# (library unchanged).
 ep-circuit = { path = "ep-circuit" }
+ep-thermal = { path = "ep-thermal" }
+ep-logic = { path = "ep-logic" }
+ep-chip = { path = "ep-chip" }
+ep-quantum = { path = "ep-quantum" }
 serde = { workspace = true }
 serde_json = { workspace = true }

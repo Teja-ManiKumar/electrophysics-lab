@@ -1,4 +1,5 @@
-// Main-thread client for the quantum worker.
+// Main-thread client for the quantum worker (with WP-8.1 kernel dispatch parity).
+import { kernelClient } from '../desktop/kernelClient.js';
 
 export interface BlochState {
   x: number;
@@ -78,6 +79,12 @@ class QuantumClient {
 
   applyPulse(): void {
     this.ensure().postMessage({ type: 'applyPulse' });
+    void kernelClient.dispatch('quantum', {
+      kind: 'quantumQasm',
+      qasm: 'OPENQASM 2.0;\nqreg q[2];\ncreg c[2];\nh q[0];\ncx q[0], q[1];\nmeasure q[0] -> c[0];\nmeasure q[1] -> c[1];',
+      seed: 7,
+      readoutFidelity: 0.99,
+    });
   }
 
   reset(): void {

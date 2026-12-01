@@ -163,7 +163,7 @@ try {
   results.ping = ping;
 
   const version = await invoke('version');
-  if (version.appVersion !== '3.0.0' || version.os !== 'windows' || version.kernelAttached !== false) {
+  if (version.appVersion !== '3.0.0' || version.os !== 'windows' || version.kernelAttached !== true) {
     await fail(`version contract mismatch: ${JSON.stringify(version)}`, child)();
   }
   results.version = version;
@@ -186,16 +186,38 @@ try {
   };
 
   const overBudget = await invoke('kernel_solve', { request: { workload: { type: 'quantum', qubits: 8 } } });
-  if (overBudget.admitted !== false || !String(overBudget.reason).includes('budget')) {
+  if (overBudget.admitted !== false || !String(overBudget.reason).includes('8 qubits > 6')) {
     await fail(`kernel_solve(quantum>6) must refuse: ${JSON.stringify(overBudget)}`, child)();
   }
   results.overBudgetRefusal = overBudget.reason;
 
-  const deferred = await invoke('kernel_solve', { request: { workload: { type: 'mna', nodes: 4, voltageSources: 1 } } });
-  if (deferred.admitted !== false || !String(deferred.reason).includes('no solver is attached')) {
-    await fail(`kernel_solve(mna) must defer honestly: ${JSON.stringify(deferred)}`, child)();
+  const mnaSolve = await invoke('kernel_solve', { request: { workload: { type: 'mna', nodes: 4, voltageSources: 1 } } });
+  if (mnaSolve.admitted !== true || !mnaSolve.frame || mnaSolve.frame.live !== true) {
+    await fail(`kernel_solve(mna) must solve via attached ep-kernel: ${JSON.stringify(mnaSolve)}`, child)();
   }
-  results.deferredRefusal = deferred.reason;
+  results.liveMnaFrameId = mnaSolve.frame.frameId;
+
+  const dispatchRaw = await invoke('kernel_dispatch', {
+    requestJson: JSON.stringify({
+      version: 'ep-kernel/live/1',
+      requestId: 'smoke-div-1',
+      workspaceId: 'silicon',
+      payload: {
+        kind: 'circuitDc',
+        nodes: ['gnd', 'vdd', 'mid'],
+        elements: [
+          { kind: 'vSource', a: 'vdd', b: 'gnd', v: 1.8, label: 'V1' },
+          { kind: 'resistor', a: 'vdd', b: 'mid', r: 1000, label: 'R1' },
+          { kind: 'resistor', a: 'mid', b: 'gnd', r: 1000, label: 'R2' },
+        ],
+      },
+    }),
+  });
+  const dispatchRes = JSON.parse(dispatchRaw);
+  if (!dispatchRes.admitted || Math.abs(dispatchRes.data.nodes.mid - 0.9) > 1e-9) {
+    await fail(`kernel_dispatch divider mismatch: ${dispatchRaw}`, child)();
+  }
+  results.liveDispatchMidV = dispatchRes.data.nodes.mid;
 
   results.done = true;
   await killTree(child.pid);
