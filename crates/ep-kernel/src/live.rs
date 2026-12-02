@@ -1055,10 +1055,16 @@ fn dispatch_chip_gpu(
         }
     };
     let inputs: Vec<i64> = (0..lanes)
-        .map(|i| ((i as u64).wrapping_mul(2654435761).wrapping_add(u64::from(seed)) % 256) as i64)
+        .map(|i| {
+            ((i as u64)
+                .wrapping_mul(2654435761)
+                .wrapping_add(u64::from(seed))
+                % 256) as i64
+        })
         .collect();
     let res = match scheduler.run_kernel(lanes, &inputs, |lane, val| {
-        let took_branch = divergent_mod > 0 && ((lane + (seed as usize)) % divergent_mod == 0);
+        let took_branch =
+            divergent_mod > 0 && (lane + (seed as usize)).is_multiple_of(divergent_mod);
         LaneOutcome {
             value: if took_branch { val * 2 + 1 } else { val + 1 },
             took_branch,
@@ -1128,8 +1134,12 @@ fn dispatch_chip_tpu(
     };
     match mode.to_lowercase().as_str() {
         "int8" => {
-            let a: Vec<f64> = (0..m * k).map(|i| (((i * 7 + 3) % 15) as f64) - 7.0).collect();
-            let b: Vec<f64> = (0..k * n).map(|i| (((i * 5 + 1) % 11) as f64) - 5.0).collect();
+            let a: Vec<f64> = (0..m * k)
+                .map(|i| (((i * 7 + 3) % 15) as f64) - 7.0)
+                .collect();
+            let b: Vec<f64> = (0..k * n)
+                .map(|i| (((i * 5 + 1) % 11) as f64) - 5.0)
+                .collect();
             let res = match tpu.matmul_int8(&a, m, k, &b, n, &QdqScales::unity()) {
                 Ok(r) => r,
                 Err(e) => {
@@ -1166,7 +1176,9 @@ fn dispatch_chip_tpu(
             )
         }
         "q4" => {
-            let table = match Q4DequantTable::from_multiradix_json(include_str!("../../../data/reference-library/03_multiradix_logic_baselines.json")) {
+            let table = match Q4DequantTable::from_multiradix_json(include_str!(
+                "../../../data/reference-library/03_multiradix_logic_baselines.json"
+            )) {
                 Ok(t) => t,
                 Err(e) => {
                     return LiveResponse::refused(
