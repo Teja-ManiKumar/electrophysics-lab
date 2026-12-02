@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { SandboxComponent } from '../state/store.js';
 import { PackageViewControl } from './soc/PackageViewControl.js';
 import { ChipStudio } from './soc/ChipStudio.js';
+import { QuantumStudio } from './quantum/QuantumStudio.js';
 import { WaferModeControl } from './silicon/WaferModeControl.js';
 
 import * as chipEngine from '@chip/index.mjs';
@@ -93,6 +94,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
             </button>
           ))}
         </div>
+        <QuantumStudio />
         <div style={sectionStyle}>
           <div style={labelStyle}>CRYO STAGES (04 / 06 REFERENCE)</div>
           {stages.map((s) => (

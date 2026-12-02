@@ -18,10 +18,15 @@ use ep_logic::components::ComponentKind;
 use ep_logic::packager::{Conditions, Footprint};
 use ep_logic::radix::{radix_economy, Radix, RadixConstants};
 use ep_logic::{truth_table, LogicValue};
-use ep_quantum::mps::{admit_mps, MpsSim};
+use ep_quantum::hybrid::{
+    bell_control_program, feedback_control_program, ghz_control_program, run_hybrid, HybridConfig,
+};
+use ep_quantum::lindblad::{ops, rotation, Axis, Mulberry32};
+use ep_quantum::mps::{admit_mps, mps_working_set_bytes, Gate2, MpsSim};
 use ep_quantum::qasm::{parse_qasm, run_qasm};
 use ep_quantum::qec::{
     admit_qec_frame, esm_bit_flip_logical_error_rate, esm_surface_logical_error_rate,
+    qec_frame_working_set_bytes, DecoderKind, PauliFrame, RotatedSurfaceCode,
 };
 use ep_thermal::cryo::{verified_cryostat, DilutionCryostat};
 use ep_thermal::pde::{BoundaryMode, Scheme, ThermalGrid2D};
@@ -126,23 +131,73 @@ pub enum LivePayload {
         #[serde(rename = "readoutFidelity", default = "default_fidelity")]
         readout_fidelity: f64,
     },
+    QuantumHybrid {
+        #[serde(default = "default_hybrid_program")]
+        program: String,
+        #[serde(rename = "nQubits", default = "default_hybrid_qubits")]
+        n_qubits: usize,
+        #[serde(rename = "clockMhz", default = "default_hybrid_clock")]
+        clock_mhz: f64,
+        #[serde(rename = "drivePowerW", default = "default_hybrid_drive_w")]
+        drive_power_w: f64,
+        #[serde(default = "default_seed")]
+        seed: u32,
+        #[serde(rename = "readoutFidelity")]
+        readout_fidelity: Option<f64>,
+    },
     QuantumQec {
         code: String,
         p: f64,
         trials: usize,
         #[serde(default = "default_seed")]
         seed: u32,
+        #[serde(default = "default_qec_distance")]
+        distance: usize,
+        #[serde(rename = "nQubits", default)]
+        n_qubits: usize,
+        #[serde(default = "default_qec_decoder")]
+        decoder: String,
     },
     QuantumMps {
         #[serde(rename = "nQubits")]
         n_qubits: usize,
         #[serde(rename = "chiMax")]
         chi_max: usize,
+        #[serde(default = "default_mps_circuit")]
+        circuit: String,
+        #[serde(default = "default_mps_layers")]
+        layers: usize,
+        #[serde(default = "default_seed")]
+        seed: u32,
     },
 }
 
 fn default_drive_w() -> f64 {
     0.005
+}
+fn default_hybrid_program() -> String {
+    "feedback".to_string()
+}
+fn default_hybrid_qubits() -> usize {
+    2
+}
+fn default_hybrid_clock() -> f64 {
+    500.0
+}
+fn default_hybrid_drive_w() -> f64 {
+    1.0e-6
+}
+fn default_qec_distance() -> usize {
+    3
+}
+fn default_qec_decoder() -> String {
+    "mwpm".to_string()
+}
+fn default_mps_circuit() -> String {
+    "ghz".to_string()
+}
+fn default_mps_layers() -> usize {
+    2
 }
 fn default_max_cycles() -> usize {
     64
@@ -411,15 +466,60 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             seed,
             readout_fidelity,
         } => dispatch_quantum_qasm(req, backend, &controller, qasm, *seed, *readout_fidelity),
+        LivePayload::QuantumHybrid {
+            program,
+            n_qubits,
+            clock_mhz,
+            drive_power_w,
+            seed,
+            readout_fidelity,
+        } => dispatch_quantum_hybrid(
+            req,
+            backend,
+            &controller,
+            program,
+            *n_qubits,
+            *clock_mhz,
+            *drive_power_w,
+            *seed,
+            *readout_fidelity,
+        ),
         LivePayload::QuantumQec {
             code,
             p,
             trials,
             seed,
-        } => dispatch_quantum_qec(req, backend, &controller, code, *p, *trials, *seed),
-        LivePayload::QuantumMps { n_qubits, chi_max } => {
-            dispatch_quantum_mps(req, backend, &controller, *n_qubits, *chi_max)
-        }
+            distance,
+            n_qubits,
+            decoder,
+        } => dispatch_quantum_qec(
+            req,
+            backend,
+            &controller,
+            code,
+            *p,
+            *trials,
+            *seed,
+            *distance,
+            *n_qubits,
+            decoder,
+        ),
+        LivePayload::QuantumMps {
+            n_qubits,
+            chi_max,
+            circuit,
+            layers,
+            seed,
+        } => dispatch_quantum_mps(
+            req,
+            backend,
+            &controller,
+            *n_qubits,
+            *chi_max,
+            circuit,
+            *layers,
+            *seed,
+        ),
     }
 }
 
@@ -1267,15 +1367,103 @@ fn dispatch_quantum_qasm(
             None,
             serde_json::json!({
                 "nQubits": prog.n_qubits,
+                "nClassical": prog.n_classical,
+                "statementCount": prog.statements.len(),
                 "bits": res.classical_bits,
                 "measurements": res.measurements,
                 "cycles": res.cycles,
+                "purity": res.purity,
+                "blochVectors": res.bloch_vectors,
+                "pulseFidelities": res.pulse_fidelities,
+                "badge": res.badge,
             }),
         ),
         Err(e) => LiveResponse::refused(req, backend, e, ProvenanceBadge::SimulatedNoisyQuantum),
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn dispatch_quantum_hybrid(
+    req: &LiveRequest,
+    backend: &str,
+    controller: &AdmissionController,
+    program: &str,
+    n_qubits: usize,
+    clock_mhz: f64,
+    drive_power_w: f64,
+    seed: u32,
+    readout_fidelity: Option<f64>,
+) -> LiveResponse {
+    let (control_program, resolved_qubits) = match program.to_lowercase().as_str() {
+        "feedback" => (feedback_control_program(), if n_qubits == 0 { 2 } else { n_qubits }),
+        "bell" => (bell_control_program(), if n_qubits == 0 { 2 } else { n_qubits }),
+        "ghz" => match ghz_control_program(n_qubits) {
+            Ok(p) => (p, n_qubits),
+            Err(e) => {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    format!("Hybrid GHZ program refused: {e:?}"),
+                    ProvenanceBadge::SimulatedNoisyQuantum,
+                )
+            }
+        },
+        other => {
+            return LiveResponse::refused(
+                req,
+                backend,
+                format!(
+                    "unsupported hybrid control program '{other}' (expected 'feedback', 'bell', or 'ghz')"
+                ),
+                ProvenanceBadge::SimulatedNoisyQuantum,
+            )
+        }
+    };
+    let cfg = HybridConfig {
+        control_program,
+        clock_mhz,
+        seed,
+        readout_fidelity,
+        drive_power_w,
+        n_qubits: resolved_qubits,
+    };
+    match run_hybrid(&cfg, controller) {
+        Ok(report) => LiveResponse::ok(
+            req,
+            backend,
+            ProvenanceBadge::SimulatedNoisyQuantum,
+            "ep-quantum::hybrid::run_hybrid",
+            None,
+            serde_json::json!({
+                "program": program,
+                "nQubits": resolved_qubits,
+                "seed": seed,
+                "classicalBits": report.classical_bits,
+                "totalMeasurements": report.total_measurements,
+                "schedulesExecuted": report.schedules_executed,
+                "controlLatencyCycles": report.control_latency_cycles,
+                "retiredInstructions": report.retired_instructions,
+                "controlLatencyS": report.control_latency_s,
+                "heatLoadW": report.heat_load_w,
+                "heatBudgetW": report.heat_budget_w,
+                "stageTempK": report.stage_temp_k,
+                "peakStageLoadW": report.peak_stage_load_w,
+                "blochVectors": report.bloch_vectors,
+                "purity": report.purity,
+                "events": report.events,
+                "badge": report.badge,
+            }),
+        ),
+        Err(e) => LiveResponse::refused(
+            req,
+            backend,
+            format!("Hybrid execution refused: {e:?}"),
+            ProvenanceBadge::SimulatedNoisyQuantum,
+        ),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn dispatch_quantum_qec(
     req: &LiveRequest,
     backend: &str,
@@ -1284,6 +1472,9 @@ fn dispatch_quantum_qec(
     p: f64,
     trials: usize,
     seed: u32,
+    distance: usize,
+    n_qubits: usize,
+    decoder: &str,
 ) -> LiveResponse {
     if !p.is_finite() || !(0.0..=0.5).contains(&p) || trials == 0 || trials > 5000 {
         return LiveResponse::refused(
@@ -1293,48 +1484,156 @@ fn dispatch_quantum_qec(
             ProvenanceBadge::SimulatedNoisyQuantum,
         );
     }
-    let dec = admit_qec_frame(controller, 9);
-    if !dec.admitted {
-        return LiveResponse::refused(
-            req,
-            backend,
-            dec.reason,
-            ProvenanceBadge::SimulatedNoisyQuantum,
-        );
-    }
-    let rate = match code.to_lowercase().as_str() {
-        "bitflip" | "repetition" => esm_bit_flip_logical_error_rate(trials, p, seed),
-        "surface" | "rotated_surface" => esm_surface_logical_error_rate(trials, p, seed),
-        _ => {
-            return LiveResponse::refused(
+    let decoder_kind = match decoder.to_lowercase().as_str() {
+        "lookup" => DecoderKind::Lookup,
+        "union_find" | "unionfind" | "uf" => DecoderKind::UnionFind,
+        _ => DecoderKind::Mwpm,
+    };
+    match code.to_lowercase().as_str() {
+        "bitflip" | "repetition" => {
+            let dec = admit_qec_frame(controller, 9);
+            if !dec.admitted {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    dec.reason,
+                    ProvenanceBadge::SimulatedNoisyQuantum,
+                );
+            }
+            let rate = esm_bit_flip_logical_error_rate(trials, p, seed);
+            LiveResponse::ok(
                 req,
                 backend,
-                format!("unsupported QEC code '{code}'"),
                 ProvenanceBadge::SimulatedNoisyQuantum,
+                "ep-quantum::qec",
+                None,
+                serde_json::json!({
+                    "code": code,
+                    "p": p,
+                    "trials": trials,
+                    "logicalErrorRate": rate,
+                }),
             )
         }
-    };
-    LiveResponse::ok(
-        req,
-        backend,
-        ProvenanceBadge::SimulatedNoisyQuantum,
-        "ep-quantum::qec",
-        None,
-        serde_json::json!({
-            "code": code,
-            "p": p,
-            "trials": trials,
-            "logicalErrorRate": rate,
-        }),
-    )
+        "surface" => {
+            let dec = admit_qec_frame(controller, 9);
+            if !dec.admitted {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    dec.reason,
+                    ProvenanceBadge::SimulatedNoisyQuantum,
+                );
+            }
+            let rate = esm_surface_logical_error_rate(trials, p, seed);
+            LiveResponse::ok(
+                req,
+                backend,
+                ProvenanceBadge::SimulatedNoisyQuantum,
+                "ep-quantum::qec",
+                None,
+                serde_json::json!({
+                    "code": code,
+                    "p": p,
+                    "trials": trials,
+                    "logicalErrorRate": rate,
+                }),
+            )
+        }
+        "rotated_surface" | "surface_frame" => {
+            let frame_qubits = if n_qubits > 0 { n_qubits } else { 500 };
+            let dec = admit_qec_frame(controller, frame_qubits);
+            if !dec.admitted {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    dec.reason,
+                    ProvenanceBadge::SimulatedNoisyQuantum,
+                );
+            }
+            let surface = match RotatedSurfaceCode::new(distance) {
+                Ok(s) => s,
+                Err(d) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        d.reason,
+                        ProvenanceBadge::SimulatedNoisyQuantum,
+                    )
+                }
+            };
+            let trial = surface.trial(p, p, seed, decoder_kind);
+            let rate = surface.logical_error_rate(trials.min(256), p, p, seed, decoder_kind);
+
+            // Bit-packed Pauli-frame sweep at requested frame_qubits (e.g. 500 qubits, zero dense allocation).
+            let mut frame = match PauliFrame::new_admitted(frame_qubits, controller) {
+                Ok(f) => f,
+                Err(d) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        d.reason,
+                        ProvenanceBadge::SimulatedNoisyQuantum,
+                    )
+                }
+            };
+            let mut rng = Mulberry32::new(seed);
+            frame.hadamard_all();
+            frame.cnot_chain();
+            frame.inject_random_xz(&mut rng, p, p);
+            let x_errors = frame.x_popcount();
+            let z_errors = frame.z_popcount();
+            let working_set_bytes = qec_frame_working_set_bytes(frame_qubits).unwrap_or(0);
+
+            LiveResponse::ok(
+                req,
+                backend,
+                ProvenanceBadge::SimulatedNoisyQuantum,
+                "ep-quantum::qec::RotatedSurfaceCode",
+                None,
+                serde_json::json!({
+                    "code": code,
+                    "distance": surface.d(),
+                    "nDataQubits": surface.n_data(),
+                    "surfaceFrameQubits": surface.n_frame_qubits(),
+                    "frameQubits": frame_qubits,
+                    "workingSetBytes": working_set_bytes,
+                    "denseAllocated": false,
+                    "decoder": decoder,
+                    "p": p,
+                    "trials": trials.min(256),
+                    "logicalErrorRate": rate,
+                    "zSyndrome": trial.z_syndrome,
+                    "xSyndrome": trial.x_syndrome,
+                    "zLogicalFlip": trial.z_logical_flip,
+                    "xLogicalFlip": trial.x_logical_flip,
+                    "trialFailed": trial.failed,
+                    "xCorrectionWeight": trial.x_correction_weight,
+                    "zCorrectionWeight": trial.z_correction_weight,
+                    "frameXErrors": x_errors,
+                    "frameZErrors": z_errors,
+                }),
+            )
+        }
+        _ => LiveResponse::refused(
+            req,
+            backend,
+            format!("unsupported QEC code '{code}'"),
+            ProvenanceBadge::SimulatedNoisyQuantum,
+        ),
+    }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn dispatch_quantum_mps(
     req: &LiveRequest,
     backend: &str,
     controller: &AdmissionController,
     n_qubits: usize,
     chi_max: usize,
+    circuit: &str,
+    layers: usize,
+    seed: u32,
 ) -> LiveResponse {
     let dec = admit_mps(controller, n_qubits, chi_max);
     if !dec.admitted {
@@ -1345,25 +1644,260 @@ fn dispatch_quantum_mps(
             ProvenanceBadge::SimulatedPhysicsModel,
         );
     }
-    match MpsSim::new_admitted(n_qubits, chi_max, controller) {
-        Ok(sim) => LiveResponse::ok(
-            req,
-            backend,
-            ProvenanceBadge::SimulatedPhysicsModel,
-            "ep-quantum::MpsSim",
-            None,
-            serde_json::json!({
-                "nQubits": sim.n_qubits(),
-                "chiMax": sim.chi_max(),
-                "truncationErrorNorm": sim.truncation_error_norm(),
-                "mpsProvenance": sim.provenance_badge(),
-            }),
-        ),
-        Err(d) => LiveResponse::refused(
-            req,
-            backend,
-            d.reason,
-            ProvenanceBadge::SimulatedPhysicsModel,
-        ),
+    let working_set_bytes = mps_working_set_bytes(n_qubits, chi_max).unwrap_or(0);
+    let mut sim = match MpsSim::new_admitted(n_qubits, chi_max, controller) {
+        Ok(s) => s,
+        Err(d) => {
+            return LiveResponse::refused(
+                req,
+                backend,
+                d.reason,
+                ProvenanceBadge::SimulatedPhysicsModel,
+            )
+        }
+    };
+    let capped_layers = layers.clamp(1, 8);
+    match circuit.to_lowercase().as_str() {
+        "ghz" => {
+            if n_qubits >= 1 {
+                sim.apply_one_qubit(0, &ops::H);
+                for q in 0..n_qubits.saturating_sub(1) {
+                    sim.apply_two_qubit_nn(q, &Gate2::cnot());
+                }
+            }
+        }
+        "random" => {
+            let mut state = u64::from(seed).wrapping_add(0x9E37_79B9_7F4A_7C15);
+            for layer in 0..capped_layers {
+                for q in 0..n_qubits {
+                    state = state
+                        .wrapping_mul(6364136223846793005)
+                        .wrapping_add(1442695040888963407);
+                    let frac = ((state >> 33) as f64) / ((1u64 << 31) as f64);
+                    let angle = frac * std::f64::consts::PI;
+                    let axis = if (q + layer).is_multiple_of(2) {
+                        Axis::Y
+                    } else {
+                        Axis::X
+                    };
+                    sim.apply_one_qubit(q, &rotation(axis, angle));
+                }
+                let start = layer % 2;
+                let mut q = start;
+                while q + 1 < n_qubits {
+                    sim.apply_two_qubit_nn(q, &Gate2::cnot());
+                    q += 2;
+                }
+            }
+        }
+        "product" => {
+            for q in 0..n_qubits {
+                if q.is_multiple_of(2) {
+                    sim.apply_one_qubit(q, &ops::X);
+                }
+            }
+        }
+        other => {
+            return LiveResponse::refused(
+                req,
+                backend,
+                format!(
+                    "unsupported MPS circuit '{other}' (expected 'ghz', 'random', or 'product')"
+                ),
+                ProvenanceBadge::SimulatedPhysicsModel,
+            )
+        }
+    }
+    let mut rng = Mulberry32::new(seed);
+    let sample: Vec<u8> = sim
+        .sample_bits(&mut rng)
+        .into_iter()
+        .take(32)
+        .map(u8::from)
+        .collect();
+    let telem = sim.telemetry();
+    let bonds = sim.bond_dims();
+    let max_bond = bonds.iter().copied().max().unwrap_or(1);
+    let badge = if telem.truncations > 0 {
+        ProvenanceBadge::SimulatedNoisyQuantum
+    } else {
+        ProvenanceBadge::SimulatedPhysicsModel
+    };
+    LiveResponse::ok(
+        req,
+        backend,
+        badge,
+        "ep-quantum::MpsSim",
+        None,
+        serde_json::json!({
+            "nQubits": sim.n_qubits(),
+            "chiMax": sim.chi_max(),
+            "circuit": circuit,
+            "layers": capped_layers,
+            "workingSetBytes": working_set_bytes,
+            "maxBondDim": max_bond,
+            "bondDims": bonds.into_iter().take(64).collect::<Vec<_>>(),
+            "truncations": telem.truncations,
+            "discardedWeight": telem.discarded_weight,
+            "truncationErrorNorm": sim.truncation_error_norm(),
+            "sampledBits": sample,
+            "mpsProvenance": sim.provenance_badge(),
+        }),
+    )
+}
+
+#[cfg(test)]
+mod wp84_tests {
+    use super::*;
+
+    fn call(payload: serde_json::Value) -> serde_json::Value {
+        let req = serde_json::json!({
+            "version": KERNEL_PROTOCOL_VERSION,
+            "requestId": "wp84-unit",
+            "workspaceId": "quantum",
+            "payload": payload,
+        });
+        serde_json::from_str(&dispatch_json(&req.to_string(), "native-rust")).unwrap()
+    }
+
+    #[test]
+    fn qasm_bell_drag_and_dense_7_qubit_refusal() {
+        let bell = call(serde_json::json!({
+            "kind": "quantumQasm",
+            "qasm": "OPENQASM 2.0;
+qreg q[2];
+creg c[2];
+h q[0];
+cx q[0], q[1];
+measure q[0] -> c[0];
+measure q[1] -> c[1];",
+            "seed": 7,
+            "readoutFidelity": 1.0
+        }));
+        assert_eq!(bell["admitted"], true);
+        assert_eq!(bell["data"]["nQubits"], 2);
+        assert_eq!(bell["data"]["bits"][0], bell["data"]["bits"][1]);
+        assert!(bell["data"]["blochVectors"].as_array().unwrap().len() == 2);
+
+        let drag = call(serde_json::json!({
+            "kind": "quantumQasm",
+            "qasm": "OPENQASM 3.0;
+qubit[1] q;
+bit[1] c;
+pulse { drag q[0], 20.0, 5.0, 0.25, 25.0; }
+c[0] = measure q[0];",
+            "seed": 11,
+            "readoutFidelity": 0.99
+        }));
+        assert_eq!(drag["admitted"], true);
+        assert!(!drag["data"]["pulseFidelities"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+
+        let refused = call(serde_json::json!({
+            "kind": "quantumQasm",
+            "qasm": "OPENQASM 2.0;
+qreg q[7];
+creg c[7];
+h q[0];",
+            "seed": 7,
+            "readoutFidelity": 0.99
+        }));
+        assert_eq!(refused["admitted"], false);
+        assert!(refused["reason"].as_str().unwrap().contains("7"));
+    }
+
+    #[test]
+    fn hybrid_feedback_hits_both_branches_with_cryo_telemetry() {
+        let mut saw_zero = false;
+        let mut saw_one = false;
+        for seed in 0..32u32 {
+            let r = call(serde_json::json!({
+                "kind": "quantumHybrid",
+                "program": "feedback",
+                "nQubits": 2,
+                "clockMhz": 500.0,
+                "drivePowerW": 1e-6,
+                "seed": seed,
+                "readoutFidelity": 1.0
+            }));
+            assert_eq!(r["admitted"], true);
+            assert!(r["data"]["controlLatencyCycles"].as_u64().unwrap() > 0);
+            assert!(r["data"]["stageTempK"].as_f64().unwrap() > 0.0);
+            assert!(r["data"]["heatBudgetW"].as_f64().unwrap() > 0.0);
+            if let Some(bit) = r["data"]["classicalBits"][0].as_u64() {
+                if bit == 0 {
+                    saw_zero = true;
+                } else if bit == 1 {
+                    saw_one = true;
+                }
+            }
+            if saw_zero && saw_one {
+                break;
+            }
+        }
+        assert!(
+            saw_zero && saw_one,
+            "expected both conditional feedback branches"
+        );
+    }
+
+    #[test]
+    fn qec_500_qubit_frame_and_rotated_surface_decoder() {
+        let r = call(serde_json::json!({
+            "kind": "quantumQec",
+            "code": "rotated_surface",
+            "p": 0.01,
+            "trials": 32,
+            "seed": 7,
+            "distance": 5,
+            "nQubits": 500,
+            "decoder": "mwpm"
+        }));
+        assert_eq!(r["admitted"], true);
+        assert_eq!(r["data"]["frameQubits"], 500);
+        assert_eq!(r["data"]["denseAllocated"], false);
+        assert_eq!(r["data"]["distance"], 5);
+        assert!(!r["data"]["zSyndrome"].as_array().unwrap().is_empty());
+        assert!(!r["data"]["xSyndrome"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn mps_ghz_truncated_random_and_overbudget_refusal() {
+        let ghz = call(serde_json::json!({
+            "kind": "quantumMps",
+            "nQubits": 20,
+            "chiMax": 4,
+            "circuit": "ghz",
+            "layers": 1,
+            "seed": 7
+        }));
+        assert_eq!(ghz["admitted"], true);
+        assert_eq!(ghz["data"]["nQubits"], 20);
+        assert_eq!(ghz["data"]["truncations"], 0);
+        assert_eq!(ghz["data"]["mpsProvenance"], "SIMULATED_PHYSICS_MODEL");
+
+        let trunc = call(serde_json::json!({
+            "kind": "quantumMps",
+            "nQubits": 10,
+            "chiMax": 2,
+            "circuit": "random",
+            "layers": 4,
+            "seed": 19
+        }));
+        assert_eq!(trunc["admitted"], true);
+        assert!(trunc["data"]["truncations"].as_u64().unwrap() > 0);
+        assert_eq!(trunc["data"]["mpsProvenance"], "SIMULATED_NOISY_QUANTUM");
+
+        let over = call(serde_json::json!({
+            "kind": "quantumMps",
+            "nQubits": 600,
+            "chiMax": 64,
+            "circuit": "ghz",
+            "layers": 1,
+            "seed": 7
+        }));
+        assert_eq!(over["admitted"], false);
     }
 }

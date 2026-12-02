@@ -156,8 +156,33 @@ export type LivePayload =
   | { kind: 'chipGpu'; lanes: number; warpWidth?: number; seed?: number; divergentMod?: number }
   | { kind: 'chipTpu'; mode: 'int8' | 'q4'; m?: number; n?: number; k?: number; gridP?: number }
   | { kind: 'quantumQasm'; qasm: string; seed?: number; readoutFidelity?: number }
-  | { kind: 'quantumQec'; code: 'bitflip' | 'surface'; p: number; trials: number; seed?: number }
-  | { kind: 'quantumMps'; nQubits: number; chiMax: number };
+  | {
+      kind: 'quantumHybrid';
+      program: 'feedback' | 'bell' | 'ghz';
+      nQubits?: number;
+      clockMhz?: number;
+      drivePowerW?: number;
+      seed?: number;
+      readoutFidelity?: number;
+    }
+  | {
+      kind: 'quantumQec';
+      code: 'bitflip' | 'surface' | 'rotated_surface' | 'surface_frame';
+      p: number;
+      trials: number;
+      seed?: number;
+      distance?: number;
+      nQubits?: number;
+      decoder?: 'mwpm' | 'union_find' | 'lookup';
+    }
+  | {
+      kind: 'quantumMps';
+      nQubits: number;
+      chiMax: number;
+      circuit?: 'ghz' | 'random' | 'product';
+      layers?: number;
+      seed?: number;
+    };
 
 export interface LiveRequest {
   version: typeof KERNEL_PROTOCOL_VERSION;

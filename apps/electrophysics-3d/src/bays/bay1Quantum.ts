@@ -8,6 +8,18 @@ import type { QuantumRigGeometry } from './quantum/rigTypes.js';
 
 export type Bay1Mode = 'fridge' | 'mzi' | 'tweezer';
 
+export interface Bay1StudioTelemetry {
+  mode: 'qasm' | 'hybrid' | 'qec' | 'mps' | null;
+  requestId: string | null;
+  provenance: string | null;
+  purity: number | null;
+  mixingChamberMk: number | null;
+  qecFrameQubits: number | null;
+  qecSyndromePopcount: number | null;
+  mpsBondMax: number | null;
+  mpsTruncationNorm: number | null;
+}
+
 export interface Bay1ModalityReadout {
   mode: Bay1Mode;
   provenance: 'SIMULATED_PHYSICS_MODEL' | 'SIMULATED_OPTICAL_MODEL' | 'SIMULATED_QUANTUM_MODEL';
@@ -48,6 +60,17 @@ export class Bay1Quantum {
   readonly geometry: QuantumRigGeometry;
   stageTempsK: number[];
   private activeMode: Bay1Mode = 'fridge';
+  private studioTelemetry: Bay1StudioTelemetry = {
+    mode: null,
+    requestId: null,
+    provenance: null,
+    purity: null,
+    mixingChamberMk: null,
+    qecFrameQubits: null,
+    qecSyndromePopcount: null,
+    mpsBondMax: null,
+    mpsTruncationNorm: null,
+  };
   private modes: Record<Bay1Mode, THREE.Group>;
   private modeGroups: THREE.Group[];
   private fridgePlates: THREE.Mesh[] = [];
@@ -300,7 +323,63 @@ export class Bay1Quantum {
     };
   }
 
-  setStageTemps(tempsK: number[]): void {
+  /** WP-8.4: Bind admitted Quantum Studio results directly into 3D bay visuals & live readout. */
+  applyStudioTelemetry(patch: {
+    mode: 'qasm' | 'hybrid' | 'qec' | 'mps';
+    requestId: string;
+    provenance: string;
+    blochVectors?: number[][];
+    purity?: number;
+    stageTempK?: number;
+    qecFrameQubits?: number;
+    qecSyndromePopcount?: number;
+    mpsBondMax?: number;
+    mpsTruncationNorm?: number;
+  }): void {
+    const purity = typeof patch.purity === 'number' && Number.isFinite(patch.purity) ? patch.purity : 1;
+    if (Array.isArray(patch.blochVectors)) {
+      patch.blochVectors.slice(0, this.blochArrows.length).forEach((vec, idx) => {
+        if (Array.isArray(vec) && vec.length >= 3) {
+          this.setBlochState(idx, Number(vec[0]) || 0, Number(vec[1]) || 0, Number(vec[2]) || 0, purity);
+        }
+      });
+      this.setPulseLevel(0.85);
+    }
+    if (typeof patch.stageTempK === 'number' && Number.isFinite(patch.stageTempK)) {
+      const nextTemps = this.stageTempsK.length > 0 ? [...this.stageTempsK] : [300, 4, 0.1, 0.015];
+      nextTemps[nextTemps.length - 1] = patch.stageTempK;
+      this.setStageTemps(nextTemps);
+    }
+    if (patch.mode === 'qec' && typeof patch.qecSyndromePopcount === 'number') {
+      this.setPulseLevel(Math.min(1, 0.25 + patch.qecSyndromePopcount * 0.08));
+    }
+    if (patch.mode === 'mps' && typeof patch.mpsBondMax === 'number') {
+      this.setTweezerRydbergDrive(Math.min(1, Math.max(0.15, patch.mpsBondMax / 16)));
+    }
+    this.studioTelemetry = {
+      mode: patch.mode,
+      requestId: patch.requestId,
+      provenance: patch.provenance,
+      purity: typeof patch.purity === 'number' ? Number(patch.purity.toFixed(6)) : this.studioTelemetry.purity,
+      mixingChamberMk:
+        typeof patch.stageTempK === 'number'
+          ? Number((patch.stageTempK * 1000).toFixed(2))
+          : this.studioTelemetry.mixingChamberMk,
+      qecFrameQubits: patch.qecFrameQubits ?? this.studioTelemetry.qecFrameQubits,
+      qecSyndromePopcount: patch.qecSyndromePopcount ?? this.studioTelemetry.qecSyndromePopcount,
+      mpsBondMax: patch.mpsBondMax ?? this.studioTelemetry.mpsBondMax,
+      mpsTruncationNorm:
+        typeof patch.mpsTruncationNorm === 'number'
+          ? Number(patch.mpsTruncationNorm.toExponential(3))
+          : this.studioTelemetry.mpsTruncationNorm,
+    };
+  }
+
+  getStudioTelemetry(): Bay1StudioTelemetry {
+    return { ...this.studioTelemetry };
+  }
+
+    setStageTemps(tempsK: number[]): void {
     this.stageTempsK = tempsK;
     for (let i = 0; i < this.fridgePlates.length && i < tempsK.length; i++) {
       const mat = this.fridgePlates[i].material as THREE.MeshStandardMaterial;
