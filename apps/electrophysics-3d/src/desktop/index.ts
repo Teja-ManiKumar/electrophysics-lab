@@ -15,6 +15,8 @@ export {
   type LiveRequest,
   type LiveResponse,
   type PingResponse,
+  type ProjectFileReadResult,
+  type ProjectFileWriteResult,
   type SolveOutcome,
   type SolveRequest,
   type SolverFrame,

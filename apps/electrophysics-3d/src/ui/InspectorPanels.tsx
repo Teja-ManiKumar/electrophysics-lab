@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { SandboxComponent } from '../state/store.js';
 import { PackageViewControl } from './soc/PackageViewControl.js';
+import { ChipStudio } from './soc/ChipStudio.js';
 import { WaferModeControl } from './silicon/WaferModeControl.js';
 
 import * as chipEngine from '@chip/index.mjs';
@@ -514,6 +515,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
   if (bay === 3) {
     return (
       <div>
+        <ChipStudio />
         <SocTileDrilldownPanel verified={state.integrity.allVerified} />
         <div style={sectionStyle}>
           <div style={labelStyle}>PACKAGE</div>

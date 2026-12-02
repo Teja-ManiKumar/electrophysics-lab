@@ -3,7 +3,9 @@
 //! Both transports serialize the exact same `LiveRequest` / `LiveResponse` wire
 //! contract and enforce `ep-core` admission before allocating solver state.
 
+use ep_chip::gpu::{GpuConfig, LaneOutcome, WarpScheduler};
 use ep_chip::soc::{compare_architectures, CompareOptions, DvfsController};
+use ep_chip::tpu::{Q4DequantTable, QdqScales, SystolicTpu, TpuConfig};
 use ep_chip::twin::TwinCpu;
 use ep_circuit::{solve_dc, ElementKind, MosfetParams, MosfetType, Netlist, SolveOptions};
 use ep_core::admission::{AdmissionController, AdmissionRequest};
@@ -97,6 +99,26 @@ pub enum LivePayload {
         #[serde(rename = "tileTempsC", default)]
         tile_temps_c: Vec<f64>,
     },
+    ChipGpu {
+        lanes: usize,
+        #[serde(rename = "warpWidth", default = "default_warp_width")]
+        warp_width: usize,
+        #[serde(default = "default_seed")]
+        seed: u32,
+        #[serde(rename = "divergentMod", default)]
+        divergent_mod: usize,
+    },
+    ChipTpu {
+        mode: String,
+        #[serde(default = "default_tpu_dim")]
+        m: usize,
+        #[serde(default = "default_tpu_dim")]
+        n: usize,
+        #[serde(default = "default_tpu_dim")]
+        k: usize,
+        #[serde(rename = "gridP", default = "default_grid_p")]
+        grid_p: usize,
+    },
     QuantumQasm {
         qasm: String,
         #[serde(default = "default_seed")]
@@ -133,6 +155,15 @@ fn default_seed() -> u32 {
 }
 fn default_fidelity() -> f64 {
     0.99
+}
+fn default_warp_width() -> usize {
+    32
+}
+fn default_tpu_dim() -> usize {
+    8
+}
+fn default_grid_p() -> usize {
+    8
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -362,6 +393,19 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             *k,
             tile_temps_c,
         ),
+        LivePayload::ChipGpu {
+            lanes,
+            warp_width,
+            seed,
+            divergent_mod,
+        } => dispatch_chip_gpu(req, backend, *lanes, *warp_width, *seed, *divergent_mod),
+        LivePayload::ChipTpu {
+            mode,
+            m,
+            n,
+            k,
+            grid_p,
+        } => dispatch_chip_tpu(req, backend, mode, *m, *n, *k, *grid_p),
         LivePayload::QuantumQasm {
             qasm,
             seed,
@@ -935,9 +979,15 @@ fn dispatch_chip_step(
     } else {
         tile_temps_c.to_vec()
     };
-    let dvfs_action = match DvfsController::new(1800.0, 600.0).and_then(|mut d| d.step(&temps)) {
-        Ok(ev) => format!("{:?}", ev.action),
-        Err(e) => format!("Error({e})"),
+    let dvfs_ev = DvfsController::new(1800.0, 600.0).and_then(|mut d| d.step(&temps));
+    let (dvfs_action, freq_before_mhz, freq_after_mhz, t_junction_c) = match dvfs_ev {
+        Ok(ev) => (
+            format!("{:?}", ev.action),
+            ev.freq_before_mhz,
+            ev.freq_after_mhz,
+            ev.t_junction_c,
+        ),
+        Err(e) => (format!("Error({e})"), 1800.0, 1800.0, temps[0]),
     };
 
     LiveResponse::ok(
@@ -948,15 +998,233 @@ fn dispatch_chip_step(
         None,
         serde_json::json!({
             "stepsExecuted": steps,
+            "pc": cpu.pc(),
+            "cycles": cpu.cycles(),
+            "regs": cpu.regs_u32(),
             "soc": {
                 "unifiedInt8Cycles": soc.unified_int8.total_cycles,
                 "discreteInt8Cycles": soc.discrete_int8.total_cycles,
+                "unifiedQ4Cycles": soc.unified_q4.total_cycles,
+                "discreteQ4Cycles": soc.discrete_q4.total_cycles,
+                "unifiedBandwidthGBps": soc.unified_int8.bandwidth_gbps,
+                "discreteBandwidthGBps": soc.discrete_int8.bandwidth_gbps,
+                "unifiedHotspotC": soc.unified_int8.hotspot_c,
+                "discreteHotspotC": soc.discrete_int8.hotspot_c,
                 "cycleReductionPct": soc.delta.cycle_reduction_pct,
                 "energyReductionPct": soc.delta.energy_reduction_pct,
+                "q4BandwidthGainPct": soc.delta.q4_bandwidth_gain_pct,
             },
             "dvfsAction": dvfs_action,
+            "dvfs": {
+                "action": dvfs_action,
+                "freqBeforeMhz": freq_before_mhz,
+                "freqAfterMhz": freq_after_mhz,
+                "tJunctionC": t_junction_c,
+            },
         }),
     )
+}
+
+fn dispatch_chip_gpu(
+    req: &LiveRequest,
+    backend: &str,
+    lanes: usize,
+    warp_width: usize,
+    seed: u32,
+    divergent_mod: usize,
+) -> LiveResponse {
+    if lanes == 0 || lanes > 2048 {
+        return LiveResponse::refused(
+            req,
+            backend,
+            format!("SIMT GPU launch refused: lanes={lanes} must be in 1..=2048"),
+            ProvenanceBadge::SimulatedArchitecturalModel,
+        );
+    }
+    let mut cfg = GpuConfig::new();
+    cfg.warp_width = warp_width;
+    let scheduler = match WarpScheduler::new(cfg) {
+        Ok(s) => s,
+        Err(e) => {
+            return LiveResponse::refused(
+                req,
+                backend,
+                format!("SIMT GPU config refused: {e}"),
+                ProvenanceBadge::SimulatedArchitecturalModel,
+            )
+        }
+    };
+    let inputs: Vec<i64> = (0..lanes)
+        .map(|i| ((i as u64).wrapping_mul(2654435761).wrapping_add(u64::from(seed)) % 256) as i64)
+        .collect();
+    let res = match scheduler.run_kernel(lanes, &inputs, |lane, val| {
+        let took_branch = divergent_mod > 0 && ((lane + (seed as usize)) % divergent_mod == 0);
+        LaneOutcome {
+            value: if took_branch { val * 2 + 1 } else { val + 1 },
+            took_branch,
+        }
+    }) {
+        Ok(r) => r,
+        Err(e) => {
+            return LiveResponse::refused(
+                req,
+                backend,
+                format!("SIMT GPU execution error: {e}"),
+                ProvenanceBadge::SimulatedArchitecturalModel,
+            )
+        }
+    };
+    LiveResponse::ok(
+        req,
+        backend,
+        ProvenanceBadge::SimulatedArchitecturalModel,
+        "ep-chip::WarpScheduler",
+        None,
+        serde_json::json!({
+            "lanes": lanes,
+            "warpWidth": warp_width,
+            "seed": seed,
+            "divergentMod": divergent_mod,
+            "cycles": res.cycles,
+            "divergenceEvents": res.divergence_events,
+            "occupancy": res.occupancy,
+            "switchingEvents": res.switching_events,
+            "dynamicPowerW": res.dynamic_power_w,
+            "warpCount": res.warps.len(),
+            "sampleValues": res.results.iter().take(8).map(|r| r.value).collect::<Vec<_>>(),
+        }),
+    )
+}
+
+fn dispatch_chip_tpu(
+    req: &LiveRequest,
+    backend: &str,
+    mode: &str,
+    m: usize,
+    n: usize,
+    k: usize,
+    grid_p: usize,
+) -> LiveResponse {
+    if m == 0 || n == 0 || k == 0 || m > 64 || n > 64 || k > 64 {
+        return LiveResponse::refused(
+            req,
+            backend,
+            format!("TPU GEMM dimensions refused: M={m}, N={n}, K={k} must be in 1..=64"),
+            ProvenanceBadge::SimulatedArchitecturalModel,
+        );
+    }
+    let mut cfg = TpuConfig::educational();
+    cfg.grid_p = grid_p;
+    let tpu = match SystolicTpu::new(cfg) {
+        Ok(t) => t,
+        Err(e) => {
+            return LiveResponse::refused(
+                req,
+                backend,
+                format!("TPU config refused: {e}"),
+                ProvenanceBadge::SimulatedArchitecturalModel,
+            )
+        }
+    };
+    match mode.to_lowercase().as_str() {
+        "int8" => {
+            let a: Vec<f64> = (0..m * k).map(|i| (((i * 7 + 3) % 15) as f64) - 7.0).collect();
+            let b: Vec<f64> = (0..k * n).map(|i| (((i * 5 + 1) % 11) as f64) - 5.0).collect();
+            let res = match tpu.matmul_int8(&a, m, k, &b, n, &QdqScales::unity()) {
+                Ok(r) => r,
+                Err(e) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        format!("TPU INT8 GEMM error: {e}"),
+                        ProvenanceBadge::SimulatedArchitecturalModel,
+                    )
+                }
+            };
+            let checksum: i64 = res.c_i32.iter().map(|&v| i64::from(v)).sum();
+            LiveResponse::ok(
+                req,
+                backend,
+                ProvenanceBadge::SimulatedArchitecturalModel,
+                "ep-chip::SystolicTpu::int8",
+                None,
+                serde_json::json!({
+                    "mode": "int8",
+                    "m": m,
+                    "n": n,
+                    "k": k,
+                    "gridP": grid_p,
+                    "cycles": res.cycles,
+                    "tiles": res.tiles,
+                    "utilization": res.utilization,
+                    "macOps": res.mac_ops,
+                    "dynamicPowerW": res.dynamic_power_w.0,
+                    "checksum": checksum,
+                    "sampleOutputs": res.c_i32.iter().take(8).copied().collect::<Vec<_>>(),
+                    "tileActivity": res.tiles_telemetry.iter().map(|t| t.mac_activity).collect::<Vec<_>>(),
+                }),
+            )
+        }
+        "q4" => {
+            let table = match Q4DequantTable::from_multiradix_json(include_str!("../../../data/reference-library/03_multiradix_logic_baselines.json")) {
+                Ok(t) => t,
+                Err(e) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        format!("Q4 dequant table error: {e}"),
+                        ProvenanceBadge::SimulatedArchitecturalModel,
+                    )
+                }
+            };
+            let a: Vec<u8> = (0..m * k).map(|i| ((i * 3 + 1) % 4) as u8).collect();
+            let b: Vec<u8> = (0..k * n).map(|i| ((i * 5 + 2) % 4) as u8).collect();
+            let res = match tpu.matmul_q4(&a, m, k, &b, n, &table) {
+                Ok(r) => r,
+                Err(e) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        format!("TPU Q4 GEMM error: {e}"),
+                        ProvenanceBadge::SimulatedArchitecturalModel,
+                    )
+                }
+            };
+            let checksum: i64 = res.c_i32.iter().map(|&v| i64::from(v)).sum();
+            LiveResponse::ok(
+                req,
+                backend,
+                ProvenanceBadge::SimulatedArchitecturalModel,
+                "ep-chip::SystolicTpu::q4",
+                None,
+                serde_json::json!({
+                    "mode": "q4",
+                    "m": m,
+                    "n": n,
+                    "k": k,
+                    "gridP": grid_p,
+                    "computeCycles": res.compute_cycles,
+                    "dequantCycles": res.dequant_cycles,
+                    "cycles": res.total_cycles,
+                    "tiles": res.tiles,
+                    "utilization": res.utilization,
+                    "macOps": res.mac_ops,
+                    "dynamicPowerW": res.dynamic_power_w.0,
+                    "checksum": checksum,
+                    "sampleOutputs": res.c_i32.iter().take(8).copied().collect::<Vec<_>>(),
+                    "sampleDigits": res.c_digit.iter().take(8).copied().collect::<Vec<_>>(),
+                    "sampleVoltagesV": res.c_voltage_v.iter().take(8).copied().collect::<Vec<_>>(),
+                    "tileActivity": res.tiles_telemetry.iter().map(|t| t.mac_activity).collect::<Vec<_>>(),
+                }),
+            )
+        }
+        other => LiveResponse::refused(
+            req,
+            backend,
+            format!("unsupported TPU mode '{other}' (expected 'int8' or 'q4')"),
+            ProvenanceBadge::SimulatedArchitecturalModel,
+        ),
+    }
 }
 
 fn dispatch_quantum_qasm(

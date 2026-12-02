@@ -98,12 +98,20 @@ test.describe('WP-4.5 live execution → 3D packets', () => {
       // is the binding contract.
     });
 
-    // HALTED → zero packet emission (drain to zero, no decorative loops).
-    await page.waitForTimeout(1200);
+    // HALTED → drain in-flight packets to zero, then verify zero post-halt emission (no decorative loops).
+    await expect
+      .poll(async () => {
+        const s = await runnerStats(page);
+        return s.halted && s.active === 0 && s.queued === 0;
+      }, { timeout: 15_000 })
+      .toBe(true);
+    const emittedAtHalt = (await runnerStats(page)).emitted;
+    await page.waitForTimeout(500);
     const halted = await runnerStats(page);
     expect(halted.halted).toBe(true);
     expect(halted.active).toBe(0);
     expect(halted.queued).toBe(0);
+    expect(halted.emitted).toBe(emittedAtHalt);
 
     // Step-1-inst on a fresh reset: exactly one retired instruction per step.
     await page.evaluate(() => {

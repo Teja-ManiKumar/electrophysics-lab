@@ -157,6 +157,7 @@ export function snapshotFromState(state, wires) {
 export function wiresFromSandboxGroup(group) {
   const sandbox = group && typeof group.getObjectByName === 'function' ? group.getObjectByName('sandbox-group') : null;
   const wires = [];
+  const seen = new Set();
   if (!sandbox || !Array.isArray(sandbox.children)) return wires;
   for (const child of sandbox.children) {
     const name = typeof child.name === 'string' ? child.name : '';
@@ -164,7 +165,12 @@ export function wiresFromSandboxGroup(group) {
     const rest = name.slice('trace-'.length);
     const sep = rest.indexOf('-');
     if (sep <= 0 || sep === rest.length - 1) continue;
-    wires.push({ from: rest.slice(0, sep), to: rest.slice(sep + 1) });
+    const from = rest.slice(0, sep);
+    const to = rest.slice(sep + 1);
+    const key = from + '->' + to;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    wires.push({ from, to });
   }
   return wires;
 }
@@ -462,10 +468,17 @@ export function readProjectFileViaInput() {
       input.remove();
       resolve(value);
     };
+    input.addEventListener('cancel', () => finish(null));
     input.addEventListener('change', () => {
       const file = input.files && input.files[0];
       if (!file) {
         finish(null);
+        return;
+      }
+      if (typeof file.text === 'function') {
+        file.text()
+          .then((text) => finish({ name: file.name, text: String(text) }))
+          .catch(() => finish(null));
         return;
       }
       const reader = new FileReader();
@@ -497,10 +510,16 @@ export async function saveProjectViaDesktop(sealed, desktop, suggestedName) {
   const dialog = await desktop.openNativeFileDialog({
     kind: 'save-file',
     title: 'Save Electrophysics Lab Project',
+    defaultFileName: suggestedName,
     filters: [{ name: 'Electrophysics Lab Project', extensions: ['eplab'] }],
   });
   if (!dialog.available || !dialog.accepted || !dialog.path) {
     return { ok: false, mode: 'desktop', path: null, reason: dialog.cancelled ? 'cancelled' : (dialog.reason || 'native dialog unavailable') };
+  }
+  if (typeof desktop.writeProjectFile === 'function') {
+    const res = await desktop.writeProjectFile(dialog.path, sealed.bytes);
+    if (res.ok) return { ok: true, mode: 'desktop', path: res.path || dialog.path, reason: null };
+    return { ok: false, mode: 'desktop', path: dialog.path, reason: res.reason || 'native project write failed' };
   }
   const tauri = /** @type {{ fs?: { writeTextFile?: (path: string, data: string) => Promise<unknown> } }} */ (globalThis).__TAURI__;
   if (!tauri || !tauri.fs || typeof tauri.fs.writeTextFile !== 'function') {
@@ -532,6 +551,11 @@ export async function openProjectViaDesktop(desktop) {
   });
   if (!dialog.available || !dialog.accepted || !dialog.path) {
     return { ok: false, name: '', text: '', reason: dialog.cancelled ? 'cancelled' : (dialog.reason || 'native dialog unavailable') };
+  }
+  if (typeof desktop.readProjectFile === 'function') {
+    const res = await desktop.readProjectFile(dialog.path);
+    if (res.ok) return { ok: true, name: res.name || 'project.eplab', text: res.text, reason: null };
+    return { ok: false, name: '', text: '', reason: res.reason || 'native project read failed' };
   }
   const tauri = /** @type {{ fs?: { readTextFile?: (path: string) => Promise<string> } }} */ (globalThis).__TAURI__;
   if (!tauri || !tauri.fs || typeof tauri.fs.readTextFile !== 'function') {

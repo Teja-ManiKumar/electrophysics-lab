@@ -5,6 +5,8 @@ import {
   type FileDialogOptions,
   type FileDialogResult,
   type PingResponse,
+  type ProjectFileReadResult,
+  type ProjectFileWriteResult,
   type SolveOutcome,
   type SolveRequest,
   type VersionInfo,
@@ -42,6 +44,8 @@ export interface DesktopBridge {
   solve(request: SolveRequest): Promise<SolveOutcome>;
   dispatch(requestJson: string): Promise<string>;
   openNativeFileDialog(options?: FileDialogOptions): Promise<FileDialogResult>;
+  writeProjectFile(path: string, contents: string): Promise<ProjectFileWriteResult>;
+  readProjectFile(path: string): Promise<ProjectFileReadResult>;
 }
 
 const BROWSER_DEGRADATION_REASON =
@@ -154,6 +158,40 @@ export function createDesktopBridge(scope: unknown = globalThis): DesktopBridge 
       }
       const res = await call<Omit<FileDialogResult, 'available'>>('native_file_dialog', {
         options: options ?? {},
+      });
+      return { ...res, available: true };
+    },
+
+    async writeProjectFile(filePath: string, contents: string): Promise<ProjectFileWriteResult> {
+      if (!invoke) {
+        return {
+          available: false,
+          ok: false,
+          path: null,
+          bytes: 0,
+          reason: BROWSER_DEGRADATION_REASON,
+        };
+      }
+      const res = await call<Omit<ProjectFileWriteResult, 'available'>>('write_project_file', {
+        path: filePath,
+        contents,
+      });
+      return { ...res, available: true };
+    },
+
+    async readProjectFile(filePath: string): Promise<ProjectFileReadResult> {
+      if (!invoke) {
+        return {
+          available: false,
+          ok: false,
+          name: '',
+          text: '',
+          bytes: 0,
+          reason: BROWSER_DEGRADATION_REASON,
+        };
+      }
+      const res = await call<Omit<ProjectFileReadResult, 'available'>>('read_project_file', {
+        path: filePath,
       });
       return { ...res, available: true };
     },

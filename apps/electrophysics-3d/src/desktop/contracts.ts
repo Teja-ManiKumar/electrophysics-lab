@@ -89,6 +89,24 @@ export interface FileDialogOptions {
   title?: string;
   filters?: Array<{ name: string; extensions: string[] }>;
   kind?: 'open-file' | 'save-file';
+  defaultFileName?: string;
+}
+
+export interface ProjectFileWriteResult {
+  available: boolean;
+  ok: boolean;
+  path: string | null;
+  bytes: number;
+  reason: string | null;
+}
+
+export interface ProjectFileReadResult {
+  available: boolean;
+  ok: boolean;
+  name: string;
+  text: string;
+  bytes: number;
+  reason: string | null;
 }
 
 export interface FileDialogResult {
@@ -135,6 +153,8 @@ export type LivePayload =
   | { kind: 'logicAnalyze'; radix: number; gate: string }
   | { kind: 'logicAlu'; family: 'binary' | 'balanced_ternary' | 'unbalanced_ternary' | 'q4' }
   | { kind: 'chipStep'; programWords?: number[]; maxCycles?: number; m?: number; n?: number; k?: number; tileTempsC?: number[] }
+  | { kind: 'chipGpu'; lanes: number; warpWidth?: number; seed?: number; divergentMod?: number }
+  | { kind: 'chipTpu'; mode: 'int8' | 'q4'; m?: number; n?: number; k?: number; gridP?: number }
   | { kind: 'quantumQasm'; qasm: string; seed?: number; readoutFidelity?: number }
   | { kind: 'quantumQec'; code: 'bitflip' | 'surface'; p: number; trials: number; seed?: number }
   | { kind: 'quantumMps'; nQubits: number; chiMax: number };

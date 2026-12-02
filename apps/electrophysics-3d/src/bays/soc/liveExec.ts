@@ -134,6 +134,7 @@ export function createLiveRunner(engines, hooks = {}) {
   let running = false;
   let halted = false;
   let acc = 0; // fractional instruction accumulator for play mode
+  let runId = 0;
   let packetsEmitted = 0;
   let recent = []; // bounded recent events (last 64)
   let stats = { instructions: 0, loads: 0, stores: 0, alu: 0, mul: 0, branches: 0, systolic: 0 };
@@ -158,7 +159,7 @@ export function createLiveRunner(engines, hooks = {}) {
   function emit(event) {
     // Only packet-bearing events (loads/stores/systolic) advance the packet
     // counter — ALU/MUL/branch/jump stay on the CPU tile.
-    const packet = event.kind === 'load' || event.kind === 'store' || event.kind === 'systolic';
+    const packet = event.kind === 'load' || event.kind === 'store' || event.kind === 'systolic' || event.kind === 'gpu-dispatch';
     if (packet) event.packetsEmitted = ++packetsEmitted;
     recent.push(event);
     if (recent.length > 64) recent.shift();
@@ -241,6 +242,7 @@ export function createLiveRunner(engines, hooks = {}) {
     /** Load (or reload) a program; resets all state. */
     loadProgram(programKind) {
       if (!PROGRAMS[programKind]) throw new Error(`liveExec: unknown program kind "${programKind}"`);
+      runId += 1;
       kind = programKind;
       running = false;
       halted = false;
@@ -352,9 +354,20 @@ export function createLiveRunner(engines, hooks = {}) {
       return events;
     },
 
+    /** SIMT GPU dispatch events (GPU workload path → mem→GPU packets). */
+    gpuDispatch(count = 1) {
+      const events = [];
+      for (let i = 0; i < count; i++) {
+        events.push(emit({ kind: 'gpu-dispatch', cycles: 1 }));
+        if (hooks.onPower) hooks.onPower(1.8);
+      }
+      return events;
+    },
+
     /** Snapshot of the runner state (register/PC/stack inspector readouts). */
     state() {
       const base = {
+        runId,
         kind,
         running,
         halted,
@@ -369,6 +382,7 @@ export function createLiveRunner(engines, hooks = {}) {
           x5: cpu.regs[5],
           x6: cpu.regs[6],
           x7: cpu.regs[7],
+          regs: Array.from(cpu.regs, (v) => v >>> 0),
           cycles: cpu.cycles,
           retired: cpu.retired,
           memWordAt: (addr) => cpu.mem[addr] | (cpu.mem[addr + 1] << 8) | (cpu.mem[addr + 2] << 16) | (cpu.mem[addr + 3] << 24),

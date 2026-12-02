@@ -109,14 +109,21 @@ async function buildProjectState(page: Page) {
  * Assert a toast pattern via the store (the DOM toast element auto-clears
  * after 2.6 s — polling the committed toast state is race-free).
  */
-function expectToast(page: Page, pattern: RegExp) {
-  return expect
+async function expectToast(page: Page, pattern: RegExp) {
+  await expect
     .poll(
       async () =>
-        await page.evaluate(() => (window.__lab!.store.get() as unknown as { toast: string | null }).toast),
-      { timeout: 20_000, intervals: [100, 250, 500, 1000] }
+        await page.evaluate(() => {
+          const st = window.__lab!.store.get() as unknown as {
+            toast: string | null;
+            projectStatus?: { message: string } | null;
+          };
+          return st.toast ?? st.projectStatus?.message ?? null;
+        }),
+      { timeout: 25_000, intervals: [100, 250, 500, 1000] }
     )
     .toMatch(pattern);
+  await expect(page.getByTestId('project-toast')).toContainText(pattern, { timeout: 10_000 });
 }
 
 test.describe('WP-1.3 .eplab project persistence', () => {
@@ -156,8 +163,22 @@ test.describe('WP-1.3 .eplab project persistence', () => {
     const chooser = await chooserPromise;
     await chooser.setFiles(filePath!);
     await expectToast(page, /Opened .* — SHA-256 seal verified \([0-9a-f]{8}…\), 1 traces restored/);
+    const openRecord = await page.evaluate(() => (window.__lab as unknown as { projectLastOpen?: Record<string, unknown> })?.projectLastOpen ?? null);
+    expect(openRecord?.status).toBe('opened');
+    expect(openRecord?.wires).toBe(1);
     const after = await page.evaluate(() => (window as unknown as { __sliceNow: () => unknown }).__sliceNow());
     expect(after).toEqual(before); // identical persisted store state
+
+    // WP-8.3 determinism gate: repeat reload -> reopen on the same sealed file
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+    await expect(page.getByText(/SHA-256 \d+\/\d+/)).toBeVisible({ timeout: 40_000 });
+    const chooserRepeat = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Open', exact: true }).click();
+    await (await chooserRepeat).setFiles(filePath!);
+    await expectToast(page, /Opened .* — SHA-256 seal verified \([0-9a-f]{8}…\), 1 traces restored/);
+    const afterRepeat = await page.evaluate(() => (window as unknown as { __sliceNow: () => unknown }).__sliceNow());
+    expect(afterRepeat).toEqual(before);
     expect(errors.filter((e) => !/favicon/i.test(e))).toEqual([]);
   });
 

@@ -4,6 +4,10 @@ use ep_kernel::{
   dispatch_json, AdmissionController, AdmissionRequest, KERNEL_PROTOCOL_VERSION,
 };
 use serde::{Deserialize, Serialize};
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::AppHandle;
 use tauri_plugin_dialog::{DialogExt, FilePath};
@@ -146,7 +150,17 @@ pub struct SolveOutcome {
 
 /// Legacy WP-1.1 `kernel_solve` command — now backed by real `ep-core` admission & `ep-kernel::live`.
 #[tauri::command]
-pub fn kernel_solve(request: SolveRequest) -> SolveOutcome {
+pub async fn kernel_solve(request: SolveRequest) -> SolveOutcome {
+  tauri::async_runtime::spawn_blocking(move || kernel_solve_blocking(request))
+    .await
+    .unwrap_or(SolveOutcome {
+      admitted: false,
+      reason: Some("Native kernel worker task panicked".to_string()),
+      frame: None,
+    })
+}
+
+fn kernel_solve_blocking(request: SolveRequest) -> SolveOutcome {
   let c = AdmissionController::new();
   match request.workload {
     Workload::Idle => {
@@ -260,8 +274,24 @@ pub fn kernel_solve(request: SolveRequest) -> SolveOutcome {
 
 /// WP-8.1 unified live dispatcher command — identical JSON contract to `ep-kernel-wasm`.
 #[tauri::command]
-pub fn kernel_dispatch(request_json: String) -> String {
-  dispatch_json(&request_json, "native-rust")
+pub async fn kernel_dispatch(request_json: String) -> String {
+  tauri::async_runtime::spawn_blocking(move || dispatch_json(&request_json, "native-rust"))
+    .await
+    .unwrap_or_else(|e| {
+      serde_json::json!({
+        "version": KERNEL_PROTOCOL_VERSION,
+        "requestId": "",
+        "workspaceId": "",
+        "backend": "native-rust",
+        "admitted": false,
+        "reason": format!("Native kernel worker task panicked: {e}"),
+        "referenceVerified": false,
+        "provenance": { "badge": "SIMULATED_PHYSICS_MODEL", "solver": "ep-kernel/native-rust (panic)" },
+        "frame": null,
+        "data": null
+      })
+      .to_string()
+    })
 }
 
 #[derive(Debug, Deserialize)]
@@ -277,6 +307,7 @@ pub struct DialogOptions {
   title: Option<String>,
   filters: Option<Vec<DialogFilter>>,
   kind: Option<String>,
+  default_file_name: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -297,11 +328,17 @@ pub async fn native_file_dialog(
     title: None,
     filters: None,
     kind: None,
+    default_file_name: None,
   });
   let save = matches!(options.kind.as_deref(), Some("save-file"));
   let mut builder = app.dialog().file();
   if let Some(title) = options.title.as_deref() {
     builder = builder.set_title(title);
+  }
+  if let Some(file_name) = options.default_file_name.as_deref() {
+    if !file_name.trim().is_empty() {
+      builder = builder.set_file_name(file_name);
+    }
   }
   if let Some(filters) = options.filters.as_deref() {
     for filter in filters {
@@ -327,5 +364,288 @@ pub async fn native_file_dialog(
       cancelled: true,
       reason: None,
     },
+  }
+}
+
+
+const MAX_PROJECT_BYTES: usize = 32 * 1024 * 1024;
+static TMP_FILE_SEQ: AtomicU64 = AtomicU64::new(1);
+
+fn validate_eplab_path(raw: &str) -> Result<PathBuf, String> {
+  let trimmed = raw.trim();
+  if trimmed.is_empty() {
+    return Err("Project file path must not be empty".to_string());
+  }
+  let path = PathBuf::from(trimmed);
+  let ext_ok = path
+    .extension()
+    .and_then(|e| e.to_str())
+    .map(|e| e.eq_ignore_ascii_case("eplab"))
+    .unwrap_or(false);
+  if !ext_ok {
+    return Err("Refused: native project I/O only permits .eplab files".to_string());
+  }
+  Ok(path)
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectFileWriteResult {
+  pub ok: bool,
+  pub path: Option<String>,
+  pub bytes: usize,
+  pub reason: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectFileReadResult {
+  pub ok: bool,
+  pub name: String,
+  pub text: String,
+  pub bytes: usize,
+  pub reason: Option<String>,
+}
+
+fn write_project_file_blocking(path_str: &str, contents: &str) -> ProjectFileWriteResult {
+  let target = match validate_eplab_path(path_str) {
+    Ok(p) => p,
+    Err(reason) => {
+      return ProjectFileWriteResult {
+        ok: false,
+        path: None,
+        bytes: 0,
+        reason: Some(reason),
+      };
+    }
+  };
+  let byte_len = contents.len();
+  if byte_len == 0 || byte_len > MAX_PROJECT_BYTES {
+    return ProjectFileWriteResult {
+      ok: false,
+      path: Some(target.to_string_lossy().into_owned()),
+      bytes: byte_len,
+      reason: Some(format!(
+        "Refused: project payload size ({byte_len} bytes) outside allowed 1..={MAX_PROJECT_BYTES} byte envelope"
+      )),
+    };
+  }
+  let parent = target.parent().unwrap_or_else(|| Path::new("."));
+  if !parent.exists() {
+    if let Err(err) = fs::create_dir_all(parent) {
+      return ProjectFileWriteResult {
+        ok: false,
+        path: Some(target.to_string_lossy().into_owned()),
+        bytes: 0,
+        reason: Some(format!("Failed to create destination directory: {err}")),
+      };
+    }
+  }
+  let seq = TMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed);
+  let pid = std::process::id();
+  let file_stem = target
+    .file_name()
+    .and_then(|n| n.to_str())
+    .unwrap_or("project.eplab");
+  let tmp_path = parent.join(format!(".{file_stem}.tmp.{pid}.{seq}"));
+
+  let write_res = (|| -> std::io::Result<()> {
+    let mut f = File::create(&tmp_path)?;
+    f.write_all(contents.as_bytes())?;
+    f.sync_all()?;
+    Ok(())
+  })();
+
+  if let Err(err) = write_res {
+    let _ = fs::remove_file(&tmp_path);
+    return ProjectFileWriteResult {
+      ok: false,
+      path: Some(target.to_string_lossy().into_owned()),
+      bytes: 0,
+      reason: Some(format!("Failed writing staging file: {err}")),
+    };
+  }
+
+  if let Err(err) = fs::rename(&tmp_path, &target) {
+    let _ = fs::remove_file(&tmp_path);
+    return ProjectFileWriteResult {
+      ok: false,
+      path: Some(target.to_string_lossy().into_owned()),
+      bytes: 0,
+      reason: Some(format!("Atomic replace failed: {err}")),
+    };
+  }
+
+  ProjectFileWriteResult {
+    ok: true,
+    path: Some(target.to_string_lossy().into_owned()),
+    bytes: byte_len,
+    reason: None,
+  }
+}
+
+fn read_project_file_blocking(path_str: &str) -> ProjectFileReadResult {
+  let target = match validate_eplab_path(path_str) {
+    Ok(p) => p,
+    Err(reason) => {
+      return ProjectFileReadResult {
+        ok: false,
+        name: String::new(),
+        text: String::new(),
+        bytes: 0,
+        reason: Some(reason),
+      };
+    }
+  };
+  let meta = match fs::metadata(&target) {
+    Ok(m) => m,
+    Err(err) => {
+      return ProjectFileReadResult {
+        ok: false,
+        name: String::new(),
+        text: String::new(),
+        bytes: 0,
+        reason: Some(format!("Unable to stat project file: {err}")),
+      };
+    }
+  };
+  if meta.len() as usize > MAX_PROJECT_BYTES {
+    return ProjectFileReadResult {
+      ok: false,
+      name: String::new(),
+      text: String::new(),
+      bytes: meta.len() as usize,
+      reason: Some(format!(
+        "Refused: project file exceeds {MAX_PROJECT_BYTES} byte safety ceiling"
+      )),
+    };
+  }
+  match fs::read_to_string(&target) {
+    Ok(text) => {
+      let bytes = text.len();
+      let name = target
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("project.eplab")
+        .to_string();
+      ProjectFileReadResult {
+        ok: true,
+        name,
+        text,
+        bytes,
+        reason: None,
+      }
+    }
+    Err(err) => ProjectFileReadResult {
+      ok: false,
+      name: String::new(),
+      text: String::new(),
+      bytes: 0,
+      reason: Some(format!("Failed reading UTF-8 project file: {err}")),
+    },
+  }
+}
+
+#[tauri::command]
+pub async fn write_project_file(path: String, contents: String) -> ProjectFileWriteResult {
+  tauri::async_runtime::spawn_blocking(move || write_project_file_blocking(&path, &contents))
+    .await
+    .unwrap_or(ProjectFileWriteResult {
+      ok: false,
+      path: None,
+      bytes: 0,
+      reason: Some("Project write task panicked".to_string()),
+    })
+}
+
+#[tauri::command]
+pub async fn read_project_file(path: String) -> ProjectFileReadResult {
+  tauri::async_runtime::spawn_blocking(move || read_project_file_blocking(&path))
+    .await
+    .unwrap_or(ProjectFileReadResult {
+      ok: false,
+      name: String::new(),
+      text: String::new(),
+      bytes: 0,
+      reason: Some("Project read task panicked".to_string()),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn atomic_eplab_write_read_overwrite_and_extension_guard() {
+    let dir = std::env::temp_dir().join(format!("ep_ipc_test_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    let bad = dir.join("not_allowed.txt");
+    let refused_w = write_project_file_blocking(bad.to_str().unwrap(), "{}");
+    assert!(!refused_w.ok);
+    assert!(refused_w.reason.unwrap().contains(".eplab"));
+    assert!(!bad.exists());
+
+    let proj = dir.join("bench.eplab");
+    let w1 = write_project_file_blocking(proj.to_str().unwrap(), "{\"rev\":1}");
+    assert!(w1.ok);
+    let r1 = read_project_file_blocking(proj.to_str().unwrap());
+    assert!(r1.ok);
+    assert_eq!(r1.name, "bench.eplab");
+    assert_eq!(r1.text, "{\"rev\":1}");
+
+    // Overwrite atomically
+    let w2 = write_project_file_blocking(proj.to_str().unwrap(), "{\"rev\":2}");
+    assert!(w2.ok);
+    let r2 = read_project_file_blocking(proj.to_str().unwrap());
+    assert!(r2.ok);
+    assert_eq!(r2.text, "{\"rev\":2}");
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn native_rust_dispatch_covers_wp83_chip_commands_and_refusals() {
+    let gpu_ok: serde_json::Value = serde_json::from_str(&dispatch_json(
+      &serde_json::json!({
+        "version": KERNEL_PROTOCOL_VERSION,
+        "requestId": "t-gpu-ok",
+        "workspaceId": "soc",
+        "payload": { "kind": "chipGpu", "lanes": 64, "warpWidth": 32, "seed": 7, "divergentMod": 2 }
+      })
+      .to_string(),
+      "native-rust",
+    ))
+    .unwrap();
+    assert_eq!(gpu_ok["admitted"], true);
+    assert_eq!(gpu_ok["backend"], "native-rust");
+
+    let gpu_bad: serde_json::Value = serde_json::from_str(&dispatch_json(
+      &serde_json::json!({
+        "version": KERNEL_PROTOCOL_VERSION,
+        "requestId": "t-gpu-bad",
+        "workspaceId": "soc",
+        "payload": { "kind": "chipGpu", "lanes": 0, "warpWidth": 32 }
+      })
+      .to_string(),
+      "native-rust",
+    ))
+    .unwrap();
+    assert_eq!(gpu_bad["admitted"], false);
+
+    let tpu_ok: serde_json::Value = serde_json::from_str(&dispatch_json(
+      &serde_json::json!({
+        "version": KERNEL_PROTOCOL_VERSION,
+        "requestId": "t-tpu-ok",
+        "workspaceId": "soc",
+        "payload": { "kind": "chipTpu", "mode": "q4", "m": 4, "n": 4, "k": 4, "gridP": 8 }
+      })
+      .to_string(),
+      "native-rust",
+    ))
+    .unwrap();
+    assert_eq!(tpu_ok["admitted"], true);
+    assert_eq!(tpu_ok["backend"], "native-rust");
   }
 }

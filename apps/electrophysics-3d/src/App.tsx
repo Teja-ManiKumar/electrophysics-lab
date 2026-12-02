@@ -4,7 +4,7 @@ import { createRenderer, createQualityGovernor, type QualityLevel, type Renderer
 import { CameraRig } from './engine/cameraRig.js';
 import { LabWorld, WORKSPACES, type WorkspaceId } from './world.js';
 import { worldRef } from './worldRef.js';
-import { store, flashToast, type LabState } from './state/store.js';
+import { store, flashToast, commitWithToast, type LabState } from './state/store.js';
 import { kernelClient, type KernelStatus } from './desktop/kernelClient.js';
 import {
   buildEplabProject,
@@ -116,16 +116,29 @@ export function App() {
   const persistSnapshot = () =>
     academyProgress.withProject(snapshotFromState(store.get(), wiresFromSandboxGroup(worldRef.current?.bay2.group ?? null)));
   const applyLoadedProject = (loaded: { state: Record<string, unknown>; wires: Array<{ from: string; to: string }>; name: string; payloadSHA256: string }) => {
-    store.set(loaded.state as Partial<LabState>);
-    // Traces are mesh-only (not in the store) — re-add after the sandbox
-    // components have re-rendered (setTimeout lands after React effects).
-    setTimeout(() => {
-      for (const w of loaded.wires) worldRef.current?.addManhattanTrace(w.from, w.to);
-    }, 0);
-    // Durable persistence marker (the toast is transient, 2.6 s).
-    const lab = window.__lab as unknown as Record<string, unknown>;
-    if (lab) lab.projectLastOpen = { name: loaded.name, sha: loaded.payloadSHA256.slice(0, 8), wires: loaded.wires.length, at: new Date().toISOString() };
-    flashToast(`Opened ${loaded.name} — SHA-256 seal verified (${loaded.payloadSHA256.slice(0, 8)}…), ${loaded.wires.length} traces restored`);
+    const shaShort = loaded.payloadSHA256.slice(0, 8);
+    const msg = `Opened ${loaded.name} — SHA-256 seal verified (${shaShort}…), ${loaded.wires.length} traces restored`;
+    const nextComponents = (loaded.state.sandboxComponents ?? []) as Array<{ id: string; kind: string; position: [number, number] }>;
+    if (worldRef.current) {
+      worldRef.current.setSandboxComponents(nextComponents);
+      for (const w of loaded.wires) worldRef.current.addManhattanTrace(w.from, w.to);
+    }
+    const prevSeq = Number(store.get().projectStatus?.seq ?? 0);
+    const statusRecord = {
+      seq: prevSeq + 1,
+      kind: 'opened' as const,
+      name: loaded.name,
+      sha: shaShort,
+      wires: loaded.wires.length,
+      message: msg,
+      at: new Date().toISOString(),
+    };
+    const lab = window.__lab as unknown as Record<string, unknown> | undefined;
+    if (lab) {
+      lab.projectLastOpen = { ...statusRecord, status: 'opened' };
+    }
+    // Single atomic state + durable projectStatus + toast commit.
+    commitWithToast({ ...(loaded.state as Partial<LabState>), projectStatus: statusRecord }, msg, 12000);
   };
   const saveProjectAction = async () => {
     try {
@@ -149,9 +162,19 @@ export function App() {
           ? `Saved ${filename} — seal ${sealed.payloadSHA256.slice(0, 8)}… (browser download)`
           : 'Save failed: ' + dl.reason;
       }
-      flashToast(status);
+      const prevSeq = Number(store.get().projectStatus?.seq ?? 0);
+      const saveRecord = {
+        seq: prevSeq + 1,
+        kind: status.startsWith('Saved ') ? ('saved' as const) : ('refused' as const),
+        name: filename,
+        sha: sealed.payloadSHA256.slice(0, 8),
+        wires: persistSnapshot().wires.length,
+        message: status,
+        at: new Date().toISOString(),
+      };
+      commitWithToast({ projectStatus: saveRecord }, status, 12000);
     } catch (err) {
-      flashToast('Save failed: ' + (err instanceof Error ? err.message : String(err)));
+      flashToast('Save failed: ' + (err instanceof Error ? err.message : String(err)), 6000);
     }
   };
   const openProjectAction = async () => {
@@ -179,7 +202,22 @@ export function App() {
     } catch (err) {
       // Fail-closed: corrupt/tampered file — store untouched, reason shown.
       // Validation messages already carry the precise "Open refused:" reason.
-      flashToast(err instanceof Error ? err.message : String(err));
+      const reason = err instanceof Error ? err.message : String(err);
+      const prevSeq = Number(store.get().projectStatus?.seq ?? 0);
+      const refusalRecord = {
+        seq: prevSeq + 1,
+        kind: 'refused' as const,
+        name: picked.name,
+        sha: null,
+        wires: 0,
+        message: reason,
+        at: new Date().toISOString(),
+      };
+      const lab = window.__lab as unknown as Record<string, unknown> | undefined;
+      if (lab) {
+        lab.projectLastOpen = { ...refusalRecord, status: 'refused' };
+      }
+      commitWithToast({ projectStatus: refusalRecord }, reason, 12000);
     }
   };
   // -----------------------------------------------------------------------
@@ -268,10 +306,12 @@ export function App() {
         historyManager.stackFor(workspace).record(makeSetParam(workspace, 'vddSlider', prevVddSlider, s.vddSlider));
         prevVddSlider = s.vddSlider;
       }
+      const componentsChanged = next !== prevComponents;
       prevComponents = next;
       // Component re-renders wipe trace meshes — restore them from the
-      // committed registry (deferred so the re-render lands first).
-      if (cadTraces.length > 0) {
+      // committed registry ONLY when sandboxComponents actually changed
+      // (never on 100 ms physics HUD ticks).
+      if (componentsChanged && cadTraces.length > 0) {
         setTimeout(() => {
           for (const t of cadTraces) world.addManhattanTrace(t.from, t.to);
         }, 0);
@@ -781,19 +821,22 @@ export function App() {
         <button style={toolBtn} onClick={() => { void openProjectAction(); }} title="Open project (.eplab) — validated fail-closed">Open</button>
         <RecorderControl viewport={bundleRef} renderHook={recorderRender} />
         <AcademyDrawer progress={academyProgress} buttonStyle={toolBtn} />
-        {state.toast && (
-          <span
-            data-testid="project-toast"
-            style={{
-              maxWidth: 420, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-              color: /refused|failed|mismatch/i.test(state.toast) ? '#f07a4f' : '#8ef0b2',
-              fontSize: 11.5, fontFamily: 'monospace',
-            }}
-            title={state.toast}
-          >
-            {state.toast}
-          </span>
-        )}
+        {(state.toast ?? state.projectStatus?.message) && (() => {
+          const bannerText = state.toast ?? state.projectStatus!.message;
+          return (
+            <span
+              data-testid="project-toast"
+              style={{
+                maxWidth: 420, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                color: /refused|failed|mismatch/i.test(bannerText) ? '#f07a4f' : '#8ef0b2',
+                fontSize: 11.5, fontFamily: 'monospace',
+              }}
+              title={bannerText}
+            >
+              {bannerText}
+            </span>
+          );
+        })()}
         <div style={{ flex: 1 }} />
         <span style={{ color: state.fps >= 55 ? '#8ef0b2' : state.fps >= 42 ? '#f0c94f' : '#f07a4f', fontWeight: 700, fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>
           {state.fps} FPS

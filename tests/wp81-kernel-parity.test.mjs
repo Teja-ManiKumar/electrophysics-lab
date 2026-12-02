@@ -52,7 +52,7 @@ test('WP-8.1 WASM kernel contract: source files declare unified ep-kernel/live/1
   assert.ok(liveRs.includes('"ep-kernel/live/1"'));
   assert.ok(contractsTs.includes("'ep-kernel/live/1'"));
   assert.ok(ipcRs.includes('kernel_attached: true'));
-  assert.ok(ipcRs.includes('pub fn kernel_dispatch('));
+  assert.match(ipcRs, /pub (?:async )?fn kernel_dispatch\(/);
 });
 
 test('WP-8.1 WASM kernel parity against ESM physics/chip/quantum oracles & fail-closed admission', (t) => {

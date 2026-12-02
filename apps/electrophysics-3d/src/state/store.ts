@@ -122,6 +122,16 @@ export interface LogicWorkspaceState {
   redoStack: string[];
 }
 
+export interface ProjectStatusRecord {
+  seq: number;
+  kind: 'saved' | 'opened' | 'refused';
+  name: string;
+  sha: string | null;
+  wires: number;
+  message: string;
+  at: string;
+}
+
 export interface LabState {
   placingKind: string;
   pendingWireFrom: string | null;
@@ -153,6 +163,7 @@ export interface LabState {
   thermalView: boolean;
   replayOpen: boolean;
   toast: string | null;
+  projectStatus: ProjectStatusRecord | null;
   physics: PhysicsHud | null;
   forensic: ForensicState | null;
   autopsyOpen: boolean;
@@ -178,6 +189,7 @@ const initial: LabState = {
   thermalView: false,
   replayOpen: false,
   toast: null,
+  projectStatus: null,
   physics: null,
   forensic: null,
   autopsyOpen: false,
@@ -266,7 +278,6 @@ declare global {
     projectToScreen?: (obj: unknown) => { x: number; y: number };
     frame?: unknown;
     fpsTrend?: unknown;
-      projectToScreen?: (obj: unknown) => { x: number; y: number };
     };
   }
 }
@@ -275,8 +286,44 @@ if (typeof window !== 'undefined') {
 }
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
-export function flashToast(msg: string): void {
-  store.set({ toast: msg });
+let toastRaf: number | undefined;
+let toastSeq = 0;
+
+function scheduleToastClear(expectedSeq: number, durationMs: number): void {
   if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => store.set({ toast: null }), 2600);
+  if (toastRaf !== undefined && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(toastRaf);
+    toastRaf = undefined;
+  }
+  const arm = () => {
+    toastTimer = setTimeout(() => {
+      if (toastSeq === expectedSeq) store.set({ toast: null });
+    }, durationMs);
+  };
+  if (typeof requestAnimationFrame === 'function') {
+    toastRaf = requestAnimationFrame(() => {
+      toastRaf = undefined;
+      arm();
+    });
+  } else {
+    arm();
+  }
 }
+
+export function flashToast(msg: string, durationMs = 2600): void {
+  const seq = ++toastSeq;
+  store.set({ toast: msg });
+  scheduleToastClear(seq, durationMs);
+}
+
+/**
+ * Atomically commit a state patch together with a toast notification in a
+ * single store emission, arming the auto-clear timer only after the browser
+ * paints so software-WebGL stalls never expire completion messages unread.
+ */
+export function commitWithToast(patch: Partial<LabState>, msg: string, durationMs = 12000): void {
+  const seq = ++toastSeq;
+  store.set({ ...patch, toast: msg });
+  scheduleToastClear(seq, durationMs);
+}
+

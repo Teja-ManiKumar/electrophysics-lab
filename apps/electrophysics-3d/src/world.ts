@@ -390,6 +390,16 @@ export class LabWorld {
   addManhattanTrace(fromId: string, toId: string): void {
     const group = this.bay2.group.getObjectByName('sandbox-group');
     if (!group) return;
+    const traceName = 'trace-' + fromId + '-' + toId;
+    const prev = group.getObjectByName(traceName);
+    if (prev) {
+      group.remove(prev);
+      if (prev instanceof THREE.Mesh) {
+        prev.geometry.dispose();
+        if (Array.isArray(prev.material)) prev.material.forEach((m) => m.dispose());
+        else prev.material.dispose();
+      }
+    }
     const a = group.getObjectByName('sandbox-' + fromId);
     const b = group.getObjectByName('sandbox-' + toId);
     if (!a || !b) return;

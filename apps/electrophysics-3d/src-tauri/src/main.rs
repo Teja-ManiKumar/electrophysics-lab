@@ -12,6 +12,8 @@ fn main() {
       ipc::kernel_solve,
       ipc::kernel_dispatch,
       ipc::native_file_dialog,
+      ipc::write_project_file,
+      ipc::read_project_file,
     ])
     .run(tauri::generate_context!())
     .expect("error while running Electrophysics Lab desktop shell");

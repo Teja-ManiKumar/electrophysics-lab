@@ -1,46 +1,46 @@
 {
-    "$schema":  "https://schema.tauri.app/config/2",
-    "productName":  "Electrophysics Lab",
-    "version":  "3.0.0",
-    "identifier":  "local.electrophysics-lab.workbench",
-    "build":  {
-                  "beforeDevCommand":  "npm run dev",
-                  "devUrl":  "http://localhost:3001",
-                  "beforeBuildCommand":  "npm run build",
-                  "frontendDist":  "../dist"
-              },
-    "app":  {
-                "withGlobalTauri":  true,
-                "windows":  [
-                                {
-                                    "title":  "Electrophysics Lab â€” CAD Workbench",
-                                    "width":  1600,
-                                    "height":  900,
-                                    "minWidth":  1200,
-                                    "minHeight":  720,
-                                    "resizable":  true,
-                                    "fullscreen":  false
-                                }
-                            ],
-                "security":  {
-                                 "csp":  "default-src \u0027self\u0027; connect-src \u0027self\u0027 ipc: http://ipc.localhost ws://localhost:* http://localhost:*; img-src \u0027self\u0027 data: blob:; style-src \u0027self\u0027 \u0027unsafe-inline\u0027"
-                             }
-            },
-    "bundle":  {
-                   "active":  true,
-                   "targets":  [
-                                   "nsis",
-                                   "msi"
-                               ],
-                   "icon":  [
-                                "icons/32x32.png",
-                                "icons/128x128.png",
-                                "icons/icon.ico"
-                            ],
-                   "windows":  {
-                                   "webviewInstallMode":  {
-                                                              "type":  "embedBootstrapper"
-                                                          }
-                               }
-               }
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Electrophysics Lab",
+  "version": "3.0.0",
+  "identifier": "local.electrophysics-lab.workbench",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:3001",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "Electrophysics Lab — CAD Workbench",
+        "width": 1600,
+        "height": 900,
+        "minWidth": 1200,
+        "minHeight": 720,
+        "resizable": true,
+        "fullscreen": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost ws://localhost:* http://localhost:*; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis",
+      "msi"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "embedBootstrapper"
+      }
+    }
+  }
 }

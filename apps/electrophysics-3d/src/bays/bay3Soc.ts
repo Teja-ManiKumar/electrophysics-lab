@@ -587,6 +587,41 @@ export class Bay3Soc {
     }
   }
 
+  /** WP-8.3: clear stale interposer packets, bus glow, and tile activity before a new run. */
+  resetRunTelemetry(): void {
+    this.liveQueue = [];
+    this.liveEmitted = 0;
+    this.liveActivityLevels = [0, 0, 0, 0, 0];
+    this.setBusActivity(this.liveActivityLevels);
+    const hidden = new THREE.Object3D();
+    hidden.position.set(0, -100, 0);
+    hidden.updateMatrix();
+    for (let i = 0; i < this.liveStates.length; i++) {
+      this.liveStates[i].active = false;
+      if (this.livePackets) this.livePackets.setMatrixAt(i, hidden.matrix);
+    }
+    if (this.livePackets) this.livePackets.instanceMatrix.needsUpdate = true;
+    this.setTpuTileActivity(new Array(64).fill(0));
+  }
+
+  /** WP-8.3: inject admitted GPU or TPU packet events into the 3D interposer fabric. */
+  injectLiveEvents(events: SocLiveEvent[]): void {
+    this.buildLivePacketSystem();
+    this.liveHalted = false;
+    this.enqueueLiveEvents(events);
+  }
+
+  /** WP-8.3: modulate the 96-EU GPU array emissive indicator from admitted SIMT occupancy & divergence. */
+  setGpuOccupancy(occupancy: number, divergentRatio: number): void {
+    const occ = Math.max(0, Math.min(1, Number.isFinite(occupancy) ? occupancy : 0));
+    const div = Math.max(0, Math.min(1, Number.isFinite(divergentRatio) ? divergentRatio : 0));
+    const gpuTile = this.tiles.find((t) => t.id === 'gpu');
+    if (gpuTile) {
+      gpuTile.thermalMat.emissive.setRGB(0.15 + div * 0.75, 0.35 * occ + 0.1, 0.55 * (1 - div) + 0.15);
+      gpuTile.thermalMat.emissiveIntensity = 0.25 + occ * 0.75;
+    }
+  }
+
   livePacketStats(): { active: number; queued: number; emitted: number; halted: boolean; running: boolean; levels: number[] } {
     return {
       active: this.liveStates.filter((p) => p.active).length,
