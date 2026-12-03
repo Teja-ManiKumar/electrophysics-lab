@@ -72,12 +72,9 @@ $env:RUSTFLAGS = if ($Toolchain.EndsWith('-gnu')) {
 }
 
 $rootCargo = Join-Path $SourceDir 'Cargo.toml'
-$heldCargo = Join-Path $SourceDir 'Cargo.kernel-workspace.toml'
-if (Test-Path -LiteralPath $heldCargo) { throw 'A release source collides with Cargo workspace isolation' }
 $originalCargoSha = (Get-FileHash -LiteralPath $rootCargo).Hash
-# The ZIP contains two Cargo projects. Hide the unrelated kernel workspace
-# manifest while Cargo discovers the standalone Tauri package.
-Move-Item -LiteralPath $rootCargo -Destination $heldCargo
+# src-tauri/Cargo.toml declares its own standalone [workspace] and links
+# ../../../crates/ep-kernel, which inherits workspace metadata from the root Cargo.toml.
 Push-Location $app
 try {
   Run npm @('ci')
@@ -105,10 +102,9 @@ try {
   Build $second
 } finally {
   Pop-Location
-  Move-Item -LiteralPath $heldCargo -Destination $rootCargo
 }
 if ((Get-FileHash -LiteralPath $rootCargo).Hash -ne $originalCargoSha) {
-  throw 'Extracted root workspace manifest was not restored byte-exactly'
+  throw 'Extracted root workspace manifest was unexpectedly modified'
 }
 
 Run node @($verifier, 'check-source', '--repo', $Repo, '--baseline', $BaselineDir, '--source', $SourceDir)

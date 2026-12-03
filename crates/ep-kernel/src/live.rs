@@ -4,7 +4,7 @@
 //! contract and enforce `ep-core` admission before allocating solver state.
 
 use ep_chip::gpu::{GpuConfig, LaneOutcome, WarpScheduler};
-use ep_chip::soc::{compare_architectures, CompareOptions, DvfsController};
+use ep_chip::soc::{compare_architectures, CompareOptions, DvfsAction, DvfsController};
 use ep_chip::tpu::{Q4DequantTable, QdqScales, SystolicTpu, TpuConfig};
 use ep_chip::twin::TwinCpu;
 use ep_circuit::{solve_dc, ElementKind, MosfetParams, MosfetType, Netlist, SolveOptions};
@@ -23,6 +23,10 @@ use ep_quantum::hybrid::{
 };
 use ep_quantum::lindblad::{ops, rotation, Axis, Mulberry32};
 use ep_quantum::mps::{admit_mps, mps_working_set_bytes, Gate2, MpsSim};
+use ep_quantum::optimizer::{
+    build_experiment_bundle, run_coinventor, validate_experiment_bundle, BundleMeta,
+    DragGateObjective, GateKind, NmOpts, ObjectiveFn, ParamBound, SpsaOpts,
+};
 use ep_quantum::qasm::{parse_qasm, run_qasm};
 use ep_quantum::qec::{
     admit_qec_frame, esm_bit_flip_logical_error_rate, esm_surface_logical_error_rate,
@@ -170,8 +174,33 @@ pub enum LivePayload {
         #[serde(default = "default_seed")]
         seed: u32,
     },
+    CoInventor {
+        domain: String,
+        #[serde(default = "default_coinventor_seed")]
+        seed: u32,
+        #[serde(rename = "spsaIterations", default = "default_coinventor_spsa")]
+        spsa_iterations: usize,
+        #[serde(rename = "nmIterations", default = "default_coinventor_nm")]
+        nm_iterations: usize,
+        #[serde(rename = "evalBudget", default = "default_coinventor_budget")]
+        eval_budget: usize,
+        #[serde(rename = "initialParams", default)]
+        initial_params: Option<Vec<f64>>,
+    },
 }
 
+fn default_coinventor_seed() -> u32 {
+    2024
+}
+fn default_coinventor_spsa() -> usize {
+    18
+}
+fn default_coinventor_nm() -> usize {
+    40
+}
+fn default_coinventor_budget() -> usize {
+    240
+}
 fn default_drive_w() -> f64 {
     0.005
 }
@@ -519,6 +548,23 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             circuit,
             *layers,
             *seed,
+        ),
+        LivePayload::CoInventor {
+            domain,
+            seed,
+            spsa_iterations,
+            nm_iterations,
+            eval_budget,
+            initial_params,
+        } => dispatch_coinventor(
+            req,
+            backend,
+            domain,
+            *seed,
+            *spsa_iterations,
+            *nm_iterations,
+            *eval_budget,
+            initial_params.as_deref(),
         ),
     }
 }
@@ -1744,6 +1790,589 @@ fn dispatch_quantum_mps(
             "mpsProvenance": sim.provenance_badge(),
         }),
     )
+}
+
+const COINVENTOR_CODE_VERSION: &str = "ep-kernel-v4.0.0/wp8.5";
+const MAX_COINVENTOR_EVAL_BUDGET: usize = 500;
+const MAX_COINVENTOR_SPSA_ITERS: usize = 60;
+const MAX_COINVENTOR_NM_ITERS: usize = 120;
+
+/// WP-8.5 Silicon Co-Inventor objective: optimize copper trace width (mm) and
+/// rail voltage (V) via real `ep_circuit::solve_dc` MNA + sealed copper TCR
+/// (02_semiconductor_pdk_silicon.json) and thermal/SOA limits
+/// (06_failure_physics_thresholds.json).
+struct SiliconTraceObjective {
+    budget: usize,
+}
+
+impl ObjectiveFn for SiliconTraceObjective {
+    fn kind(&self) -> &str {
+        "silicon-trace-width-electrothermal-optimization"
+    }
+
+    fn dim(&self) -> usize {
+        2
+    }
+
+    fn bounds(&self) -> Vec<ParamBound> {
+        vec![ParamBound::new(0.05, 2.0), ParamBound::new(0.90, 1.90)]
+    }
+
+    fn budget(&self) -> usize {
+        self.budget
+    }
+
+    fn param_names(&self) -> Vec<String> {
+        vec!["traceWidthMm".to_string(), "vddV".to_string()]
+    }
+
+    fn badge(&self) -> &'static str {
+        "SIMULATED_PHYSICS_MODEL"
+    }
+
+    fn citation(&self) -> String {
+        "02_semiconductor_pdk_silicon.json (Cu rho0=1.68e-8 ohm*m, TCR=0.00393/K, SKY130 1.95 V SOA) + 06_failure_physics_thresholds.json (FR-4 260 C, Cu 1085 C)".to_string()
+    }
+
+    fn noise(&self) -> serde_json::Value {
+        serde_json::json!({
+            "copperRho0OhmM": 1.68e-8,
+            "copperTcrPerK": 0.00393,
+            "traceLengthMm": 50.0,
+            "traceThicknessUm": 35.0,
+            "soaCeilingV": 1.95,
+            "fr4DelaminationC": 260.0,
+            "cuMeltingC": 1085.0
+        })
+    }
+
+    fn evaluate(&mut self, params: &[f64]) -> Result<f64, String> {
+        let width_mm = params[0];
+        let vdd_v = params[1];
+        if !width_mm.is_finite() || !vdd_v.is_finite() || width_mm <= 0.0 || vdd_v <= 0.0 {
+            return Err("silicon objective: non-physical parameters".into());
+        }
+        let length_m = 0.050;
+        let area_m2 = (width_mm * 1e-3) * 35e-6;
+        let rho0 = 1.68e-8;
+        let tcr = 0.00393;
+        let r_cold = rho0 * length_m / area_m2;
+        let mut r_trace = r_cold;
+        let mut temp_c = 25.0;
+        let mut v_load = vdd_v;
+        let admission = AdmissionController::default();
+        for _ in 0..3 {
+            let mut nl = Netlist::new(&["gnd", "vdd", "load"]);
+            nl.add_v_source("vdd", "gnd", vdd_v, "Vdd");
+            nl.add_resistor("vdd", "load", r_trace, "R_trace");
+            nl.add_resistor("load", "gnd", 2.0, "R_load");
+            let sol = solve_dc(&nl, &SolveOptions::default(), &admission)
+                .map_err(|e| format!("silicon MNA solve failed: {e:?}"))?;
+            v_load = sol.node_voltages[2];
+            let v_drop = (vdd_v - v_load).abs();
+            let p_trace = (v_drop * v_drop) / r_trace.max(1e-12);
+            let g_th_w_per_k = 0.008 + 0.014 * width_mm;
+            temp_c = 25.0 + p_trace / g_th_w_per_k;
+            r_trace = r_cold * (1.0 + tcr * (temp_c - 25.0)).max(0.5);
+        }
+        let ir_drop_frac = (vdd_v - v_load).abs() / vdd_v.max(1e-6);
+        let load_deficit = (1.20 - v_load).max(0.0);
+        let temp_penalty = ((temp_c - 25.0) / 100.0).powi(2);
+        let area_penalty = 0.14 * width_mm;
+        let power_penalty = 0.22 * (vdd_v - 1.20).powi(2);
+        let soa_penalty = if vdd_v > 1.85 {
+            10.0 * (vdd_v - 1.85).powi(2)
+        } else {
+            0.0
+        };
+        let cost = 2.8 * ir_drop_frac
+            + 6.0 * load_deficit.powi(2)
+            + temp_penalty
+            + area_penalty
+            + power_penalty
+            + soa_penalty;
+        if !cost.is_finite() {
+            return Err("silicon objective: non-finite cost".into());
+        }
+        Ok(cost)
+    }
+}
+
+/// WP-8.5 SoC Placement & DVFS Co-Inventor objective: optimize clock frequency,
+/// supply voltage, and tile spacing using real `ep_chip::soc::compare_architectures`
+/// and `ep_chip::soc::DvfsController`.
+struct SocPlacementObjective {
+    budget: usize,
+}
+
+impl ObjectiveFn for SocPlacementObjective {
+    fn kind(&self) -> &str {
+        "soc-tile-placement-dvfs-optimization"
+    }
+
+    fn dim(&self) -> usize {
+        3
+    }
+
+    fn bounds(&self) -> Vec<ParamBound> {
+        vec![
+            ParamBound::new(300.0, 1200.0),
+            ParamBound::new(0.65, 1.10),
+            ParamBound::new(1.0, 10.0),
+        ]
+    }
+
+    fn budget(&self) -> usize {
+        self.budget
+    }
+
+    fn param_names(&self) -> Vec<String> {
+        vec![
+            "clockMhz".to_string(),
+            "vddV".to_string(),
+            "tileSpreadMm".to_string(),
+        ]
+    }
+
+    fn badge(&self) -> &'static str {
+        "SIMULATED_ARCHITECTURAL_MODEL"
+    }
+
+    fn citation(&self) -> String {
+        "05_chip_architecture_benchmarks.json (TPU/SIMT switching power) + 07_soc_interposer_memory_baselines.json (unified LPDDR5/HBM & 125 C DVFS throttle)".to_string()
+    }
+
+    fn noise(&self) -> serde_json::Value {
+        serde_json::json!({
+            "matrixExtent": 32,
+            "gridSize": 8,
+            "dvfsThrottleC": 125.0,
+            "siRunawayC": 200.0,
+            "pcieGBps": 32.0,
+            "lpddrGBps": 120.0
+        })
+    }
+
+    fn evaluate(&mut self, params: &[f64]) -> Result<f64, String> {
+        let clock_mhz = params[0];
+        let vdd_v = params[1];
+        let spread_mm = params[2];
+        if !clock_mhz.is_finite() || !vdd_v.is_finite() || !spread_mm.is_finite() {
+            return Err("soc objective: non-physical parameters".into());
+        }
+        let min_vdd = 0.62 + 0.00032 * clock_mhz;
+        let vf_violation = (min_vdd - vdd_v).max(0.0);
+
+        let opts = CompareOptions {
+            grid_size: 8,
+            clock_mhz,
+            vdd: vdd_v,
+            ..CompareOptions::default()
+        };
+        let cmp = compare_architectures(32, 32, 32, &opts)
+            .map_err(|e| format!("soc compare_architectures failed: {e:?}"))?;
+
+        let noc_extra_cycles = (spread_mm * 14.0) + (spread_mm * spread_mm * 1.2);
+        let total_cycles = cmp.unified_int8.total_cycles as f64 + noc_extra_cycles;
+        let latency_us = total_cycles / clock_mhz.max(1.0);
+
+        let thermal_coupling_c = 42.0 / spread_mm.max(0.5);
+        let hotspot_c = cmp.unified_int8.hotspot_c + thermal_coupling_c;
+
+        let mut dvfs = DvfsController::new(clock_mhz.max(600.0), 300.0)
+            .map_err(|e| format!("soc DVFS init failed: {e:?}"))?;
+        let dvfs_step = dvfs
+            .step(&[hotspot_c])
+            .map_err(|e| format!("soc DVFS step failed: {e:?}"))?;
+        let throttle_penalty = if matches!(
+            dvfs_step.action,
+            DvfsAction::ThrottleDown | DvfsAction::Runaway
+        ) {
+            1.5 + (hotspot_c - 125.0).max(0.0) * 0.06
+        } else {
+            0.0
+        };
+        let runaway_penalty = if dvfs_step.action == DvfsAction::Runaway {
+            20.0
+        } else {
+            0.0
+        };
+
+        let energy_term = cmp.unified_int8.energy_per_op_pj * 0.25;
+        let latency_term = latency_us * 0.015;
+        let temp_term = ((hotspot_c - 60.0).max(0.0) / 80.0).powi(2);
+        let area_term = 0.03 * spread_mm;
+        let vf_term = 25.0 * vf_violation.powi(2);
+
+        let cost = energy_term
+            + latency_term
+            + temp_term
+            + area_term
+            + vf_term
+            + throttle_penalty
+            + runaway_penalty;
+        if !cost.is_finite() {
+            return Err("soc objective: non-finite cost".into());
+        }
+        Ok(cost)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn dispatch_coinventor(
+    req: &LiveRequest,
+    backend: &str,
+    domain: &str,
+    seed: u32,
+    spsa_iterations: usize,
+    nm_iterations: usize,
+    eval_budget: usize,
+    initial_params: Option<&[f64]>,
+) -> LiveResponse {
+    if spsa_iterations == 0 || spsa_iterations > MAX_COINVENTOR_SPSA_ITERS {
+        return LiveResponse::refused(
+            req,
+            backend,
+            format!(
+                "Co-Inventor SPSA iterations {spsa_iterations} outside admitted range 1..={MAX_COINVENTOR_SPSA_ITERS}"
+            ),
+            ProvenanceBadge::SimulatedPhysicsModel,
+        );
+    }
+    if nm_iterations == 0 || nm_iterations > MAX_COINVENTOR_NM_ITERS {
+        return LiveResponse::refused(
+            req,
+            backend,
+            format!(
+                "Co-Inventor Nelder-Mead iterations {nm_iterations} outside admitted range 1..={MAX_COINVENTOR_NM_ITERS}"
+            ),
+            ProvenanceBadge::SimulatedPhysicsModel,
+        );
+    }
+    if !(10..=MAX_COINVENTOR_EVAL_BUDGET).contains(&eval_budget) {
+        return LiveResponse::refused(
+            req,
+            backend,
+            format!(
+                "Co-Inventor evaluation budget {eval_budget} exceeds admitted interactive cap 10..={MAX_COINVENTOR_EVAL_BUDGET}"
+            ),
+            ProvenanceBadge::SimulatedPhysicsModel,
+        );
+    }
+
+    let domain_lc = domain.to_lowercase();
+    struct CoInventorDomainSpec {
+        objective: Box<dyn ObjectiveFn>,
+        default_x0: Vec<f64>,
+        objective_label: &'static str,
+        objective_units: &'static str,
+        param_units: Vec<&'static str>,
+        provenance_badge: ProvenanceBadge,
+        solver_name: &'static str,
+    }
+
+    let CoInventorDomainSpec {
+        mut objective,
+        default_x0,
+        objective_label,
+        objective_units,
+        param_units,
+        provenance_badge,
+        solver_name,
+    } = match domain_lc.as_str() {
+        "quantum" => match DragGateObjective::new_builtin(GateKind::X, eval_budget) {
+            Ok(obj) => CoInventorDomainSpec {
+                objective: Box::new(obj),
+                default_x0: vec![18.0, 7.5, 0.0],
+                objective_label: "DRAG X-gate infidelity (1 - F)",
+                objective_units: "infidelity",
+                param_units: vec!["MHz", "ns", "dimensionless"],
+                provenance_badge: ProvenanceBadge::SimulatedPhysicsModel,
+                solver_name: "ep-quantum::optimizer::DragGateObjective",
+            },
+            Err(e) => {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    format!("quantum Co-Inventor init failed: {e}"),
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                )
+            }
+        },
+        "silicon" => CoInventorDomainSpec {
+            objective: Box::new(SiliconTraceObjective {
+                budget: eval_budget,
+            }),
+            default_x0: vec![0.10, 1.80],
+            objective_label: "Trace IR-drop + electrothermal + area cost",
+            objective_units: "composite cost",
+            param_units: vec!["mm", "V"],
+            provenance_badge: ProvenanceBadge::SimulatedPhysicsModel,
+            solver_name: "ep-kernel::SiliconTraceObjective (ep-circuit MNA + Cu TCR)",
+        },
+        "soc" => CoInventorDomainSpec {
+            objective: Box::new(SocPlacementObjective {
+                budget: eval_budget,
+            }),
+            default_x0: vec![950.0, 1.02, 1.5],
+            objective_label: "Energy-delay + NoC + thermal hotspot cost",
+            objective_units: "normalized EDP-thermal",
+            param_units: vec!["MHz", "V", "mm"],
+            provenance_badge: ProvenanceBadge::SimulatedArchitecturalModel,
+            solver_name: "ep-kernel::SocPlacementObjective (ep-chip::soc)",
+        },
+        other => {
+            return LiveResponse::refused(
+                req,
+                backend,
+                format!(
+                    "unsupported Co-Inventor domain '{other}' (expected 'quantum', 'silicon', or 'soc')"
+                ),
+                ProvenanceBadge::SimulatedPhysicsModel,
+            )
+        }
+    };
+
+    let x0 = match initial_params {
+        Some(v) if !v.is_empty() => v.to_vec(),
+        _ => default_x0,
+    };
+
+    let param_names = objective.param_names();
+    let bounds = objective.bounds();
+    if x0.len() != objective.dim() {
+        return LiveResponse::refused(
+            req,
+            backend,
+            format!(
+                "Co-Inventor initialParams length {} does not match domain dimension {}",
+                x0.len(),
+                objective.dim()
+            ),
+            provenance_badge,
+        );
+    }
+    for (idx, (&val, b)) in x0.iter().zip(bounds.iter()).enumerate() {
+        if !val.is_finite() || val < b.lo || val > b.hi {
+            let pname = param_names.get(idx).map(String::as_str).unwrap_or("param");
+            return LiveResponse::refused(
+                req,
+                backend,
+                format!(
+                    "Co-Inventor initial parameter '{pname}'={val} outside admitted bounds [{}, {}]",
+                    b.lo, b.hi
+                ),
+                provenance_badge,
+            );
+        }
+    }
+
+    let spsa_opts = SpsaOpts {
+        iterations: spsa_iterations,
+        a: if domain_lc == "soc" { 0.08 } else { 0.12 },
+        c: 0.06,
+        seed,
+    };
+    let nm_opts = NmOpts {
+        iterations: nm_iterations,
+    };
+
+    let run = match run_coinventor(objective.as_mut(), &x0, spsa_opts, nm_opts) {
+        Ok(r) => r,
+        Err(e) => {
+            return LiveResponse::refused(req, backend, e, provenance_badge);
+        }
+    };
+
+    let noise = objective.noise();
+    let citation = objective.citation();
+    let bundle = match build_experiment_bundle(
+        &BundleMeta {
+            kind: objective.kind().to_string(),
+            badge: objective.badge(),
+            seed,
+            code_version: COINVENTOR_CODE_VERSION.to_string(),
+        },
+        &run,
+        &param_names,
+        &noise,
+        &citation,
+    ) {
+        Ok(b) => b,
+        Err(e) => {
+            return LiveResponse::refused(
+                req,
+                backend,
+                format!("failed to seal experiment bundle: {e}"),
+                provenance_badge,
+            )
+        }
+    };
+    if let Err(e) = validate_experiment_bundle(&bundle) {
+        return LiveResponse::refused(
+            req,
+            backend,
+            format!("sealed bundle failed self-validation: {e}"),
+            provenance_badge,
+        );
+    }
+
+    let mut trace: Vec<serde_json::Value> = Vec::new();
+    trace.push(serde_json::json!({
+        "phase": "baseline",
+        "step": 0,
+        "objective": run.initial_objective,
+        "fidelity": run.initial_fidelity,
+    }));
+    for (idx, h) in run.spsa.history.iter().enumerate() {
+        trace.push(serde_json::json!({
+            "phase": "spsa",
+            "step": idx + 1,
+            "objective": h.1,
+            "fidelity": objective.fidelity_of(h.1),
+        }));
+    }
+    let spsa_len = run.spsa.history.len();
+    for (idx, val) in run.nm.best_trace.iter().enumerate() {
+        trace.push(serde_json::json!({
+            "phase": "nelder-mead",
+            "step": spsa_len + idx + 1,
+            "objective": val.1,
+            "fidelity": objective.fidelity_of(val.1),
+        }));
+    }
+
+    let mut named_params = serde_json::Map::new();
+    for (name, val) in param_names.iter().zip(run.nm.x.iter()) {
+        named_params.insert(name.clone(), serde_json::json!(*val));
+    }
+
+    let bounds_json: Vec<serde_json::Value> = bounds
+        .iter()
+        .map(|b| serde_json::json!([b.lo, b.hi]))
+        .collect();
+
+    LiveResponse::ok(
+        req,
+        backend,
+        provenance_badge,
+        solver_name,
+        None,
+        serde_json::json!({
+            "domain": domain_lc,
+            "seed": seed,
+            "objectiveLabel": objective_label,
+            "objectiveUnits": objective_units,
+            "paramNames": param_names,
+            "paramUnits": param_units,
+            "bounds": bounds_json,
+            "initialParams": x0,
+            "optimizedParams": run.nm.x,
+            "optimizedParamsNamed": named_params,
+            "initialObjective": run.initial_objective,
+            "optimizedObjective": run.optimized_objective,
+            "initialFidelity": run.initial_fidelity,
+            "optimizedFidelity": run.optimized_fidelity,
+            "totalEvaluations": run.total_evaluations,
+            "spsaIterations": spsa_iterations,
+            "nmIterations": nm_iterations,
+            "evalBudget": eval_budget,
+            "trace": trace,
+            "citation": citation,
+            "bundle": bundle,
+        }),
+    )
+}
+
+#[cfg(test)]
+mod wp85_tests {
+    use super::*;
+
+    fn call(workspace: &str, payload: serde_json::Value) -> serde_json::Value {
+        let req = serde_json::json!({
+            "version": KERNEL_PROTOCOL_VERSION,
+            "requestId": "wp85-unit",
+            "workspaceId": workspace,
+            "payload": payload,
+        });
+        serde_json::from_str(&dispatch_json(&req.to_string(), "native-rust")).unwrap()
+    }
+
+    #[test]
+    fn coinventor_all_three_domains_improve_and_seal_deterministically() {
+        for (domain, workspace) in [
+            ("quantum", "quantum"),
+            ("silicon", "silicon"),
+            ("soc", "soc"),
+        ] {
+            let req = serde_json::json!({
+                "kind": "coInventor",
+                "domain": domain,
+                "seed": 2024,
+                "spsaIterations": 12,
+                "nmIterations": 25,
+                "evalBudget": 200
+            });
+            let r1 = call(workspace, req.clone());
+            let r2 = call(workspace, req);
+            assert_eq!(r1["admitted"], true, "domain {domain} refused: {r1}");
+            assert_eq!(r2["admitted"], true);
+            assert_eq!(
+                r1["data"]["bundle"]["sha256"], r2["data"]["bundle"]["sha256"],
+                "domain {domain} must produce byte-identical SHA-256 seal"
+            );
+            let init_obj = r1["data"]["initialObjective"].as_f64().unwrap();
+            let opt_obj = r1["data"]["optimizedObjective"].as_f64().unwrap();
+            assert!(
+                opt_obj <= init_obj + 1e-12,
+                "domain {domain} failed to optimize: init={init_obj}, opt={opt_obj}"
+            );
+            assert!(
+                r1["data"]["trace"].as_array().unwrap().len() >= 10,
+                "domain {domain} trace too short"
+            );
+            validate_experiment_bundle(&r1["data"]["bundle"])
+                .expect("bundle must satisfy schema & SHA-256 seal");
+        }
+    }
+
+    #[test]
+    fn coinventor_refuses_overbudget_and_invalid_inputs_fail_closed() {
+        let over = call(
+            "quantum",
+            serde_json::json!({
+                "kind": "coInventor",
+                "domain": "quantum",
+                "seed": 2024,
+                "spsaIterations": 12,
+                "nmIterations": 25,
+                "evalBudget": 9999
+            }),
+        );
+        assert_eq!(over["admitted"], false);
+        assert!(over["reason"].as_str().unwrap().contains("budget"));
+
+        let bad_domain = call(
+            "quantum",
+            serde_json::json!({
+                "kind": "coInventor",
+                "domain": "unknown",
+                "seed": 1
+            }),
+        );
+        assert_eq!(bad_domain["admitted"], false);
+
+        let bad_x0 = call(
+            "silicon",
+            serde_json::json!({
+                "kind": "coInventor",
+                "domain": "silicon",
+                "seed": 1,
+                "initialParams": [99.0, 5.0]
+            }),
+        );
+        assert_eq!(bad_x0["admitted"], false);
+    }
 }
 
 #[cfg(test)]

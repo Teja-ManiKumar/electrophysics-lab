@@ -70,8 +70,8 @@ function downloadBundle(bundle: Bundle): void {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
-const WORKSPACE_LABEL = {
-  quantum: 'Quantum Co-Inventor', silicon: 'Silicon Forensics', soc: 'SoC Architecture', library: null,
+const WORKSPACE_LABEL: Record<LabState['workspace'], string | null> = {
+  quantum: 'Quantum Co-Inventor', silicon: 'Silicon Forensics', logic: null, soc: 'SoC Architecture', library: null,
 };
 
 export function BundleExporter({ state, compact = false }: { state: LabState; compact?: boolean }) {

@@ -163,7 +163,7 @@ try {
   results.ping = ping;
 
   const version = await invoke('version');
-  if (version.appVersion !== '3.0.0' || version.os !== 'windows' || version.kernelAttached !== true) {
+  if (version.appVersion !== '4.0.0' || version.os !== 'windows' || version.kernelAttached !== true) {
     await fail(`version contract mismatch: ${JSON.stringify(version)}`, child)();
   }
   results.version = version;
@@ -218,6 +218,27 @@ try {
     await fail(`kernel_dispatch divider mismatch: ${dispatchRaw}`, child)();
   }
   results.liveDispatchMidV = dispatchRes.data.nodes.mid;
+
+  const coinventorRaw = await invoke('kernel_dispatch', {
+    requestJson: JSON.stringify({
+      version: 'ep-kernel/live/1',
+      requestId: 'coinventor-smoke-1',
+      workspaceId: 'silicon',
+      payload: {
+        kind: 'coInventor',
+        domain: 'silicon',
+        seed: 2024,
+        spsaIterations: 10,
+        nmIterations: 20,
+        evalBudget: 160,
+      },
+    }),
+  });
+  const coinventorRes = JSON.parse(coinventorRaw);
+  if (!coinventorRes.admitted || !/^[a-f0-9]{64}$/.test(coinventorRes.data?.bundle?.sha256 ?? '')) {
+    await fail(`kernel_dispatch coInventor mismatch: ${coinventorRaw}`, child)();
+  }
+  results.liveCoInventorSha = coinventorRes.data.bundle.sha256;
 
   results.done = true;
   await killTree(child.pid);

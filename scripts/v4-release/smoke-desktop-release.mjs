@@ -77,6 +77,7 @@ async function smoke(app, exe) {
     assert.equal(ping.echo, 'wp65-release');
     const version = await invoke('version');
     assert.equal(version.os, 'windows');
+    assert.equal(version.appVersion, '4.0.0');
     assert.equal(version.kernelAttached, true);
     const admission = await invoke('admission_status');
     assert.equal(admission.admitted, true);
@@ -87,6 +88,27 @@ async function smoke(app, exe) {
     const refused = await invoke('kernel_solve', { request: { workload: { type: 'quantum', qubits: 8 } } });
     assert.equal(refused.admitted, false);
     assert.match(refused.reason, /8 qubits > 6|budget|cap/);
+    const ciRaw = await invoke('kernel_dispatch', {
+      requestJson: JSON.stringify({
+        version: 'ep-kernel/live/1',
+        requestId: 'wp85-release-coinventor',
+        workspaceId: 'quantum',
+        payload: {
+          kind: 'coInventor',
+          domain: 'quantum',
+          seed: 2024,
+          spsaIterations: 10,
+          nmIterations: 20,
+          evalBudget: 180,
+        },
+      }),
+    });
+    const ci = JSON.parse(ciRaw);
+    assert.equal(ci.admitted, true);
+    assert.match(ci.data.bundle.sha256, /^[a-f0-9]{64}$/);
+    for (const label of ['Silicon CAD', 'Logic & Custom ICs', 'SoC Architect', 'Reference Library', 'Quantum Lab']) {
+      await page.getByRole('button', { name: label, exact: true }).click({ timeout: 30_000 });
+    }
     assert.deepEqual(errors, [], 'WebView2 console errors');
     console.log(JSON.stringify({ webview2: true, sha256: '8/8', academyMissions: 11,
       ipc: ['ping', 'version', 'admission_status', 'kernel_solve'],

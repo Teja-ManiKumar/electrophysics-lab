@@ -22,9 +22,9 @@ python scripts/phase39-strict-audit.py
 For GNU add -Toolchain stable-x86_64-pc-windows-gnu. Source and output
 directories must be new and outside the Git checkout. The script authenticates
 the exact Phase 39 ZIP against HEAD, its Git tree and the archived source
-manifest. It builds from those extracted bytes. Cargo must discover the
-standalone Tauri manifest, so the extracted root kernel workspace manifest is
-temporarily moved aside and restored byte-for-byte.
+manifest. It builds from those extracted bytes. The v4.0.0 desktop shell links `ep-kernel` natively while `src-tauri/Cargo.toml`
+declares its own standalone `[workspace]`, so the extracted root `Cargo.toml`
+remains intact and verified byte-for-byte throughout the build.
 
 The script rebuilds Vite and the app twice with the lockfiles enforced. It
 pins executable modification time for bundle inputs and checks every frontend

@@ -4,6 +4,7 @@ import { physicsClient, type ForensicReport, type PhysicsSnapshot, type Proposed
 import { worldRef } from '../../worldRef.js';
 import { BlochPanel } from './BlochPanel.js';
 import { BundleExporter } from './BundleExporter.js';
+import { CoInventorStudio } from './CoInventorStudio.js';
 import { flashToast } from '../../state/store.js';
 import { SolverScope } from './SolverScope.js';
 import { LogicAnalyzer } from './LogicAnalyzer.js';
@@ -193,6 +194,7 @@ export function BottomDock(): React.ReactElement | null {
           {([['scope', 'Oscilloscope'], ['autopsy', report ? `Forensic Autopsy — ${report.failure.type}` : 'Forensic Autopsy'], ['ai', 'AI Co-Inventor'], ['bloch', 'Bloch Instruments']] as Array<[DockTab, string]>).map(([id, label]) => (
             <button
               key={id}
+              data-testid={`dock-tab-${id}`}
               onClick={() => selectStoreTab(id)}
               style={{
                 background: wp16Tab === null && tab === id ? '#d8a03a' : 'rgba(26,32,41,0.9)',
@@ -309,11 +311,7 @@ export function BottomDock(): React.ReactElement | null {
           <ProbeScope />
         </div>
       )}
-      {wp16Tab === null && tab === 'ai' && (
-        <div style={{ color: '#6f8aa8', fontSize: 12.5, marginTop: 12 }}>
-          AI Co-Inventor convergence plot lives in the Quantum workspace inspector (Run AI Discovery Experiment). The docked panel mirrors it once an experiment has run.
-        </div>
-      )}
+      {wp16Tab === null && tab === 'ai' && <CoInventorStudio />}
       {wp16Tab === null && tab === 'bloch' && <BlochPanel />}
     </div>
   );

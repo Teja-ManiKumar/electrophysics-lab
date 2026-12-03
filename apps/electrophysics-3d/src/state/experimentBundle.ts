@@ -499,3 +499,16 @@ export async function replayExperimentBundle(bundle, runtime) {
   requireField(verified.sha256 === reproduced.sha256, '$.sha256', 'replayed bundle seal mismatch');
   return reproduced;
 }
+
+
+/** Verify a SHA-256-sealed bundle emitted by the Rust ep-kernel Co-Inventor (WP-8.5). */
+export async function verifyKernelCoInventorBundle(bundle) {
+  requireField(record(bundle), '$', 'expected a JSON object');
+  requireField(typeof bundle.sha256 === 'string' && SHA256.test(bundle.sha256), '$.sha256', 'integrity seal is missing or invalid');
+  requireField(nonempty(bundle.kind) && nonempty(bundle.badge) && nonempty(bundle.citation), '$.kind', 'Co-Inventor provenance metadata missing');
+  requireField(Number.isSafeInteger(bundle.seed) && bundle.seed >= 0, '$.seed', 'invalid Co-Inventor seed');
+  const { sha256, ...payload } = bundle;
+  const computed = await sha256BundleText(canonicalBundleJson(payload));
+  requireField(computed === sha256, '$.sha256', 'Co-Inventor bundle SHA-256 seal mismatch');
+  return { verified: true, sha256, kind: bundle.kind, badge: bundle.badge, seed: bundle.seed };
+}

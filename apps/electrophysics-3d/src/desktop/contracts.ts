@@ -182,7 +182,49 @@ export type LivePayload =
       circuit?: 'ghz' | 'random' | 'product';
       layers?: number;
       seed?: number;
+    }
+  | {
+      kind: 'coInventor';
+      domain: CoInventorDomain;
+      seed?: number;
+      spsaIterations?: number;
+      nmIterations?: number;
+      evalBudget?: number;
+      initialParams?: number[];
     };
+
+export type CoInventorDomain = 'quantum' | 'silicon' | 'soc';
+
+export interface CoInventorTracePoint {
+  phase: 'baseline' | 'spsa' | 'nelder-mead';
+  step: number;
+  objective: number;
+  fidelity: number;
+}
+
+export interface CoInventorResult {
+  domain: CoInventorDomain;
+  seed: number;
+  objectiveLabel: string;
+  objectiveUnits: string;
+  paramNames: string[];
+  paramUnits: string[];
+  bounds: Array<[number, number]>;
+  initialParams: number[];
+  optimizedParams: number[];
+  optimizedParamsNamed: Record<string, number>;
+  initialObjective: number;
+  optimizedObjective: number;
+  initialFidelity: number;
+  optimizedFidelity: number;
+  totalEvaluations: number;
+  spsaIterations: number;
+  nmIterations: number;
+  evalBudget: number;
+  trace: CoInventorTracePoint[];
+  citation: string;
+  bundle: Record<string, unknown>;
+}
 
 export interface LiveRequest {
   version: typeof KERNEL_PROTOCOL_VERSION;
