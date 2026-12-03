@@ -9,8 +9,8 @@
     },
     {
       "file": "02_semiconductor_pdk_silicon.json",
-      "sha256": "094a9e22277cd319f09a60bca50dd734d87e59d0e324452076205559d4e07101",
-      "size_bytes": 6756
+      "sha256": "1477b123d15a81dcbd9af8723bcc8bbbdef29f1df828d6e065412889dc7d6d14",
+      "size_bytes": 10894
     },
     {
       "file": "03_multiradix_logic_baselines.json",

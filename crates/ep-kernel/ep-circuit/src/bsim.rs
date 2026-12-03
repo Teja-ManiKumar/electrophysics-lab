@@ -32,9 +32,10 @@
 //! honesty ladder) instead of silently degrading.
 
 use crate::bsim_tables::{
-    BsimTable, FP45_NFET_PROBES, FP45_NFET_TABLE, FP45_PFET_PROBES, FP45_PFET_TABLE,
-    SKY130A_NFET_PROBES, SKY130A_NFET_TABLE, SKY130A_PFET_PROBES, SKY130A_PFET_TABLE,
-    VACUUM_PERMITTIVITY_F_PER_M,
+    BsimTable, CornerShiftTable, PdkCornerTable, CAPACITOR_TOLERANCE_3SIGMA, FP45_CORNER_TABLE,
+    FP45_NFET_PROBES, FP45_NFET_TABLE, FP45_PFET_PROBES, FP45_PFET_TABLE,
+    RESISTOR_TOLERANCE_3SIGMA, SKY130A_CORNER_TABLE, SKY130A_NFET_PROBES, SKY130A_NFET_TABLE,
+    SKY130A_PFET_PROBES, SKY130A_PFET_TABLE, SUPPLY_RIPPLE_3SIGMA, VACUUM_PERMITTIVITY_F_PER_M,
 };
 use crate::mosfet::{MosfetParams, MosfetType};
 use std::sync::OnceLock;
@@ -76,6 +77,9 @@ pub enum BsimError {
     NotCharacterized(&'static str),
     /// Non-physical geometry (W/L must be finite and positive).
     BadGeometry(f64, f64),
+    /// Operating temperature, voltage, or perturbation is outside the sealed
+    /// offline envelope (Level-1 INSUFFICIENT_MODEL_DATA fail-closed refusal).
+    OutOfEnvelope(String),
 }
 
 impl std::fmt::Display for BsimError {
@@ -83,6 +87,7 @@ impl std::fmt::Display for BsimError {
         match self {
             BsimError::NotCharacterized(r) => write!(f, "not characterized: {r}"),
             BsimError::BadGeometry(w, l) => write!(f, "bad geometry: w={w} l={l}"),
+            BsimError::OutOfEnvelope(r) => write!(f, "out of envelope: {r}"),
         }
     }
 }
@@ -1041,4 +1046,697 @@ impl ReferenceAnchor {
         }
         Ok(anchor)
     }
+}
+
+// ---------------------------------------------------------------------------
+// WP-9.1 — Multi-corner (TT/SS/FF, -40..125 C), passive tolerance & seeded
+// parameter perturbation evaluation inside the standalone Rust kernel
+// ---------------------------------------------------------------------------
+
+/// Process corner selector sealed from public PDK corner cards.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum ProcessCorner {
+    #[default]
+    Tt,
+    Ss,
+    Ff,
+}
+
+impl ProcessCorner {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ProcessCorner::Tt => "TT",
+            ProcessCorner::Ss => "SS",
+            ProcessCorner::Ff => "FF",
+        }
+    }
+
+    pub fn parse(s: &str) -> Result<Self, BsimError> {
+        match s.trim().to_ascii_uppercase().as_str() {
+            "TT" | "TYP" | "TYPICAL" => Ok(ProcessCorner::Tt),
+            "SS" | "SLOW" => Ok(ProcessCorner::Ss),
+            "FF" | "FAST" => Ok(ProcessCorner::Ff),
+            other => Err(BsimError::OutOfEnvelope(format!(
+                "INSUFFICIENT_MODEL_DATA: unsupported process corner '{other}' (expected TT, SS, or FF)"
+            ))),
+        }
+    }
+}
+
+impl std::fmt::Display for ProcessCorner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Standard passive component tolerance classes (IEC 60062 / EIA RS-198, 3-sigma).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum PassiveToleranceClass {
+    Pct1,
+    Pct5,
+    Pct10,
+}
+
+impl PassiveToleranceClass {
+    /// Relative 3-sigma bound (e.g. 0.01 for ±1%).
+    pub fn rel_3sigma(&self) -> f64 {
+        match self {
+            PassiveToleranceClass::Pct1 => 0.01,
+            PassiveToleranceClass::Pct5 => 0.05,
+            PassiveToleranceClass::Pct10 => 0.10,
+        }
+    }
+
+    /// Relative 1-sigma standard deviation (`3sigma / 3`).
+    pub fn rel_1sigma(&self) -> f64 {
+        self.rel_3sigma() / 3.0
+    }
+}
+
+/// Standard supply rail ripple/tolerance classes (JEDEC JESD8C, 3-sigma).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum SupplyRippleClass {
+    Pct5,
+    Pct10,
+}
+
+impl SupplyRippleClass {
+    pub fn rel_3sigma(&self) -> f64 {
+        match self {
+            SupplyRippleClass::Pct5 => 0.05,
+            SupplyRippleClass::Pct10 => 0.10,
+        }
+    }
+
+    pub fn rel_1sigma(&self) -> f64 {
+        self.rel_3sigma() / 3.0
+    }
+}
+
+/// Seeded local device mismatch perturbation (zero/unit = nominal corner).
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct DevicePerturbation {
+    /// Additive threshold shift (V) in magnitude coordinates (+ raises |Vth|).
+    pub delta_vth_v: f64,
+    /// Multiplicative mobility factor (nominal = 1.0, must be > 0).
+    pub mobility_mult: f64,
+    /// Multiplicative gate oxide thickness factor (nominal = 1.0, must be > 0).
+    pub tox_mult: f64,
+}
+
+impl Default for DevicePerturbation {
+    fn default() -> Self {
+        Self {
+            delta_vth_v: 0.0,
+            mobility_mult: 1.0,
+            tox_mult: 1.0,
+        }
+    }
+}
+
+/// Full multi-corner evaluation condition: process corner, junction temperature
+/// (Celsius), and optional seeded local mismatch perturbation.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct OperatingCondition {
+    pub corner: ProcessCorner,
+    pub temp_c: f64,
+    pub perturbation: DevicePerturbation,
+}
+
+impl OperatingCondition {
+    pub fn at(corner: ProcessCorner, temp_c: f64) -> Self {
+        Self {
+            corner,
+            temp_c,
+            perturbation: DevicePerturbation::default(),
+        }
+    }
+
+    pub fn nominal_for(id: BsimModelId) -> Self {
+        let p = profile(id);
+        Self {
+            corner: ProcessCorner::Tt,
+            temp_c: p.temp_k - 273.15,
+            perturbation: DevicePerturbation::default(),
+        }
+    }
+
+    pub fn with_perturbation(mut self, perturbation: DevicePerturbation) -> Self {
+        self.perturbation = perturbation;
+        self
+    }
+}
+
+/// Deterministic offline SplitMix64 + Box-Muller PRNG (byte-identical on native
+/// x86_64 and wasm32, zero external crates).
+#[derive(Debug, Clone)]
+pub struct DeterministicSampler {
+    state: u64,
+}
+
+impl DeterministicSampler {
+    pub fn new(seed: u64) -> Self {
+        // Avoid the zero fixed-point by mixing a non-zero golden-ratio constant.
+        let s = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        Self { state: s }
+    }
+
+    pub fn next_u64(&mut self) -> u64 {
+        self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// Uniform float in `(0, 1)`.
+    pub fn next_f64_open(&mut self) -> f64 {
+        // Top 53 bits mapped to (0, 1) away from exact 0.0 so ln(u1) is finite.
+        let bits = self.next_u64() >> 11;
+        ((bits as f64) + 0.5) / ((1u64 << 53) as f64)
+    }
+
+    /// Standard normal N(0, 1) truncated smoothly to [-3.5, 3.5] sigma.
+    pub fn next_normal_clamped(&mut self) -> f64 {
+        let u1 = self.next_f64_open();
+        let u2 = self.next_f64_open();
+        let r = (-2.0 * u1.ln()).sqrt();
+        let theta = 2.0 * std::f64::consts::PI * u2;
+        (r * theta.cos()).clamp(-3.5, 3.5)
+    }
+}
+
+/// Look up the sealed multi-corner table for a characterized device profile.
+/// Uncharacterized families (ASAP7) fail closed with `INSUFFICIENT_MODEL_DATA`.
+pub fn corner_table(id: BsimModelId) -> Result<&'static PdkCornerTable, BsimError> {
+    match id {
+        BsimModelId::Sky130aNfet01v8 | BsimModelId::Sky130aPfet01v8 => Ok(&SKY130A_CORNER_TABLE),
+        BsimModelId::FreePdk45Nfet | BsimModelId::FreePdk45Pfet => Ok(&FP45_CORNER_TABLE),
+        BsimModelId::Asap7NfetRvt | BsimModelId::Asap7PfetRvt => {
+            Err(BsimError::NotCharacterized(ASAP7_NOT_CHARACTERIZED))
+        }
+    }
+}
+
+fn corner_shift(ct: &PdkCornerTable, corner: ProcessCorner) -> CornerShiftTable {
+    match corner {
+        ProcessCorner::Tt => ct.tt,
+        ProcessCorner::Ss => ct.ss,
+        ProcessCorner::Ff => ct.ff,
+    }
+}
+
+/// Deterministically sample a local BSIM mismatch perturbation from the sealed
+/// 1-sigma vault distribution for `id`.
+pub fn sample_device_perturbation(
+    id: BsimModelId,
+    seed: u64,
+) -> Result<DevicePerturbation, BsimError> {
+    let ct = corner_table(id)?;
+    let mut rng = DeterministicSampler::new(seed ^ 0x51C1_0091_A5A5_130A);
+    let z_vth = rng.next_normal_clamped();
+    let z_mob = rng.next_normal_clamped();
+    let z_tox = rng.next_normal_clamped();
+    Ok(DevicePerturbation {
+        delta_vth_v: z_vth * ct.mismatch_1sigma.vth_v,
+        mobility_mult: (1.0 + z_mob * ct.mismatch_1sigma.mobility_rel).max(0.5),
+        tox_mult: (1.0 + z_tox * ct.mismatch_1sigma.tox_rel).max(0.7),
+    })
+}
+
+/// Deterministically sample a passive resistance/capacitance multiplier
+/// (`nominal * multiplier`) within the declared IEC/EIA tolerance class.
+pub fn sample_passive_multiplier(tol: PassiveToleranceClass, seed: u64) -> f64 {
+    let mut rng = DeterministicSampler::new(seed ^ 0x701E_AA55_C001_0091);
+    let z = rng.next_normal_clamped().clamp(-3.0, 3.0);
+    1.0 + z * tol.rel_1sigma()
+}
+
+/// Deterministically sample a supply voltage multiplier within the declared
+/// JEDEC ripple class (`±5%` or `±10%`).
+pub fn sample_supply_multiplier(ripple: SupplyRippleClass, seed: u64) -> f64 {
+    let mut rng = DeterministicSampler::new(seed ^ 0x50BB_1E00_9100_4242);
+    let z = rng.next_normal_clamped().clamp(-3.0, 3.0);
+    1.0 + z * ripple.rel_1sigma()
+}
+
+fn check_condition_envelope(
+    p: &BsimProfile,
+    ct: &PdkCornerTable,
+    vgs_eff: f64,
+    vds_eff: f64,
+    cond: &OperatingCondition,
+) -> Result<(), BsimError> {
+    if !cond.temp_c.is_finite()
+        || cond.temp_c < ct.temp.temp_min_c
+        || cond.temp_c > ct.temp.temp_max_c
+    {
+        return Err(BsimError::OutOfEnvelope(format!(
+            "INSUFFICIENT_MODEL_DATA: {} temperature {:.2} C outside sealed envelope [{:.1}, {:.1}] C",
+            p.pdk, cond.temp_c, ct.temp.temp_min_c, ct.temp.temp_max_c
+        )));
+    }
+    if !vgs_eff.is_finite()
+        || !vds_eff.is_finite()
+        || vgs_eff < ct.temp.voltage_min_v - 1e-9
+        || vgs_eff > ct.temp.voltage_max_v + 1e-9
+        || vds_eff < ct.temp.voltage_min_v - 1e-9
+        || vds_eff > ct.temp.voltage_max_v + 1e-9
+    {
+        return Err(BsimError::OutOfEnvelope(format!(
+            "INSUFFICIENT_MODEL_DATA: {} bias (|Vgs|={:.3} V, |Vds|={:.3} V) outside sealed envelope [{:.2}, {:.2}] V",
+            p.pdk, vgs_eff, vds_eff, ct.temp.voltage_min_v, ct.temp.voltage_max_v
+        )));
+    }
+    let pt = cond.perturbation;
+    if !pt.delta_vth_v.is_finite()
+        || !pt.mobility_mult.is_finite()
+        || !pt.tox_mult.is_finite()
+        || pt.mobility_mult <= 0.0
+        || pt.tox_mult <= 0.0
+    {
+        return Err(BsimError::OutOfEnvelope(
+            "INSUFFICIENT_MODEL_DATA: non-physical device perturbation".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Terminal charges at a given multi-corner operating condition.
+/// Preserves exact charge conservation `Qg + Qd + Qs == 0`.
+pub fn terminal_charges_at_condition(
+    p: &BsimProfile,
+    vgs_eff: f64,
+    vds_eff: f64,
+    w_um: f64,
+    l_um: f64,
+    cond: &OperatingCondition,
+) -> Result<(f64, f64, f64), BsimError> {
+    check_geometry(p, w_um, l_um)?;
+    let ct = corner_table(p.id)?;
+    check_condition_envelope(p, ct, vgs_eff.max(0.0), vds_eff.max(0.0), cond)?;
+    let shift = corner_shift(ct, cond.corner);
+    let temp_k = cond.temp_c + 273.15;
+    let tnom_k = ct.temp.tnom_c + 273.15;
+    let (corner_dvth, kt1) = match p.mosfet_type {
+        MosfetType::N => (shift.nmos_delta_vth_v, ct.temp.nmos_kt1_v),
+        MosfetType::P => (shift.pmos_delta_vth_v, ct.temp.pmos_kt1_v),
+    };
+    let dvth_total = corner_dvth + kt1 * (temp_k / tnom_k - 1.0) + cond.perturbation.delta_vth_v;
+    let tox_scale = shift.tox_scale * cond.perturbation.tox_mult;
+    Ok(charges_mag_scaled(
+        p,
+        vgs_eff.max(0.0),
+        vds_eff.max(0.0),
+        w_um,
+        l_um,
+        temp_k,
+        p.vth_extracted_v + dvth_total,
+        p.cox_f_per_m2 / tox_scale,
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn charges_mag_scaled(
+    p: &BsimProfile,
+    vsg: f64,
+    vsd: f64,
+    w_um: f64,
+    l_um: f64,
+    temp_k: f64,
+    vth_eff: f64,
+    cox_eff: f64,
+) -> (f64, f64, f64) {
+    let vt = BOLTZMANN_K * temp_k / ELEMENTARY_CHARGE_Q;
+    let n = p.n_sub;
+    let area_cox = p.channel_charge_scale * cox_eff * w_um * 1e-6 * l_um * 1e-6;
+    let od = vsg - vth_eff;
+    let psi_s = vgeff(od, n, vt);
+    let psi_d = vgeff(od - vsd, n, vt);
+    let theta = {
+        let x = vsd / od.max(0.05);
+        let s = (x * x).min(20.0);
+        1.0 - (-s).exp()
+    };
+    let f = charge_shape(theta);
+    let qchan = area_cox * (psi_s * f + psi_d * (1.0 - f)).max(0.0);
+    let sum_pd = psi_s + psi_d;
+    let qd_frac = if sum_pd > 0.0 {
+        ((psi_s + 2.0 * psi_d) / (3.0 * sum_pd)).clamp(0.0, 1.0)
+    } else {
+        0.5
+    };
+    let qov_s = p.cgso_f_per_m * w_um * 1e-6 * vsg;
+    let qov_d = p.cgdo_f_per_m * w_um * 1e-6 * (vsg - vsd);
+    let qg = qchan + qov_s + qov_d;
+    let qd = -qd_frac * qchan - qov_d;
+    let qs = -(1.0 - qd_frac) * qchan - qov_s;
+    (qg, qd, qs)
+}
+
+fn eval_eff_at_condition(
+    p: &BsimProfile,
+    vgs_eff: f64,
+    vds_eff: f64,
+    w_um: f64,
+    l_um: f64,
+    cond: &OperatingCondition,
+) -> Result<BsimOp, BsimError> {
+    check_geometry(p, w_um, l_um)?;
+    let ct = corner_table(p.id)?;
+    check_condition_envelope(p, ct, vgs_eff.max(0.0), vds_eff.max(0.0), cond)?;
+
+    // Fast exact-identity path for nominal TT at T_nom with zero perturbation.
+    let is_nominal = cond.corner == ProcessCorner::Tt
+        && (cond.temp_c - ct.temp.tnom_c).abs() < 1e-12
+        && cond.perturbation.delta_vth_v == 0.0
+        && (cond.perturbation.mobility_mult - 1.0).abs() < 1e-15
+        && (cond.perturbation.tox_mult - 1.0).abs() < 1e-15;
+    if is_nominal {
+        return eval_eff(p, vgs_eff, vds_eff, w_um, l_um);
+    }
+
+    let shift = corner_shift(ct, cond.corner);
+    let temp_k = cond.temp_c + 273.15;
+    let tnom_k = ct.temp.tnom_c + 273.15;
+    let (corner_dvth, corner_mob, kt1, ute) = match p.mosfet_type {
+        MosfetType::N => (
+            shift.nmos_delta_vth_v,
+            shift.nmos_mobility_scale,
+            ct.temp.nmos_kt1_v,
+            ct.temp.nmos_ute,
+        ),
+        MosfetType::P => (
+            shift.pmos_delta_vth_v,
+            shift.pmos_mobility_scale,
+            ct.temp.pmos_kt1_v,
+            ct.temp.pmos_ute,
+        ),
+    };
+    let dvth_total = corner_dvth + kt1 * (temp_k / tnom_k - 1.0) + cond.perturbation.delta_vth_v;
+    let tox_scale = shift.tox_scale * cond.perturbation.tox_mult;
+    let temp_mob_scale = (temp_k / tnom_k).powf(ute);
+    let drive_scale = (corner_mob * temp_mob_scale * cond.perturbation.mobility_mult) / tox_scale;
+
+    let wl_scale = (w_um / p.w_cal_um) * (p.l_cal_um / l_um);
+    let table = p.table.expect("characterized profile carries a table");
+    let pre = p.precomp();
+    let vgs_hi = table.vgs[table.vgs.len() - 1];
+    let vgs_shifted = (vgs_eff.max(0.0) - dvth_total).max(0.0);
+
+    // Evaluate nominal table at shifted overdrive; extend smoothly above table
+    // top edge so FF / hot overdrive shifts remain strictly monotone in Vgs.
+    let (id_base, gm_base, gds_base) = if vgs_shifted <= vgs_hi {
+        eval_table(p, pre, vgs_shifted, vds_eff.max(0.0), wl_scale)
+    } else {
+        let (id_top, gm_top, gds_top) = eval_table(p, pre, vgs_hi, vds_eff.max(0.0), wl_scale);
+        let od_top = (vgs_hi - p.vth_extracted_v).max(0.1);
+        let od_shift = (vgs_shifted - p.vth_extracted_v).max(od_top);
+        let ratio = (od_shift / od_top).powf(1.2);
+        (id_top * ratio, gm_top * ratio, gds_top * ratio)
+    };
+
+    let id = id_base * drive_scale;
+    let gm = gm_base * drive_scale;
+    let gds = gds_base * drive_scale;
+
+    // Charge-conserving gate capacitances at shifted Vth, T, Cox.
+    const H: f64 = 1e-6;
+    let vth_eff = p.vth_extracted_v + dvth_total;
+    let cox_eff = p.cox_f_per_m2 / tox_scale;
+    let qg_at = |vsg: f64, vsd: f64| {
+        charges_mag_scaled(
+            p,
+            vsg.max(0.0),
+            vsd.max(0.0),
+            w_um,
+            l_um,
+            temp_k,
+            vth_eff,
+            cox_eff,
+        )
+        .0
+    };
+    let dqg_dvsg = (qg_at(vgs_eff + H, vds_eff) - qg_at(vgs_eff - H, vds_eff)) / (2.0 * H);
+    let dqg_dvsd = (qg_at(vgs_eff, vds_eff + H) - qg_at(vgs_eff, vds_eff - H)) / (2.0 * H);
+    let cgd = -dqg_dvsd;
+    let cgs = dqg_dvsg + dqg_dvsd;
+
+    let region = if id < 1e-12 * wl_scale {
+        Region::Cutoff
+    } else if vgs_eff < vth_eff {
+        Region::Subthreshold
+    } else {
+        let vdsat_est = (vgs_eff - vth_eff).clamp(0.05, p.vdd_nominal_v);
+        if vds_eff < vdsat_est {
+            Region::Linear
+        } else {
+            Region::Saturation
+        }
+    };
+
+    Ok(BsimOp {
+        i: id,
+        gm,
+        gds,
+        cgs,
+        cgd,
+        in_is_drain: true,
+        region,
+    })
+}
+
+/// Validate temperature and perturbation bounds before Newton iterations.
+pub(crate) fn check_condition_static(
+    p: &BsimProfile,
+    cond: &OperatingCondition,
+) -> Result<(), BsimError> {
+    let ct = corner_table(p.id)?;
+    if !cond.temp_c.is_finite()
+        || cond.temp_c < ct.temp.temp_min_c
+        || cond.temp_c > ct.temp.temp_max_c
+    {
+        return Err(BsimError::OutOfEnvelope(format!(
+            "INSUFFICIENT_MODEL_DATA: {} temperature {:.2} C outside sealed envelope [{:.1}, {:.1}] C",
+            p.pdk, cond.temp_c, ct.temp.temp_min_c, ct.temp.temp_max_c
+        )));
+    }
+    let pt = cond.perturbation;
+    if !pt.delta_vth_v.is_finite()
+        || !pt.mobility_mult.is_finite()
+        || !pt.tox_mult.is_finite()
+        || pt.mobility_mult <= 0.0
+        || pt.tox_mult <= 0.0
+    {
+        return Err(BsimError::OutOfEnvelope(
+            "INSUFFICIENT_MODEL_DATA: non-physical device perturbation".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Evaluate BSIM at `cond` during intermediate Newton steps (temperature and
+/// perturbation already verified; voltage envelope is enforced on the converged
+/// operating point).
+pub(crate) fn operating_point_at_condition_newton(
+    p: &BsimProfile,
+    vg: f64,
+    vd: f64,
+    vs: f64,
+    w_um: f64,
+    l_um: f64,
+    cond: &OperatingCondition,
+) -> Result<BsimOp, BsimError> {
+    check_geometry(p, w_um, l_um)?;
+    let ct = corner_table(p.id)?;
+    let v_max = ct.temp.voltage_max_v;
+    match p.mosfet_type {
+        MosfetType::N => {
+            let vgs = (vg - vs).clamp(0.0, v_max);
+            let vds = vd - vs;
+            if vds >= 0.0 {
+                eval_eff_at_condition(p, vgs, vds.clamp(0.0, v_max), w_um, l_um, cond)
+            } else {
+                let mut op = eval_eff_at_condition(
+                    p,
+                    (vg - vd).clamp(0.0, v_max),
+                    (-vds).clamp(0.0, v_max),
+                    w_um,
+                    l_um,
+                    cond,
+                )?;
+                op.in_is_drain = false;
+                Ok(op)
+            }
+        }
+        MosfetType::P => {
+            let vsg = (vs - vg).clamp(0.0, v_max);
+            let vsd = vs - vd;
+            if vsd >= 0.0 {
+                let mut op =
+                    eval_eff_at_condition(p, vsg, vsd.clamp(0.0, v_max), w_um, l_um, cond)?;
+                op.in_is_drain = false;
+                Ok(op)
+            } else {
+                let mut op = eval_eff_at_condition(
+                    p,
+                    (vd - vg).clamp(0.0, v_max),
+                    (-vsd).clamp(0.0, v_max),
+                    w_um,
+                    l_um,
+                    cond,
+                )?;
+                op.in_is_drain = true;
+                Ok(op)
+            }
+        }
+    }
+}
+
+/// Multi-corner, temperature-aware BSIM operating point with symmetric
+/// drain/source reversal and fail-closed envelope checks.
+pub fn operating_point_at_condition(
+    p: &BsimProfile,
+    vg: f64,
+    vd: f64,
+    vs: f64,
+    w_um: f64,
+    l_um: f64,
+    cond: &OperatingCondition,
+) -> Result<BsimOp, BsimError> {
+    check_geometry(p, w_um, l_um)?;
+    match p.mosfet_type {
+        MosfetType::N => {
+            let vgs = vg - vs;
+            let vds = vd - vs;
+            if vds >= 0.0 {
+                eval_eff_at_condition(p, vgs, vds, w_um, l_um, cond)
+            } else {
+                let mut op = eval_eff_at_condition(p, vgs - vds, -vds, w_um, l_um, cond)?;
+                op.in_is_drain = false;
+                Ok(op)
+            }
+        }
+        MosfetType::P => {
+            let vsg = vs - vg;
+            let vsd = vs - vd;
+            if vsd >= 0.0 {
+                let mut op = eval_eff_at_condition(p, vsg, vsd, w_um, l_um, cond)?;
+                op.in_is_drain = false;
+                Ok(op)
+            } else {
+                let mut op = eval_eff_at_condition(p, vsg - vsd, -vsd, w_um, l_um, cond)?;
+                op.in_is_drain = true;
+                Ok(op)
+            }
+        }
+    }
+}
+
+/// Multi-corner single-number conduction current API.
+pub fn mosfet_current_at_condition(
+    p: &BsimProfile,
+    vg: f64,
+    vd: f64,
+    vs: f64,
+    w_um: f64,
+    l_um: f64,
+    cond: &OperatingCondition,
+) -> Result<f64, BsimError> {
+    Ok(operating_point_at_condition(p, vg, vd, vs, w_um, l_um, cond)?.i)
+}
+
+/// Fail-closed anchoring check ensuring the crate's sealed WP-9.1 multi-corner
+/// and passive-tolerance constants match the SHA-256-verified `02` vault bytes.
+pub fn verify_multicorner_anchor(
+    json02: &str,
+) -> Result<ep_core::reference::MultiCornerVault, String> {
+    let vault = ep_core::reference::parse_multicorner_vault(json02)
+        .map_err(|e| format!("multicorner vault parse failed: {e}"))?;
+    let eq = |label: &str, a: f64, b: f64| -> Result<(), String> {
+        if (a - b).abs() > 1e-12 {
+            Err(format!("multicorner anchor drift on {label}: {a} != {b}"))
+        } else {
+            Ok(())
+        }
+    };
+    for (name, spec, tbl) in [
+        ("sky130a", &vault.sky130a, &SKY130A_CORNER_TABLE),
+        ("freepdk45", &vault.freepdk45, &FP45_CORNER_TABLE),
+    ] {
+        eq(&format!("{name}.tnom_c"), spec.tnom_c, tbl.temp.tnom_c)?;
+        eq(
+            &format!("{name}.temp_min"),
+            spec.valid_temp_c.min,
+            tbl.temp.temp_min_c,
+        )?;
+        eq(
+            &format!("{name}.temp_max"),
+            spec.valid_temp_c.max,
+            tbl.temp.temp_max_c,
+        )?;
+        eq(
+            &format!("{name}.v_max"),
+            spec.valid_voltage_v.max,
+            tbl.temp.voltage_max_v,
+        )?;
+        eq(
+            &format!("{name}.ss.nmos_dvth"),
+            spec.corners.ss.nmos_delta_vth_v,
+            tbl.ss.nmos_delta_vth_v,
+        )?;
+        eq(
+            &format!("{name}.ff.nmos_dvth"),
+            spec.corners.ff.nmos_delta_vth_v,
+            tbl.ff.nmos_delta_vth_v,
+        )?;
+        eq(
+            &format!("{name}.ss.nmos_mob"),
+            spec.corners.ss.nmos_mobility_scale,
+            tbl.ss.nmos_mobility_scale,
+        )?;
+        eq(
+            &format!("{name}.ff.nmos_mob"),
+            spec.corners.ff.nmos_mobility_scale,
+            tbl.ff.nmos_mobility_scale,
+        )?;
+        eq(
+            &format!("{name}.kt1_n"),
+            spec.temperature_drift.nmos_kt1_v,
+            tbl.temp.nmos_kt1_v,
+        )?;
+        eq(
+            &format!("{name}.ute_n"),
+            spec.temperature_drift.nmos_ute,
+            tbl.temp.nmos_ute,
+        )?;
+    }
+    for (k, expected) in RESISTOR_TOLERANCE_3SIGMA {
+        let actual = *vault
+            .passive_tolerances
+            .resistor_rel_3sigma
+            .get(k)
+            .ok_or_else(|| format!("missing resistor tolerance {k}"))?;
+        eq(&format!("resistor.{k}"), actual, expected)?;
+    }
+    for (k, expected) in CAPACITOR_TOLERANCE_3SIGMA {
+        let actual = *vault
+            .passive_tolerances
+            .capacitor_rel_3sigma
+            .get(k)
+            .ok_or_else(|| format!("missing capacitor tolerance {k}"))?;
+        eq(&format!("capacitor.{k}"), actual, expected)?;
+    }
+    for (k, expected) in SUPPLY_RIPPLE_3SIGMA {
+        let actual = *vault
+            .passive_tolerances
+            .supply_ripple_rel_3sigma
+            .get(k)
+            .ok_or_else(|| format!("missing supply ripple {k}"))?;
+        eq(&format!("supply_ripple.{k}"), actual, expected)?;
+    }
+    Ok(vault)
 }

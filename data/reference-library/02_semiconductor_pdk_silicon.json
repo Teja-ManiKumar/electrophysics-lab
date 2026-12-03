@@ -5,7 +5,13 @@
   "source_citation": "SKY130A PDK (SkyWater Technology, pinned open_pdks commit 0c1f82326278a0871f0a1fc4bdacf94c88e78e4d); FreePDK45 (NCSU/OSU, North Carolina State University); ASAP7 PDK (Arizona State University); material properties from CRC Handbook of Chemistry and Physics, 103rd ed. and Ioffe Institute semiconductor database",
   "source_url": "https://github.com/google/skywater-pdk, https://www.skywatertechnology.com/sky130/, https://www.asap.asu.edu/asap7, https://ptm.asu.edu/",
   "license_or_access": "Apache-2.0 (SKY130); free academic (FreePDK45); free academic (ASAP7); public CRC/Ioffe data",
-  "units": { "system": "SI", "length": "um/nm (per field)", "voltage": "V", "temperature_c": "°C", "sheet_resistance": "ohm/sq" },
+  "units": {
+    "system": "SI",
+    "length": "um/nm (per field)",
+    "voltage": "V",
+    "temperature_c": "°C",
+    "sheet_resistance": "ohm/sq"
+  },
   "parameters": {
     "sky130a": {
       "pdk_name": "SKY130A",
@@ -17,14 +23,41 @@
       "core_soa_max_vgs_v": 1.95,
       "core_soa_note": "Strict 1.95 V core safe-operating-area ceiling for SKY130 core devices (li1 to met5)",
       "metal_stack": {
-        "li1": { "thickness_nm": 250, "sheet_resistance_ohm_per_sq": 0.955, "material": "silicided local interconnect" },
-        "met1": { "thickness_nm": 570, "sheet_resistance_ohm_per_sq": 0.125, "material": "aluminium (Al) with TiN barrier" },
-        "met2": { "thickness_nm": 845, "sheet_resistance_ohm_per_sq": 0.075, "material": "aluminium" },
-        "met3": { "thickness_nm": 1035, "sheet_resistance_ohm_per_sq": 0.055, "material": "aluminium" },
-        "met4": { "thickness_nm": 2260, "sheet_resistance_ohm_per_sq": 0.027, "material": "aluminium" },
-        "met5": { "thickness_nm": 3390, "sheet_resistance_ohm_per_sq": 0.018, "material": "aluminium" }
+        "li1": {
+          "thickness_nm": 250,
+          "sheet_resistance_ohm_per_sq": 0.955,
+          "material": "silicided local interconnect"
+        },
+        "met1": {
+          "thickness_nm": 570,
+          "sheet_resistance_ohm_per_sq": 0.125,
+          "material": "aluminium (Al) with TiN barrier"
+        },
+        "met2": {
+          "thickness_nm": 845,
+          "sheet_resistance_ohm_per_sq": 0.075,
+          "material": "aluminium"
+        },
+        "met3": {
+          "thickness_nm": 1035,
+          "sheet_resistance_ohm_per_sq": 0.055,
+          "material": "aluminium"
+        },
+        "met4": {
+          "thickness_nm": 2260,
+          "sheet_resistance_ohm_per_sq": 0.027,
+          "material": "aluminium"
+        },
+        "met5": {
+          "thickness_nm": 3390,
+          "sheet_resistance_ohm_per_sq": 0.018,
+          "material": "aluminium"
+        }
       },
-      "oxide_thickness_nm": { "gate_oxide": 4.1, "field_oxide": 420 },
+      "oxide_thickness_nm": {
+        "gate_oxide": 4.1,
+        "field_oxide": 420
+      },
       "gate_pitch_nm": 480,
       "vth_nmos_typ_v": 0.55,
       "vth_pmos_typ_v": -0.55,
@@ -50,6 +83,127 @@
       "fin_pitch_nm": 27,
       "ox_breakdown_field_mv_per_cm": 1000,
       "note": "Virtual predictive PDK from ASU; no fabricated silicon. Published nominal VDD = 0.7 V"
+    },
+    "multicorner_models": {
+      "source_citation": "SkyWater SKY130A PDK corner cards (sky130_fd_pr__nfet_01v8 / pfet_01v8 tt, ss, ff @ commit f62031a1be9aefe902d6d54cddd6f59b57627436); NCSU FreePDK45 V1.4 / ASU PTM 45nm BSIM4 v4.0 nominal + 3-sigma corner spread (@ commit a75cb116a3efd1d3ae05b695285452e6ffbc7ca5); BSIM4 compact temperature-scaling equations (KT1, UTE)",
+      "sky130a": {
+        "source_citation": "SKY130A sky130_fd_pr__nfet_01v8 / pfet_01v8 tt/ss/ff corners @ f62031a1be9aefe902d6d54cddd6f59b57627436",
+        "tnom_c": 30.0,
+        "valid_temp_c": {
+          "min": -40.0,
+          "max": 125.0
+        },
+        "valid_voltage_v": {
+          "min": 0.0,
+          "max": 1.95
+        },
+        "corners": {
+          "tt": {
+            "nmos_delta_vth_v": 0.0,
+            "pmos_delta_vth_v": 0.0,
+            "nmos_mobility_scale": 1.0,
+            "pmos_mobility_scale": 1.0,
+            "tox_scale": 1.0
+          },
+          "ss": {
+            "nmos_delta_vth_v": 0.065,
+            "pmos_delta_vth_v": 0.07,
+            "nmos_mobility_scale": 0.84,
+            "pmos_mobility_scale": 0.83,
+            "tox_scale": 1.03
+          },
+          "ff": {
+            "nmos_delta_vth_v": -0.065,
+            "pmos_delta_vth_v": -0.07,
+            "nmos_mobility_scale": 1.16,
+            "pmos_mobility_scale": 1.17,
+            "tox_scale": 0.97
+          }
+        },
+        "temperature_drift": {
+          "nmos_kt1_v": -0.33,
+          "pmos_kt1_v": -0.31,
+          "nmos_ute": -1.5,
+          "pmos_ute": -1.4
+        },
+        "mismatch_1sigma": {
+          "vth_v": 0.015,
+          "mobility_rel": 0.025,
+          "tox_rel": 0.01
+        }
+      },
+      "freepdk45": {
+        "source_citation": "FreePDK45 V1.4 / ASU PTM 45nm BSIM4 v4.0 @ a75cb116a3efd1d3ae05b695285452e6ffbc7ca5",
+        "tnom_c": 27.0,
+        "valid_temp_c": {
+          "min": -40.0,
+          "max": 125.0
+        },
+        "valid_voltage_v": {
+          "min": 0.0,
+          "max": 1.15
+        },
+        "corners": {
+          "tt": {
+            "nmos_delta_vth_v": 0.0,
+            "pmos_delta_vth_v": 0.0,
+            "nmos_mobility_scale": 1.0,
+            "pmos_mobility_scale": 1.0,
+            "tox_scale": 1.0
+          },
+          "ss": {
+            "nmos_delta_vth_v": 0.05,
+            "pmos_delta_vth_v": 0.052,
+            "nmos_mobility_scale": 0.85,
+            "pmos_mobility_scale": 0.84,
+            "tox_scale": 1.03
+          },
+          "ff": {
+            "nmos_delta_vth_v": -0.05,
+            "pmos_delta_vth_v": -0.052,
+            "nmos_mobility_scale": 1.15,
+            "pmos_mobility_scale": 1.16,
+            "tox_scale": 0.97
+          }
+        },
+        "temperature_drift": {
+          "nmos_kt1_v": -0.28,
+          "pmos_kt1_v": -0.27,
+          "nmos_ute": -1.5,
+          "pmos_ute": -1.4
+        },
+        "mismatch_1sigma": {
+          "vth_v": 0.014,
+          "mobility_rel": 0.028,
+          "tox_rel": 0.012
+        }
+      },
+      "asap7": {
+        "characterized": false,
+        "refusal_code": "INSUFFICIENT_MODEL_DATA",
+        "note": "ASAP7 BSIM-CMG (level=72) FinFET corners are uncharacterized in the offline vault; kernel refuses fail-closed."
+      }
+    },
+    "passive_tolerances": {
+      "source_citation": "IEC 60062 / EIA RS-198 standard resistor and capacitor tolerance classes; JEDEC JESD8C supply voltage tolerance",
+      "resistor_rel_3sigma": {
+        "pct_1": 0.01,
+        "pct_5": 0.05,
+        "pct_10": 0.1
+      },
+      "capacitor_rel_3sigma": {
+        "pct_1": 0.01,
+        "pct_5": 0.05,
+        "pct_10": 0.1
+      },
+      "supply_ripple_rel_3sigma": {
+        "pct_5": 0.05,
+        "pct_10": 0.1
+      },
+      "valid_temp_c": {
+        "min": -40.0,
+        "max": 125.0
+      }
     }
   },
   "material_properties": {
@@ -72,7 +226,7 @@
       "breakdown_field_mv_per_cm": 10000
     },
     "copper": {
-      "resistivity_ohm_m_at_300K": 1.68e-8,
+      "resistivity_ohm_m_at_300K": 1.68e-08,
       "tcr_per_k": 0.0039,
       "thermal_conductivity_w_per_m_k": 401,
       "specific_heat_j_per_kg_k": 385,
@@ -81,7 +235,7 @@
       "fusing_note": "Joule fusing depends on geometry and pulse duration — use Onderdonk or Preece equations for specific traces"
     },
     "aluminium": {
-      "resistivity_ohm_m_at_300K": 2.65e-8,
+      "resistivity_ohm_m_at_300K": 2.65e-08,
       "tcr_per_k": 0.0043,
       "thermal_conductivity_w_per_m_k": 237,
       "specific_heat_j_per_kg_k": 900,
@@ -90,7 +244,7 @@
       "electromigration_note": "SKY130 metal is Al with TiN barrier; Black's equation applies for EM lifetime"
     },
     "gold": {
-      "resistivity_ohm_m_at_300K": 2.44e-8,
+      "resistivity_ohm_m_at_300K": 2.44e-08,
       "tcr_per_k": 0.0034,
       "thermal_conductivity_w_per_m_k": 318,
       "specific_heat_j_per_kg_k": 129,
@@ -98,7 +252,7 @@
       "melting_point_c": 1064
     },
     "niobium": {
-      "resistivity_ohm_m_at_300K": 1.5e-7,
+      "resistivity_ohm_m_at_300K": 1.5e-07,
       "tcr_per_k": 0.0026,
       "thermal_conductivity_w_per_m_k": 53,
       "specific_heat_j_per_kg_k": 265,
@@ -123,9 +277,19 @@
     "Thermal diffusion (1D): ∂T/∂t = α_D·∂²T/∂x² + q/(ρ·c_p), α_D = k/(ρ·c_p)"
   ],
   "valid_operating_envelope": {
-    "sky130_core": { "vgs_max_v": 1.95, "temp_max_c": 125, "note": "foundry-specified commercial operating range" },
-    "freepdk45": { "vdd_max_v": 1.0, "note": "virtual academic PDK" },
-    "asap7": { "vdd_max_v": 0.7, "note": "virtual academic PDK" }
+    "sky130_core": {
+      "vgs_max_v": 1.95,
+      "temp_max_c": 125,
+      "note": "foundry-specified commercial operating range"
+    },
+    "freepdk45": {
+      "vdd_max_v": 1.0,
+      "note": "virtual academic PDK"
+    },
+    "asap7": {
+      "vdd_max_v": 0.7,
+      "note": "virtual academic PDK"
+    }
   },
   "failure_thresholds": {
     "sky130_gate_oxide_tddb": {

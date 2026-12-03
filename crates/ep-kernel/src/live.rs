@@ -187,6 +187,41 @@ pub enum LivePayload {
         #[serde(rename = "initialParams", default)]
         initial_params: Option<Vec<f64>>,
     },
+    CircuitCornerEval {
+        #[serde(default = "default_corner_device")]
+        device: String,
+        #[serde(default = "default_corner_name")]
+        corner: String,
+        #[serde(rename = "tempC", default = "default_corner_temp_c")]
+        temp_c: f64,
+        #[serde(rename = "vgsV", default = "default_corner_bias_v")]
+        vgs_v: f64,
+        #[serde(rename = "vdsV", default = "default_corner_bias_v")]
+        vds_v: f64,
+        #[serde(rename = "wUm")]
+        w_um: Option<f64>,
+        #[serde(rename = "lUm")]
+        l_um: Option<f64>,
+        #[serde(default)]
+        seed: Option<u64>,
+        #[serde(rename = "resistorTol", default)]
+        resistor_tol: Option<String>,
+        #[serde(rename = "supplyRipple", default)]
+        supply_ripple: Option<String>,
+    },
+}
+
+fn default_corner_device() -> String {
+    "sky130a_nfet".to_string()
+}
+fn default_corner_name() -> String {
+    "TT".to_string()
+}
+fn default_corner_temp_c() -> f64 {
+    30.0
+}
+fn default_corner_bias_v() -> f64 {
+    1.8
 }
 
 fn default_coinventor_seed() -> u32 {
@@ -566,6 +601,31 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             *eval_budget,
             initial_params.as_deref(),
         ),
+        LivePayload::CircuitCornerEval {
+            device,
+            corner,
+            temp_c,
+            vgs_v,
+            vds_v,
+            w_um,
+            l_um,
+            seed,
+            resistor_tol,
+            supply_ripple,
+        } => dispatch_circuit_corner_eval(
+            req,
+            backend,
+            device,
+            corner,
+            *temp_c,
+            *vgs_v,
+            *vds_v,
+            *w_um,
+            *l_um,
+            *seed,
+            resistor_tol.as_deref(),
+            supply_ripple.as_deref(),
+        ),
     }
 }
 
@@ -788,6 +848,225 @@ fn dispatch_circuit_dc(
             ProvenanceBadge::SimulatedPhysicsModel,
         ),
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn dispatch_circuit_corner_eval(
+    req: &LiveRequest,
+    backend: &str,
+    device: &str,
+    corner_str: &str,
+    temp_c: f64,
+    vgs_v: f64,
+    vds_v: f64,
+    w_um_opt: Option<f64>,
+    l_um_opt: Option<f64>,
+    seed: Option<u64>,
+    resistor_tol: Option<&str>,
+    supply_ripple: Option<&str>,
+) -> LiveResponse {
+    let model_id = match device.trim().to_ascii_lowercase().as_str() {
+        "sky130a_nfet" | "sky130_nfet" | "nfet_01v8" => ep_circuit::BsimModelId::Sky130aNfet01v8,
+        "sky130a_pfet" | "sky130_pfet" | "pfet_01v8" => ep_circuit::BsimModelId::Sky130aPfet01v8,
+        "freepdk45_nfet" | "fp45_nfet" => ep_circuit::BsimModelId::FreePdk45Nfet,
+        "freepdk45_pfet" | "fp45_pfet" => ep_circuit::BsimModelId::FreePdk45Pfet,
+        "asap7_nfet" | "asap7_nmos" => ep_circuit::BsimModelId::Asap7NfetRvt,
+        "asap7_pfet" | "asap7_pmos" => ep_circuit::BsimModelId::Asap7PfetRvt,
+        other => {
+            return LiveResponse::refused(
+                req,
+                backend,
+                format!("INSUFFICIENT_MODEL_DATA: unknown device family '{other}'"),
+                ProvenanceBadge::SimulatedPhysicsModel,
+            );
+        }
+    };
+
+    let corner = match ep_circuit::ProcessCorner::parse(corner_str) {
+        Ok(c) => c,
+        Err(err) => {
+            return LiveResponse::refused(
+                req,
+                backend,
+                format!("{err}"),
+                ProvenanceBadge::SimulatedPhysicsModel,
+            );
+        }
+    };
+
+    let profile = ep_circuit::bsim_profile(model_id);
+    let corner_tbl = match ep_circuit::bsim_corner_table(model_id) {
+        Ok(ct) => ct,
+        Err(err) => {
+            return LiveResponse::refused(
+                req,
+                backend,
+                format!("{err}"),
+                ProvenanceBadge::SimulatedPhysicsModel,
+            );
+        }
+    };
+
+    let w_um = w_um_opt.unwrap_or(profile.w_cal_um);
+    let l_um = l_um_opt.unwrap_or(profile.l_cal_um);
+
+    let perturbation = match seed {
+        Some(s) => match ep_circuit::sample_device_perturbation(model_id, s) {
+            Ok(pt) => pt,
+            Err(err) => {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    format!("{err}"),
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                );
+            }
+        },
+        None => ep_circuit::DevicePerturbation::default(),
+    };
+
+    let res_tol_norm = resistor_tol.map(|s| s.trim().to_ascii_lowercase());
+    let res_tol_class = match res_tol_norm.as_deref() {
+        None => None,
+        Some("pct_1" | "1%" | "1") => Some(ep_circuit::PassiveToleranceClass::Pct1),
+        Some("pct_5" | "5%" | "5") => Some(ep_circuit::PassiveToleranceClass::Pct5),
+        Some("pct_10" | "10%" | "10") => Some(ep_circuit::PassiveToleranceClass::Pct10),
+        Some(other) => {
+            return LiveResponse::refused(
+                req,
+                backend,
+                format!("INSUFFICIENT_MODEL_DATA: unsupported passive tolerance '{other}'"),
+                ProvenanceBadge::SimulatedPhysicsModel,
+            );
+        }
+    };
+
+    let ripple_norm = supply_ripple.map(|s| s.trim().to_ascii_lowercase());
+    let ripple_class = match ripple_norm.as_deref() {
+        None => None,
+        Some("pct_5" | "5%" | "5") => Some(ep_circuit::SupplyRippleClass::Pct5),
+        Some("pct_10" | "10%" | "10") => Some(ep_circuit::SupplyRippleClass::Pct10),
+        Some(other) => {
+            return LiveResponse::refused(
+                req,
+                backend,
+                format!("INSUFFICIENT_MODEL_DATA: unsupported supply ripple '{other}'"),
+                ProvenanceBadge::SimulatedPhysicsModel,
+            );
+        }
+    };
+
+    let eff_seed = seed.unwrap_or(0);
+    let passive_mult = match (seed, res_tol_class) {
+        (Some(s), Some(tol)) => ep_circuit::sample_passive_multiplier(tol, s),
+        _ => 1.0,
+    };
+    let supply_mult = match (seed, ripple_class) {
+        (Some(s), Some(rip)) => ep_circuit::sample_supply_multiplier(rip, s),
+        _ => 1.0,
+    };
+
+    let cond = ep_circuit::OperatingCondition::at(corner, temp_c).with_perturbation(perturbation);
+    let (vg, vd, vs) = match profile.mosfet_type {
+        MosfetType::N => (vgs_v, vds_v, 0.0),
+        MosfetType::P => {
+            let v_src = vgs_v.max(vds_v);
+            (v_src - vgs_v, v_src - vds_v, v_src)
+        }
+    };
+
+    let op =
+        match ep_circuit::bsim_operating_point_at_condition(profile, vg, vd, vs, w_um, l_um, &cond)
+        {
+            Ok(op) => op,
+            Err(err) => {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    format!("{err}"),
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                );
+            }
+        };
+
+    let soa = ep_circuit::bsim_soa_check(profile, vgs_v.abs());
+    let region_str = format!("{:?}", op.region);
+    let frame = SolverFrame {
+        format: SolverFrame::FORMAT.into(),
+        frame_id: next_frame_id(),
+        t_sim_s: 0.0,
+        live: true,
+        circuits: vec![CircuitFrame {
+            id: format!("{}-{}", req.workspace_id, corner.as_str()),
+            node_voltages: vec![0.0, vg, vd, vs],
+            currents: vec![op.i],
+            vgs_max: vgs_v.abs(),
+            vgs_max_node: Some(profile.device.to_string()),
+        }],
+        thermal: ThermalFrame {
+            grid_max_c: temp_c,
+            tiles: BTreeMap::new(),
+            trace_c: temp_c,
+            junction_c: temp_c,
+            cryo_k: 0.015,
+        },
+        provenance: ProvenanceFrame {
+            badge: ProvenanceBadge::SimulatedPhysicsModel,
+            solver: format!("ep-kernel/{backend} (ep-circuit::bsim_multicorner)"),
+        },
+    };
+
+    LiveResponse::ok(
+        req,
+        backend,
+        ProvenanceBadge::SimulatedPhysicsModel,
+        "ep-circuit::bsim_multicorner",
+        Some(frame),
+        serde_json::json!({
+            "device": device,
+            "pdk": profile.pdk,
+            "deviceLabel": profile.device,
+            "corner": corner.as_str(),
+            "tempC": temp_c,
+            "vgsV": vgs_v,
+            "vdsV": vds_v,
+            "wUm": w_um,
+            "lUm": l_um,
+            "idA": op.i,
+            "idUa": op.i * 1e6,
+            "gmS": op.gm,
+            "gmUs": op.gm * 1e6,
+            "gdsS": op.gds,
+            "cgsF": op.cgs,
+            "cgdF": op.cgd,
+            "region": region_str,
+            "soa": soa.map(|s| serde_json::json!({
+                "status": s.status(),
+                "vgsV": s.vgs_v,
+                "ceilingV": s.ceiling_v,
+                "marginV": s.margin_v,
+                "violated": s.violated,
+                "warn": s.warn,
+            })),
+            "perturbation": {
+                "deltaVthV": perturbation.delta_vth_v,
+                "mobilityMult": perturbation.mobility_mult,
+                "toxMult": perturbation.tox_mult,
+            },
+            "seed": seed,
+            "effectiveSeed": eff_seed,
+            "passiveMultiplier": passive_mult,
+            "supplyMultiplier": supply_mult,
+            "citation": corner_tbl.citation,
+            "envelope": {
+                "tnomC": corner_tbl.temp.tnom_c,
+                "tempMinC": corner_tbl.temp.temp_min_c,
+                "tempMaxC": corner_tbl.temp.temp_max_c,
+                "voltageMinV": corner_tbl.temp.voltage_min_v,
+                "voltageMaxV": corner_tbl.temp.voltage_max_v,
+            },
+        }),
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2528,5 +2807,69 @@ h q[0];",
             "seed": 7
         }));
         assert_eq!(over["admitted"], false);
+    }
+
+    #[test]
+    fn wp91_circuit_corner_eval_monotone_and_fail_closed() {
+        let eval = |corner: &str, temp_c: f64, device: &str, seed: Option<u64>| {
+            let req = serde_json::json!({
+                "version": "ep-kernel/live/1",
+                "requestId": format!("wp91-{corner}-{temp_c}"),
+                "workspaceId": "silicon",
+                "payload": {
+                    "kind": "circuitCornerEval",
+                    "device": device,
+                    "corner": corner,
+                    "tempC": temp_c,
+                    "vgsV": 1.8,
+                    "vdsV": 1.8,
+                    "seed": seed,
+                    "resistorTol": "pct_5",
+                    "supplyRipple": "pct_5"
+                }
+            });
+            serde_json::from_str::<serde_json::Value>(&dispatch_json(
+                &req.to_string(),
+                "native-rust",
+            ))
+            .unwrap()
+        };
+
+        let ss = eval("SS", 30.0, "sky130a_nfet", None);
+        let tt = eval("TT", 30.0, "sky130a_nfet", None);
+        let ff = eval("FF", 30.0, "sky130a_nfet", None);
+        assert_eq!(ss["admitted"], true);
+        assert_eq!(tt["admitted"], true);
+        assert_eq!(ff["admitted"], true);
+        let id_ss = ss["data"]["idA"].as_f64().unwrap();
+        let id_tt = tt["data"]["idA"].as_f64().unwrap();
+        let id_ff = ff["data"]["idA"].as_f64().unwrap();
+        assert!(id_ff > id_tt && id_tt > id_ss && id_ss > 0.0);
+
+        let cold = eval("TT", -40.0, "sky130a_nfet", None);
+        let hot = eval("TT", 125.0, "sky130a_nfet", None);
+        assert!(cold["data"]["idA"].as_f64().unwrap() > hot["data"]["idA"].as_f64().unwrap());
+
+        let s1 = eval("TT", 30.0, "sky130a_nfet", Some(2026));
+        let s2 = eval("TT", 30.0, "sky130a_nfet", Some(2026));
+        assert_eq!(s1["data"]["idA"], s2["data"]["idA"]);
+        assert_eq!(
+            s1["data"]["passiveMultiplier"],
+            s2["data"]["passiveMultiplier"]
+        );
+
+        let bad_t = eval("TT", 150.0, "sky130a_nfet", None);
+        assert_eq!(bad_t["admitted"], false);
+        assert!(bad_t["reason"]
+            .as_str()
+            .unwrap()
+            .contains("INSUFFICIENT_MODEL_DATA"));
+
+        let asap = eval("TT", 27.0, "asap7_nfet", None);
+        assert_eq!(asap["admitted"], false);
+        assert!(asap["reason"]
+            .as_str()
+            .unwrap()
+            .contains("INSUFFICIENT_MODEL_DATA"));
     }
 }

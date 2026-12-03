@@ -36,12 +36,12 @@ tolerance distribution cites its exact public PDK or datasheet source and
 declares its valid voltage/temperature bounds. Missing or uncharacterized
 devices refuse fail-closed rather than inventing parameters.
 
-- [ ] Seal multi-corner (`TT`, `SS`, `FF`) and temperature-drift device
+- [x] Seal multi-corner (`TT`, `SS`, `FF`) and temperature-drift device
   tables plus standard passive tolerance specs (±1%, ±5%, ±10% resistors and
   capacitors, ±5%/±10% supply ripple) in the offline vault.
-- [ ] Extend `ep-circuit` evaluation to select corner, temperature and
+- [x] Extend `ep-circuit` evaluation to select corner, temperature and
   seeded parameter perturbations deterministically with zero external calls.
-- [ ] Mount corner and temperature selectors in Silicon CAD inspector with
+- [x] Mount corner and temperature selectors in Silicon CAD inspector with
   live provenance badges.
 
 **Failure modes**

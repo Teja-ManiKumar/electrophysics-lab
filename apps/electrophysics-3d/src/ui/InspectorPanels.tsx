@@ -4,6 +4,7 @@ import { PackageViewControl } from './soc/PackageViewControl.js';
 import { ChipStudio } from './soc/ChipStudio.js';
 import { QuantumStudio } from './quantum/QuantumStudio.js';
 import { WaferModeControl } from './silicon/WaferModeControl.js';
+import { CornerVaultControl } from './silicon/CornerVaultControl.js';
 
 import * as chipEngine from '@chip/index.mjs';
 const { compareArchitectures, systolicMatmul, createRV32, asm } = chipEngine;
@@ -310,6 +311,10 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
         <div style={sectionStyle}>
           <div style={labelStyle}>INSPECTION SCALE MODE</div>
           <WaferModeControl getBay2={() => worldRef.current?.bay2} btnStyle={btnStyle} />
+        </div>
+        <div style={sectionStyle}>
+          <div style={labelStyle}>MULTI-CORNER &amp; TOLERANCE VAULT (WP-9.1)</div>
+          <CornerVaultControl btnStyle={btnStyle} />
         </div>
         <div style={sectionStyle}>
           <div style={labelStyle}>LIVE ELECTRO-THERMAL BENCH (MNA + HEAT PDE)</div>

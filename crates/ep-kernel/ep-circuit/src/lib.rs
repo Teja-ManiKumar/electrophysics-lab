@@ -23,9 +23,16 @@ pub mod solver;
 mod tests;
 
 pub use bsim::{
-    capacitance_matrix, gate_capacitances, mosfet_current as bsim_mosfet_current,
-    operating_point as bsim_operating_point, profile as bsim_profile, soa_check as bsim_soa_check,
-    terminal_charges, BsimError, BsimModelId, BsimOp, MosfetModel, Region, SoaTelemetry,
+    capacitance_matrix, corner_table as bsim_corner_table, gate_capacitances,
+    mosfet_current as bsim_mosfet_current,
+    mosfet_current_at_condition as bsim_mosfet_current_at_condition,
+    operating_point as bsim_operating_point,
+    operating_point_at_condition as bsim_operating_point_at_condition, profile as bsim_profile,
+    sample_device_perturbation, sample_passive_multiplier, sample_supply_multiplier,
+    soa_check as bsim_soa_check, terminal_charges, terminal_charges_at_condition,
+    verify_multicorner_anchor, BsimError, BsimModelId, BsimOp, DeterministicSampler,
+    DevicePerturbation, MosfetModel, OperatingCondition, PassiveToleranceClass, ProcessCorner,
+    Region, SoaTelemetry, SupplyRippleClass,
 };
 pub use mosfet::{mosfet_current, operating_point, MosfetParams, MosfetType, OperatingPoint};
 pub use netlist::{Element, ElementKind, Netlist};

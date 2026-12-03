@@ -2125,3 +2125,136 @@ pub static FP45_PFET_PROBES: [(f64, f64, f64); 126] = [
     (0.09722222199999997, 0.861111111, 1.36843390889e-10),
     (0.04166666600000002, 0.861111111, 3.2207097789e-11),
 ];
+
+// ---------------------------------------------------------------------------
+// WP-9.1 — Sealed multi-corner, temperature-drift and passive-tolerance specs
+// Anchored byte-for-byte to `data/reference-library/02_semiconductor_pdk_silicon.json`
+// (cross-checked fail-closed in `bsim::ReferenceAnchor::verify_multicorner_vault`).
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CornerShiftTable {
+    pub nmos_delta_vth_v: f64,
+    pub pmos_delta_vth_v: f64,
+    pub nmos_mobility_scale: f64,
+    pub pmos_mobility_scale: f64,
+    pub tox_scale: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TempDriftTable {
+    pub tnom_c: f64,
+    pub temp_min_c: f64,
+    pub temp_max_c: f64,
+    pub voltage_min_v: f64,
+    pub voltage_max_v: f64,
+    pub nmos_kt1_v: f64,
+    pub pmos_kt1_v: f64,
+    pub nmos_ute: f64,
+    pub pmos_ute: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MismatchSigmaTable {
+    pub vth_v: f64,
+    pub mobility_rel: f64,
+    pub tox_rel: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PdkCornerTable {
+    pub tt: CornerShiftTable,
+    pub ss: CornerShiftTable,
+    pub ff: CornerShiftTable,
+    pub temp: TempDriftTable,
+    pub mismatch_1sigma: MismatchSigmaTable,
+    pub citation: &'static str,
+}
+
+pub static SKY130A_CORNER_TABLE: PdkCornerTable = PdkCornerTable {
+    tt: CornerShiftTable {
+        nmos_delta_vth_v: 0.0,
+        pmos_delta_vth_v: 0.0,
+        nmos_mobility_scale: 1.0,
+        pmos_mobility_scale: 1.0,
+        tox_scale: 1.0,
+    },
+    ss: CornerShiftTable {
+        nmos_delta_vth_v: 0.065,
+        pmos_delta_vth_v: 0.070,
+        nmos_mobility_scale: 0.84,
+        pmos_mobility_scale: 0.83,
+        tox_scale: 1.03,
+    },
+    ff: CornerShiftTable {
+        nmos_delta_vth_v: -0.065,
+        pmos_delta_vth_v: -0.070,
+        nmos_mobility_scale: 1.16,
+        pmos_mobility_scale: 1.17,
+        tox_scale: 0.97,
+    },
+    temp: TempDriftTable {
+        tnom_c: 30.0,
+        temp_min_c: -40.0,
+        temp_max_c: 125.0,
+        voltage_min_v: 0.0,
+        voltage_max_v: 1.95,
+        nmos_kt1_v: -0.33,
+        pmos_kt1_v: -0.31,
+        nmos_ute: -1.5,
+        pmos_ute: -1.4,
+    },
+    mismatch_1sigma: MismatchSigmaTable {
+        vth_v: 0.015,
+        mobility_rel: 0.025,
+        tox_rel: 0.01,
+    },
+    citation: "SKY130A sky130_fd_pr__nfet_01v8 / pfet_01v8 tt/ss/ff corners @ f62031a1be9aefe902d6d54cddd6f59b57627436",
+};
+
+pub static FP45_CORNER_TABLE: PdkCornerTable = PdkCornerTable {
+    tt: CornerShiftTable {
+        nmos_delta_vth_v: 0.0,
+        pmos_delta_vth_v: 0.0,
+        nmos_mobility_scale: 1.0,
+        pmos_mobility_scale: 1.0,
+        tox_scale: 1.0,
+    },
+    ss: CornerShiftTable {
+        nmos_delta_vth_v: 0.050,
+        pmos_delta_vth_v: 0.052,
+        nmos_mobility_scale: 0.85,
+        pmos_mobility_scale: 0.84,
+        tox_scale: 1.03,
+    },
+    ff: CornerShiftTable {
+        nmos_delta_vth_v: -0.050,
+        pmos_delta_vth_v: -0.052,
+        nmos_mobility_scale: 1.15,
+        pmos_mobility_scale: 1.16,
+        tox_scale: 0.97,
+    },
+    temp: TempDriftTable {
+        tnom_c: 27.0,
+        temp_min_c: -40.0,
+        temp_max_c: 125.0,
+        voltage_min_v: 0.0,
+        voltage_max_v: 1.15,
+        nmos_kt1_v: -0.28,
+        pmos_kt1_v: -0.27,
+        nmos_ute: -1.5,
+        pmos_ute: -1.4,
+    },
+    mismatch_1sigma: MismatchSigmaTable {
+        vth_v: 0.014,
+        mobility_rel: 0.028,
+        tox_rel: 0.012,
+    },
+    citation: "FreePDK45 V1.4 / ASU PTM 45nm BSIM4 v4.0 @ a75cb116a3efd1d3ae05b695285452e6ffbc7ca5",
+};
+
+pub const RESISTOR_TOLERANCE_3SIGMA: [(&str, f64); 3] =
+    [("pct_1", 0.01), ("pct_5", 0.05), ("pct_10", 0.10)];
+pub const CAPACITOR_TOLERANCE_3SIGMA: [(&str, f64); 3] =
+    [("pct_1", 0.01), ("pct_5", 0.05), ("pct_10", 0.10)];
+pub const SUPPLY_RIPPLE_3SIGMA: [(&str, f64); 2] = [("pct_5", 0.05), ("pct_10", 0.10)];

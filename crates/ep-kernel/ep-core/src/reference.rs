@@ -171,6 +171,154 @@ pub fn parse_reference_data(json01: &str, json02: &str) -> Result<ReferenceData,
     })
 }
 
+// ---------------------------------------------------------------------------
+// WP-9.1 — Multi-corner & passive-tolerance vault accessors (02 JSON)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct RangeBounds {
+    pub min: f64,
+    pub max: f64,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct CornerShift {
+    pub nmos_delta_vth_v: f64,
+    pub pmos_delta_vth_v: f64,
+    pub nmos_mobility_scale: f64,
+    pub pmos_mobility_scale: f64,
+    pub tox_scale: f64,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct CornerSet {
+    pub tt: CornerShift,
+    pub ss: CornerShift,
+    pub ff: CornerShift,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct TempDriftSpec {
+    pub nmos_kt1_v: f64,
+    pub pmos_kt1_v: f64,
+    pub nmos_ute: f64,
+    pub pmos_ute: f64,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct MismatchSigmaSpec {
+    pub vth_v: f64,
+    pub mobility_rel: f64,
+    pub tox_rel: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PdkMultiCornerSpec {
+    pub source_citation: String,
+    pub tnom_c: f64,
+    pub valid_temp_c: RangeBounds,
+    pub valid_voltage_v: RangeBounds,
+    pub corners: CornerSet,
+    pub temperature_drift: TempDriftSpec,
+    pub mismatch_1sigma: MismatchSigmaSpec,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct UncharacterizedPdkSpec {
+    pub characterized: bool,
+    pub refusal_code: String,
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PassiveToleranceSpec {
+    pub source_citation: String,
+    pub resistor_rel_3sigma: std::collections::BTreeMap<String, f64>,
+    pub capacitor_rel_3sigma: std::collections::BTreeMap<String, f64>,
+    pub supply_ripple_rel_3sigma: std::collections::BTreeMap<String, f64>,
+    pub valid_temp_c: RangeBounds,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct MultiCornerVault {
+    pub sky130a: PdkMultiCornerSpec,
+    pub freepdk45: PdkMultiCornerSpec,
+    pub asap7: UncharacterizedPdkSpec,
+    pub passive_tolerances: PassiveToleranceSpec,
+}
+
+/// Parse the WP-9.1 multi-corner and passive-tolerance tables from a verified
+/// `02_semiconductor_pdk_silicon.json` payload. Fails closed if any section or
+/// bound is missing or non-finite.
+pub fn parse_multicorner_vault(json02: &str) -> Result<MultiCornerVault, LibraryError> {
+    #[derive(Deserialize)]
+    struct MultiCornerSection {
+        sky130a: PdkMultiCornerSpec,
+        freepdk45: PdkMultiCornerSpec,
+        asap7: UncharacterizedPdkSpec,
+    }
+    #[derive(Deserialize)]
+    struct ParamsWrap {
+        multicorner_models: MultiCornerSection,
+        passive_tolerances: PassiveToleranceSpec,
+    }
+    #[derive(Deserialize)]
+    struct File02Mc {
+        parameters: ParamsWrap,
+    }
+    let parsed: File02Mc = serde_json::from_str(json02).map_err(|e| LibraryError {
+        file: "02_semiconductor_pdk_silicon.json".into(),
+        reason: format!("multicorner parse: {e}"),
+    })?;
+    let vault = MultiCornerVault {
+        sky130a: parsed.parameters.multicorner_models.sky130a,
+        freepdk45: parsed.parameters.multicorner_models.freepdk45,
+        asap7: parsed.parameters.multicorner_models.asap7,
+        passive_tolerances: parsed.parameters.passive_tolerances,
+    };
+    for (name, pdk) in [("sky130a", &vault.sky130a), ("freepdk45", &vault.freepdk45)] {
+        if !(pdk.valid_temp_c.min.is_finite()
+            && pdk.valid_temp_c.max.is_finite()
+            && pdk.valid_temp_c.min < pdk.valid_temp_c.max)
+        {
+            return Err(LibraryError {
+                file: "02_semiconductor_pdk_silicon.json".into(),
+                reason: format!("{name}: invalid temperature envelope"),
+            });
+        }
+        if !(pdk.valid_voltage_v.min.is_finite()
+            && pdk.valid_voltage_v.max.is_finite()
+            && pdk.valid_voltage_v.min < pdk.valid_voltage_v.max)
+        {
+            return Err(LibraryError {
+                file: "02_semiconductor_pdk_silicon.json".into(),
+                reason: format!("{name}: invalid voltage envelope"),
+            });
+        }
+    }
+    if vault.asap7.characterized {
+        return Err(LibraryError {
+            file: "02_semiconductor_pdk_silicon.json".into(),
+            reason: "asap7 must remain uncharacterized until BSIM-CMG tables are sealed".into(),
+        });
+    }
+    Ok(vault)
+}
+
+/// Native fail-closed loader: verifies every SHA-256 entry in `MANIFEST.json`
+/// before parsing the multi-corner and tolerance vault.
+pub fn load_verified_multicorner_vault(dir: &Path) -> Result<MultiCornerVault, LibraryError> {
+    verify_library_dir(dir)?;
+    let json02 =
+        std::fs::read_to_string(dir.join("02_semiconductor_pdk_silicon.json")).map_err(|e| {
+            LibraryError {
+                file: "02_semiconductor_pdk_silicon.json".into(),
+                reason: format!("read: {e}"),
+            }
+        })?;
+    parse_multicorner_vault(&json02)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -240,5 +388,22 @@ mod tests {
         assert!((data.copper.resistivity_ohm_m_at_300k - 1.68e-8).abs() < 1e-20);
         assert!((data.copper.tcr_per_k - 0.0039).abs() < 1e-9);
         assert!((data.copper.melting_point_c - 1085.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn multicorner_vault_verifies_and_parses_from_disk() {
+        let vault =
+            load_verified_multicorner_vault(&repo_root().join("data").join("reference-library"))
+                .expect("verified multi-corner vault");
+        assert_eq!(vault.sky130a.valid_temp_c.min, -40.0);
+        assert_eq!(vault.sky130a.valid_temp_c.max, 125.0);
+        assert_eq!(vault.sky130a.valid_voltage_v.max, 1.95);
+        assert!(!vault.asap7.characterized);
+        assert_eq!(vault.asap7.refusal_code, "INSUFFICIENT_MODEL_DATA");
+        assert_eq!(vault.passive_tolerances.resistor_rel_3sigma["pct_1"], 0.01);
+        assert_eq!(
+            vault.passive_tolerances.supply_ripple_rel_3sigma["pct_10"],
+            0.10
+        );
     }
 }

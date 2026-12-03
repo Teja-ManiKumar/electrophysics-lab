@@ -20,6 +20,8 @@ pub struct SolveOptions {
     pub tolerance: f64,
     pub source_stepping: bool,
     pub gmin: f64,
+    /// Optional WP-9.1 multi-corner & temperature operating condition for BSIM devices.
+    pub condition: Option<bsim::OperatingCondition>,
 }
 
 impl Default for SolveOptions {
@@ -30,6 +32,7 @@ impl Default for SolveOptions {
             tolerance: 1e-9,
             source_stepping: true,
             gmin: 1e-12,
+            condition: None,
         }
     }
 }
@@ -122,13 +125,20 @@ struct ResidualContext<'a> {
     netlist: &'a Netlist,
     src_scale: f64,
     gmin: f64,
+    condition: Option<bsim::OperatingCondition>,
 }
 
 /// Unified MOSFET conduction op `(i, in_is_drain)` for the residual stamps:
 /// the Shichman–Hodges parity path, or the BSIM level on magnitude
 /// coordinates. Uncharacterized BSIM profiles never reach here — `solve_dc`
 /// refuses them at admission.
-fn mosfet_conduction(q: &crate::mosfet::MosfetParams, vg: f64, vd: f64, vs: f64) -> (f64, bool) {
+fn mosfet_conduction(
+    q: &crate::mosfet::MosfetParams,
+    vg: f64,
+    vd: f64,
+    vs: f64,
+    condition: Option<&bsim::OperatingCondition>,
+) -> (f64, bool) {
     match q.model {
         MosfetModel::ShichmanHodges => {
             let op = operating_point(q, vg, vd, vs);
@@ -136,8 +146,14 @@ fn mosfet_conduction(q: &crate::mosfet::MosfetParams, vg: f64, vd: f64, vs: f64)
         }
         MosfetModel::Bsim(id) => {
             let p = bsim::profile(id);
-            let op = bsim::operating_point(p, vg, vd, vs, q.w_um, q.l_um)
-                .expect("bsim profile gated by the solve admission pre-check");
+            let op = match condition {
+                Some(cond) => {
+                    bsim::operating_point_at_condition_newton(p, vg, vd, vs, q.w_um, q.l_um, cond)
+                        .expect("bsim condition gated by the solve admission pre-check")
+                }
+                None => bsim::operating_point(p, vg, vd, vs, q.w_um, q.l_um)
+                    .expect("bsim profile gated by the solve admission pre-check"),
+            };
             (op.i, op.in_is_drain)
         }
     }
@@ -203,7 +219,7 @@ fn residual(ctx: &ResidualContext, x: &[f64], out: &mut [f64]) {
                         out[e.nodes[2] - 1] -= i;
                     }
                 }
-                let (i, in_is_drain) = mosfet_conduction(q, vg, vd, vs);
+                let (i, in_is_drain) = mosfet_conduction(q, vg, vd, vs, ctx.condition.as_ref());
                 let in_idx = if in_is_drain { e.nodes[1] } else { e.nodes[2] };
                 let out_idx = if in_is_drain { e.nodes[2] } else { e.nodes[1] };
                 if in_idx != 0 {
@@ -239,6 +255,7 @@ fn newton_loop(
         netlist,
         src_scale,
         gmin,
+        condition: opts.condition,
     };
     let mut f = vec![0.0; n];
     let mut f2 = vec![0.0; n];
@@ -322,6 +339,15 @@ pub fn solve_dc(
                             p.device, p.pdk, bsim::ASAP7_NOT_CHARACTERIZED
                         ),
                     }));
+                }
+                if let Some(cond) = &opts.condition {
+                    let p = bsim::profile(id);
+                    if let Err(err) = bsim::check_condition_static(p, cond) {
+                        return Err(SolveError::Refused(AdmissionDecision {
+                            admitted: false,
+                            reason: format!("{err}"),
+                        }));
+                    }
                 }
             }
         }
@@ -427,7 +453,7 @@ pub fn solve_dc(
                 let vg = v(e.nodes[0]);
                 let vd = v(e.nodes[1]);
                 let vs = v(e.nodes[2]);
-                let (i, in_is_drain) = mosfet_conduction(q, vg, vd, vs);
+                let (i, in_is_drain) = mosfet_conduction(q, vg, vd, vs, opts.condition.as_ref());
                 let v_in = if in_is_drain { vd } else { vs };
                 let v_out = if in_is_drain { vs } else { vd };
                 device_currents.insert(e.label.clone(), i);
@@ -443,7 +469,19 @@ pub fn solve_dc(
                 device_power.insert(format!("{}.vds", e.label), v_in - v_out);
                 if let MosfetModel::Bsim(id) = q.model {
                     let p = bsim::profile(id);
-                    if let Ok(op) = bsim::operating_point(p, vg, vd, vs, q.w_um, q.l_um) {
+                    let op_res = match &opts.condition {
+                        Some(cond) => {
+                            bsim::operating_point_at_condition(p, vg, vd, vs, q.w_um, q.l_um, cond)
+                        }
+                        None => bsim::operating_point(p, vg, vd, vs, q.w_um, q.l_um),
+                    };
+                    if let Err(err) = &op_res {
+                        return Err(SolveError::Refused(AdmissionDecision {
+                            admitted: false,
+                            reason: format!("{err}"),
+                        }));
+                    }
+                    if let Ok(op) = op_res {
                         let vgs_mag = if p.mosfet_type == crate::mosfet::MosfetType::N {
                             (vg - v_out).abs()
                         } else {
@@ -462,6 +500,7 @@ pub fn solve_dc(
         netlist,
         src_scale: 1.0,
         gmin: opts.gmin,
+        condition: opts.condition,
     };
     let mut f = vec![0.0; n];
     ctx_res(&ctx, &x, &mut f);
@@ -530,7 +569,7 @@ pub fn kcl_max_residual(netlist: &Netlist, result: &SolveResult) -> f64 {
             ElementKind::Mosfet => {
                 let q = e.mosfet.as_ref().unwrap();
                 let (i, in_is_drain) =
-                    mosfet_conduction(q, v(e.nodes[0]), v(e.nodes[1]), v(e.nodes[2]));
+                    mosfet_conduction(q, v(e.nodes[0]), v(e.nodes[1]), v(e.nodes[2]), None);
                 let in_idx = if in_is_drain { e.nodes[1] } else { e.nodes[2] };
                 let out_idx = if in_is_drain { e.nodes[2] } else { e.nodes[1] };
                 if in_idx != 0 {

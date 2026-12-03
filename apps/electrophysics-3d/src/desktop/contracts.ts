@@ -191,7 +191,60 @@ export type LivePayload =
       nmIterations?: number;
       evalBudget?: number;
       initialParams?: number[];
+    }
+  | {
+      kind: 'circuitCornerEval';
+      device: 'sky130a_nfet' | 'sky130a_pfet' | 'freepdk45_nfet' | 'freepdk45_pfet' | 'asap7_nfet' | 'asap7_pfet';
+      corner: 'TT' | 'SS' | 'FF';
+      tempC: number;
+      vgsV: number;
+      vdsV: number;
+      wUm?: number;
+      lUm?: number;
+      seed?: number | null;
+      resistorTol?: 'pct_1' | 'pct_5' | 'pct_10' | null;
+      supplyRipple?: 'pct_5' | 'pct_10' | null;
     };
+
+export interface CornerEvalData {
+  device: string;
+  pdk: string;
+  deviceLabel: string;
+  corner: 'TT' | 'SS' | 'FF';
+  tempC: number;
+  vgsV: number;
+  vdsV: number;
+  wUm: number;
+  lUm: number;
+  idA: number;
+  idUa: number;
+  gmS: number;
+  gmUs: number;
+  gdsS: number;
+  cgsF: number;
+  cgdF: number;
+  region: string;
+  soa: {
+    status: string;
+    vgsV: number;
+    ceilingV: number;
+    marginV: number;
+    violated: boolean;
+    warn: boolean;
+  } | null;
+  perturbation: { deltaVthV: number; mobilityMult: number; toxMult: number };
+  seed: number | null;
+  passiveMultiplier: number;
+  supplyMultiplier: number;
+  citation: string;
+  envelope: {
+    tnomC: number;
+    tempMinC: number;
+    tempMaxC: number;
+    voltageMinV: number;
+    voltageMaxV: number;
+  };
+}
 
 export type CoInventorDomain = 'quantum' | 'silicon' | 'soc';
 
