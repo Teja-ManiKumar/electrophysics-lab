@@ -16,6 +16,7 @@ pub mod bsim;
 pub mod bsim_tables;
 #[cfg(test)]
 mod bsim_tests;
+pub mod monte_carlo;
 pub mod mosfet;
 pub mod netlist;
 pub mod solver;
@@ -33,6 +34,11 @@ pub use bsim::{
     verify_multicorner_anchor, BsimError, BsimModelId, BsimOp, DeterministicSampler,
     DevicePerturbation, MosfetModel, OperatingCondition, PassiveToleranceClass, ProcessCorner,
     Region, SoaTelemetry, SupplyRippleClass,
+};
+pub use monte_carlo::{
+    inv_normal_cdf, run_monte_carlo, run_monte_carlo_range, CornerSweepMode, FailureBreakdown,
+    HistogramBin, MetricSummary, MonteCarloConfig, MonteCarloDeviceFamily, MonteCarloError,
+    MonteCarloResult, TrialOutcome,
 };
 pub use mosfet::{mosfet_current, operating_point, MosfetParams, MosfetType, OperatingPoint};
 pub use netlist::{Element, ElementKind, Netlist};

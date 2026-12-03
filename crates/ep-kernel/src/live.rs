@@ -209,6 +209,97 @@ pub enum LivePayload {
         #[serde(rename = "supplyRipple", default)]
         supply_ripple: Option<String>,
     },
+    MonteCarloSweep {
+        #[serde(rename = "deviceFamily", default = "default_mc_device_family")]
+        device_family: String,
+        #[serde(default = "default_mc_trials")]
+        trials: usize,
+        #[serde(default = "default_mc_seed")]
+        seed: u64,
+        #[serde(rename = "cornerMode", default = "default_mc_corner_mode")]
+        corner_mode: String,
+        #[serde(rename = "nominalTempC", default = "default_corner_temp_c")]
+        nominal_temp_c: f64,
+        #[serde(rename = "tempSigmaC", default = "default_mc_temp_sigma")]
+        temp_sigma_c: f64,
+        #[serde(rename = "nominalVddV", default = "default_corner_bias_v")]
+        nominal_vdd_v: f64,
+        #[serde(rename = "supplyRipple", default = "default_mc_tol")]
+        supply_ripple: Option<String>,
+        #[serde(rename = "resistorTol", default = "default_mc_tol")]
+        resistor_tol: Option<String>,
+        #[serde(rename = "capacitorTol", default = "default_mc_tol")]
+        capacitor_tol: Option<String>,
+        #[serde(rename = "includeMismatch", default = "default_true")]
+        include_mismatch: bool,
+        #[serde(rename = "loadROhm", default = "default_mc_load_r")]
+        load_r_ohm: f64,
+        #[serde(rename = "loadCFf", default = "default_mc_load_c")]
+        load_c_ff: f64,
+        #[serde(rename = "clockMhz", default = "default_mc_clock_mhz")]
+        clock_mhz: f64,
+        #[serde(rename = "maxDelayPs", default = "default_mc_max_delay")]
+        max_delay_ps: f64,
+        #[serde(rename = "maxPowerUw", default = "default_mc_max_power")]
+        max_power_uw: f64,
+        #[serde(default = "default_mc_nodes")]
+        nodes: usize,
+        #[serde(rename = "voltageSources", default = "default_mc_vsources")]
+        voltage_sources: usize,
+        #[serde(rename = "startTrial", default)]
+        start_trial: usize,
+        #[serde(rename = "chunkSize", default)]
+        chunk_size: Option<usize>,
+        #[serde(rename = "includeSamples", default)]
+        include_samples: bool,
+        #[serde(rename = "maxWorkers", default)]
+        max_workers: Option<usize>,
+        #[serde(rename = "arenaBytesOverride", default)]
+        arena_bytes_override: Option<u64>,
+    },
+}
+
+fn default_mc_device_family() -> String {
+    "sky130a".to_string()
+}
+fn default_mc_trials() -> usize {
+    1_000
+}
+fn default_mc_seed() -> u64 {
+    2026
+}
+fn default_mc_corner_mode() -> String {
+    "ALL".to_string()
+}
+fn default_mc_temp_sigma() -> f64 {
+    15.0
+}
+fn default_mc_tol() -> Option<String> {
+    Some("pct_5".to_string())
+}
+fn default_true() -> bool {
+    true
+}
+fn default_mc_load_r() -> f64 {
+    100_000.0
+}
+fn default_mc_load_c() -> f64 {
+    25.0
+}
+fn default_mc_clock_mhz() -> f64 {
+    100.0
+}
+fn default_mc_max_delay() -> f64 {
+    95.0
+}
+fn default_mc_max_power() -> f64 {
+    500.0
+}
+fn default_mc_nodes() -> usize {
+    4
+}
+fn default_mc_vsources() -> usize {
+    2
 }
 
 fn default_corner_device() -> String {
@@ -625,6 +716,58 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             *seed,
             resistor_tol.as_deref(),
             supply_ripple.as_deref(),
+        ),
+        LivePayload::MonteCarloSweep {
+            device_family,
+            trials,
+            seed,
+            corner_mode,
+            nominal_temp_c,
+            temp_sigma_c,
+            nominal_vdd_v,
+            supply_ripple,
+            resistor_tol,
+            capacitor_tol,
+            include_mismatch,
+            load_r_ohm,
+            load_c_ff,
+            clock_mhz,
+            max_delay_ps,
+            max_power_uw,
+            nodes,
+            voltage_sources,
+            start_trial,
+            chunk_size,
+            include_samples,
+            max_workers,
+            arena_bytes_override,
+        } => dispatch_monte_carlo_sweep(
+            req,
+            backend,
+            &controller,
+            device_family,
+            *trials,
+            *seed,
+            corner_mode,
+            *nominal_temp_c,
+            *temp_sigma_c,
+            *nominal_vdd_v,
+            supply_ripple.as_deref(),
+            resistor_tol.as_deref(),
+            capacitor_tol.as_deref(),
+            *include_mismatch,
+            *load_r_ohm,
+            *load_c_ff,
+            *clock_mhz,
+            *max_delay_ps,
+            *max_power_uw,
+            *nodes,
+            *voltage_sources,
+            *start_trial,
+            *chunk_size,
+            *include_samples,
+            *max_workers,
+            *arena_bytes_override,
         ),
     }
 }
@@ -1067,6 +1210,271 @@ fn dispatch_circuit_corner_eval(
             },
         }),
     )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn dispatch_monte_carlo_sweep(
+    req: &LiveRequest,
+    backend: &str,
+    controller: &AdmissionController,
+    device_family_str: &str,
+    trials: usize,
+    seed: u64,
+    corner_mode_str: &str,
+    nominal_temp_c: f64,
+    temp_sigma_c: f64,
+    nominal_vdd_v: f64,
+    supply_ripple_str: Option<&str>,
+    resistor_tol_str: Option<&str>,
+    capacitor_tol_str: Option<&str>,
+    include_mismatch: bool,
+    load_r_ohm: f64,
+    load_c_ff: f64,
+    clock_mhz: f64,
+    max_delay_ps: f64,
+    max_power_uw: f64,
+    nodes: usize,
+    voltage_sources: usize,
+    start_trial: usize,
+    chunk_size: Option<usize>,
+    include_samples: bool,
+    max_workers: Option<usize>,
+    arena_bytes_override: Option<u64>,
+) -> LiveResponse {
+    let device_family = match ep_circuit::MonteCarloDeviceFamily::parse(device_family_str) {
+        Ok(f) => f,
+        Err(msg) => {
+            return LiveResponse::refused(
+                req,
+                backend,
+                msg,
+                ProvenanceBadge::SimulatedPhysicsModel,
+            );
+        }
+    };
+    let corner_mode = match ep_circuit::CornerSweepMode::parse(corner_mode_str) {
+        Ok(m) => m,
+        Err(msg) => {
+            return LiveResponse::refused(
+                req,
+                backend,
+                msg,
+                ProvenanceBadge::SimulatedPhysicsModel,
+            );
+        }
+    };
+
+    let parse_passive = |opt: Option<&str>,
+                         label: &str|
+     -> Result<Option<ep_circuit::PassiveToleranceClass>, String> {
+        match opt.map(|s| s.trim().to_ascii_lowercase()) {
+            None => Ok(None),
+            Some(ref s) if s.is_empty() || s == "none" || s == "off" => Ok(None),
+            Some(ref s) if s == "pct_1" || s == "1%" || s == "1" => {
+                Ok(Some(ep_circuit::PassiveToleranceClass::Pct1))
+            }
+            Some(ref s) if s == "pct_5" || s == "5%" || s == "5" => {
+                Ok(Some(ep_circuit::PassiveToleranceClass::Pct5))
+            }
+            Some(ref s) if s == "pct_10" || s == "10%" || s == "10" => {
+                Ok(Some(ep_circuit::PassiveToleranceClass::Pct10))
+            }
+            Some(other) => Err(format!(
+                "INSUFFICIENT_MODEL_DATA: unsupported {label} '{other}'"
+            )),
+        }
+    };
+    let parse_ripple =
+        |opt: Option<&str>| -> Result<Option<ep_circuit::SupplyRippleClass>, String> {
+            match opt.map(|s| s.trim().to_ascii_lowercase()) {
+                None => Ok(None),
+                Some(ref s) if s.is_empty() || s == "none" || s == "off" => Ok(None),
+                Some(ref s) if s == "pct_5" || s == "5%" || s == "5" => {
+                    Ok(Some(ep_circuit::SupplyRippleClass::Pct5))
+                }
+                Some(ref s) if s == "pct_10" || s == "10%" || s == "10" => {
+                    Ok(Some(ep_circuit::SupplyRippleClass::Pct10))
+                }
+                Some(other) => Err(format!(
+                    "INSUFFICIENT_MODEL_DATA: unsupported supply ripple '{other}'"
+                )),
+            }
+        };
+
+    let supply_ripple = match parse_ripple(supply_ripple_str) {
+        Ok(v) => v,
+        Err(msg) => {
+            return LiveResponse::refused(req, backend, msg, ProvenanceBadge::SimulatedPhysicsModel)
+        }
+    };
+    let resistor_tol = match parse_passive(resistor_tol_str, "resistor tolerance") {
+        Ok(v) => v,
+        Err(msg) => {
+            return LiveResponse::refused(req, backend, msg, ProvenanceBadge::SimulatedPhysicsModel)
+        }
+    };
+    let capacitor_tol = match parse_passive(capacitor_tol_str, "capacitor tolerance") {
+        Ok(v) => v,
+        Err(msg) => {
+            return LiveResponse::refused(req, backend, msg, ProvenanceBadge::SimulatedPhysicsModel)
+        }
+    };
+
+    let (w_nmos_um, w_pmos_um, l_um) = match device_family {
+        ep_circuit::MonteCarloDeviceFamily::Sky130a => (1.26, 2.52, 0.15),
+        ep_circuit::MonteCarloDeviceFamily::FreePdk45 => (0.10, 0.20, 0.05),
+        ep_circuit::MonteCarloDeviceFamily::Asap7 => (0.10, 0.20, 0.021),
+    };
+
+    let cfg = ep_circuit::MonteCarloConfig {
+        device_family,
+        trials,
+        seed,
+        corner_mode,
+        nominal_temp_c,
+        temp_sigma_c,
+        nominal_vdd_v,
+        supply_ripple,
+        resistor_tol,
+        capacitor_tol,
+        include_mismatch,
+        load_r_ohm,
+        load_c_ff,
+        clock_mhz,
+        max_delay_ps,
+        max_power_uw,
+        w_nmos_um,
+        w_pmos_um,
+        l_um,
+        nodes,
+        voltage_sources,
+        max_workers,
+        arena_bytes_override,
+    };
+
+    let end_trial = match chunk_size {
+        Some(cs) => start_trial.saturating_add(cs).min(trials),
+        None => trials,
+    };
+    // Cap raw per-trial sample payloads to keep live JSON well below the 1 MiB bound.
+    let emit_samples = include_samples && end_trial.saturating_sub(start_trial) <= 1_000;
+
+    match ep_circuit::run_monte_carlo_range(
+        &cfg,
+        controller,
+        start_trial,
+        end_trial,
+        None,
+        emit_samples,
+    ) {
+        Ok(res) => {
+            let delay_samples: Vec<f64> = if emit_samples {
+                res.trials.iter().map(|t| t.delay_ps).collect()
+            } else {
+                Vec::new()
+            };
+            let power_samples: Vec<f64> = if emit_samples {
+                res.trials.iter().map(|t| t.power_uw).collect()
+            } else {
+                Vec::new()
+            };
+            let pass_flags: Vec<bool> = if emit_samples {
+                res.trials.iter().map(|t| t.passed).collect()
+            } else {
+                Vec::new()
+            };
+
+            let frame = SolverFrame {
+                format: SolverFrame::FORMAT.into(),
+                frame_id: next_frame_id(),
+                t_sim_s: 0.0,
+                live: true,
+                circuits: vec![CircuitFrame {
+                    id: format!("{}-mc-{}", req.workspace_id, res.pdk.to_ascii_lowercase()),
+                    node_voltages: vec![0.0, nominal_vdd_v],
+                    currents: vec![res.power_uw.p50 * 1e-6 / nominal_vdd_v.max(0.1)],
+                    vgs_max: nominal_vdd_v,
+                    vgs_max_node: Some(format!(
+                        "{} Monte Carlo ({} trials)",
+                        res.pdk, res.completed_trials
+                    )),
+                }],
+                thermal: ThermalFrame {
+                    grid_max_c: nominal_temp_c + 3.0 * temp_sigma_c,
+                    tiles: BTreeMap::new(),
+                    trace_c: nominal_temp_c,
+                    junction_c: nominal_temp_c,
+                    cryo_k: 0.015,
+                },
+                provenance: ProvenanceFrame {
+                    badge: ProvenanceBadge::SimulatedPhysicsModel,
+                    solver: format!("ep-kernel/{backend} (ep-circuit::monte_carlo)"),
+                },
+            };
+
+            LiveResponse::ok(
+                req,
+                backend,
+                ProvenanceBadge::SimulatedPhysicsModel,
+                "ep-circuit::monte_carlo",
+                Some(frame),
+                serde_json::json!({
+                    "pdk": res.pdk,
+                    "seed": res.seed,
+                    "totalTrials": res.total_trials,
+                    "startTrial": res.start_trial,
+                    "endTrial": res.end_trial,
+                    "completedTrials": res.completed_trials,
+                    "cancelled": res.cancelled,
+                    "workersUsed": res.workers_used,
+                    "passed": res.passed,
+                    "failed": res.failed,
+                    "survivalRate": res.survival_rate,
+                    "failures": {
+                        "soaOverstress": res.failures.soa_overstress,
+                        "delayViolation": res.failures.delay_violation,
+                        "powerViolation": res.failures.power_violation,
+                        "envelopeViolation": res.failures.envelope_violation,
+                    },
+                    "delayPs": {
+                        "min": res.delay_ps.min,
+                        "p05": res.delay_ps.p05,
+                        "p50": res.delay_ps.p50,
+                        "p95": res.delay_ps.p95,
+                        "max": res.delay_ps.max,
+                        "mean": res.delay_ps.mean,
+                        "stdDev": res.delay_ps.std_dev,
+                    },
+                    "powerUw": {
+                        "min": res.power_uw.min,
+                        "p05": res.power_uw.p05,
+                        "p50": res.power_uw.p50,
+                        "p95": res.power_uw.p95,
+                        "max": res.power_uw.max,
+                        "mean": res.power_uw.mean,
+                        "stdDev": res.power_uw.std_dev,
+                    },
+                    "delayHistogram": res.delay_histogram.iter().map(|b| serde_json::json!({
+                        "lo": b.lo,
+                        "hi": b.hi,
+                        "passCount": b.pass_count,
+                        "failCount": b.fail_count,
+                    })).collect::<Vec<_>>(),
+                    "citation": res.citation,
+                    "digestSha256": res.digest_sha256,
+                    "delaySamples": delay_samples,
+                    "powerSamples": power_samples,
+                    "passFlags": pass_flags,
+                }),
+            )
+        }
+        Err(err) => LiveResponse::refused(
+            req,
+            backend,
+            format!("{err}"),
+            ProvenanceBadge::SimulatedPhysicsModel,
+        ),
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

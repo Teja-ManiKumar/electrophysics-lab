@@ -12,6 +12,7 @@ pub const MNA_MAX_VOLTAGE_SOURCES: usize = 32;
 pub const THERMAL_MAX_COLS: usize = 128;
 pub const THERMAL_MAX_ROWS: usize = 128;
 pub const ARENA_MAX_BYTES: u64 = 512 * 1024 * 1024; // 512 MB (Law 4: app ≤ 2 GB)
+pub const MONTE_CARLO_MAX_TRIALS: usize = 50_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AdmissionBudgets {
@@ -27,6 +28,15 @@ pub struct AdmissionBudgets {
     pub thermal_max_rows: usize,
     #[serde(rename = "arenaMaxBytes")]
     pub arena_max_bytes: u64,
+    #[serde(
+        rename = "monteCarloMaxTrials",
+        default = "default_monte_carlo_max_trials"
+    )]
+    pub monte_carlo_max_trials: usize,
+}
+
+fn default_monte_carlo_max_trials() -> usize {
+    MONTE_CARLO_MAX_TRIALS
 }
 
 impl Default for AdmissionBudgets {
@@ -38,6 +48,7 @@ impl Default for AdmissionBudgets {
             thermal_max_cols: THERMAL_MAX_COLS,
             thermal_max_rows: THERMAL_MAX_ROWS,
             arena_max_bytes: ARENA_MAX_BYTES,
+            monte_carlo_max_trials: MONTE_CARLO_MAX_TRIALS,
         }
     }
 }
@@ -64,6 +75,16 @@ pub enum AdmissionRequest {
     /// Kernel arena allocation.
     #[serde(rename = "arena")]
     Arena { bytes: u64 },
+    /// Bounded Monte Carlo variation sweep (WP-9.2).
+    #[serde(rename = "monte_carlo")]
+    MonteCarlo {
+        trials: usize,
+        nodes: usize,
+        #[serde(rename = "voltageSources")]
+        voltage_sources: usize,
+        #[serde(rename = "arenaBytes")]
+        arena_bytes: u64,
+    },
 }
 
 /// Honest machine-readable admission decision — exactly the shape surfaced to
@@ -162,6 +183,51 @@ impl AdmissionController {
                     return AdmissionDecision::refuse(format!(
                         "arena cap: {} bytes > {} bytes (app RAM budget ≤ 2 GB, Law 4)",
                         bytes, self.budgets.arena_max_bytes
+                    ));
+                }
+                AdmissionDecision::ok()
+            }
+            AdmissionRequest::MonteCarlo {
+                trials,
+                nodes,
+                voltage_sources,
+                arena_bytes,
+            } => {
+                if *trials == 0 {
+                    return AdmissionDecision::refuse("Monte Carlo: trials must be >= 1".into());
+                }
+                if *trials > self.budgets.monte_carlo_max_trials {
+                    return AdmissionDecision::refuse(format!(
+                        "Monte Carlo trial cap: {} trials > {} (reduce trial count or run chunked offline batches)",
+                        trials, self.budgets.monte_carlo_max_trials
+                    ));
+                }
+                if *nodes == 0 {
+                    return AdmissionDecision::refuse(
+                        "Monte Carlo MNA: at least one non-ground node required".into(),
+                    );
+                }
+                if *nodes > self.budgets.mna_max_nodes {
+                    return AdmissionDecision::refuse(format!(
+                        "Monte Carlo node cap: {} nodes > {}",
+                        nodes, self.budgets.mna_max_nodes
+                    ));
+                }
+                if *voltage_sources > self.budgets.mna_max_voltage_sources {
+                    return AdmissionDecision::refuse(format!(
+                        "Monte Carlo voltage-source cap: {} sources > {}",
+                        voltage_sources, self.budgets.mna_max_voltage_sources
+                    ));
+                }
+                if *arena_bytes == 0 {
+                    return AdmissionDecision::refuse(
+                        "Monte Carlo arena: allocation must be > 0 bytes".into(),
+                    );
+                }
+                if *arena_bytes > self.budgets.arena_max_bytes {
+                    return AdmissionDecision::refuse(format!(
+                        "Monte Carlo arena cap: {} bytes > {} bytes (app RAM budget <= 2 GB, Law 4)",
+                        arena_bytes, self.budgets.arena_max_bytes
                     ));
                 }
                 AdmissionDecision::ok()
@@ -291,5 +357,50 @@ mod tests {
         let obj = v.as_object().unwrap();
         assert_eq!(obj.len(), 2);
         assert!(obj.contains_key("admitted") && obj.contains_key("reason"));
+    }
+
+    #[test]
+    fn monte_carlo_caps_refuse_closed() {
+        let c = AdmissionController::new();
+        assert!(
+            c.admit(&AdmissionRequest::MonteCarlo {
+                trials: 1_000,
+                nodes: 4,
+                voltage_sources: 2,
+                arena_bytes: 128 * 1024,
+            })
+            .admitted
+        );
+        let d_trials = c.admit(&AdmissionRequest::MonteCarlo {
+            trials: MONTE_CARLO_MAX_TRIALS + 1,
+            nodes: 4,
+            voltage_sources: 2,
+            arena_bytes: 128 * 1024,
+        });
+        assert!(!d_trials.admitted && d_trials.reason.contains("trial cap"));
+
+        let d_zero = c.admit(&AdmissionRequest::MonteCarlo {
+            trials: 0,
+            nodes: 4,
+            voltage_sources: 2,
+            arena_bytes: 1024,
+        });
+        assert!(!d_zero.admitted && d_zero.reason.contains("trials must be >= 1"));
+
+        let d_nodes = c.admit(&AdmissionRequest::MonteCarlo {
+            trials: 1_000,
+            nodes: MNA_MAX_NODES + 1,
+            voltage_sources: 2,
+            arena_bytes: 128 * 1024,
+        });
+        assert!(!d_nodes.admitted && d_nodes.reason.contains("node cap"));
+
+        let d_mem = c.admit(&AdmissionRequest::MonteCarlo {
+            trials: 1_000,
+            nodes: 4,
+            voltage_sources: 2,
+            arena_bytes: ARENA_MAX_BYTES + 1,
+        });
+        assert!(!d_mem.admitted && d_mem.reason.contains("arena cap"));
     }
 }

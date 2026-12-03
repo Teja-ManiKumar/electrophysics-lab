@@ -204,7 +204,78 @@ export type LivePayload =
       seed?: number | null;
       resistorTol?: 'pct_1' | 'pct_5' | 'pct_10' | null;
       supplyRipple?: 'pct_5' | 'pct_10' | null;
+    }
+  | {
+      kind: 'monteCarloSweep';
+      deviceFamily?: 'sky130a' | 'freepdk45' | 'asap7';
+      trials: number;
+      seed: number;
+      cornerMode?: 'ALL' | 'TT' | 'SS' | 'FF';
+      nominalTempC?: number;
+      tempSigmaC?: number;
+      nominalVddV?: number;
+      supplyRipple?: 'pct_5' | 'pct_10' | 'none' | null;
+      resistorTol?: 'pct_1' | 'pct_5' | 'pct_10' | 'none' | null;
+      capacitorTol?: 'pct_1' | 'pct_5' | 'pct_10' | 'none' | null;
+      includeMismatch?: boolean;
+      loadROhm?: number;
+      loadCFf?: number;
+      clockMhz?: number;
+      maxDelayPs?: number;
+      maxPowerUw?: number;
+      nodes?: number;
+      voltageSources?: number;
+      startTrial?: number;
+      chunkSize?: number;
+      includeSamples?: boolean;
+      maxWorkers?: number;
+      arenaBytesOverride?: number;
     };
+
+export interface MonteCarloMetricSummary {
+  min: number;
+  p05: number;
+  p50: number;
+  p95: number;
+  max: number;
+  mean: number;
+  stdDev: number;
+}
+
+export interface MonteCarloHistogramBin {
+  lo: number;
+  hi: number;
+  passCount: number;
+  failCount: number;
+}
+
+export interface MonteCarloSweepData {
+  pdk: string;
+  seed: number;
+  totalTrials: number;
+  startTrial: number;
+  endTrial: number;
+  completedTrials: number;
+  cancelled: boolean;
+  workersUsed: number;
+  passed: number;
+  failed: number;
+  survivalRate: number;
+  failures: {
+    soaOverstress: number;
+    delayViolation: number;
+    powerViolation: number;
+    envelopeViolation: number;
+  };
+  delayPs: MonteCarloMetricSummary;
+  powerUw: MonteCarloMetricSummary;
+  delayHistogram: MonteCarloHistogramBin[];
+  citation: string;
+  digestSha256: string;
+  delaySamples?: number[];
+  powerSamples?: number[];
+  passFlags?: boolean[];
+}
 
 export interface CornerEvalData {
   device: string;

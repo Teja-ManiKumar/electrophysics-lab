@@ -82,11 +82,11 @@ All Monte Carlo jobs pass `ep-core` memory and trial-count admission before
 allocation, accept a fixed seed for byte-identical replay, support clean
 cancellation, and stream progress without blocking the 60 FPS render loop.
 
-- [ ] Implement deterministic seeded Latin-Hypercube / Gaussian sampling over
+- [x] Implement deterministic seeded Latin-Hypercube / Gaussian sampling over
   multi-corner BSIM, passive tolerances, temperature and supply ripple.
-- [ ] Enforce `ep-core` admission caps (trial budget, node budget, arena
+- [x] Enforce `ep-core` admission caps (trial budget, node budget, arena
   memory <= 512 MB) with honest refusal messages and mid-run cancellation.
-- [ ] Expose live trial progress, pass/fail histogram and delay/power spread
+- [x] Expose live trial progress, pass/fail histogram and delay/power spread
   through the WP-8.1 native/WASM request bridge.
 
 **Failure modes**
