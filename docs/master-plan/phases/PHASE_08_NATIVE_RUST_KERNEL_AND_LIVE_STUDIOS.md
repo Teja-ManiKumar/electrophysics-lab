@@ -243,16 +243,16 @@ for quantum DRAG, silicon trace width and SoC placement in their live
 workspace contexts. Keep the existing WP-6.5 Phase 39 receipt format,
 artifact comparison and provenance floors.
 
-- [ ] Mount Co-Inventor with seed, bounded inputs, progress, cancellation,
+- [x] Mount Co-Inventor with seed, bounded inputs, progress, cancellation,
   and apply or replay. Bind output to the current workspace and validated
   request. Export and verify deterministic experiment bundles.
-- [ ] Sweep all five workspaces with Playwright screenshots, visible
+- [x] Sweep all five workspaces with Playwright screenshots, visible
   interactions, live telemetry, zero console and page errors, and admission
   refusals. Repeat native smoke through WebView2.
-- [ ] Build Windows version `4.0.0` twice from the exact Phase 39 source ZIP,
+- [x] Build Windows version `4.0.0` twice from the exact Phase 39 source ZIP,
   verify receipt and build comparisons, install and launch the packaged
   payload and stage the executable, installers and receipt to `C:/ep-release/`.
-- [ ] Run Rust, browser, Phase 30 and Phase 39 gates and complete the ledger
+- [x] Run Rust, browser, Phase 30 and Phase 39 gates and complete the ledger
   only after all evidence is available.
 
 **Failure modes**
