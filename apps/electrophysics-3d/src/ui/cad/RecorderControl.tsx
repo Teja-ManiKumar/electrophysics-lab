@@ -22,7 +22,7 @@ const toolbarButton: CSSProperties = {
   borderRadius: 8, padding: '3px 9px', cursor: 'pointer', fontSize: 12, whiteSpace: 'nowrap',
 };
 const panelStyle: CSSProperties = {
-  position: 'absolute', right: 0, top: 'calc(100% + 10px)', width: 250, zIndex: 1,
+  position: 'fixed', right: 0, top: 44, width: 250, zIndex: 1,
   border: '1px solid #3a4250', borderRadius: 8, background: '#14171c', color: '#eceff4',
   boxShadow: '0 8px 24px #0008', padding: 12, fontSize: 12, display: 'grid', gap: 8,
 };

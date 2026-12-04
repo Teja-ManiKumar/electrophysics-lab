@@ -744,7 +744,8 @@ export function App() {
         style={{
           position: 'absolute', top: 0, left: 0, right: 0, height: TOOLBAR_H,
           background: '#14171c', borderBottom: '1px solid #3a4250',
-          display: 'flex', alignItems: 'center', gap: 8, padding: '0 10px', zIndex: 130,
+          display: 'flex', alignItems: 'center', gap: 6, padding: '0 10px', zIndex: 130,
+          overflowX: 'auto', overflowY: 'hidden', whiteSpace: 'nowrap', scrollbarWidth: 'none',
         }}
       >
         {WORKSPACES.map((w) => (
@@ -755,14 +756,14 @@ export function App() {
               background: state.workspace === w.id ? '#d8a03a' : 'rgba(26,32,41,0.9)',
               color: state.workspace === w.id ? '#14171c' : '#eceff4',
               border: '1px solid #3a4250', borderRadius: 8, padding: '3px 12px',
-              cursor: 'pointer', fontSize: 12.5, fontWeight: state.workspace === w.id ? 700 : 500,
+              cursor: 'pointer', fontSize: 12.5, fontWeight: state.workspace === w.id ? 700 : 500, flexShrink: 0, whiteSpace: 'nowrap',
             }}
             title={`Workspace: ${w.name}`}
           >
             {w.name}
           </button>
         ))}
-        <span style={{ width: 1, height: 22, background: '#3a4250' }} />
+        <span style={{ width: 1, height: 22, background: '#3a4250', flexShrink: 0 }} />
         {([['select', 'V', 'Select'], ['place', 'C', 'Place'], ['wire', 'W', 'Route Wire'], ['probe', 'P', 'Probe']] as Array<[typeof state.activeTool, string, string]>).map(([tool, key, name]) => (
           <button
             key={tool}
@@ -771,7 +772,7 @@ export function App() {
               background: state.activeTool === tool ? '#2e6ea6' : 'rgba(26,32,41,0.9)',
               color: '#eceff4',
               border: '1px solid #3a4250', borderRadius: 8, padding: '3px 9px',
-              cursor: 'pointer', fontSize: 12,
+              cursor: 'pointer', fontSize: 12, flexShrink: 0, whiteSpace: 'nowrap',
             }}
             title={`${name} [${key}]`}
           >
@@ -813,7 +814,7 @@ export function App() {
           <option value="medium">Medium</option>
           <option value="low">Low</option>
         </select>
-        <span style={{ width: 1, height: 22, background: '#3a4250' }} />
+        <span style={{ width: 1, height: 22, background: '#3a4250', flexShrink: 0 }} />
         <button style={{ ...toolBtn, color: state.playing ? '#8ef0b2' : '#eceff4' }} onClick={() => {
           const next = !store.get().playing;
           store.set({ playing: next });
@@ -822,7 +823,7 @@ export function App() {
         }} title="Run/Pause [Space]">{state.playing ? '❚❚ Pause' : '▶ Run'}</button>
         <button style={toolBtn} onClick={() => physicsClient.stepOnce()} title="Step one tick [.]">Step</button>
         <button style={toolBtn} onClick={() => { physicsClient.reset(); worldRef.current?.clearFailureVisuals(); }} title="Reset">Reset</button>
-        <span style={{ width: 1, height: 22, background: '#3a4250' }} />
+        <span style={{ width: 1, height: 22, background: '#3a4250', flexShrink: 0 }} />
         <button style={toolBtn} onClick={() => { void saveProjectAction(); }} title="Save project (.eplab) — SHA-256 sealed">Save</button>
         <button style={toolBtn} onClick={() => { void openProjectAction(); }} title="Open project (.eplab) — validated fail-closed">Open</button>
         <RecorderControl viewport={bundleRef} renderHook={recorderRender} />
@@ -844,7 +845,7 @@ export function App() {
           );
         })()}
         <div style={{ flex: 1 }} />
-        <span style={{ color: state.fps >= 55 ? '#8ef0b2' : state.fps >= 42 ? '#f0c94f' : '#f07a4f', fontWeight: 700, fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>
+        <span style={{ color: state.fps >= 55 ? '#8ef0b2' : state.fps >= 42 ? '#f0c94f' : '#f07a4f', fontWeight: 700, fontSize: 12, fontVariantNumeric: 'tabular-nums', flexShrink: 0, whiteSpace: 'nowrap' }}>
           {state.fps} FPS
         </span>
         <span
@@ -872,7 +873,7 @@ export function App() {
         >
           {kernelStatus.label}
         </span>
-        <span style={{ color: state.integrity.allVerified ? '#8ef0b2' : '#8fa0b4', fontSize: 11, fontFamily: 'monospace' }}>
+        <span style={{ color: state.integrity.allVerified ? '#8ef0b2' : '#8fa0b4', fontSize: 11, fontFamily: 'monospace', flexShrink: 0, whiteSpace: 'nowrap' }}>
           {state.integrity.done ? `SHA-256 ${state.integrity.verified}/${state.integrity.total}${state.integrity.allVerified ? ' ✓' : ' ✗'}` : 'SHA-256 …'}
         </span>
       </div>
@@ -1032,6 +1033,8 @@ export function App() {
 }
 
 const toolBtn: React.CSSProperties = {
+  flexShrink: 0,
+  whiteSpace: 'nowrap',
   background: 'rgba(26,32,41,0.9)',
   color: '#eceff4',
   border: '1px solid #3a4250',
