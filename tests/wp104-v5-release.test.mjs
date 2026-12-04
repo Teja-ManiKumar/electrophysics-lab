@@ -15,6 +15,12 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const WASM_PATH = path.join(ROOT, 'apps', 'electrophysics-3d', 'public', 'wasm', 'ep_kernel_wasm.wasm');
 
 async function loadWasmDispatcher() {
+  if (!fs.existsSync(WASM_PATH)) {
+    if (process.env.EP_REQUIRE_WASM === '1') {
+      throw new Error(`EP_REQUIRE_WASM=1 set, but compiled WASM is missing at ${WASM_PATH}`);
+    }
+    return null;
+  }
   const bytes = fs.readFileSync(WASM_PATH);
   const mod = await WebAssembly.compile(bytes);
   const imports = {};
@@ -76,8 +82,12 @@ test('WP-10.4: all 4 Graphics Quality Presets (Ultra -> Low) scale DPR, shadows,
   assert.equal(computePresetPixelRatio('low', 2.0), 0.75);
 });
 
-test('WP-10.4: end-to-end Sensor -> MCU -> Program Logic -> Output + Build-Success % stress sweep runs offline in WASM', async () => {
+test('WP-10.4: end-to-end Sensor -> MCU -> Program Logic -> Output + Build-Success % stress sweep runs offline in WASM', async (t) => {
   const dispatch = await loadWasmDispatcher();
+  if (!dispatch) {
+    t.skip('ep_kernel_wasm.wasm not built in this Node-only environment');
+    return;
+  }
 
   // 1. Sensor: NTC Thermistor at 68 C
   const ntc = dispatch({

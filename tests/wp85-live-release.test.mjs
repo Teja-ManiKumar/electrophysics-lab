@@ -58,7 +58,8 @@ test('WP-8.5 release scripts enforce v4.0.0, native Co-Inventor dispatch, and in
 });
 
 test('WP-8.5 verifyKernelCoInventorBundle validates SHA-256 seals and rejects tampering', async () => {
-  const mod = await import('../apps/electrophysics-3d/src/state/experimentBundle.ts');
+  const ebSrc = read('apps/electrophysics-3d/src/state/experimentBundle.ts');
+  const mod = await import(`data:text/javascript;base64,${Buffer.from(ebSrc, 'utf8').toString('base64')}`);
   const payload = {
     kind: 'silicon-trace-width-electrothermal-optimization',
     badge: 'SIMULATED_PHYSICS_MODEL',

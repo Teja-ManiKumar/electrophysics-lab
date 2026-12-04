@@ -1,4 +1,45 @@
-# Electrophysics Lab (formerly Invention Lab) — v2 evolution
+# Electrophysics Lab — v5.0.0 Standalone Desktop & Web Workbench
+
+**Simulation Evidence != Physical Validation.** Electrophysics Lab is a standalone 3D computing, electronics, silicon, SoC, embedded board, and quantum simulation workbench powered by a unified Rust/WASM kernel (`ep-kernel`) with **zero external runtime dependencies** (Law 8). Every numerical claim carries explicit model provenance, SHA-256 vault integrity, and fail-closed physical honesty boundaries (`Level-1 INSUFFICIENT_MODEL_DATA` / `Level-2 UNQUALIFIED_NO_GO` until independently measured hardware evidence is supplied).
+
+[Master Plan Index](docs/master-plan/00_INDEX.md) · [57/57 Acceptance Ledger](docs/master-plan/05_ACCEPTANCE_LEDGER.md) · [Desktop Build Guide](docs/planning/DESKTOP_BUILD.md) · [Reference Library (9/9 SHA-256)](data/reference-library/) · [96-Phase Roadmap](ROADMAP.md) · [Verification Status](docs/VERIFICATION_STATUS.md) · [Actions](https://github.com/Teja-ManiKumar/electrophysics-lab/actions)
+
+## v5.0.0 Release Highlights (57/57 Work Packages VERIFIED)
+
+All **57 master-plan work packages across Phases 01–10** are `VERIFIED` on `main` (see [05_ACCEPTANCE_LEDGER.md](docs/master-plan/05_ACCEPTANCE_LEDGER.md)):
+
+| Workspace / Subsystem | v5.0.0 Standalone Capabilities | Physical Honesty Boundary |
+| --- | --- | --- |
+| **Quantum Lab** | OpenQASM 2/3, DRAG pulse & Lindblad dynamics (<=6q dense), RV32IM hybrid mid-circuit feedback, 500-qubit Pauli-frame rotated surface QEC, offline MPS (`ep-quantum`) | `SIMULATED_PHYSICS_MODEL` — no live QPU certification |
+| **Silicon CAD** | Multi-corner BSIM/Shichman-Hodges MNA (`TT`/`SS`/`FF`, -40..125 °C), passive tolerances, 1.95 V SKY130 core SOA guard, coupled 2D/3D thermal & forensics (`ep-circuit`, `ep-thermal`) | Level-1 `INSUFFICIENT_MODEL_DATA`; Level-2 `UNQUALIFIED_NO_GO` |
+| **Logic & Custom ICs** | Binary, Balanced/Unbalanced Ternary, Q4, and custom-radix event simulation, hierarchical 3D IC packager with SHA-256 seals, multi-radix ALU composer (`ep-logic`) | Software characterization only; not foundry signoff |
+| **SoC Architect** | Live RV32IM CPU + SIMT GPU + Systolic INT8/Q4 TPU + NoC packet routing + DVFS thermal loop + AI Co-Inventor deterministic optimizer (`ep-chip`, `ep-kernel`) | Conditional architectural model; not fabricated silicon |
+| **Board Lab (Phase 10)** | Linked 3D breadboard, 2D schematic, and 3D PCB views; standalone RV32IM MCU peripheral bus (GPIO, 12-bit ADC, PWM, Timer, 1-Wire, I2C, SPI, UART); **38-module** SHA-256-sealed sensor/actuator catalog; end-to-end `Sensor -> MCU -> Logic -> Output` automation | Datasheet-anchored transfer functions; mains/over-voltage warnings fail closed |
+| **Build-Success % Engine (Phase 09)** | 1,000+ trial parallel Latin-Hypercube Monte Carlo engine, 7-domain failure aggregator, Wilson 95% CI, 3D failure highlighter, SHA-256 sealed yield bundles | `CONDITIONAL_SIMULATED_YIELD` (`UNKNOWN` if any part is uncalibrated); never physical yield |
+| **Desktop & Web Shell** | Tauri v2 Windows desktop app (`v5.0.0`, native `ep-kernel` IPC) + WebAssembly browser workbench + 4-tier Graphics Quality Presets (`Ultra` -> `Low`) + 11 Guided Academy missions | Verified offline via Phase 39 source ZIP & double-build receipt (`ace54b8b...`) |
+
+### Quick Start
+
+```bash
+# 1. Run the full Node.js verification suite (1,300+ tests)
+npm test
+
+# 2. Run the native Rust kernel workspace suite
+cargo test --workspace --locked
+
+# 3. Build WASM kernel & launch the interactive 3D workbench (Vite)
+cd apps/electrophysics-3d
+npm ci
+npm run build:wasm
+npm run dev
+
+# 4. Run Playwright E2E gates (all 6 workspaces)
+npx playwright test e2e/wp104-v5-release.spec.ts
+```
+
+For reproducible Windows `v5.0.0` desktop installers (`electrophysics-lab.exe`, NSIS, MSI, WebView2 smoke, and SHA-256 receipt), see [docs/planning/DESKTOP_BUILD.md](docs/planning/DESKTOP_BUILD.md).
+
+---
 
 ## Phase 0 merged-stage ledger (software only)
 
@@ -6,11 +47,11 @@ All **96 research-software phase source trees (Stages A–Q)** are integrated on
 
 | Stage | Phases | Merged PR | Exact merge commit on `main` |
 | --- | --- | --- | --- |
-| M | 73–77 | [#94](https://github.com/god88844-hub/invention-lab/pull/94) | [`5c7215b2372b5647f094f9e822dcf5409b091411`](https://github.com/god88844-hub/invention-lab/commit/5c7215b2372b5647f094f9e822dcf5409b091411) |
-| N | 78–83 | [#90](https://github.com/god88844-hub/invention-lab/pull/90) | [`e5d258318063e14e0995c93451dfaaa93fbf45b5`](https://github.com/god88844-hub/invention-lab/commit/e5d258318063e14e0995c93451dfaaa93fbf45b5) |
-| O | 84–88 | [#91](https://github.com/god88844-hub/invention-lab/pull/91) | [`6cf6167d6c5be86e96dfd97f77921cf8243558b9`](https://github.com/god88844-hub/invention-lab/commit/6cf6167d6c5be86e96dfd97f77921cf8243558b9) |
-| P | 89–92 | [#92](https://github.com/god88844-hub/invention-lab/pull/92) | [`1979781e29073a6e6c6c762e859eede03db56fe5`](https://github.com/god88844-hub/invention-lab/commit/1979781e29073a6e6c6c762e859eede03db56fe5) |
-| Q | 93–96 | [#93](https://github.com/god88844-hub/invention-lab/pull/93) | [`adcb4299eeb184940b286dadb1b3bc351e82b092`](https://github.com/god88844-hub/invention-lab/commit/adcb4299eeb184940b286dadb1b3bc351e82b092) |
+| M | 73–77 | [#94](https://github.com/Teja-ManiKumar/electrophysics-lab/pull/94) | [`5c7215b2372b5647f094f9e822dcf5409b091411`](https://github.com/Teja-ManiKumar/electrophysics-lab/commit/5c7215b2372b5647f094f9e822dcf5409b091411) |
+| N | 78–83 | [#90](https://github.com/Teja-ManiKumar/electrophysics-lab/pull/90) | [`e5d258318063e14e0995c93451dfaaa93fbf45b5`](https://github.com/Teja-ManiKumar/electrophysics-lab/commit/e5d258318063e14e0995c93451dfaaa93fbf45b5) |
+| O | 84–88 | [#91](https://github.com/Teja-ManiKumar/electrophysics-lab/pull/91) | [`6cf6167d6c5be86e96dfd97f77921cf8243558b9`](https://github.com/Teja-ManiKumar/electrophysics-lab/commit/6cf6167d6c5be86e96dfd97f77921cf8243558b9) |
+| P | 89–92 | [#92](https://github.com/Teja-ManiKumar/electrophysics-lab/pull/92) | [`1979781e29073a6e6c6c762e859eede03db56fe5`](https://github.com/Teja-ManiKumar/electrophysics-lab/commit/1979781e29073a6e6c6c762e859eede03db56fe5) |
+| Q | 93–96 | [#93](https://github.com/Teja-ManiKumar/electrophysics-lab/pull/93) | [`adcb4299eeb184940b286dadb1b3bc351e82b092`](https://github.com/Teja-ManiKumar/electrophysics-lab/commit/adcb4299eeb184940b286dadb1b3bc351e82b092) |
 
 | Verified in scoped research software / authentic primitive-cell flow | Still open or explicitly NO-GO |
 | --- | --- |
@@ -18,12 +59,12 @@ All **96 research-software phase source trees (Stages A–Q)** are integrated on
 | Source-pinned SKY130/open_pdks provenance and SHA-256 auditing; strict **1.95 V** SKY130 core four-terminal SOA guard. | No active authenticated process/mismatch statistical expressions in the audited model; the genuine **4,000 primitive + 2,400 ALU** trial campaign has **not** been performed. Level-1 `INSUFFICIENT_MODEL_DATA`, yield `UNKNOWN`. |
 | Stages N–Q provide bounded 3D, AI Co-Inventor, invented ISA/TPU/QPU references, and optional FPGA/instrument/GDS intake, with fail-closed software tests. | Stage O yield is **synthetic**, not silicon yield. No independently calibrated physical holdout, authenticated full ALU silicon, trusted reviewer authorization, or fabrication signoff. Level-2 `UNQUALIFIED_NO_GO`. |
 
-Review exact-commit [GitHub Actions](https://github.com/god88844-hub/invention-lab/actions), [verification](https://github.com/god88844-hub/invention-lab/blob/main/docs/VERIFICATION_STATUS.md) and [roadmap](https://github.com/god88844-hub/invention-lab/blob/main/ROADMAP.md) before drawing any conclusion from a green software check.
+Review exact-commit [GitHub Actions](https://github.com/Teja-ManiKumar/electrophysics-lab/actions), [verification](https://github.com/Teja-ManiKumar/electrophysics-lab/blob/main/docs/VERIFICATION_STATUS.md) and [roadmap](https://github.com/Teja-ManiKumar/electrophysics-lab/blob/main/ROADMAP.md) before drawing any conclusion from a green software check.
 
 
 **Simulation Evidence != Physical Validation.** This project helps design, simulate, inspect and test computing inventions without fabricating evidence or promising silicon performance.
 
-[96-phase roadmap](ROADMAP.md) · [Electrophysics Lab v2 master plan](docs/planning/MASTER_PLAN.md) · [Reference library](data/reference-library/) · [Verification status](docs/VERIFICATION_STATUS.md) · [Continuation guide](docs/CONTINUATION_GUIDE.md) · [Actions](https://github.com/god88844-hub/invention-lab/actions)
+[96-phase roadmap](ROADMAP.md) · [Electrophysics Lab v2 master plan](docs/planning/MASTER_PLAN.md) · [Reference library](data/reference-library/) · [Verification status](docs/VERIFICATION_STATUS.md) · [Continuation guide](docs/CONTINUATION_GUIDE.md) · [Actions](https://github.com/Teja-ManiKumar/electrophysics-lab/actions)
 
 ```bash
 npm test                 # Node software suite

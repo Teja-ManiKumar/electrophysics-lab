@@ -14,7 +14,8 @@
 
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -96,11 +97,18 @@ try {
   console.log(`desktop smoke: launching ${exe}`);
 
   const port = await freePort();
+  const profile = mkdtempSync(path.join(tmpdir(), 'ep-wp11-webview2-'));
+  const cleanupProfile = () => {
+    try { rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch {}
+  };
+  process.on('exit', cleanupProfile);
   const child = spawn(exe, [], {
     cwd: path.dirname(exe),
+    windowsHide: true,
     env: {
       ...process.env,
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
+      WEBVIEW2_USER_DATA_FOLDER: profile,
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-address=127.0.0.1 --remote-debugging-port=${port}`,
     },
     stdio: 'ignore',
     detached: false,

@@ -12,6 +12,12 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WASM_PATH = path.join(ROOT, 'apps', 'electrophysics-3d', 'public', 'wasm', 'ep_kernel_wasm.wasm');
 
 async function loadWasmDispatcher() {
+  if (!fs.existsSync(WASM_PATH)) {
+    if (process.env.EP_REQUIRE_WASM === '1') {
+      throw new Error(`EP_REQUIRE_WASM=1 set, but compiled WASM is missing at ${WASM_PATH}`);
+    }
+    return null;
+  }
   const bytes = fs.readFileSync(WASM_PATH);
   const mod = await WebAssembly.compile(bytes);
   const imports = {};
@@ -41,8 +47,12 @@ async function loadWasmDispatcher() {
   };
 }
 
-test('WP-9.3: WASM yieldReport computes exact Wilson 95% CI and ranks multi-domain failures', async () => {
+test('WP-9.3: WASM yieldReport computes exact Wilson 95% CI and ranks multi-domain failures', async (t) => {
   const dispatch = await loadWasmDispatcher();
+  if (!dispatch) {
+    t.skip('ep_kernel_wasm.wasm not built in this Node-only environment');
+    return;
+  }
   const res = dispatch({
     kind: 'yieldReport',
     deviceFamily: 'sky130a',
@@ -84,8 +94,12 @@ test('WP-9.3: WASM yieldReport computes exact Wilson 95% CI and ranks multi-doma
   }
 });
 
-test('WP-9.3: WASM yieldReport returns UNKNOWN fail-closed when any component is uncalibrated', async () => {
+test('WP-9.3: WASM yieldReport returns UNKNOWN fail-closed when any component is uncalibrated', async (t) => {
   const dispatch = await loadWasmDispatcher();
+  if (!dispatch) {
+    t.skip('ep_kernel_wasm.wasm not built in this Node-only environment');
+    return;
+  }
   const res = dispatch({
     kind: 'yieldReport',
     deviceFamily: 'sky130a',

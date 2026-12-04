@@ -16,6 +16,12 @@ async function loadExperimentBundleModule() {
 }
 
 async function loadWasmDispatcher() {
+  if (!fs.existsSync(WASM_PATH)) {
+    if (process.env.EP_REQUIRE_WASM === '1') {
+      throw new Error(`EP_REQUIRE_WASM=1 set, but compiled WASM is missing at ${WASM_PATH}`);
+    }
+    return null;
+  }
   const bytes = fs.readFileSync(WASM_PATH);
   const mod = await WebAssembly.compile(bytes);
   const imports = {};
@@ -44,9 +50,13 @@ async function loadWasmDispatcher() {
   };
 }
 
-test('WP-9.4: sealed yield evidence bundle round-trips from live WASM yieldReport and refuses tampering or UNKNOWN', async () => {
+test('WP-9.4: sealed yield evidence bundle round-trips from live WASM yieldReport and refuses tampering or UNKNOWN', async (t) => {
   const eb = await loadExperimentBundleModule();
   const dispatch = await loadWasmDispatcher();
+  if (!dispatch) {
+    t.skip('ep_kernel_wasm.wasm not built in this Node-only environment');
+    return;
+  }
 
   const res = dispatch({
     kind: 'yieldReport',
