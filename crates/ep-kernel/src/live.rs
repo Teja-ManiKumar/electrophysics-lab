@@ -257,6 +257,51 @@ pub enum LivePayload {
         #[serde(rename = "arenaBytesOverride", default)]
         arena_bytes_override: Option<u64>,
     },
+    YieldReport {
+        #[serde(rename = "deviceFamily", default = "default_mc_device_family")]
+        device_family: String,
+        #[serde(default = "default_mc_trials")]
+        trials: usize,
+        #[serde(default = "default_mc_seed")]
+        seed: u64,
+        #[serde(rename = "cornerMode", default = "default_mc_corner_mode")]
+        corner_mode: String,
+        #[serde(rename = "nominalTempC", default = "default_corner_temp_c")]
+        nominal_temp_c: f64,
+        #[serde(rename = "tempSigmaC", default = "default_mc_temp_sigma")]
+        temp_sigma_c: f64,
+        #[serde(rename = "nominalVddV", default = "default_corner_bias_v")]
+        nominal_vdd_v: f64,
+        #[serde(rename = "supplyRipple", default = "default_mc_tol")]
+        supply_ripple: Option<String>,
+        #[serde(rename = "resistorTol", default = "default_mc_tol")]
+        resistor_tol: Option<String>,
+        #[serde(rename = "capacitorTol", default = "default_mc_tol")]
+        capacitor_tol: Option<String>,
+        #[serde(rename = "maxDelayPs", default = "default_mc_max_delay")]
+        max_delay_ps: f64,
+        #[serde(default = "default_yr_radix")]
+        radix: u32,
+        #[serde(rename = "minNoiseMarginV", default = "default_yr_min_nm")]
+        min_noise_margin_v: f64,
+        #[serde(rename = "traceTempC", default)]
+        trace_temp_c: Option<f64>,
+        #[serde(rename = "pcbTempC", default)]
+        pcb_temp_c: Option<f64>,
+        #[serde(rename = "junctionTempC", default)]
+        junction_temp_c: Option<f64>,
+        #[serde(rename = "cryoLoadW", default)]
+        cryo_load_w: Option<f64>,
+        #[serde(rename = "uncalibratedComponents", default)]
+        uncalibrated_components: Vec<String>,
+    },
+}
+
+fn default_yr_radix() -> u32 {
+    4
+}
+fn default_yr_min_nm() -> f64 {
+    0.20
 }
 
 fn default_mc_device_family() -> String {
@@ -768,6 +813,48 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             *include_samples,
             *max_workers,
             *arena_bytes_override,
+        ),
+        LivePayload::YieldReport {
+            device_family,
+            trials,
+            seed,
+            corner_mode,
+            nominal_temp_c,
+            temp_sigma_c,
+            nominal_vdd_v,
+            supply_ripple,
+            resistor_tol,
+            capacitor_tol,
+            max_delay_ps,
+            radix,
+            min_noise_margin_v,
+            trace_temp_c,
+            pcb_temp_c,
+            junction_temp_c,
+            cryo_load_w,
+            uncalibrated_components,
+        } => dispatch_yield_report(
+            req,
+            backend,
+            &controller,
+            device_family,
+            *trials,
+            *seed,
+            corner_mode,
+            *nominal_temp_c,
+            *temp_sigma_c,
+            *nominal_vdd_v,
+            supply_ripple.as_deref(),
+            resistor_tol.as_deref(),
+            capacitor_tol.as_deref(),
+            *max_delay_ps,
+            *radix,
+            *min_noise_margin_v,
+            *trace_temp_c,
+            *pcb_temp_c,
+            *junction_temp_c,
+            *cryo_load_w,
+            uncalibrated_components,
         ),
     }
 }
@@ -1475,6 +1562,217 @@ fn dispatch_monte_carlo_sweep(
             ProvenanceBadge::SimulatedPhysicsModel,
         ),
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn dispatch_yield_report(
+    req: &LiveRequest,
+    backend: &str,
+    controller: &AdmissionController,
+    device_family_str: &str,
+    trials: usize,
+    seed: u64,
+    corner_mode_str: &str,
+    nominal_temp_c: f64,
+    temp_sigma_c: f64,
+    nominal_vdd_v: f64,
+    supply_ripple_str: Option<&str>,
+    resistor_tol_str: Option<&str>,
+    capacitor_tol_str: Option<&str>,
+    max_delay_ps: f64,
+    radix: u32,
+    min_noise_margin_v: f64,
+    trace_temp_c: Option<f64>,
+    pcb_temp_c: Option<f64>,
+    junction_temp_c: Option<f64>,
+    cryo_load_w: Option<f64>,
+    uncalibrated_components: &[String],
+) -> LiveResponse {
+    let device_family = match ep_circuit::MonteCarloDeviceFamily::parse(device_family_str) {
+        Ok(f) => f,
+        Err(msg) => {
+            return LiveResponse::refused(req, backend, msg, ProvenanceBadge::SimulatedPhysicsModel)
+        }
+    };
+    let corner_mode = match ep_circuit::CornerSweepMode::parse(corner_mode_str) {
+        Ok(m) => m,
+        Err(msg) => {
+            return LiveResponse::refused(req, backend, msg, ProvenanceBadge::SimulatedPhysicsModel)
+        }
+    };
+    let parse_ripple = |opt: Option<&str>| -> Option<ep_circuit::SupplyRippleClass> {
+        match opt.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+            Some("pct_10" | "10%" | "10") => Some(ep_circuit::SupplyRippleClass::Pct10),
+            Some("none" | "off" | "") => None,
+            _ => Some(ep_circuit::SupplyRippleClass::Pct5),
+        }
+    };
+    let parse_passive = |opt: Option<&str>| -> Option<ep_circuit::PassiveToleranceClass> {
+        match opt.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+            Some("pct_1" | "1%" | "1") => Some(ep_circuit::PassiveToleranceClass::Pct1),
+            Some("pct_10" | "10%" | "10") => Some(ep_circuit::PassiveToleranceClass::Pct10),
+            Some("none" | "off" | "") => None,
+            _ => Some(ep_circuit::PassiveToleranceClass::Pct5),
+        }
+    };
+    let supply_ripple = parse_ripple(supply_ripple_str);
+    let resistor_tol = parse_passive(resistor_tol_str);
+    let capacitor_tol = parse_passive(capacitor_tol_str);
+
+    let (w_nmos_um, w_pmos_um, l_um) = match device_family {
+        ep_circuit::MonteCarloDeviceFamily::Sky130a => (1.26, 2.52, 0.15),
+        ep_circuit::MonteCarloDeviceFamily::FreePdk45 => (0.10, 0.20, 0.05),
+        ep_circuit::MonteCarloDeviceFamily::Asap7 => (0.10, 0.20, 0.021),
+    };
+
+    let cfg = ep_circuit::MonteCarloConfig {
+        device_family,
+        trials,
+        seed,
+        corner_mode,
+        nominal_temp_c,
+        temp_sigma_c,
+        nominal_vdd_v,
+        supply_ripple,
+        resistor_tol,
+        capacitor_tol,
+        include_mismatch: true,
+        max_delay_ps,
+        w_nmos_um,
+        w_pmos_um,
+        l_um,
+        ..ep_circuit::MonteCarloConfig::default()
+    };
+
+    let mc = match ep_circuit::run_monte_carlo_range(&cfg, controller, 0, trials, None, true) {
+        Ok(r) => r,
+        Err(err) => {
+            return LiveResponse::refused(
+                req,
+                backend,
+                format!("{err}"),
+                ProvenanceBadge::SimulatedPhysicsModel,
+            );
+        }
+    };
+
+    let mut records = Vec::with_capacity(mc.trials.len());
+    for t in &mc.trials {
+        let mut flags = Vec::new();
+        let corner_str = t.corner.as_str();
+
+        if t.soa_failed {
+            flags.push(ep_core::TrialFailureFlag {
+                domain: ep_core::FailureDomain::Sky130SoaOverstress,
+                component_id: "MN_Q4".into(),
+                node_id: "vdd_rail".into(),
+                corner: corner_str.into(),
+                margin_shortfall: (t.vdd_v - 1.95).max(0.0),
+                unit: "V".into(),
+            });
+        }
+        if t.delay_failed {
+            flags.push(ep_core::TrialFailureFlag {
+                domain: ep_core::FailureDomain::TimingSetupViolation,
+                component_id: "Q4_INV_PATH".into(),
+                node_id: "vout_q4".into(),
+                corner: corner_str.into(),
+                margin_shortfall: (t.delay_ps - max_delay_ps).max(0.0),
+                unit: "ps".into(),
+            });
+        }
+
+        // Multi-radix noise-margin collapse check (sealed 03/08 vault).
+        let ripple_noise_v = (t.vdd_v - nominal_vdd_v).abs();
+        match ep_logic::radix::evaluate_noise_margin_collapse(
+            radix,
+            t.vdd_v,
+            ripple_noise_v,
+            min_noise_margin_v,
+            "Q4_THRESH_DET",
+            "vout_q4",
+            corner_str,
+        ) {
+            Ok(Some(f)) => flags.push(f),
+            Ok(None) => {}
+            Err(err) => {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    err,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                );
+            }
+        }
+
+        // Thermal & cryogenic multi-domain checks (sealed 06 vault).
+        let dt_trial = t.temp_c - nominal_temp_c;
+        let t_trace = trace_temp_c.map(|base| base + dt_trial);
+        let t_pcb = pcb_temp_c.map(|base| base + dt_trial);
+        let t_junc = junction_temp_c.map(|base| base + dt_trial);
+        match ep_thermal::evaluate_multidomain_thermal_flags(
+            t_trace,
+            "RAIL_VDD",
+            t_pcb,
+            "PCB_FR4",
+            t_junc,
+            "DIE_SI",
+            cryo_load_w,
+            "CRYO_MX_15MK",
+            corner_str,
+        ) {
+            Ok(mut tf) => flags.append(&mut tf),
+            Err(err) => {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    err,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                );
+            }
+        }
+
+        records.push(ep_core::TrialDomainRecord {
+            trial_index: t.index,
+            flags,
+        });
+    }
+
+    let corners = match corner_mode {
+        ep_circuit::CornerSweepMode::AllCorners => vec!["SS".into(), "TT".into(), "FF".into()],
+        ep_circuit::CornerSweepMode::Fixed(c) => vec![c.as_str().into()],
+    };
+    let envelope = ep_core::TestedEnvelope {
+        pdk: mc.pdk.clone(),
+        corners,
+        temp_min_c: (nominal_temp_c - 3.0 * temp_sigma_c).max(-40.0),
+        temp_max_c: (nominal_temp_c + 3.0 * temp_sigma_c).min(125.0),
+        vdd_nominal_v: nominal_vdd_v,
+        supply_ripple_pct: supply_ripple.map(|r| r.rel_3sigma() * 100.0).unwrap_or(0.0),
+        seed,
+    };
+
+    let report = match ep_core::aggregate_yield_report(
+        trials,
+        &records,
+        uncalibrated_components,
+        envelope,
+    ) {
+        Ok(r) => r,
+        Err(err) => {
+            return LiveResponse::refused(req, backend, err, ProvenanceBadge::SimulatedPhysicsModel)
+        }
+    };
+
+    let report_json = serde_json::to_value(&report).unwrap_or_else(|_| serde_json::json!({}));
+    LiveResponse::ok(
+        req,
+        backend,
+        ProvenanceBadge::SimulatedPhysicsModel,
+        "ep-core::yield_report (multi-domain Wilson 95% CI)",
+        None,
+        report_json,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]

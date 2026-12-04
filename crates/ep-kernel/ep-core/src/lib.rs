@@ -7,6 +7,7 @@ pub mod admission;
 pub mod reference;
 pub mod schema_types;
 pub mod units;
+pub mod yield_report;
 
 pub use admission::{
     AdmissionBudgets, AdmissionController, AdmissionDecision, AdmissionRequest, ARENA_MAX_BYTES,
@@ -24,3 +25,9 @@ pub use schema_types::{
     ProvenanceBadge, ProvenanceFrame, SolverFrame, ThermalFrame,
 };
 pub use units::{Ampere, Celsius, Kelvin, Meter, Ohm, Second, Volt, Watt};
+pub use yield_report::{
+    aggregate_yield_report, wilson_score_95, ConditionalSimulatedYield, FailureDomain,
+    HardwareQualificationStatus, PhysicalHardwareQualification, RankedFailureAttribution,
+    TestedEnvelope, TrialDomainRecord, TrialFailureFlag, WilsonInterval, YieldReport, YieldStatus,
+    WILSON_Z_95, YIELD_REPORT_FORMAT,
+};

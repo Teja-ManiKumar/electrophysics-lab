@@ -128,11 +128,11 @@ operating envelope, (2) per-failure-mode root-cause counts linked to node
 and component IDs, and (3) **Physical Hardware Qualification** which stays
 `UNQUALIFIED_NO_GO` unless authenticated physical measurements exist.
 
-- [ ] Aggregate per-trial electrical, noise-margin, thermal and cryogenic
+- [x] Aggregate per-trial electrical, noise-margin, thermal and cryogenic
   failure flags across all supported domains without double-counting trials.
-- [ ] Compute exact Wilson score 95% confidence intervals and ranked failure
+- [x] Compute exact Wilson score 95% confidence intervals and ranked failure
   attribution (e.g., node/component ID, failing corner, margin shortfall).
-- [ ] Preserve Law 5 boundaries: return `UNKNOWN` whenever any component in
+- [x] Preserve Law 5 boundaries: return `UNKNOWN` whenever any component in
   the user design lacks calibrated tolerance data.
 
 **Failure modes**

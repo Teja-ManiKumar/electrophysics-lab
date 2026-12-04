@@ -62,3 +62,73 @@ pub use reference::{
     MaterialProps, MaterialSet, ThresholdTable,
 };
 pub use thresholds::{evaluate_thresholds, Severity, Snapshot, ThresholdEvent};
+
+/// WP-9.3 — Independent multi-domain thermal & cryogenic failure flag evaluator.
+/// Unlike the Layer-1 VFX else-if chain in `thresholds::evaluate_thresholds`,
+/// this checks every sealed limit (Cu fusing >= 1085 C, FR-4 delamination >= 260 C,
+/// Si runaway >= 200 C, Cryo quench > 12 mW) independently so the multi-domain
+/// yield aggregator attributes every active thermal/cryo root cause.
+#[allow(clippy::too_many_arguments)]
+pub fn evaluate_multidomain_thermal_flags(
+    trace_temp_c: Option<f64>,
+    trace_component: &str,
+    pcb_temp_c: Option<f64>,
+    pcb_component: &str,
+    junction_temp_c: Option<f64>,
+    junction_component: &str,
+    cryo_load_w: Option<f64>,
+    cryo_component: &str,
+    corner: &str,
+) -> Result<Vec<ep_core::TrialFailureFlag>, String> {
+    let t = verified_thresholds().map_err(|e| format!("thermal threshold vault error: {e}"))?;
+    let mut flags = Vec::new();
+    if let Some(temp) = trace_temp_c {
+        if temp >= t.cu_melting_c {
+            flags.push(ep_core::TrialFailureFlag {
+                domain: ep_core::FailureDomain::CopperFusing,
+                component_id: trace_component.to_string(),
+                node_id: "trace_cu".to_string(),
+                corner: corner.to_string(),
+                margin_shortfall: temp - t.cu_melting_c,
+                unit: "C".to_string(),
+            });
+        }
+    }
+    if let Some(temp) = pcb_temp_c {
+        if temp >= t.fr4_delamination_c {
+            flags.push(ep_core::TrialFailureFlag {
+                domain: ep_core::FailureDomain::Fr4Delamination,
+                component_id: pcb_component.to_string(),
+                node_id: "pcb_fr4".to_string(),
+                corner: corner.to_string(),
+                margin_shortfall: temp - t.fr4_delamination_c,
+                unit: "C".to_string(),
+            });
+        }
+    }
+    if let Some(temp) = junction_temp_c {
+        if temp >= t.si_thermal_runaway_c {
+            flags.push(ep_core::TrialFailureFlag {
+                domain: ep_core::FailureDomain::SiliconThermalRunaway,
+                component_id: junction_component.to_string(),
+                node_id: "si_junction".to_string(),
+                corner: corner.to_string(),
+                margin_shortfall: temp - t.si_thermal_runaway_c,
+                unit: "C".to_string(),
+            });
+        }
+    }
+    if let Some(load_w) = cryo_load_w {
+        if load_w > t.cryo_quench_15mk_w {
+            flags.push(ep_core::TrialFailureFlag {
+                domain: ep_core::FailureDomain::CryoQuench,
+                component_id: cryo_component.to_string(),
+                node_id: "mx_15mk".to_string(),
+                corner: corner.to_string(),
+                margin_shortfall: (load_w - t.cryo_quench_15mk_w) * 1e3,
+                unit: "mW".to_string(),
+            });
+        }
+    }
+    Ok(flags)
+}

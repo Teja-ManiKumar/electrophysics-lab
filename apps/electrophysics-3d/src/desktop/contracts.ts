@@ -230,7 +230,73 @@ export type LivePayload =
       includeSamples?: boolean;
       maxWorkers?: number;
       arenaBytesOverride?: number;
+    }
+  | {
+      kind: 'yieldReport';
+      deviceFamily?: 'sky130a' | 'freepdk45' | 'asap7';
+      trials: number;
+      seed: number;
+      cornerMode?: 'ALL' | 'TT' | 'SS' | 'FF';
+      nominalTempC?: number;
+      tempSigmaC?: number;
+      nominalVddV?: number;
+      supplyRipple?: 'pct_5' | 'pct_10' | 'none' | null;
+      resistorTol?: 'pct_1' | 'pct_5' | 'pct_10' | 'none' | null;
+      capacitorTol?: 'pct_1' | 'pct_5' | 'pct_10' | 'none' | null;
+      maxDelayPs?: number;
+      radix?: number;
+      minNoiseMarginV?: number;
+      traceTempC?: number | null;
+      pcbTempC?: number | null;
+      junctionTempC?: number | null;
+      cryoLoadW?: number | null;
+      uncalibratedComponents?: string[];
     };
+
+export interface RankedFailureAttribution {
+  rank: number;
+  domain: string;
+  label: string;
+  componentId: string;
+  nodeId: string;
+  failingTrials: number;
+  failureRate: number;
+  worstCorner: string;
+  maxMarginShortfall: number;
+  unit: string;
+  citation: string;
+}
+
+export interface YieldReportData {
+  format: 'invention-lab/yield-report/1';
+  conditionalSimulatedYield: {
+    status: 'CALIBRATED' | 'UNKNOWN';
+    buildSuccessPct: number | null;
+    wilson95LowerPct: number | null;
+    wilson95UpperPct: number | null;
+    passedTrials: number;
+    failedTrials: number;
+    totalTrials: number;
+    unknownReason: string | null;
+    uncalibratedComponents: string[];
+    testedEnvelope: {
+      pdk: string;
+      corners: string[];
+      tempMinC: number;
+      tempMaxC: number;
+      vddNominalV: number;
+      supplyRipplePct: number;
+      seed: number;
+    };
+  };
+  rankedFailures: RankedFailureAttribution[];
+  domainFailureCounts: Record<string, number>;
+  physicalHardwareQualification: {
+    status: 'UNQUALIFIED_NO_GO' | 'AUTHENTICATED_PHYSICAL_PASS';
+    note: string;
+    authenticatedMeasurementSha256: string | null;
+  };
+}
 
 export interface MonteCarloMetricSummary {
   min: number;

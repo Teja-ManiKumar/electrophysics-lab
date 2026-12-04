@@ -1,0 +1,429 @@
+//! WP-9.3 — Multi-domain failure aggregator and Wilson 95% confidence yield report.
+//!
+//! Combines all physics failure domains — 1.95 V SKY130 core SOA overstress,
+//! multi-radix noise-margin collapse, 1085 C copper fusing, 260 C FR-4
+//! delamination, 200 C silicon thermal runaway, timing/setup violation, and
+//! 12 mW cryogenic quench — without double-counting trials.
+//!
+//! Law 5 honesty guarantees:
+//! - Returns `YieldStatus::Unknown` fail-closed whenever any component in the
+//!   user design lacks calibrated tolerance data (no fabricated percentages).
+//! - Separates **Conditional Simulated Build Success %** (with Wilson 95% CI
+//!   and exact tested operating envelope) from **Physical Hardware
+//!   Qualification**, which remains `UNQUALIFIED_NO_GO` unless authenticated
+//!   physical measurements are supplied.
+
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Standard normal 95% two-sided quantile (z_{0.975}).
+pub const WILSON_Z_95: f64 = 1.959_963_984_540_054;
+
+/// Versioned report format tag.
+pub const YIELD_REPORT_FORMAT: &str = "invention-lab/yield-report/1";
+
+/// All physics failure domains aggregated by WP-9.3.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailureDomain {
+    Sky130SoaOverstress,
+    MultiRadixNoiseMarginCollapse,
+    CopperFusing,
+    Fr4Delamination,
+    SiliconThermalRunaway,
+    TimingSetupViolation,
+    CryoQuench,
+}
+
+impl FailureDomain {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Sky130SoaOverstress => "SKY130 1.95 V Core SOA Overstress",
+            Self::MultiRadixNoiseMarginCollapse => "Multi-Radix Noise-Margin Collapse",
+            Self::CopperFusing => "Copper Trace Fusing (>= 1085 C)",
+            Self::Fr4Delamination => "FR-4 PCB Delamination (>= 260 C)",
+            Self::SiliconThermalRunaway => "Silicon Thermal Runaway (>= 200 C)",
+            Self::TimingSetupViolation => "Timing / Setup Violation",
+            Self::CryoQuench => "Cryogenic Mixing-Chamber Quench (> 12 mW)",
+        }
+    }
+
+    pub fn citation(&self) -> &'static str {
+        match self {
+            Self::Sky130SoaOverstress => "02_semiconductor_pdk_silicon.json & 06_failure_physics_thresholds.json (SKY130 core Vgs <= 1.95 V)",
+            Self::MultiRadixNoiseMarginCollapse => "03_multiradix_logic_baselines.json & 08_standard_and_multiradix_cells.json (NM >= VDD/(2*(R-1)))",
+            Self::CopperFusing => "06_failure_physics_thresholds.json (Cu melting 1085 C)",
+            Self::Fr4Delamination => "06_failure_physics_thresholds.json (FR-4 delamination 260 C)",
+            Self::SiliconThermalRunaway => "06_failure_physics_thresholds.json (Si thermal runaway 200 C)",
+            Self::TimingSetupViolation => "02_semiconductor_pdk_silicon.json (BSIM multi-corner propagation delay)",
+            Self::CryoQuench => "06_failure_physics_thresholds.json (Bluefors XLD400 15 mK stage 12 mW)",
+        }
+    }
+}
+
+/// One failure flag emitted during a single Monte Carlo trial.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrialFailureFlag {
+    pub domain: FailureDomain,
+    pub component_id: String,
+    pub node_id: String,
+    pub corner: String,
+    /// Positive shortfall beyond the sealed limit (e.g. Vgs - 1.95 V, T - 260 C).
+    pub margin_shortfall: f64,
+    pub unit: String,
+}
+
+/// Aggregated per-trial record fed into the multi-domain aggregator.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrialDomainRecord {
+    pub trial_index: usize,
+    pub flags: Vec<TrialFailureFlag>,
+}
+
+/// Exact Wilson score 95% confidence interval for binomial proportion k / n.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WilsonInterval {
+    pub successes: usize,
+    pub trials: usize,
+    pub point_estimate: f64,
+    pub lower_95: f64,
+    pub upper_95: f64,
+    pub z: f64,
+}
+
+/// Compute exact Wilson score 95% confidence bounds for `successes` out of `trials`.
+/// Fails closed if `trials == 0` or `successes > trials`.
+pub fn wilson_score_95(successes: usize, trials: usize) -> Result<WilsonInterval, String> {
+    if trials == 0 {
+        return Err("Wilson CI requires trials >= 1".into());
+    }
+    if successes > trials {
+        return Err(format!(
+            "mismatched trial denominator: successes ({successes}) > trials ({trials})"
+        ));
+    }
+    let n = trials as f64;
+    let p_hat = (successes as f64) / n;
+    let z = WILSON_Z_95;
+    let z2 = z * z;
+    let denom = 1.0 + z2 / n;
+    let center = (p_hat + z2 / (2.0 * n)) / denom;
+    let half = (z / denom) * ((p_hat * (1.0 - p_hat) / n) + (z2 / (4.0 * n * n))).sqrt();
+    let lower = if successes == 0 {
+        0.0
+    } else {
+        (center - half).clamp(0.0, 1.0)
+    };
+    let upper = if successes == trials {
+        1.0
+    } else {
+        (center + half).clamp(0.0, 1.0)
+    };
+    Ok(WilsonInterval {
+        successes,
+        trials,
+        point_estimate: p_hat,
+        lower_95: lower,
+        upper_95: upper,
+        z,
+    })
+}
+
+/// Operating envelope tested by the yield sweep.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestedEnvelope {
+    pub pdk: String,
+    pub corners: Vec<String>,
+    pub temp_min_c: f64,
+    pub temp_max_c: f64,
+    pub vdd_nominal_v: f64,
+    pub supply_ripple_pct: f64,
+    pub seed: u64,
+}
+
+/// Ranked root-cause failure attribution entry.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RankedFailureAttribution {
+    pub rank: usize,
+    pub domain: FailureDomain,
+    pub label: String,
+    pub component_id: String,
+    pub node_id: String,
+    pub failing_trials: usize,
+    pub failure_rate: f64,
+    pub worst_corner: String,
+    pub max_margin_shortfall: f64,
+    pub unit: String,
+    pub citation: String,
+}
+
+/// Status of the conditional simulated build-success estimate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum YieldStatus {
+    Calibrated,
+    Unknown,
+}
+
+/// Physical hardware qualification status — always `UNQUALIFIED_NO_GO` unless
+/// authenticated physical measurements are provided.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum HardwareQualificationStatus {
+    UnqualifiedNoGo,
+    AuthenticatedPhysicalPass,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConditionalSimulatedYield {
+    pub status: YieldStatus,
+    pub build_success_pct: Option<f64>,
+    pub wilson_95_lower_pct: Option<f64>,
+    pub wilson_95_upper_pct: Option<f64>,
+    pub passed_trials: usize,
+    pub failed_trials: usize,
+    pub total_trials: usize,
+    pub unknown_reason: Option<String>,
+    pub uncalibrated_components: Vec<String>,
+    pub tested_envelope: TestedEnvelope,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhysicalHardwareQualification {
+    pub status: HardwareQualificationStatus,
+    pub note: String,
+    pub authenticated_measurement_sha256: Option<String>,
+}
+
+/// Versioned WP-9.3 multi-domain yield report.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct YieldReport {
+    pub format: String,
+    pub conditional_simulated_yield: ConditionalSimulatedYield,
+    pub ranked_failures: Vec<RankedFailureAttribution>,
+    pub domain_failure_counts: BTreeMap<FailureDomain, usize>,
+    pub physical_hardware_qualification: PhysicalHardwareQualification,
+}
+
+/// Aggregate per-trial multi-domain failure records into a versioned WP-9.3
+/// `YieldReport` without double-counting trials.
+///
+/// - If `uncalibrated_components` is non-empty, returns `YieldStatus::Unknown`
+///   with `build_success_pct = None` (fail-closed Law 5).
+/// - Rejects mismatched trial counts or duplicate trial indices.
+/// - Always sets `physical_hardware_qualification` to `UNQUALIFIED_NO_GO`.
+pub fn aggregate_yield_report(
+    total_trials: usize,
+    records: &[TrialDomainRecord],
+    uncalibrated_components: &[String],
+    tested_envelope: TestedEnvelope,
+) -> Result<YieldReport, String> {
+    if total_trials == 0 {
+        return Err("yield aggregator: total_trials must be >= 1".into());
+    }
+    if records.len() != total_trials {
+        return Err(format!(
+            "mismatched trial denominator: expected {total_trials} trial records, received {}",
+            records.len()
+        ));
+    }
+
+    let mut seen_indices = BTreeSet::new();
+    let mut passed_trials = 0usize;
+    let mut failed_trials = 0usize;
+    let mut domain_failure_counts: BTreeMap<FailureDomain, usize> = BTreeMap::new();
+
+    // Key: (domain, component_id, node_id) -> (unique failing trial count, worst corner, max shortfall, unit)
+    type AttrKey = (FailureDomain, String, String);
+    let mut attr_map: BTreeMap<AttrKey, (usize, String, f64, String)> = BTreeMap::new();
+
+    for rec in records {
+        if !seen_indices.insert(rec.trial_index) {
+            return Err(format!(
+                "duplicate trial index {} in yield aggregator input",
+                rec.trial_index
+            ));
+        }
+        if rec.flags.is_empty() {
+            passed_trials += 1;
+            continue;
+        }
+        failed_trials += 1;
+
+        // Deduplicate per-trial domain and (domain, component, node) counts
+        // so a single trial is never double-counted.
+        let mut trial_domains = BTreeSet::new();
+        let mut trial_keys: BTreeMap<AttrKey, (&str, f64, &str)> = BTreeMap::new();
+
+        for flag in &rec.flags {
+            if !flag.margin_shortfall.is_finite() {
+                return Err(format!(
+                    "non-finite margin_shortfall on trial {} ({}/{})",
+                    rec.trial_index, flag.component_id, flag.node_id
+                ));
+            }
+            trial_domains.insert(flag.domain);
+            let key = (flag.domain, flag.component_id.clone(), flag.node_id.clone());
+            trial_keys
+                .entry(key)
+                .and_modify(|e| {
+                    if flag.margin_shortfall > e.1 {
+                        *e = (
+                            flag.corner.as_str(),
+                            flag.margin_shortfall,
+                            flag.unit.as_str(),
+                        );
+                    }
+                })
+                .or_insert((
+                    flag.corner.as_str(),
+                    flag.margin_shortfall,
+                    flag.unit.as_str(),
+                ));
+        }
+
+        for d in trial_domains {
+            *domain_failure_counts.entry(d).or_insert(0) += 1;
+        }
+        for (key, (corner, shortfall, unit)) in trial_keys {
+            attr_map
+                .entry(key)
+                .and_modify(|entry| {
+                    entry.0 += 1;
+                    if shortfall > entry.2 {
+                        entry.1 = corner.to_string();
+                        entry.2 = shortfall;
+                    }
+                })
+                .or_insert((1, corner.to_string(), shortfall, unit.to_string()));
+        }
+    }
+
+    debug_assert_eq!(passed_trials + failed_trials, total_trials);
+
+    let mut ranked: Vec<RankedFailureAttribution> = attr_map
+        .into_iter()
+        .map(
+            |((domain, component_id, node_id), (count, worst_corner, max_shortfall, unit))| {
+                RankedFailureAttribution {
+                    rank: 0,
+                    domain,
+                    label: domain.label().to_string(),
+                    component_id,
+                    node_id,
+                    failing_trials: count,
+                    failure_rate: (count as f64) / (total_trials as f64),
+                    worst_corner,
+                    max_margin_shortfall: max_shortfall,
+                    unit,
+                    citation: domain.citation().to_string(),
+                }
+            },
+        )
+        .collect();
+
+    ranked.sort_by(|a, b| {
+        b.failing_trials
+            .cmp(&a.failing_trials)
+            .then_with(|| b.max_margin_shortfall.total_cmp(&a.max_margin_shortfall))
+            .then_with(|| a.domain.cmp(&b.domain))
+            .then_with(|| a.component_id.cmp(&b.component_id))
+    });
+    for (i, item) in ranked.iter_mut().enumerate() {
+        item.rank = i + 1;
+    }
+
+    let physical_hardware_qualification = PhysicalHardwareQualification {
+        status: HardwareQualificationStatus::UnqualifiedNoGo,
+        note: "Simulated Monte Carlo yield is conditional on offline PDK/material models; physical hardware remains UNQUALIFIED_NO_GO without authenticated physical bench measurements.".into(),
+        authenticated_measurement_sha256: None,
+    };
+
+    if !uncalibrated_components.is_empty() {
+        return Ok(YieldReport {
+            format: YIELD_REPORT_FORMAT.into(),
+            conditional_simulated_yield: ConditionalSimulatedYield {
+                status: YieldStatus::Unknown,
+                build_success_pct: None,
+                wilson_95_lower_pct: None,
+                wilson_95_upper_pct: None,
+                passed_trials: 0,
+                failed_trials: 0,
+                total_trials,
+                unknown_reason: Some(format!(
+                    "INSUFFICIENT_MODEL_DATA: uncalibrated components lack tolerance data ({})",
+                    uncalibrated_components.join(", ")
+                )),
+                uncalibrated_components: uncalibrated_components.to_vec(),
+                tested_envelope,
+            },
+            ranked_failures: ranked,
+            domain_failure_counts,
+            physical_hardware_qualification,
+        });
+    }
+
+    let ci = wilson_score_95(passed_trials, total_trials)?;
+    Ok(YieldReport {
+        format: YIELD_REPORT_FORMAT.into(),
+        conditional_simulated_yield: ConditionalSimulatedYield {
+            status: YieldStatus::Calibrated,
+            build_success_pct: Some(ci.point_estimate * 100.0),
+            wilson_95_lower_pct: Some(ci.lower_95 * 100.0),
+            wilson_95_upper_pct: Some(ci.upper_95 * 100.0),
+            passed_trials,
+            failed_trials,
+            total_trials,
+            unknown_reason: None,
+            uncalibrated_components: Vec::new(),
+            tested_envelope,
+        },
+        ranked_failures: ranked,
+        domain_failure_counts,
+        physical_hardware_qualification,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wilson_95_matches_exact_textbook_values() {
+        // 50 / 100 -> p_hat = 0.5, Wilson 95% = [0.40383, 0.59617]
+        let ci = wilson_score_95(50, 100).unwrap();
+        assert!((ci.point_estimate - 0.5).abs() < 1e-12);
+        assert!(
+            (ci.lower_95 - 0.4038315).abs() < 1e-5,
+            "lower={}",
+            ci.lower_95
+        );
+        assert!(
+            (ci.upper_95 - 0.5961685).abs() < 1e-5,
+            "upper={}",
+            ci.upper_95
+        );
+
+        // 1000 / 1000 -> upper == 1.0, lower ~ 0.99617
+        let ci_full = wilson_score_95(1000, 1000).unwrap();
+        assert!((ci_full.upper_95 - 1.0).abs() < 1e-12);
+        assert!(ci_full.lower_95 > 0.995 && ci_full.lower_95 < 1.0);
+
+        // 0 / 1000 -> lower == 0.0, upper > 0
+        let ci_zero = wilson_score_95(0, 1000).unwrap();
+        assert_eq!(ci_zero.lower_95, 0.0);
+        assert!(ci_zero.upper_95 > 0.0 && ci_zero.upper_95 < 0.005);
+
+        // Fail-closed on invalid denominators
+        assert!(wilson_score_95(0, 0).is_err());
+        assert!(wilson_score_95(11, 10).is_err());
+    }
+}

@@ -384,6 +384,41 @@ pub fn radix_economy_log2(r: u32) -> f64 {
     f64::from(r) / (r as f64).log2()
 }
 
+/// WP-9.3 — Multi-radix noise-margin collapse check against the sealed
+/// `03_multiradix_logic_baselines.json` level-spacing formula
+/// `NM_ideal = VDD / (2 * (R - 1))`.
+///
+/// Effective margin accounts for per-trial threshold/supply noise (`noise_v`).
+/// Trips when `effective_margin_v < min_required_margin_v`.
+pub fn evaluate_noise_margin_collapse(
+    radix: u32,
+    vdd_v: f64,
+    noise_v: f64,
+    min_required_margin_v: f64,
+    component_id: &str,
+    node_id: &str,
+    corner: &str,
+) -> Result<Option<ep_core::TrialFailureFlag>, String> {
+    verify_embedded_reference().map_err(|e| format!("logic reference vault error: {e}"))?;
+    if radix < 2 {
+        return Err(format!("invalid radix {radix} (must be >= 2)"));
+    }
+    let ideal_nm = vdd_v / (2.0 * ((radix - 1) as f64));
+    let effective_nm = ideal_nm - noise_v.abs();
+    if effective_nm < min_required_margin_v {
+        Ok(Some(ep_core::TrialFailureFlag {
+            domain: ep_core::FailureDomain::MultiRadixNoiseMarginCollapse,
+            component_id: component_id.to_string(),
+            node_id: node_id.to_string(),
+            corner: corner.to_string(),
+            margin_shortfall: min_required_margin_v - effective_nm,
+            unit: "V".to_string(),
+        }))
+    } else {
+        Ok(None)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
