@@ -93,7 +93,7 @@ test('WP-1.3: build → schema-valid container with exact SHA-256 seal + library
   assert.equal(await sha256Hex(canonicalJson(sealPayloadOf(project))), payloadSHA256);
   // Serializing the committed snapshot: 4 workspaces in schema enum order,
   // silicon carries components/wires/probes, quantum carries the circuit.
-  assert.deepEqual(project.workspaces.map((w) => w.id), ['quantum', 'silicon', 'logic', 'soc', 'library']);
+  assert.deepEqual(project.workspaces.map((w) => w.id), ['quantum', 'silicon', 'logic', 'soc', 'board', 'library']);
   const silicon = project.workspaces.find((w) => w.id === 'silicon');
   assert.equal(silicon.components.length, 2);
   assert.deepEqual(silicon.wires, [{ from: 'nmos_0', to: 'pmos_1' }]);
@@ -194,7 +194,7 @@ test('WP-1.3: schema validation fails closed on every malformed container', asyn
   await expectRefusal((p) => { p.modifiedAt = 42; }, /modifiedAt/);
   await expectRefusal((p) => { p.name = ''; }, /name/);
   await expectRefusal((p) => { p.name = 'x'.repeat(121); }, /120/);
-  await expectRefusal((p) => { p.workspaces = []; }, /5 workspaces/);
+  await expectRefusal((p) => { p.workspaces = []; }, /6 workspaces/);
   await expectRefusal((p) => { p.workspaces[1].id = 'holodeck'; }, /unknown workspace id/);
   await expectRefusal((p) => { p.workspaces[1].components[0].id = 'EVIL ID'; }, /schema pattern/);
   await expectRefusal((p) => { p.workspaces[1].components[0].position = [1]; }, /2–3 finite numbers/);
@@ -296,7 +296,7 @@ test('WP-1.3: snapshotFromState serializes committed state only (no transient to
 test('WP-8.2: legacy v4 4-workspace project verifies under its original seal and adds default logic workspace', async () => {
   const { project } = await sealed();
   const legacy = JSON.parse(JSON.stringify(project));
-  legacy.workspaces = legacy.workspaces.filter((w) => w.id !== 'logic');
+  legacy.workspaces = legacy.workspaces.filter((w) => w.id !== 'logic' && w.id !== 'board');
   assert.equal(legacy.workspaces.length, 4);
   legacy.integrity.payloadSHA256 = await sha256Hex(canonicalJson(sealPayloadOf(legacy)));
   const opened = await openOk(legacy);

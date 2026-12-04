@@ -43,7 +43,8 @@ export const EPLAB_FORMAT = 'invention-lab/eplab-project/1';
 export const AUTOSAVE_KEY = 'eplab.autosave.v1';
 
 /** Workspace ids in the container (schema enum, fixed order for round-trips). */
-export const WORKSPACE_IDS = ['quantum', 'silicon', 'logic', 'soc', 'library'];
+export const WORKSPACE_IDS = ['quantum', 'silicon', 'logic', 'soc', 'board', 'library'];
+export const LEGACY_V5_WORKSPACE_IDS = ['quantum', 'silicon', 'logic', 'soc', 'library'];
 export const LEGACY_V4_WORKSPACE_IDS = ['quantum', 'silicon', 'soc', 'library'];
 
 /**
@@ -133,6 +134,15 @@ export function snapshotFromState(state, wires) {
           alu: state.logic.alu,
         }
       : null,
+    board: state.board
+      ? {
+          viewMode: state.board.viewMode,
+          supplyV: state.board.supplyV,
+          components: state.board.components,
+          jumpers: state.board.jumpers,
+          selectedProbeNet: state.board.selectedProbeNet,
+        }
+      : null,
     experiments: state.quantumExp && state.quantumExp.bundle ? [state.quantumExp.bundle] : [],
     session: {
       workspace: state.workspace,
@@ -200,6 +210,7 @@ export async function buildEplabProject(snapshot, opts) {
     probes: id === 'silicon' ? snapshot.probes.map((p) => p.targetId + '|' + p.color) : [],
     ...(id === 'quantum' ? { quantumCircuit: snapshot.quantum } : {}),
     ...(id === 'logic' && snapshot.logic ? { logicCircuit: snapshot.logic } : {}),
+    ...(id === 'board' && snapshot.board ? { boardCircuit: snapshot.board } : {}),
   }));
 
   const project = {
@@ -262,14 +273,16 @@ function requireSealedContainer(json) {
   }
   if (
     !Array.isArray(json.workspaces) ||
-    (json.workspaces.length !== WORKSPACE_IDS.length && json.workspaces.length !== LEGACY_V4_WORKSPACE_IDS.length)
+    (json.workspaces.length !== WORKSPACE_IDS.length
+      && json.workspaces.length !== LEGACY_V5_WORKSPACE_IDS.length
+      && json.workspaces.length !== LEGACY_V4_WORKSPACE_IDS.length)
   ) {
-    throw new EplabValidationError(`Open refused: workspaces must list ${WORKSPACE_IDS.length} workspaces (or ${LEGACY_V4_WORKSPACE_IDS.length} legacy v4 workspaces)`);
+    throw new EplabValidationError(`Open refused: workspaces must list ${WORKSPACE_IDS.length} workspaces (or ${LEGACY_V5_WORKSPACE_IDS.length}/${LEGACY_V4_WORKSPACE_IDS.length} legacy workspaces)`);
   }
   const seen = [];
   for (const ws of json.workspaces) {
     if (!isPlainObject(ws)) throw new EplabValidationError('Open refused: workspace entries must be objects');
-    requireClosedProps(ws, ['id', 'components', 'wires', 'probes', 'quantumCircuit', 'logicCircuit'], 'workspace');
+    requireClosedProps(ws, ['id', 'components', 'wires', 'probes', 'quantumCircuit', 'logicCircuit', 'boardCircuit'], 'workspace');
     if (!WORKSPACE_IDS.includes(ws.id)) throw new EplabValidationError(`Open refused: unknown workspace id "${String(ws.id)}"`);
     if (seen.includes(ws.id)) throw new EplabValidationError(`Open refused: duplicate workspace "${ws.id}"`);
     seen.push(ws.id);
@@ -304,6 +317,9 @@ function requireSealedContainer(json) {
     }
     if (ws.logicCircuit !== undefined && !isPlainObject(ws.logicCircuit)) {
       throw new EplabValidationError(`Open refused: workspace ${ws.id} logicCircuit must be an object`);
+    }
+    if (ws.boardCircuit !== undefined && !isPlainObject(ws.boardCircuit)) {
+      throw new EplabValidationError(`Open refused: workspace ${ws.id} boardCircuit must be an object`);
     }
   }
   if (json.experiments !== undefined) {
@@ -378,6 +394,20 @@ export async function validateEplabProject(json, expected) {
   const silicon = json.workspaces.find((w) => w.id === 'silicon');
   const quantum = json.workspaces.find((w) => w.id === 'quantum');
   const logicWs = json.workspaces.find((w) => w.id === 'logic');
+  const boardWs = json.workspaces.find((w) => w.id === 'board');
+  const defaultBoard = {
+    viewMode: 'breadboard',
+    supplyV: 5.0,
+    components: [
+      { id: 'r1', kind: 'resistor', label: 'R1', valueOhm: 1000, pinA: 'top+', pinB: 'E10', rotationDeg: 0 },
+      { id: 'r2', kind: 'resistor', label: 'R2', valueOhm: 1000, pinA: 'C10', pinB: 'top-', rotationDeg: 90 },
+      { id: 'led1', kind: 'led', label: 'LED1', forwardV: 1.8, seriesOhm: 120, color: '#22c55e', pinA: 'B10', pinB: 'F10', rotationDeg: 0 },
+    ],
+    jumpers: [{ id: 'j1', from: 'G10', to: 'top-', color: '#1e293b' }],
+    selectedProbeNet: 'col_top_10',
+    undoStack: [],
+    redoStack: [],
+  };
   const defaultLogic = {
     family: 'q4',
     customRadix: 5,
@@ -416,6 +446,7 @@ export async function validateEplabProject(json, expected) {
     bay1Mode: json.session.bay1Mode,
     pulseParams: { ...circuit.pulses },
     logic: logicWs && logicWs.logicCircuit ? { ...defaultLogic, ...logicWs.logicCircuit, lastRefusal: null, undoStack: [], redoStack: [] } : defaultLogic,
+    board: boardWs && boardWs.boardCircuit ? { ...defaultBoard, ...boardWs.boardCircuit, undoStack: [], redoStack: [] } : defaultBoard,
   };
   return { state, wires: silicon.wires, name: json.name, payloadSHA256: json.integrity.payloadSHA256 };
 }

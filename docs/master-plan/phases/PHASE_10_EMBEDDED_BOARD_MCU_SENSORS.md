@@ -36,11 +36,11 @@ canonical netlist synced with WP-1.4 command undo/redo and WP-1.3 sealed
 `.eplab` persistence. Procedural PBR geometry obeys Law 3 (zero binary
 meshes) and WP-7.2 Graphics Quality Presets.
 
-- [ ] Build parametric 3D breadboard (internal tie-strip connectivity),
+- [x] Build parametric 3D breadboard (internal tie-strip connectivity),
   2-layer PCB view and linked 2D schematic view over one shared netlist.
-- [ ] Support free component placement, color-coded jumper routing, live
+- [x] Support free component placement, color-coded jumper routing, live
   node voltage/current probing, and virtual multimeter/oscilloscope hooks.
-- [ ] Migrate `.eplab` schema cleanly while preserving backward-compatible
+- [x] Migrate `.eplab` schema cleanly while preserving backward-compatible
   sealed verification of existing v4/v5 projects.
 
 **Failure modes**

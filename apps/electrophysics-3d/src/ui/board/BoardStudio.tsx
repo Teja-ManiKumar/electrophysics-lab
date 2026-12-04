@@ -1,0 +1,509 @@
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { store, flashToast } from '../../state/store.js';
+import { kernelClient } from '../../desktop/kernelClient.js';
+import {
+  JUMPER_COLORS,
+  buildCanonicalBoardNetlist,
+  commitBoardEdit,
+  deriveBranchTelemetry,
+  redoBoardEdit,
+  undoBoardEdit,
+} from '../../bays/board/schematicSync.js';
+
+const getStore = () => store.get();
+const subscribeStore = (fn: () => void) => store.subscribe(fn);
+
+interface Props {
+  onClose: () => void;
+}
+
+export function BoardStudio({ onClose }: Props): React.ReactElement {
+  const state = useSyncExternalStore(subscribeStore, getStore);
+  const board = state.board;
+
+  const [partKind, setPartKind] = useState<'resistor' | 'led' | 'capacitor' | 'button'>('resistor');
+  const [partOhm, setPartOhm] = useState<string>('2200');
+  const [pinA, setPinA] = useState<string>('E14');
+  const [pinB, setPinB] = useState<string>('top-');
+  const [jumpFrom, setJumpFrom] = useState<string>('D10');
+  const [jumpTo, setJumpTo] = useState<string>('D14');
+  const [jumpColor, setJumpColor] = useState<string>(JUMPER_COLORS[3].hex);
+  const [nodeVoltages, setNodeVoltages] = useState<Record<string, number>>({ gnd: 0, vdd: board.supplyV });
+  const [backend, setBackend] = useState<string>('wasm');
+  const [solveError, setSolveError] = useState<string | null>(null);
+
+  const netlist = useMemo(() => buildCanonicalBoardNetlist(board), [board]);
+  const branches = useMemo(
+    () => deriveBranchTelemetry(netlist, nodeVoltages),
+    [netlist, nodeVoltages],
+  );
+
+  // Live standalone Rust/WASM ep-kernel circuitDc solve whenever canonical netlist changes.
+  useEffect(() => {
+    let cancelled = false;
+    if (netlist.powerRailShort || !netlist.mnaPayload) {
+      setNodeVoltages({ gnd: 0, vdd: 0 });
+      setSolveError(netlist.fault);
+      return;
+    }
+    setSolveError(null);
+    void (async () => {
+      try {
+        await kernelClient.init();
+        const resp = await kernelClient.dispatch('board', netlist.mnaPayload as never);
+        if (cancelled) return;
+        setBackend(resp.backend);
+        if (!resp.admitted || !resp.data) {
+          setSolveError(resp.reason ?? 'Board circuit solve refused by kernel admission');
+          return;
+        }
+        const nodes = (resp.data as { nodes?: Record<string, number> }).nodes ?? {};
+        setNodeVoltages({ gnd: 0, ...nodes });
+      } catch (err) {
+        if (!cancelled) setSolveError(err instanceof Error ? err.message : String(err));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [netlist]);
+
+  const setBoard = (patch: Record<string, unknown>, recordUndo = true) => {
+    const cur = store.get().board;
+    store.set({ board: recordUndo ? commitBoardEdit(cur, patch) : { ...cur, ...patch } });
+  };
+
+  const handlePlaceComponent = () => {
+    const idx = board.components.length + 1;
+    const prefix = partKind === 'resistor' ? 'r' : partKind === 'led' ? 'led' : partKind === 'capacitor' ? 'c' : 'sw';
+    const id = `${prefix}${idx}_${Date.now() % 1000}`;
+    const label = `${prefix.toUpperCase()}${idx}`;
+    const nextComp =
+      partKind === 'resistor'
+        ? {
+            id,
+            kind: 'resistor' as const,
+            label,
+            valueOhm: Math.max(10, Number(partOhm) || 1000),
+            pinA: pinA.trim(),
+            pinB: pinB.trim(),
+            rotationDeg: 0,
+          }
+        : partKind === 'led'
+          ? {
+              id,
+              kind: 'led' as const,
+              label,
+              forwardV: 1.8,
+              seriesOhm: 120,
+              color: '#38bdf8',
+              pinA: pinA.trim(),
+              pinB: pinB.trim(),
+              rotationDeg: 0,
+            }
+          : {
+              id,
+              kind: partKind,
+              label,
+              pinA: pinA.trim(),
+              pinB: pinB.trim(),
+              rotationDeg: 0,
+            };
+    setBoard({ components: [...board.components, nextComp] });
+    flashToast(`Placed ${label} (${pinA.trim()} → ${pinB.trim()})`);
+  };
+
+  const handleRotateComponent = (id: string) => {
+    setBoard({
+      components: board.components.map((c) =>
+        c.id === id ? { ...c, rotationDeg: ((c.rotationDeg ?? 0) + 90) % 360 } : c,
+      ),
+    });
+  };
+
+  const handleRemoveComponent = (id: string) => {
+    setBoard({ components: board.components.filter((c) => c.id !== id) });
+  };
+
+  const handleAddJumper = () => {
+    const id = `j${board.jumpers.length + 1}_${Date.now() % 1000}`;
+    setBoard({
+      jumpers: [...board.jumpers, { id, from: jumpFrom.trim(), to: jumpTo.trim(), color: jumpColor }],
+    });
+    flashToast(`Routed jumper ${jumpFrom.trim()} ↔ ${jumpTo.trim()}`);
+  };
+
+  const handleUndo = () => {
+    const prev = undoBoardEdit(store.get().board);
+    if (prev) {
+      store.set({ board: prev });
+      flashToast('Board undo');
+    }
+  };
+
+  const handleRedo = () => {
+    const next = redoBoardEdit(store.get().board);
+    if (next) {
+      store.set({ board: next });
+      flashToast('Board redo');
+    }
+  };
+
+  const probeNet = netlist.nets.includes(board.selectedProbeNet) ? board.selectedProbeNet : netlist.nets[0] ?? 'gnd';
+  const probedV = nodeVoltages[probeNet] ?? 0;
+  const activeViewMeta = netlist.views[board.viewMode];
+
+  return (
+    <div
+      data-testid="wp101-board-studio"
+      style={{
+        position: 'absolute',
+        top: 12,
+        left: 12,
+        width: 392,
+        maxHeight: 'calc(100% - 76px)',
+        overflowY: 'auto',
+        background: 'rgba(15,21,31,0.94)',
+        border: '1px solid #334155',
+        borderRadius: 10,
+        padding: 12,
+        color: '#eceff4',
+        fontSize: 12,
+        zIndex: 95,
+        boxShadow: '0 8px 28px rgba(0,0,0,0.45)',
+      }}
+    >
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+        <div style={{ fontWeight: 700, fontSize: 13.5, color: '#f8fafc' }}>
+          Embedded &amp; Board Lab <span style={{ color: '#38bdf8', fontSize: 11 }}>WP-10.1</span>
+        </div>
+        <div style={{ display: 'flex', gap: 4 }}>
+          <button
+            data-testid="wp101-undo-btn"
+            disabled={(board.undoStack?.length ?? 0) === 0}
+            onClick={handleUndo}
+            style={{ ...miniBtn, opacity: (board.undoStack?.length ?? 0) === 0 ? 0.45 : 1 }}
+          >
+            Undo
+          </button>
+          <button
+            data-testid="wp101-redo-btn"
+            disabled={(board.redoStack?.length ?? 0) === 0}
+            onClick={handleRedo}
+            style={{ ...miniBtn, opacity: (board.redoStack?.length ?? 0) === 0 ? 0.45 : 1 }}
+          >
+            Redo
+          </button>
+          <button onClick={onClose} style={miniBtn} title="Return to Quantum Lab">✕</button>
+        </div>
+      </div>
+
+      {/* Synchronized 3-View Selector */}
+      <div style={{ display: 'flex', gap: 5, marginBottom: 8 }}>
+        {([
+          ['breadboard', '3D Breadboard'],
+          ['schematic', '2D Schematic'],
+          ['pcb', '3D PCB'],
+        ] as const).map(([mode, label]) => (
+          <button
+            key={mode}
+            data-testid={`wp101-view-${mode}`}
+            onClick={() => setBoard({ viewMode: mode }, false)}
+            style={{
+              flex: 1,
+              padding: '5px 6px',
+              borderRadius: 6,
+              border: '1px solid #3b4c63',
+              background: board.viewMode === mode ? '#d8a03a' : '#1b2432',
+              color: board.viewMode === mode ? '#111827' : '#e2e8f0',
+              fontWeight: board.viewMode === mode ? 700 : 500,
+              cursor: 'pointer',
+              fontSize: 11.5,
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div
+        data-testid="wp101-netlist-sync"
+        style={{
+          background: '#0f172a',
+          border: '1px solid #243247',
+          borderRadius: 6,
+          padding: '5px 8px',
+          fontFamily: 'monospace',
+          fontSize: 10.5,
+          color: '#93c5fd',
+          marginBottom: 8,
+        }}
+      >
+        View: <b>{board.viewMode.toUpperCase()}</b> · Netlist: <b>{activeViewMeta.netlistFingerprint}</b> ·{' '}
+        {activeViewMeta.netCount} nets · {activeViewMeta.componentCount} parts · ep-kernel/{backend}
+      </div>
+
+      {solveError && (
+        <div
+          data-testid="wp101-fault-banner"
+          style={{
+            background: 'rgba(239,68,68,0.18)',
+            border: '1px solid rgba(239,68,68,0.6)',
+            color: '#fca5a5',
+            borderRadius: 6,
+            padding: '6px 8px',
+            fontFamily: 'monospace',
+            fontSize: 11,
+            marginBottom: 8,
+          }}
+        >
+          {solveError}
+        </div>
+      )}
+
+      {/* 2D Schematic SVG View (rendered over the exact same canonical netlist) */}
+      {board.viewMode === 'schematic' && (
+        <svg
+          data-testid="wp101-schematic-svg"
+          viewBox="0 0 360 140"
+          style={{ width: '100%', height: 140, background: '#0a111d', borderRadius: 6, border: '1px solid #263448', marginBottom: 8 }}
+        >
+          <line x1={18} y1={22} x2={342} y2={22} stroke="#ef4444" strokeWidth={2} />
+          <text x={20} y={15} fill="#fca5a5" fontSize={9.5} fontFamily="monospace">
+            VDD ({board.supplyV.toFixed(1)} V)
+          </text>
+          <line x1={18} y1={122} x2={342} y2={122} stroke="#64748b" strokeWidth={2} />
+          <text x={20} y={135} fill="#94a3b8" fontSize={9.5} fontFamily="monospace">GND (0.0 V)</text>
+          {netlist.components.map((c, idx) => {
+            const x = 44 + (idx % 5) * 66;
+            const br = branches[c.id];
+            const col = c.kind === 'led' ? (br?.lit ? '#22c55e' : '#64748b') : '#38bdf8';
+            return (
+              <g key={c.id}>
+                <line x1={x} y1={22} x2={x} y2={48} stroke="#475569" strokeWidth={1.3} />
+                <rect x={x - 22} y={48} width={44} height={34} rx={4} fill="#162235" stroke={col} strokeWidth={1.5} />
+                <text x={x} y={63} textAnchor="middle" fill="#f8fafc" fontSize={9} fontFamily="monospace">
+                  {c.label}
+                </text>
+                <text x={x} y={76} textAnchor="middle" fill="#93c5fd" fontSize={8} fontFamily="monospace">
+                  {(br?.currentMa ?? 0).toFixed(2)}mA
+                </text>
+                <line x1={x} y1={82} x2={x} y2={122} stroke="#475569" strokeWidth={1.3} />
+                <text x={x} y={96} textAnchor="middle" fill="#cbd5e1" fontSize={7.5} fontFamily="monospace">
+                  {c.netA}→{c.netB}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      )}
+
+      {/* Virtual Multimeter & Oscilloscope Hook */}
+      <div style={boxStyle}>
+        <div style={hdrStyle}>VIRTUAL MULTIMETER &amp; LIVE PROBE</div>
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 6 }}>
+          <label style={{ fontSize: 11, color: '#94a3b8' }}>VDD (V)</label>
+          <input
+            data-testid="wp101-vdd-input"
+            type="number"
+            step="0.5"
+            min="1"
+            max="12"
+            value={board.supplyV}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              if (Number.isFinite(v) && v >= 0.5 && v <= 12) setBoard({ supplyV: v });
+            }}
+            style={{ ...inputStyle, width: 54 }}
+          />
+          <label style={{ fontSize: 11, color: '#94a3b8' }}>Probe Net</label>
+          <select
+            data-testid="wp101-probe-select"
+            value={probeNet}
+            onChange={(e) => setBoard({ selectedProbeNet: e.target.value }, false)}
+            style={{ ...inputStyle, flex: 1 }}
+          >
+            {netlist.nets.map((n) => (
+              <option key={n} value={n}>{n}</option>
+            ))}
+          </select>
+        </div>
+        <div
+          data-testid="wp101-multimeter-readout"
+          style={{ fontFamily: 'monospace', fontSize: 12, color: '#86efac', marginBottom: 4 }}
+        >
+          V({probeNet}) = <b>{probedV.toFixed(3)} V</b>
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span style={{ fontSize: 10.5, color: '#94a3b8', fontFamily: 'monospace' }}>
+            {Object.values(branches)
+              .slice(0, 3)
+              .map((b) => `${b.label}:${b.currentMa.toFixed(2)}mA`)
+              .join(' · ')}
+          </span>
+          <button
+            data-testid="wp101-open-scope-btn"
+            onClick={() => store.set({ dockOpen: true, dockTab: 'scope' })}
+            style={miniBtn}
+          >
+            Oscilloscope
+          </button>
+        </div>
+      </div>
+
+      {/* Place Component */}
+      <div style={boxStyle}>
+        <div style={hdrStyle}>PLACE COMPONENT (FREE SANDBOX)</div>
+        <div style={{ display: 'flex', gap: 4, marginBottom: 5 }}>
+          <select
+            data-testid="wp101-part-kind"
+            value={partKind}
+            onChange={(e) => setPartKind(e.target.value as 'resistor' | 'led' | 'capacitor' | 'button')}
+            style={{ ...inputStyle, flex: 1 }}
+          >
+            <option value="resistor">Resistor (Ω)</option>
+            <option value="led">LED (1.8 V)</option>
+            <option value="capacitor">Capacitor</option>
+            <option value="button">Push Button</option>
+          </select>
+          {partKind === 'resistor' && (
+            <input
+              data-testid="wp101-part-ohm"
+              type="number"
+              value={partOhm}
+              onChange={(e) => setPartOhm(e.target.value)}
+              style={{ ...inputStyle, width: 68 }}
+              title="Resistance (Ohm)"
+            />
+          )}
+        </div>
+        <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+          <input
+            data-testid="wp101-pin-a"
+            value={pinA}
+            onChange={(e) => setPinA(e.target.value)}
+            placeholder="Pin A (e.g. E14)"
+            style={{ ...inputStyle, width: 72 }}
+          />
+          <span style={{ color: '#64748b' }}>→</span>
+          <input
+            data-testid="wp101-pin-b"
+            value={pinB}
+            onChange={(e) => setPinB(e.target.value)}
+            placeholder="Pin B (e.g. top-)"
+            style={{ ...inputStyle, width: 72 }}
+          />
+          <button data-testid="wp101-place-btn" onClick={handlePlaceComponent} style={{ ...miniBtn, flex: 1, borderColor: '#38bdf8', color: '#bae6fd' }}>
+            Place Part
+          </button>
+        </div>
+      </div>
+
+      {/* Route Color-Coded Jumper */}
+      <div style={boxStyle}>
+        <div style={hdrStyle}>ROUTE COLOR-CODED JUMPER</div>
+        <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+          <input
+            data-testid="wp101-jump-from"
+            value={jumpFrom}
+            onChange={(e) => setJumpFrom(e.target.value)}
+            style={{ ...inputStyle, width: 64 }}
+          />
+          <span style={{ color: '#64748b' }}>↔</span>
+          <input
+            data-testid="wp101-jump-to"
+            value={jumpTo}
+            onChange={(e) => setJumpTo(e.target.value)}
+            style={{ ...inputStyle, width: 64 }}
+          />
+          <select
+            data-testid="wp101-jump-color"
+            value={jumpColor}
+            onChange={(e) => setJumpColor(e.target.value)}
+            style={{ ...inputStyle, width: 82 }}
+          >
+            {JUMPER_COLORS.map((c) => (
+              <option key={c.id} value={c.hex}>{c.label}</option>
+            ))}
+          </select>
+          <button data-testid="wp101-wire-btn" onClick={handleAddJumper} style={{ ...miniBtn, borderColor: '#22c55e', color: '#bbf7d0' }}>
+            Wire
+          </button>
+        </div>
+      </div>
+
+      {/* Placed Components List */}
+      <div style={boxStyle}>
+        <div style={hdrStyle}>PLACED COMPONENTS ({board.components.length}) &amp; JUMPERS ({board.jumpers.length})</div>
+        {board.components.map((c) => {
+          const br = branches[c.id];
+          return (
+            <div
+              key={c.id}
+              data-testid={`wp101-part-${c.id}`}
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                borderTop: '1px solid #1e293b',
+                padding: '3px 0',
+                fontFamily: 'monospace',
+                fontSize: 10.5,
+              }}
+            >
+              <span>
+                <b>{c.label}</b> [{c.pinA}→{c.pinB}] · {(br?.currentMa ?? 0).toFixed(2)} mA
+              </span>
+              <span style={{ display: 'flex', gap: 3 }}>
+                <button onClick={() => handleRotateComponent(c.id)} style={tinyBtn} title="Rotate 90°">↻</button>
+                <button onClick={() => handleRemoveComponent(c.id)} style={tinyBtn} title="Remove">✕</button>
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+const boxStyle: React.CSSProperties = {
+  background: 'rgba(13,19,30,0.75)',
+  border: '1px solid #243247',
+  borderRadius: 6,
+  padding: '6px 8px',
+  marginBottom: 8,
+};
+const hdrStyle: React.CSSProperties = {
+  fontSize: 10,
+  fontWeight: 700,
+  color: '#94a3b8',
+  letterSpacing: 0.5,
+  marginBottom: 5,
+};
+const inputStyle: React.CSSProperties = {
+  background: '#0f172a',
+  color: '#eceff4',
+  border: '1px solid #2b3a4f',
+  borderRadius: 4,
+  padding: '3px 5px',
+  fontSize: 11,
+  fontFamily: 'monospace',
+};
+const miniBtn: React.CSSProperties = {
+  background: '#1c2635',
+  color: '#eceff4',
+  border: '1px solid #3a4a60',
+  borderRadius: 5,
+  padding: '3px 7px',
+  fontSize: 11,
+  cursor: 'pointer',
+};
+const tinyBtn: React.CSSProperties = {
+  background: 'transparent',
+  color: '#94a3b8',
+  border: '1px solid #334155',
+  borderRadius: 4,
+  padding: '0 5px',
+  fontSize: 10,
+  cursor: 'pointer',
+};

@@ -29,6 +29,7 @@ import { AcademyDrawer } from './ui/academy/AcademyDrawer.js';
 import { createAcademyProgress } from './academy/progress.js';
 import { LibraryOverlay } from './ui/LibraryOverlay.js';
 import { LogicStudio } from './ui/logic/LogicStudio.js';
+import { BoardStudio } from './ui/board/BoardStudio.js';
 import { getRadixSpec, simulateLogicCircuit } from './ui/logic/logicEngine.js';
 import { historyManager, makePlaceComponent, makeDeleteComponent, makeRouteWire, makeSetParam, committedHeadSnapshot } from './state/history.js';
 import { InspectorPanels } from './ui/InspectorPanels.js';
@@ -620,7 +621,12 @@ export function App() {
       ]
     );
     b.world.bayLogic.syncInstantiatedIcs(state.logic.instantiatedIcs);
-  }, [state.bay1Mode, state.peelMode, state.peelDepth, state.npuAttached, state.sandboxComponents, state.blochOverlay, state.logic]);
+    b.world.bayBoard.sync({
+      viewMode: state.board.viewMode,
+      components: state.board.components,
+      jumpers: state.board.jumpers,
+    });
+  }, [state.bay1Mode, state.peelMode, state.peelDepth, state.npuAttached, state.sandboxComponents, state.blochOverlay, state.logic, state.board]);
 
   // Workspace switching → single-workspace mounting.
   useEffect(() => {
@@ -677,8 +683,8 @@ export function App() {
         return; // other chords are not tool hotkeys
       }
       const num = parseInt(e.key);
-      if (num >= 1 && num <= 5) {
-        const ids: WorkspaceId[] = ['quantum', 'silicon', 'logic', 'soc', 'library'];
+      if (num >= 1 && num <= 6) {
+        const ids: WorkspaceId[] = ['quantum', 'silicon', 'logic', 'soc', 'board', 'library'];
         store.set({ workspace: ids[num - 1], inspectorOpen: false, libraryOpen: false });
         return;
       }
@@ -938,6 +944,11 @@ export function App() {
         {/* Logic & Custom ICs workspace (WP-8.2) */}
         {state.workspace === 'logic' && (
           <LogicStudio onClose={() => store.set({ workspace: 'quantum' })} />
+        )}
+
+        {/* Embedded & Board Lab workspace (WP-10.1) */}
+        {state.workspace === 'board' && (
+          <BoardStudio onClose={() => store.set({ workspace: 'quantum' })} />
         )}
 
         {/* Reference Library workspace: mounted engineering specification browser (WP-7.5) */}

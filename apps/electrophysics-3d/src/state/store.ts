@@ -98,6 +98,37 @@ export interface CustomIcRecord {
   contentSeal: string;
 }
 
+export interface BoardComponentRecord {
+  id: string;
+  kind: 'resistor' | 'led' | 'capacitor' | 'button';
+  label: string;
+  valueOhm?: number;
+  forwardV?: number;
+  seriesOhm?: number;
+  color?: string;
+  pressed?: boolean;
+  pinA: string;
+  pinB: string;
+  rotationDeg?: number;
+}
+
+export interface BoardJumperRecord {
+  id: string;
+  from: string;
+  to: string;
+  color: string;
+}
+
+export interface BoardWorkspaceState {
+  viewMode: 'breadboard' | 'schematic' | 'pcb';
+  supplyV: number;
+  components: BoardComponentRecord[];
+  jumpers: BoardJumperRecord[];
+  selectedProbeNet: string;
+  undoStack: string[];
+  redoStack: string[];
+}
+
 export interface LogicWorkspaceState {
   family: string;
   customRadix: number;
@@ -144,8 +175,9 @@ export interface LabState {
   graphicsPreset: 'ultra' | 'high' | 'medium' | 'low';
   hover: { name: string; meta: string; x: number; y: number } | null;
   cursor: { x: number; y: number; z: number } | null;
-  workspace: 'quantum' | 'silicon' | 'logic' | 'soc' | 'library';
+  workspace: 'quantum' | 'silicon' | 'logic' | 'soc' | 'board' | 'library';
   logic: LogicWorkspaceState;
+  board: BoardWorkspaceState;
   blochOverlay: boolean;
   soc: SocExec;
   sandboxOpen: boolean;
@@ -224,6 +256,21 @@ const initial: LabState = {
     selectedIcId: null,
     alu: { family: 'q4', opcode: 'ADD', operandA: 2, operandB: 3 },
     lastRefusal: null,
+    undoStack: [],
+    redoStack: [],
+  },
+  board: {
+    viewMode: 'breadboard',
+    supplyV: 5.0,
+    components: [
+      { id: 'r1', kind: 'resistor', label: 'R1', valueOhm: 1000, pinA: 'top+', pinB: 'E10', rotationDeg: 0 },
+      { id: 'r2', kind: 'resistor', label: 'R2', valueOhm: 1000, pinA: 'C10', pinB: 'top-', rotationDeg: 90 },
+      { id: 'led1', kind: 'led', label: 'LED1', forwardV: 1.8, seriesOhm: 120, color: '#22c55e', pinA: 'B10', pinB: 'F10', rotationDeg: 0 },
+    ],
+    jumpers: [
+      { id: 'j1', from: 'G10', to: 'top-', color: '#1e293b' },
+    ],
+    selectedProbeNet: 'col_top_10',
     undoStack: [],
     redoStack: [],
   },

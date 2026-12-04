@@ -11,19 +11,21 @@ import { Bay2Foundry, type LayerKey } from './bays/bay2Foundry.js';
 import { Bay3Soc } from './bays/bay3Soc.js';
 import { Bay4Forensics } from './bays/bay4Forensics.js';
 import { BayLogic } from './bays/bayLogic.js';
+import { BayBoard } from './bays/bayBoard.js';
 import { ThermalVisuals } from './physics/thermalVisuals.js';
 import { SmokeSystem } from './physics/smoke.js';
 import { tempToRGBf } from '@physics/blackbody.mjs';
 import { physicsClient, type PhysicsSnapshot, type FaultFx } from './physics/physicsClient.js';
 import { quantumClient, type BlochState } from './physics/quantumClient.js';
 
-export type WorkspaceId = 'quantum' | 'silicon' | 'logic' | 'soc' | 'library';
+export type WorkspaceId = 'quantum' | 'silicon' | 'logic' | 'soc' | 'board' | 'library';
 
 export const WORKSPACES: Array<{ id: WorkspaceId; name: string; unit: string }> = [
   { id: 'quantum', name: 'Quantum Lab', unit: 'cm' },
   { id: 'silicon', name: 'Silicon CAD', unit: 'µm' },
   { id: 'logic', name: 'Logic & Custom ICs', unit: 'µm' },
   { id: 'soc', name: 'SoC Architect', unit: 'mm' },
+  { id: 'board', name: 'Board Lab', unit: 'mm' },
   { id: 'library', name: 'Reference Library', unit: '—' },
 ];
 
@@ -63,6 +65,7 @@ export class LabWorld {
   readonly bay3: Bay3Soc;
   readonly bay4: Bay4Forensics;
   readonly bayLogic: BayLogic;
+  readonly bayBoard: BayBoard;
   readonly libraryRig = new THREE.Group();
   readonly flow!: ElectronFlow;
   readonly thermal = new ThermalVisuals();
@@ -90,6 +93,7 @@ export class LabWorld {
     this.bay3 = new Bay3Soc();
     this.bay4 = new Bay4Forensics();
     this.bayLogic = new BayLogic();
+    this.bayBoard = new BayBoard();
     this.buildLibraryRig();
 
     const groups: Record<WorkspaceId, THREE.Group> = {
@@ -97,6 +101,7 @@ export class LabWorld {
       silicon: this.bay2.group,
       logic: this.bayLogic.group,
       soc: this.bay3.group,
+      board: this.bayBoard.group,
       library: this.libraryRig,
     };
     this.workspaceGroups = groups;
