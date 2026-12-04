@@ -183,13 +183,13 @@ Preserve the reproducible Phase 39 source ZIP build, SHA-256 artifact
 receipt, Law 8 zero-external-runtime guarantee, and all Phase 0 physical
 honesty boundaries across all six workspaces.
 
-- [ ] Run end-to-end `Sensor → MCU → Program Logic → Output` automation
+- [x] Run end-to-end `Sensor → MCU → Program Logic → Output` automation
   scenarios with live Build-Success % stress sweeps across supply/temp drift.
-- [ ] Sweep all 6 workspaces (`quantum`, `silicon`, `logic`, `soc`,
+- [x] Sweep all 6 workspaces (`quantum`, `silicon`, `logic`, `soc`,
   `board`, `library`) across Graphics Quality Presets (`Ultra` through
   `Low`), verifying >=55 median FPS and <=2 GB peak RAM on the reference
   iGPU plus smooth Low-tier fallback.
-- [ ] Build standalone Windows version `5.0.0` twice from the exact Phase
+- [x] Build standalone Windows version `5.0.0` twice from the exact Phase
   39 source ZIP, verify SHA-256 receipt and native WebView2 boot with zero
   external tools on PATH, and stage verified artifacts to `C:/ep-release/`.
 
