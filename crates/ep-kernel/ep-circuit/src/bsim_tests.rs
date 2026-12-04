@@ -645,7 +645,7 @@ fn profiles_are_anchored_to_the_sha256_verified_reference_data() {
         std::fs::read_to_string(lib_dir.join("08_standard_and_multiradix_cells.json")).unwrap();
     let anchor = bsim::ReferenceAnchor::from_verified_bytes(&json02, &json08, verified)
         .expect("anchored profile constants must match the verified reference data");
-    assert_eq!(anchor.verified_files, 8);
+    assert_eq!(anchor.verified_files, 9);
     assert!((anchor.sky130_core_soa_max_vgs_v - 1.95).abs() < 1e-12);
     assert!((anchor.sky130_cell_soa_vgs_ceiling_v - 1.95).abs() < 1e-12);
     // The SOA ceilings carried by the profiles come from that verified value.

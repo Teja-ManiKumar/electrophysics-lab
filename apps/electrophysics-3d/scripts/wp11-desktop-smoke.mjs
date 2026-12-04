@@ -163,7 +163,7 @@ try {
   results.ping = ping;
 
   const version = await invoke('version');
-  if (version.appVersion !== '4.0.0' || version.os !== 'windows' || version.kernelAttached !== true) {
+  if (version.appVersion !== '5.0.0' || version.os !== 'windows' || version.kernelAttached !== true) {
     await fail(`version contract mismatch: ${JSON.stringify(version)}`, child)();
   }
   results.version = version;
@@ -239,6 +239,39 @@ try {
     await fail(`kernel_dispatch coInventor mismatch: ${coinventorRaw}`, child)();
   }
   results.liveCoInventorSha = coinventorRes.data.bundle.sha256;
+
+  const mcuRaw = await invoke('kernel_dispatch', {
+    requestJson: JSON.stringify({
+      version: 'ep-kernel/live/1',
+      requestId: 'wp104-mcu-smoke',
+      workspaceId: 'board',
+      payload: {
+        kind: 'mcuRun',
+        vRefV: 3.3,
+        adcVoltagesV: [1.65],
+        firmware: 'ADC_READ 0\nUART_PRINT "V5_NATIVE_MCU_OK"',
+      },
+    }),
+  });
+  const mcuRes = JSON.parse(mcuRaw);
+  if (!mcuRes.admitted || !String(mcuRes.data?.serialMonitor ?? '').includes('V5_NATIVE_MCU_OK')) {
+    await fail(`kernel_dispatch mcuRun mismatch: ${mcuRaw}`, child)();
+  }
+  results.liveMcuSerial = mcuRes.data.serialMonitor.trim();
+
+  const sensorRaw = await invoke('kernel_dispatch', {
+    requestJson: JSON.stringify({
+      version: 'ep-kernel/live/1',
+      requestId: 'wp104-sensor-smoke',
+      workspaceId: 'board',
+      payload: { kind: 'sensorEval', environment: { ambientTempC: 25 } },
+    }),
+  });
+  const sensorRes = JSON.parse(sensorRaw);
+  if (!sensorRes.admitted || sensorRes.data?.moduleCount !== 38) {
+    await fail(`kernel_dispatch sensorEval mismatch: ${sensorRaw}`, child)();
+  }
+  results.sealedSensorModules = sensorRes.data.moduleCount;
 
   results.done = true;
   await killTree(child.pid);

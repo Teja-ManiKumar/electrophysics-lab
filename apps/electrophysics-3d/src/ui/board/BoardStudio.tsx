@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { store, flashToast } from '../../state/store.js';
 import { kernelClient } from '../../desktop/kernelClient.js';
-import type { McuRunReportData, SensorEvalResultData } from '../../desktop/contracts.js';
+import type { McuRunReportData, SensorEvalResultData, YieldReportData } from '../../desktop/contracts.js';
 import { EnvironmentControls, type EnvStimulusState } from './EnvironmentControls.js';
 import {
   attachLogicStream,
@@ -56,6 +56,20 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
   const [mcuReport, setMcuReport] = useState<McuRunReportData | null>(null);
   const [mcuError, setMcuError] = useState<string | null>(null);
   const [mcuTraceCount, setMcuTraceCount] = useState<number>(0);
+  const [autoScenario, setAutoScenario] = useState<'ntc_fan_relay' | 'ultrasonic_alarm' | 'ldr_rgb_dimmer'>('ntc_fan_relay');
+  const [autoTempC, setAutoTempC] = useState<number>(68);
+  const [autoRunning, setAutoRunning] = useState<boolean>(false);
+  const [autoResult, setAutoResult] = useState<{
+    scenarioLabel: string;
+    sensorReadout: string;
+    mcuSerial: string;
+    actuatorReadout: string;
+    buildSuccessPct: number;
+    wilsonLowerPct: number;
+    wilsonUpperPct: number;
+    totalTrials: number;
+    logicTriggered: boolean;
+  } | null>(null);
 
   const netlist = useMemo(() => buildCanonicalBoardNetlist(board), [board]);
   const branches = useMemo(
@@ -176,6 +190,139 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
 
   const probeNet = netlist.nets.includes(board.selectedProbeNet) ? board.selectedProbeNet : netlist.nets[0] ?? 'gnd';
   const probedV = nodeVoltages[probeNet] ?? 0;
+
+  const handleRunEndToEndAutomation = async () => {
+    setAutoRunning(true);
+    setMcuError(null);
+    try {
+      await kernelClient.init();
+      const cfg =
+        autoScenario === 'ntc_fan_relay'
+          ? {
+              label: 'Thermal Fan Relay (NTC -> ADC0 -> Relay)',
+              sensorId: 'ntc_thermistor',
+              actuatorId: 'relay_module',
+              env: { vccV: 3.3, ambientTempC: autoTempC, relayLoadV: 24, relayIsolated: true },
+              logicCheck: (s: SensorEvalResultData) => (s.analogV ?? 3.3) < 1.35,
+            }
+          : autoScenario === 'ultrasonic_alarm'
+            ? {
+                label: 'Ultrasonic Proximity Alarm (HC-SR04 -> Echo Timer -> Buzzer)',
+                sensorId: 'hcsr04_ultrasonic',
+                actuatorId: 'active_buzzer',
+                env: { vccV: 3.3, ambientTempC: autoTempC, obstacleCm: 18 },
+                logicCheck: (s: SensorEvalResultData) => (s.echoUs ?? 9999) < 1500,
+              }
+            : {
+                label: 'Ambient Light Dimmer (LDR -> ADC0 -> RGB PWM)',
+                sensorId: 'ldr_light',
+                actuatorId: 'rgb_led_pwm',
+                env: { vccV: 3.3, ambientTempC: autoTempC, lightLux: 45 },
+                logicCheck: (s: SensorEvalResultData) => (s.analogV ?? 3.3) < 1.8,
+              };
+
+      // Stage 1: Evaluate input sensor physics
+      const sResp = await kernelClient.dispatch('board', {
+        kind: 'sensorEval',
+        moduleId: cfg.sensorId,
+        environment: cfg.env,
+      });
+      if (!sResp.admitted || !sResp.data) {
+        setMcuError(sResp.reason ?? 'Sensor stage refused');
+        return;
+      }
+      const sensorRes = (sResp.data as { result: SensorEvalResultData }).result;
+      const triggered = cfg.logicCheck(sensorRes);
+
+      // Stage 2: Execute real RV32IM firmware program logic on standalone MCU bus
+      const fwLines = [
+        'GPIO_DIR 0x0001',
+        `GPIO_OUT ${triggered ? '0x0001' : '0x0000'}`,
+        'ADC_READ 0',
+        `PWM_SET 0 1000 ${triggered ? 800 : 150}`,
+        'TIMER_TRIG',
+        'OW_CMD 0xBE',
+        'I2C_READ 0x48 0x00',
+        'SPI_XFER 0 0x9F',
+        `UART_PRINT "AUTO=${autoScenario}:ACT=${triggered ? 'ON' : 'OFF'}"`,
+      ].join('\n');
+      setFirmware(fwLines);
+
+      const mcuResp = await kernelClient.dispatch('board', {
+        kind: 'mcuRun',
+        firmware: fwLines,
+        vRefV: 3.3,
+        adcVoltagesV: [Math.max(0, sensorRes.analogV ?? 1.65)],
+        echoUs: sensorRes.echoUs ?? 580,
+        maxSteps: 20_000,
+      });
+      if (!mcuResp.admitted || !mcuResp.data) {
+        setMcuError(mcuResp.reason ?? 'MCU logic stage refused');
+        return;
+      }
+      const mcuData = mcuResp.data as unknown as McuRunReportData;
+      setMcuReport(mcuData);
+
+      // Stage 3: Evaluate output actuator driven by MCU GPIO/PWM state
+      const outResp = await kernelClient.dispatch('board', {
+        kind: 'sensorEval',
+        moduleId: cfg.actuatorId,
+        environment: {
+          ...cfg.env,
+          actuatorOn: triggered,
+          rgbPwm: triggered ? [0.85, 0.25, 0.1] : [0.15, 0.15, 0.15],
+        },
+      });
+      if (!outResp.admitted || !outResp.data) {
+        setMcuError(outResp.reason ?? 'Actuator output stage refused');
+        return;
+      }
+      const actuatorRes = (outResp.data as { result: SensorEvalResultData }).result;
+
+      // Stage 4: Phase 09 Build-Success % Monte Carlo stress sweep across supply/temp drift
+      const yResp = await kernelClient.dispatch('board', {
+        kind: 'yieldReport',
+        deviceFamily: 'sky130a',
+        trials: 80,
+        seed: 5000,
+        cornerMode: 'ALL',
+        nominalTempC: autoTempC,
+        tempSigmaC: 10,
+        nominalVddV: 1.8,
+        supplyRipple: 'pct_10',
+        resistorTol: 'pct_5',
+        capacitorTol: 'pct_10',
+        maxDelayPs: 120,
+        radix: 2,
+        minNoiseMarginV: 0.25,
+      });
+      if (!yResp.admitted || !yResp.data) {
+        setMcuError(yResp.reason ?? 'Build-Success % stress sweep refused');
+        return;
+      }
+      const yData = yResp.data as unknown as YieldReportData;
+      const csy = yData.conditionalSimulatedYield;
+
+      setAutoResult({
+        scenarioLabel: cfg.label,
+        sensorReadout: sensorRes.readoutSummary,
+        mcuSerial: mcuData.serialMonitor.trim(),
+        actuatorReadout: actuatorRes.readoutSummary,
+        buildSuccessPct: csy.buildSuccessPct ?? 0,
+        wilsonLowerPct: csy.wilson95LowerPct ?? 0,
+        wilsonUpperPct: csy.wilson95UpperPct ?? 0,
+        totalTrials: csy.totalTrials,
+        logicTriggered: triggered,
+      });
+      flashToast(
+        `E2E automation complete — Build-Success ${(csy.buildSuccessPct ?? 0).toFixed(1)}% (${csy.totalTrials} trials)`,
+      );
+    } catch (err) {
+      setMcuError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAutoRunning(false);
+    }
+  };
 
   const handleCoupleSensorToMcu = (sensor: SensorEvalResultData, env: EnvStimulusState) => {
     const fwLines = [
@@ -629,6 +776,49 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
             >
               {mcuReport.serialMonitor || '(serial monitor empty)'}
             </pre>
+          </div>
+        )}
+      </div>
+
+      {/* Sensor -> MCU -> Program Logic -> Output + Build-Success % Stress Sweep (WP-10.4) */}
+      <div data-testid="wp104-automation-panel" style={boxStyle}>
+        <div style={hdrStyle}>SENSOR-TO-FIRMWARE AUTOMATION &amp; BUILD-SUCCESS % (WP-10.4)</div>
+        <div style={{ display: 'flex', gap: 5, marginBottom: 5 }}>
+          <select
+            data-testid="wp104-scenario-select"
+            value={autoScenario}
+            onChange={(e) => setAutoScenario(e.target.value as 'ntc_fan_relay' | 'ultrasonic_alarm' | 'ldr_rgb_dimmer')}
+            style={{ ...inputStyle, flex: 1 }}
+          >
+            <option value="ntc_fan_relay">NTC -&gt; MCU ADC -&gt; Cooling Relay</option>
+            <option value="ultrasonic_alarm">HC-SR04 -&gt; Echo Timer -&gt; Buzzer</option>
+            <option value="ldr_rgb_dimmer">LDR -&gt; MCU ADC -&gt; RGB PWM</option>
+          </select>
+          <input
+            data-testid="wp104-temp-input"
+            type="number"
+            value={autoTempC}
+            onChange={(e) => setAutoTempC(Number(e.target.value) || 25)}
+            style={{ ...inputStyle, width: 48 }}
+            title="Ambient stress temperature (C)"
+          />
+        </div>
+        <button
+          data-testid="wp104-run-automation-btn"
+          disabled={autoRunning}
+          onClick={() => void handleRunEndToEndAutomation()}
+          style={{ ...miniBtn, width: '100%', background: '#0f766e', borderColor: '#2dd4bf', color: '#fff', fontWeight: 700, marginBottom: 5 }}
+        >
+          {autoRunning ? 'Running E2E + Monte Carlo Sweep…' : 'Run Sensor -> MCU -> Output + Build-Success %'}
+        </button>
+        {autoResult && (
+          <div data-testid="wp104-automation-result" style={{ fontFamily: 'monospace', fontSize: 10.5, lineHeight: 1.45 }}>
+            <div style={{ color: '#bae6fd' }}>1. Sensor: {autoResult.sensorReadout}</div>
+            <div style={{ color: '#86efac' }}>2. MCU Logic: {autoResult.mcuSerial}</div>
+            <div style={{ color: '#fde68a' }}>3. Output: {autoResult.actuatorReadout}</div>
+            <div data-testid="wp104-build-success" style={{ color: '#5eead4', fontWeight: 700, marginTop: 2 }}>
+              4. Build-Success: {autoResult.buildSuccessPct.toFixed(1)}% [95% CI {autoResult.wilsonLowerPct.toFixed(1)}%–{autoResult.wilsonUpperPct.toFixed(1)}%, n={autoResult.totalTrials}]
+            </div>
           </div>
         )}
       </div>

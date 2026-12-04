@@ -76,7 +76,7 @@ fn bits(x: f64) -> String {
 fn vault_verifies_and_anchors_every_soc_constant() {
     let n = verify_library_dir(&repo_root().join("data").join("reference-library"))
         .expect("reference library must verify byte-exactly");
-    assert_eq!(n, 8, "all eight reference files verify");
+    assert_eq!(n, 9, "all nine reference files verify");
 
     let (b, raw07) = load07();
     let j07: Value = serde_json::from_str(&raw07).unwrap();

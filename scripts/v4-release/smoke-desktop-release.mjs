@@ -62,7 +62,7 @@ async function smoke(app, exe) {
     // Attach before a fresh document so boot-time errors are also observed.
     await page.reload({ waitUntil: 'domcontentloaded', timeout: 60_000 });
     await page.locator('div[title*="ViewCube"] canvas').waitFor({ state: 'visible', timeout: 60_000 });
-    const integrity = page.getByText('SHA-256 8/8 ✓', { exact: true });
+    const integrity = page.getByText('SHA-256 9/9 ✓', { exact: true });
     await integrity.waitFor({ state: 'visible', timeout: 60_000 });
     await page.getByRole('button', { name: 'Academy', exact: true }).click({ timeout: 30_000 });
     const academy = page.getByRole('region', { name: 'Guided Academy' });
@@ -77,7 +77,7 @@ async function smoke(app, exe) {
     assert.equal(ping.echo, 'wp65-release');
     const version = await invoke('version');
     assert.equal(version.os, 'windows');
-    assert.equal(version.appVersion, '4.0.0');
+    assert.equal(version.appVersion, '5.0.0');
     assert.equal(version.kernelAttached, true);
     const admission = await invoke('admission_status');
     assert.equal(admission.admitted, true);
@@ -106,11 +106,61 @@ async function smoke(app, exe) {
     const ci = JSON.parse(ciRaw);
     assert.equal(ci.admitted, true);
     assert.match(ci.data.bundle.sha256, /^[a-f0-9]{64}$/);
-    for (const label of ['Silicon CAD', 'Logic & Custom ICs', 'SoC Architect', 'Reference Library', 'Quantum Lab']) {
+    const mcuRaw = await invoke('kernel_dispatch', {
+      requestJson: JSON.stringify({
+        version: 'ep-kernel/live/1',
+        requestId: 'wp104-release-mcu',
+        workspaceId: 'board',
+        payload: {
+          kind: 'mcuRun',
+          vRefV: 3.3,
+          adcVoltagesV: [1.65],
+          firmware: 'ADC_READ 0\nUART_PRINT "V5_RELEASE_MCU_OK"',
+        },
+      }),
+    });
+    const mcu = JSON.parse(mcuRaw);
+    assert.equal(mcu.admitted, true);
+    assert.match(mcu.data.serialMonitor, /V5_RELEASE_MCU_OK/);
+    const sensorRaw = await invoke('kernel_dispatch', {
+      requestJson: JSON.stringify({
+        version: 'ep-kernel/live/1',
+        requestId: 'wp104-release-sensors',
+        workspaceId: 'board',
+        payload: { kind: 'sensorEval', environment: { ambientTempC: 25 } },
+      }),
+    });
+    const sensors = JSON.parse(sensorRaw);
+    assert.equal(sensors.admitted, true);
+    assert.equal(sensors.data.moduleCount, 38);
+    const yieldRaw = await invoke('kernel_dispatch', {
+      requestJson: JSON.stringify({
+        version: 'ep-kernel/live/1',
+        requestId: 'wp104-release-yield',
+        workspaceId: 'board',
+        payload: {
+          kind: 'yieldReport',
+          deviceFamily: 'sky130a',
+          trials: 40,
+          seed: 5000,
+          cornerMode: 'ALL',
+          nominalTempC: 65,
+          tempSigmaC: 10,
+          nominalVddV: 1.8,
+          supplyRipple: 'pct_10',
+          resistorTol: 'pct_5',
+          capacitorTol: 'pct_10',
+        },
+      }),
+    });
+    const yld = JSON.parse(yieldRaw);
+    assert.equal(yld.admitted, true);
+    assert.equal(yld.data.conditionalSimulatedYield.status, 'CALIBRATED');
+    for (const label of ['Silicon CAD', 'Logic & Custom ICs', 'SoC Architect', 'Board Lab', 'Reference Library', 'Quantum Lab']) {
       await page.getByRole('button', { name: label, exact: true }).click({ timeout: 30_000 });
     }
     assert.deepEqual(errors, [], 'WebView2 console errors');
-    console.log(JSON.stringify({ webview2: true, sha256: '8/8', academyMissions: 11,
+    console.log(JSON.stringify({ webview2: true, sha256: '9/9', academyMissions: 11,
       ipc: ['ping', 'version', 'admission_status', 'kernel_solve'],
       version: version.appVersion, kernelAttached: version.kernelAttached, consoleErrors: errors.length }));
   } finally {

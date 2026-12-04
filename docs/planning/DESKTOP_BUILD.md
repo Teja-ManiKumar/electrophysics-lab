@@ -56,3 +56,14 @@ installers, executable, receipt and rebuild report as Actions artifacts.
 The verification ledger may use a later commit to record hashes of an
 earlier evidence commit. Putting the archive digest into its own source tree
 would change that digest.
+
+## v5.0.0 standalone release (WP-10.4)
+
+Version `5.0.0` ships all six interactive workspaces (`Quantum Lab`, `Silicon CAD`,
+`Logic & Custom ICs`, `SoC Architect`, `Board Lab`, and `Reference Library`), the
+SHA-256-sealed 9-file reference vault (including the 38-module embedded sensor/actuator
+catalog), the standalone RV32IM MCU peripheral bus, and Phase 09 Monte Carlo Build-Success %
+stress sweeps with zero external runtime dependencies (Law 8). Verified Windows release
+artifacts (`electrophysics-lab.exe`, NSIS setup, MSI, `desktop-release-receipt.json`, and
+`desktop-rebuild-comparison.json`) are built twice from the authenticated Phase 39 source
+ZIP and staged under `C:/ep-release/`.

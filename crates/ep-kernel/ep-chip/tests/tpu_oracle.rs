@@ -143,7 +143,7 @@ fn vault_verifies_and_anchors_every_tpu_constant() {
     // SHA-256 fail-closed verification of the whole sealed vault.
     let n = verify_library_dir(&repo_root().join("data").join("reference-library"))
         .expect("reference library must verify byte-exactly");
-    assert_eq!(n, 8, "all eight reference files verify");
+    assert_eq!(n, 9, "all nine reference files verify");
 
     let raw05 = std::fs::read_to_string(
         repo_root().join("data/reference-library/05_chip_architecture_benchmarks.json"),

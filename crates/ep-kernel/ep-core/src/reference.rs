@@ -336,7 +336,7 @@ mod tests {
     fn manifest_verifies_all_eight_reference_files_on_disk() {
         let n = verify_library_dir(&repo_root().join("data").join("reference-library"))
             .expect("reference library must verify");
-        assert_eq!(n, 8, "01–08 reference files all verify byte-exactly");
+        assert_eq!(n, 9, "01–09 reference files all verify byte-exactly");
     }
 
     #[test]

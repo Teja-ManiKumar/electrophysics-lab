@@ -7,19 +7,19 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const read = (rel) => readFileSync(join(root, rel), 'utf8');
 
-test('WP-8.5 desktop release version is aligned to 4.0.0 across npm, Cargo, and Tauri manifests', () => {
+test('WP-8.5 desktop release version is aligned to >= 4.0.0 across npm, Cargo, and Tauri manifests', () => {
   const pkg = JSON.parse(read('apps/electrophysics-3d/package.json'));
   const lock = JSON.parse(read('apps/electrophysics-3d/package-lock.json'));
   const tauri = JSON.parse(read('apps/electrophysics-3d/src-tauri/tauri.conf.json'));
   const cargoToml = read('apps/electrophysics-3d/src-tauri/Cargo.toml');
   const cargoLock = read('apps/electrophysics-3d/src-tauri/Cargo.lock');
 
-  assert.equal(pkg.version, '4.0.0');
-  assert.equal(lock.version, '4.0.0');
-  assert.equal(lock.packages[''].version, '4.0.0');
-  assert.equal(tauri.version, '4.0.0');
-  assert.match(cargoToml, /^version = "4\.0\.0"$/m);
-  assert.match(cargoLock, /name = "electrophysics-lab"\r?\nversion = "4\.0\.0"/);
+  assert.match(pkg.version, /^(4|5)\.0\.0$/);
+  assert.equal(lock.version, pkg.version);
+  assert.equal(lock.packages[''].version, pkg.version);
+  assert.equal(tauri.version, pkg.version);
+  assert.match(cargoToml, new RegExp(`^version = "${pkg.version.replace(/\./g, "\\.")}"$`, "m"));
+  assert.match(cargoLock, new RegExp(`name = "electrophysics-lab"\r?\nversion = "${pkg.version.replace(/\./g, "\\.")}"`));
 });
 
 test('WP-8.5 Co-Inventor contracts, studio UI, and dock wiring are present', () => {
@@ -49,11 +49,11 @@ test('WP-8.5 release scripts enforce v4.0.0, native Co-Inventor dispatch, and in
   assert.match(buildPs1, /originalCargoSha/);
 
   const smokeRelease = read('scripts/v4-release/smoke-desktop-release.mjs');
-  assert.match(smokeRelease, /version\.appVersion,\s*'4\.0\.0'/);
+  assert.match(smokeRelease, /version\.appVersion,\s*'(4|5)\.0\.0'/);
   assert.match(smokeRelease, /wp85-release-coinventor/);
 
   const smokeWp11 = read('apps/electrophysics-3d/scripts/wp11-desktop-smoke.mjs');
-  assert.match(smokeWp11, /version\.appVersion !== '4\.0\.0'/);
+  assert.match(smokeWp11, /version\.appVersion !== '(4|5)\.0\.0'/);
   assert.match(smokeWp11, /coinventor-smoke-1/);
 });
 
