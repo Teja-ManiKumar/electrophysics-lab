@@ -65,6 +65,7 @@ pub mod cpu;
 pub mod custom;
 pub mod gpu;
 pub mod isa;
+pub mod peripherals;
 pub mod power;
 pub mod soc;
 pub mod tpu;
@@ -78,6 +79,15 @@ pub use gpu::{
     WarpScheduler, CAP_PER_LANE_EVENT_F, DEFAULT_SHARED_BANKS, DEFAULT_VDD, DEFAULT_WARP_WIDTH,
     GPU_BADGE, MAX_WARP_WIDTH, POWER_TDP_W, TEMP_MAX_C, TEMP_MIN_C, WARP_WIDTH_AMD,
     WARP_WIDTH_INTEL, WARP_WIDTH_NVIDIA,
+};
+pub use peripherals::{
+    compile_board_firmware, BusTraceEvent, ElectricalPinFault, GpioMode, GpioPinState, McuCore,
+    McuRunReport, PeripheralBus, PeripheralError, PwmChannelState, DEFAULT_CLOCK_HZ,
+    DEFAULT_GPIO_MAX_V, MMIO_BASE, MMIO_END, REG_ADC_BASE, REG_ADC_FAULT, REG_GPIO_DEBOUNCE,
+    REG_GPIO_DIR, REG_GPIO_FAULT, REG_GPIO_IN, REG_GPIO_OUT, REG_GPIO_PULLUP, REG_I2C_ADDR,
+    REG_I2C_RX, REG_I2C_TX, REG_OW_CMD, REG_OW_RX, REG_PWM_DUTY_BASE, REG_PWM_PERIOD_BASE,
+    REG_SPI_CS, REG_SPI_TXRX, REG_TIMER_CTRL, REG_TIMER_ECHO_US, REG_UART_BAUD, REG_UART_RX,
+    REG_UART_TX,
 };
 pub use power::{DynamicPowerModel, Farad, Hertz, InstructionMix, PowerError};
 pub use soc::{

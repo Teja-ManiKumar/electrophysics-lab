@@ -251,7 +251,55 @@ export type LivePayload =
       junctionTempC?: number | null;
       cryoLoadW?: number | null;
       uncalibratedComponents?: string[];
+    }
+  | {
+      kind: 'mcuRun';
+      firmware?: string;
+      vRefV?: number;
+      adcVoltagesV?: number[];
+      gpioInputsV?: Record<string, number>;
+      echoUs?: number;
+      maxSteps?: number;
     };
+
+export interface McuElectricalFault {
+  kind: string;
+  pinLabel: string;
+  appliedV: number;
+  maxSafeV: number;
+  message: string;
+}
+
+export interface McuBusTraceEvent {
+  t: number;
+  channel: string;
+  value: number;
+  edge: string;
+}
+
+export interface McuRunReportData {
+  stepsExecuted: number;
+  totalCycles: number;
+  clockHz: number;
+  registers: number[];
+  serialMonitor: string;
+  adcCodes: number[];
+  pwmChannels: Array<{
+    channel: number;
+    periodCycles: number;
+    dutyCycles: number;
+    dutyRatio: number;
+    frequencyHz: number;
+  }>;
+  gpioOutMask: number;
+  gpioInMask: number;
+  timerEchoUs: number;
+  onewireLastRx: number;
+  i2cLastRx: number;
+  spiLastRx: number;
+  faults: McuElectricalFault[];
+  traceEvents: McuBusTraceEvent[];
+}
 
 export interface RankedFailureAttribution {
   rank: number;

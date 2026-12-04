@@ -154,6 +154,14 @@ export function BottomDock(): React.ReactElement | null {
   const forensic = state.forensic;
   const open = state.dockOpen;
   const [wp16Tab, setWp16Tab] = useState<'logic' | 'confidence' | null>(null);
+  useEffect(() => {
+    const onOpenLa = () => {
+      setWp16Tab('logic');
+      store.set({ dockOpen: true });
+    };
+    window.addEventListener('ep:open-logic-analyzer', onOpenLa);
+    return () => window.removeEventListener('ep:open-logic-analyzer', onOpenLa);
+  }, []);
   // WP-1.6 telemetry history: allocated exactly once per dock mount; the
   // sampler writes the ring on the solver-frame cadence (zero-alloc).
   const [telemetry] = useState(() => createTelemetryHistory());

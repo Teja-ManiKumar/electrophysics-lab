@@ -1,6 +1,12 @@
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { store, flashToast } from '../../state/store.js';
 import { kernelClient } from '../../desktop/kernelClient.js';
+import type { McuRunReportData } from '../../desktop/contracts.js';
+import {
+  attachLogicStream,
+  publishLogicEvents,
+  readLogicEvents,
+} from '../cad/logicStream.mjs';
 import {
   JUMPER_COLORS,
   buildCanonicalBoardNetlist,
@@ -31,6 +37,24 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
   const [nodeVoltages, setNodeVoltages] = useState<Record<string, number>>({ gnd: 0, vdd: board.supplyV });
   const [backend, setBackend] = useState<string>('wasm');
   const [solveError, setSolveError] = useState<string | null>(null);
+  const [firmware, setFirmware] = useState<string>(
+    [
+      'GPIO_DIR 0x0001',
+      'GPIO_OUT 0x0001',
+      'ADC_READ 0',
+      'PWM_SET 0 1000 500',
+      'TIMER_TRIG',
+      'OW_CMD 0xBE',
+      'I2C_READ 0x48 0x00',
+      'SPI_XFER 0 0x9F',
+      'UART_PRINT "EP_MCU_READY"',
+    ].join('\n'),
+  );
+  const [gpio4Voltage, setGpio4Voltage] = useState<string>('3.3');
+  const [mcuRunning, setMcuRunning] = useState<boolean>(false);
+  const [mcuReport, setMcuReport] = useState<McuRunReportData | null>(null);
+  const [mcuError, setMcuError] = useState<string | null>(null);
+  const [mcuTraceCount, setMcuTraceCount] = useState<number>(0);
 
   const netlist = useMemo(() => buildCanonicalBoardNetlist(board), [board]);
   const branches = useMemo(
@@ -151,6 +175,61 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
 
   const probeNet = netlist.nets.includes(board.selectedProbeNet) ? board.selectedProbeNet : netlist.nets[0] ?? 'gnd';
   const probedV = nodeVoltages[probeNet] ?? 0;
+
+  const handleRunMcuFirmware = async () => {
+    setMcuRunning(true);
+    setMcuError(null);
+    try {
+      await kernelClient.init();
+      const gpio4V = Number(gpio4Voltage);
+      const resp = await kernelClient.dispatch('board', {
+        kind: 'mcuRun',
+        firmware,
+        vRefV: 3.3,
+        adcVoltagesV: [Math.max(0, probedV)],
+        gpioInputsV: Number.isFinite(gpio4V) ? { '4': gpio4V } : {},
+        echoUs: 580,
+        maxSteps: 20_000,
+      });
+      if (!resp.admitted || !resp.data) {
+        setMcuReport(null);
+        setMcuError(resp.reason ?? 'MCU firmware execution refused');
+        return;
+      }
+      const data = resp.data as unknown as McuRunReportData;
+      setMcuReport(data);
+      const channels = Array.from(new Set(data.traceEvents.map((ev) => ev.channel))).slice(0, 32);
+      if (channels.length > 0) {
+        const prevTail = readLogicEvents(1);
+        const baseT = prevTail.length > 0 ? prevTail[0].t + 1e-6 : 0;
+        attachLogicStream({
+          name: 'ep-chip-mcu-bus',
+          channels,
+          badge: 'SIMULATED_ARCHITECTURAL_MODEL',
+        });
+        const mapped = data.traceEvents.slice(0, 256).map((ev) => ({
+          t: baseT + ev.t,
+          channel: ev.channel,
+          value: ev.value,
+          edge: ev.edge === 'rise' ? 'rising' : ev.edge === 'fall' ? 'falling' : undefined,
+        }));
+        const pub = publishLogicEvents(mapped);
+        setMcuTraceCount(pub.accepted);
+      } else {
+        setMcuTraceCount(0);
+      }
+      flashToast(
+        data.faults.length > 0
+          ? `MCU ran with ${data.faults.length} electrical pin fault(s)`
+          : `MCU firmware executed (${data.stepsExecuted} RV32 steps)`,
+      );
+    } catch (err) {
+      setMcuReport(null);
+      setMcuError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setMcuRunning(false);
+    }
+  };
   const activeViewMeta = netlist.views[board.viewMode];
 
   return (
@@ -430,6 +509,100 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
             Wire
           </button>
         </div>
+      </div>
+
+      {/* Standalone RV32IM MCU Peripheral Bus (WP-10.2) */}
+      <div data-testid="wp102-mcu-panel" style={boxStyle}>
+        <div style={hdrStyle}>MCU FIRMWARE &amp; PERIPHERAL BUS (WP-10.2 RV32IM)</div>
+        <textarea
+          data-testid="wp102-firmware-input"
+          rows={5}
+          value={firmware}
+          onChange={(e) => setFirmware(e.target.value)}
+          style={{
+            ...inputStyle,
+            width: '100%',
+            boxSizing: 'border-box',
+            resize: 'vertical',
+            marginBottom: 5,
+            fontSize: 10.5,
+          }}
+        />
+        <div style={{ display: 'flex', gap: 5, alignItems: 'center', marginBottom: 6 }}>
+          <label style={{ fontSize: 10.5, color: '#94a3b8' }}>GPIO4 In (V)</label>
+          <input
+            data-testid="wp102-gpio4-v-input"
+            type="number"
+            step="0.1"
+            value={gpio4Voltage}
+            onChange={(e) => setGpio4Voltage(e.target.value)}
+            style={{ ...inputStyle, width: 52 }}
+          />
+          <button
+            data-testid="wp102-run-mcu-btn"
+            disabled={mcuRunning}
+            onClick={() => void handleRunMcuFirmware()}
+            style={{ ...miniBtn, flex: 1, background: '#0284c7', borderColor: '#38bdf8', color: '#fff', fontWeight: 700 }}
+          >
+            {mcuRunning ? 'Running RV32IM…' : 'Upload & Run Firmware'}
+          </button>
+          <button
+            data-testid="wp102-open-la-btn"
+            onClick={() => window.dispatchEvent(new CustomEvent('ep:open-logic-analyzer'))}
+            style={miniBtn}
+          >
+            Logic Analyzer
+          </button>
+        </div>
+        {mcuError && (
+          <div data-testid="wp102-mcu-error" style={{ color: '#fca5a5', fontSize: 10.5, fontFamily: 'monospace', marginBottom: 5 }}>
+            {mcuError}
+          </div>
+        )}
+        {mcuReport && mcuReport.faults.length > 0 && (
+          <div
+            data-testid="wp102-ov-fault"
+            style={{
+              background: 'rgba(239,68,68,0.18)',
+              border: '1px solid rgba(239,68,68,0.6)',
+              color: '#fca5a5',
+              borderRadius: 5,
+              padding: '4px 6px',
+              fontSize: 10.5,
+              fontFamily: 'monospace',
+              marginBottom: 5,
+            }}
+          >
+            {mcuReport.faults.map((f) => f.message).join(' | ')}
+          </div>
+        )}
+        {mcuReport && (
+          <div style={{ fontFamily: 'monospace', fontSize: 10.5 }}>
+            <div data-testid="wp102-mcu-telemetry" style={{ color: '#93c5fd', marginBottom: 4 }}>
+              ADC0={mcuReport.adcCodes[0]} · PWM0={(mcuReport.pwmChannels[0].dutyRatio * 100).toFixed(0)}% ·
+              Echo={mcuReport.timerEchoUs}µs · 1W=0x{mcuReport.onewireLastRx.toString(16).padStart(2, '0')} ·
+              I2C=0x{mcuReport.i2cLastRx.toString(16).padStart(2, '0')} ·
+              SPI=0x{mcuReport.spiLastRx.toString(16).padStart(2, '0')} ·
+              LA={mcuTraceCount} ev
+            </div>
+            <pre
+              data-testid="wp102-serial-monitor"
+              style={{
+                margin: 0,
+                padding: '5px 7px',
+                background: '#070c14',
+                border: '1px solid #1e293b',
+                borderRadius: 4,
+                color: '#86efac',
+                maxHeight: 68,
+                overflowY: 'auto',
+                whiteSpace: 'pre-wrap',
+              }}
+            >
+              {mcuReport.serialMonitor || '(serial monitor empty)'}
+            </pre>
+          </div>
+        )}
       </div>
 
       {/* Placed Components List */}

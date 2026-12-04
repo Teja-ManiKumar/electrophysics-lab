@@ -295,6 +295,44 @@ pub enum LivePayload {
         #[serde(rename = "uncalibratedComponents", default)]
         uncalibrated_components: Vec<String>,
     },
+    McuRun {
+        #[serde(default = "default_mcu_firmware")]
+        firmware: String,
+        #[serde(rename = "vRefV", default = "default_mcu_vref")]
+        v_ref_v: f64,
+        #[serde(rename = "adcVoltagesV", default)]
+        adc_voltages_v: Vec<f64>,
+        #[serde(rename = "gpioInputsV", default)]
+        gpio_inputs_v: std::collections::BTreeMap<String, f64>,
+        #[serde(rename = "echoUs", default = "default_mcu_echo_us")]
+        echo_us: u32,
+        #[serde(rename = "maxSteps", default = "default_mcu_max_steps")]
+        max_steps: u64,
+    },
+}
+
+fn default_mcu_firmware() -> String {
+    [
+        "GPIO_DIR 0x0001",
+        "GPIO_OUT 0x0001",
+        "ADC_READ 0",
+        "PWM_SET 0 1000 500",
+        "TIMER_TRIG",
+        "OW_CMD 0xBE",
+        "I2C_READ 0x48 0x00",
+        "SPI_XFER 0 0x9F",
+        "UART_PRINT \"EP_MCU_READY\"",
+    ]
+    .join("\n")
+}
+fn default_mcu_vref() -> f64 {
+    3.3
+}
+fn default_mcu_echo_us() -> u32 {
+    580
+}
+fn default_mcu_max_steps() -> u64 {
+    20_000
 }
 
 fn default_yr_radix() -> u32 {
@@ -855,6 +893,23 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             *junction_temp_c,
             *cryo_load_w,
             uncalibrated_components,
+        ),
+        LivePayload::McuRun {
+            firmware,
+            v_ref_v,
+            adc_voltages_v,
+            gpio_inputs_v,
+            echo_us,
+            max_steps,
+        } => dispatch_mcu_run(
+            req,
+            backend,
+            firmware,
+            *v_ref_v,
+            adc_voltages_v,
+            gpio_inputs_v,
+            *echo_us,
+            *max_steps,
         ),
     }
 }
@@ -1562,6 +1617,110 @@ fn dispatch_monte_carlo_sweep(
             ProvenanceBadge::SimulatedPhysicsModel,
         ),
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn dispatch_mcu_run(
+    req: &LiveRequest,
+    backend: &str,
+    firmware: &str,
+    v_ref_v: f64,
+    adc_voltages_v: &[f64],
+    gpio_inputs_v: &std::collections::BTreeMap<String, f64>,
+    echo_us: u32,
+    max_steps: u64,
+) -> LiveResponse {
+    if !v_ref_v.is_finite() || v_ref_v <= 0.5 || v_ref_v > 5.5 {
+        return LiveResponse::refused(
+            req,
+            backend,
+            format!("invalid MCU vRefV {v_ref_v} (expected 0.5..=5.5 V)"),
+            ProvenanceBadge::SimulatedArchitecturalModel,
+        );
+    }
+    if max_steps == 0 || max_steps > 200_000 {
+        return LiveResponse::refused(
+            req,
+            backend,
+            format!("MCU step budget {max_steps} outside 1..=200000"),
+            ProvenanceBadge::SimulatedArchitecturalModel,
+        );
+    }
+
+    let program = match ep_chip::compile_board_firmware(firmware) {
+        Ok(p) => p,
+        Err(err) => {
+            return LiveResponse::refused(
+                req,
+                backend,
+                format!("{err}"),
+                ProvenanceBadge::SimulatedArchitecturalModel,
+            )
+        }
+    };
+
+    let mut bus = ep_chip::PeripheralBus::new(ep_chip::DEFAULT_CLOCK_HZ, v_ref_v);
+    bus.timer_echo_us = echo_us;
+    // Standard on-board peripheral responders (DS18B20 1-Wire, TMP102 I2C, RFID/Flash SPI)
+    bus.attach_onewire_device(0xBE, vec![0x90, 0x01, 0x4B, 0x46]);
+    bus.attach_i2c_device(0x48, vec![0x19, 0x80]);
+    bus.attach_spi_device(0, vec![0xA5, 0x5A]);
+
+    for (ch, &v) in adc_voltages_v.iter().take(8).enumerate() {
+        if let Err(err) = bus.set_adc_voltage(ch, v) {
+            return LiveResponse::refused(
+                req,
+                backend,
+                format!("{err}"),
+                ProvenanceBadge::SimulatedArchitecturalModel,
+            );
+        }
+    }
+    for (pin_key, &v) in gpio_inputs_v {
+        let pin = match pin_key.parse::<usize>() {
+            Ok(p) => p,
+            Err(_) => {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    format!("invalid GPIO pin key '{pin_key}'"),
+                    ProvenanceBadge::SimulatedArchitecturalModel,
+                );
+            }
+        };
+        if let Err(err) = bus.apply_gpio_voltage(pin, v) {
+            return LiveResponse::refused(
+                req,
+                backend,
+                format!("{err}"),
+                ProvenanceBadge::SimulatedArchitecturalModel,
+            );
+        }
+    }
+    bus.tick(u64::from(bus.debounce_cycles));
+
+    let mut core = ep_chip::McuCore::new(&program, bus);
+    let report = match core.run(max_steps) {
+        Ok(r) => r,
+        Err(err) => {
+            return LiveResponse::refused(
+                req,
+                backend,
+                format!("{err}"),
+                ProvenanceBadge::SimulatedArchitecturalModel,
+            )
+        }
+    };
+
+    let report_json = serde_json::to_value(&report).unwrap_or_else(|_| serde_json::json!({}));
+    LiveResponse::ok(
+        req,
+        backend,
+        ProvenanceBadge::SimulatedArchitecturalModel,
+        "ep-chip::peripherals (standalone RV32IM MMIO MCU bus)",
+        None,
+        report_json,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -79,11 +79,11 @@ Expose memory-mapped peripheral registers to our RV32IM / custom-ISA CPU
 cores with cycle-accurate timing, electrical pin voltage-level checking
 (3.3 V vs 5 V over-voltage fault detection), and live serial monitor output.
 
-- [ ] Implement GPIO (input/output/pull-up/debounce), 12-bit ADC coupled to
+- [x] Implement GPIO (input/output/pull-up/debounce), 12-bit ADC coupled to
   `ep-circuit` node voltages, hardware PWM, and microsecond echo timers.
-- [ ] Implement deterministic 1-Wire, I2C, SPI and UART transaction engines
+- [x] Implement deterministic 1-Wire, I2C, SPI and UART transaction engines
   with serial console capture and protocol logic-analyzer event emission.
-- [ ] Flag unsafe electrical hookups (e.g., 5 V sensor echo wired directly
+- [x] Flag unsafe electrical hookups (e.g., 5 V sensor echo wired directly
   into a 3.3 V GPIO without a divider/level-shifter).
 
 **Failure modes**
