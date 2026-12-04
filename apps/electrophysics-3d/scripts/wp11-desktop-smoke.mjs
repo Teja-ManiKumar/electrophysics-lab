@@ -12,7 +12,7 @@
 //
 // Run: npm run desktop:smoke   (after npm run desktop:build)
 
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -98,19 +98,34 @@ try {
 
   const port = await freePort();
   const profile = mkdtempSync(path.join(tmpdir(), 'ep-wp11-webview2-'));
-  const cleanupProfile = () => {
+  const exeName = path.basename(exe);
+  const browserArgs = `--remote-debugging-address=127.0.0.1 --remote-debugging-port=${port}`;
+  const policyBase = 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2';
+  let policyWritten = false;
+  try {
+    execFileSync('reg', ['add', `${policyBase}\\AdditionalBrowserArguments`, '/v', exeName, '/t', 'REG_SZ', '/d', browserArgs, '/f'], { stdio: 'ignore' });
+    execFileSync('reg', ['add', `${policyBase}\\UserDataFolder`, '/v', exeName, '/t', 'REG_SZ', '/d', profile, '/f'], { stdio: 'ignore' });
+    policyWritten = true;
+  } catch {
+    // Non-elevated local dev shell: WEBVIEW2_* env vars apply directly.
+  }
+  const cleanup = () => {
+    if (policyWritten) {
+      try { execFileSync('reg', ['delete', `${policyBase}\\AdditionalBrowserArguments`, '/v', exeName, '/f'], { stdio: 'ignore' }); } catch {}
+      try { execFileSync('reg', ['delete', `${policyBase}\\UserDataFolder`, '/v', exeName, '/f'], { stdio: 'ignore' }); } catch {}
+    }
     try { rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch {}
   };
-  process.on('exit', cleanupProfile);
+  process.on('exit', cleanup);
   const child = spawn(exe, [], {
     cwd: path.dirname(exe),
     windowsHide: true,
     env: {
       ...process.env,
       WEBVIEW2_USER_DATA_FOLDER: profile,
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-address=127.0.0.1 --remote-debugging-port=${port} --disable-gpu --disable-gpu-sandbox`,
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: browserArgs,
     },
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: 'ignore',
     detached: false,
   });
   child.on('exit', (code) => {

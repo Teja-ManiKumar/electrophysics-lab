@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 
@@ -25,13 +25,31 @@ async function smoke(app, exe) {
   const port = await freePort();
   const profile = mkdtempSync(join(tmpdir(), 'ep-release-webview2-'));
   const endpoint = 'http://127.0.0.1:' + port;
+  const exeName = basename(exe);
+  const browserArgs = '--remote-debugging-address=127.0.0.1 --remote-debugging-port=' + port;
+  const policyBase = 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2';
+  let policyWritten = false;
+  try {
+    execFileSync('reg', ['add', policyBase + '\\AdditionalBrowserArguments', '/v', exeName, '/t', 'REG_SZ', '/d', browserArgs, '/f'], { stdio: 'ignore' });
+    execFileSync('reg', ['add', policyBase + '\\UserDataFolder', '/v', exeName, '/t', 'REG_SZ', '/d', profile, '/f'], { stdio: 'ignore' });
+    policyWritten = true;
+  } catch {
+    // Non-elevated local dev shell: WEBVIEW2_* env vars apply directly.
+  }
+  const clearPolicy = () => {
+    if (!policyWritten) return;
+    try { execFileSync('reg', ['delete', policyBase + '\\AdditionalBrowserArguments', '/v', exeName, '/f'], { stdio: 'ignore' }); } catch {}
+    try { execFileSync('reg', ['delete', policyBase + '\\UserDataFolder', '/v', exeName, '/f'], { stdio: 'ignore' }); } catch {}
+    policyWritten = false;
+  };
+  process.on('exit', clearPolicy);
   let exited;
   const child = spawn(exe, [], {
     cwd: dirname(exe), windowsHide: true, stdio: 'ignore',
     env: {
       ...process.env,
       WEBVIEW2_USER_DATA_FOLDER: profile,
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-address=127.0.0.1 --remote-debugging-port=' + port + ' --disable-gpu --disable-gpu-sandbox',
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: browserArgs,
     },
   });
   child.once('error', (error) => { exited = error.message; });
