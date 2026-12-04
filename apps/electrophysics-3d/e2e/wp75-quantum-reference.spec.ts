@@ -27,7 +27,7 @@ test('WP-7.5 switches all 3 quantum modalities with hardware/optical readouts & 
     if (desktop) { await page.evaluate(() => localStorage.clear()); await page.reload(); }
     else await page.goto('/');
 
-    await expect(page.getByText('SHA-256 8/8 ✓', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('SHA-256 9/9 ✓', { exact: true })).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Quantum Lab', exact: true }).click();
     await expect.poll(() => page.evaluate(() => (window as any).__lab.worldRef.current.currentWorkspace)).toBe('quantum');
     await page.evaluate(() => (window as any).__lab.store.set({ inspectorOpen: true }));
@@ -78,7 +78,7 @@ test('WP-7.5 switches all 3 quantum modalities with hardware/optical readouts & 
     // --- 4. Reference Library Engineering Specification Browser ---
     await page.getByRole('button', { name: 'Reference Library', exact: true }).click();
     await expect(page.getByTestId('reference-spec-browser')).toBeVisible();
-    await expect(page.getByTestId('spec-browser-integrity')).toContainText('SHA-256 8/8 ✓');
+    await expect(page.getByTestId('spec-browser-integrity')).toContainText('SHA-256 9/9 ✓');
 
     // Citation 1: SKY130A gate oxide SOA max Vgs = 1.95 V (02_semiconductor_pdk_silicon)
     const search = page.getByTestId('spec-search-input');

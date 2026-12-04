@@ -11,7 +11,7 @@ test.describe('WP-9.3 Multi-domain failure aggregator & Wilson 95% CI', () => {
 
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await page.locator('div[title*="ViewCube"] canvas').waitFor({ state: 'visible', timeout: 60_000 });
-    await expect(page.getByText('SHA-256 8/8 ✓', { exact: true })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText('SHA-256 9/9 ✓', { exact: true })).toBeVisible({ timeout: 60_000 });
 
     await page.getByRole('button', { name: 'Silicon CAD', exact: true }).click();
     await page.keyboard.press('Tab');

@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { store, flashToast } from '../../state/store.js';
 import { kernelClient } from '../../desktop/kernelClient.js';
-import type { McuRunReportData } from '../../desktop/contracts.js';
+import type { McuRunReportData, SensorEvalResultData } from '../../desktop/contracts.js';
+import { EnvironmentControls, type EnvStimulusState } from './EnvironmentControls.js';
 import {
   attachLogicStream,
   publishLogicEvents,
@@ -176,7 +177,31 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
   const probeNet = netlist.nets.includes(board.selectedProbeNet) ? board.selectedProbeNet : netlist.nets[0] ?? 'gnd';
   const probedV = nodeVoltages[probeNet] ?? 0;
 
-  const handleRunMcuFirmware = async () => {
+  const handleCoupleSensorToMcu = (sensor: SensorEvalResultData, env: EnvStimulusState) => {
+    const fwLines = [
+      'GPIO_DIR 0x0001',
+      `GPIO_OUT ${sensor.digitalHigh || env.actuatorOn ? '0x0001' : '0x0000'}`,
+      'ADC_READ 0',
+      `PWM_SET 0 1000 ${Math.round((env.rgbPwm[0] ?? 0.5) * 1000)}`,
+      'TIMER_TRIG',
+      'OW_CMD 0xBE',
+      'I2C_READ 0x48 0x00',
+      'SPI_XFER 0 0x9F',
+      `UART_PRINT "SENSOR=${sensor.id}:${sensor.readoutSummary.slice(0, 32)}"`,
+    ].join('\n');
+    setFirmware(fwLines);
+    void handleRunMcuFirmware({
+      firmwareOverride: fwLines,
+      adc0V: sensor.analogV ?? probedV,
+      echoUsOverride: sensor.echoUs ?? 580,
+    });
+  };
+
+  const handleRunMcuFirmware = async (opts?: {
+    firmwareOverride?: string;
+    adc0V?: number;
+    echoUsOverride?: number;
+  }) => {
     setMcuRunning(true);
     setMcuError(null);
     try {
@@ -184,11 +209,11 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
       const gpio4V = Number(gpio4Voltage);
       const resp = await kernelClient.dispatch('board', {
         kind: 'mcuRun',
-        firmware,
+        firmware: opts?.firmwareOverride ?? firmware,
         vRefV: 3.3,
-        adcVoltagesV: [Math.max(0, probedV)],
+        adcVoltagesV: [Math.max(0, opts?.adc0V ?? probedV)],
         gpioInputsV: Number.isFinite(gpio4V) ? { '4': gpio4V } : {},
-        echoUs: 580,
+        echoUs: opts?.echoUsOverride ?? 580,
         maxSteps: 20_000,
       });
       if (!resp.admitted || !resp.data) {
@@ -510,6 +535,9 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
           </button>
         </div>
       </div>
+
+      {/* Sealed 38-Module Sensors & Live 3D Environment Controls (WP-10.3) */}
+      <EnvironmentControls onCoupleToMcu={handleCoupleSensorToMcu} />
 
       {/* Standalone RV32IM MCU Peripheral Bus (WP-10.2) */}
       <div data-testid="wp102-mcu-panel" style={boxStyle}>

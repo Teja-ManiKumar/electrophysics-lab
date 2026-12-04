@@ -140,7 +140,7 @@ test('live workbench probes, beveled fixture and shared PBR maps survive workspa
   try {
     if (desktop) await page.reload();
     else await page.goto('/');
-    await expect(page.getByText('SHA-256 8/8 ✓', { exact: true })).toBeVisible();
+    await expect(page.getByText('SHA-256 9/9 ✓', { exact: true })).toBeVisible();
     await page.waitForFunction(() => (window as any).__lab?.frame?.frameId > 2);
     const silicon = await reviewWorkspace(page, 'silicon');
     expect(silicon.badge).toBe('SIMULATED_PHYSICS_MODEL');

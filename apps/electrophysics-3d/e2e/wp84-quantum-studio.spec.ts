@@ -35,7 +35,7 @@ test('WP-8.4 Quantum Lab live studio: OpenQASM/DRAG, Hybrid RV32IM, 500q QEC, Of
       await page.goto('/');
     }
 
-    await expect(page.getByText('SHA-256 8/8 ✓', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('SHA-256 9/9 ✓', { exact: true })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('kernel-status-badge')).toContainText(
       desktop ? 'KERNEL: NATIVE RUST' : 'KERNEL: WASM',
       { timeout: 30_000 },

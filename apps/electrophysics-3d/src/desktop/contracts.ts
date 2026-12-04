@@ -260,7 +260,31 @@ export type LivePayload =
       gpioInputsV?: Record<string, number>;
       echoUs?: number;
       maxSteps?: number;
+    }
+  | {
+      kind: 'sensorEval';
+      moduleId?: string;
+      environment?: Record<string, unknown>;
     };
+
+export interface SensorEvalResultData {
+  id: string;
+  name: string;
+  category: string;
+  interface: string;
+  pins: string[];
+  analogV: number | null;
+  analogAuxV: number | null;
+  adc12bit: number | null;
+  adc24bit: number | null;
+  digitalHigh: boolean | null;
+  quadratureAb: [number, number] | null;
+  echoUs: number | null;
+  protocolBytes: number[];
+  readoutSummary: string;
+  safetyWarnings: string[];
+  citation: string;
+}
 
 export interface McuElectricalFault {
   kind: string;

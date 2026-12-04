@@ -29,7 +29,7 @@ test('WP-8.3 SoC Architect live chip studio: RV32IM, SIMT GPU, INT8/Q4 TPU, NoC/
     if (desktop) { await page.evaluate(() => localStorage.clear()); await page.reload(); }
     else await page.goto('/');
 
-    await expect(page.getByText('SHA-256 8/8 ✓', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('SHA-256 9/9 ✓', { exact: true })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('kernel-status-badge')).toContainText(desktop ? 'KERNEL: NATIVE RUST' : 'KERNEL: WASM', { timeout: 30_000 });
 
     // Open SoC Architect workspace and slide open the right Inspector drawer ([Tab] toggle)

@@ -20,10 +20,10 @@ function loadVault() {
   return { datasets, integrity: { verified, total: details.length, allVerified: verified === details.length, details } };
 }
 
-test('WP-7.5 verifies all 8 reference-library datasets carry citations, units and SHA-256 digests', () => {
+test('WP-7.5 verifies all 9 reference-library datasets carry citations, units and SHA-256 digests', () => {
   const { datasets, integrity } = loadVault();
-  assert.equal(integrity.total, 8);
-  assert.equal(integrity.verified, 8);
+  assert.equal(integrity.total, 9);
+  assert.equal(integrity.verified, 9);
   assert.equal(integrity.allVerified, true);
 
   for (const entry of manifest.files) {

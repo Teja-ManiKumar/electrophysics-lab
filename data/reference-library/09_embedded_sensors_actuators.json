@@ -1,0 +1,811 @@
+{
+  "id": "09_embedded_sensors_actuators",
+  "format": "invention-lab/reference-library/1",
+  "domain": "embedded_sensors_actuators",
+  "provenance_status": "verified_offline_standard",
+  "source_citation": "Manufacturer datasheets for all 38 embedded sensor/actuator modules (Vishay NTCLE100E3/VS1838B/TSAL6200/TCRT5000, Analog Devices/Maxim DS18B20, NXP MFRC522, Allegro A3144, Avia HX711, Songle SRD-05VDC-SL-C, ams TCS3200/TCS34725, Tontek TTP223, Hanwei MQ-2, ElecFreaks HC-SR04, Bourns PEC11R, Synochip AS608) and IEC 61010-1 hazardous live voltage (> 48 V) relay isolation guideline.",
+  "source_url": "https://www.analog.com/media/en/technical-documentation/data-sheets/DS18B20.pdf, https://www.nxp.com/docs/en/data-sheet/MFRC522.pdf, https://www.vishay.com/docs/29049/ntcle100.pdf",
+  "license_or_access": "Public manufacturer datasheets and open international safety standards (IEC 61010-1)",
+  "units": {
+    "system": "SI",
+    "voltage": "V",
+    "resistance": "ohm",
+    "temperature": "C",
+    "humidity": "%RH",
+    "illuminance": "lux",
+    "distance": "cm",
+    "time": "us",
+    "magnetic_flux": "mT",
+    "gas_concentration": "ppm",
+    "mass": "g",
+    "sound_pressure": "dB",
+    "frequency": "Hz"
+  },
+  "badge": "SIMULATED_PHYSICS_MODEL",
+  "version": "1.0.0",
+  "provenance": {
+    "curator": "Electrophysics Lab WP-10.3 Sealed Sensor Vault",
+    "sources": [
+      "Manufacturer datasheets cited per module (Vishay, Analog Devices/Maxim, NXP, Allegro, Avia, Songle, ams, Tontek)",
+      "IEC 61010-1 / UL 62368-1 hazardous live voltage (> 48 V) galvanic isolation guideline for relay modules"
+    ],
+    "notes": "Offline deterministic transfer functions and bus framing contracts for all 38 embedded sensor/actuator modules."
+  },
+  "parameters": {
+    "module_count": 38,
+    "ntc_r0_ohm": 10000.0,
+    "ntc_beta_k": 3950.0,
+    "ldr_r10_ohm": 10000.0,
+    "ldr_gamma": 0.7,
+    "hcsr04_range_cm": [
+      2.0,
+      400.0
+    ],
+    "hx711_gain": 128,
+    "hx711_resolution_bits": 24,
+    "relay_galvanic_isolation_threshold_v": 48.0
+  },
+  "module_count": 38,
+  "modules": [
+    {
+      "id": "joystick_2axis",
+      "name": "Joystick (2-Axis Pot + Switch)",
+      "category": "analog_environmental",
+      "interface": "analog",
+      "pins": [
+        "VCC",
+        "GND",
+        "VRX",
+        "VRY",
+        "SW"
+      ],
+      "supply_v_range": {
+        "min": 3.3,
+        "max": 5.0
+      },
+      "transfer_function": "V_x = V_cc * (0.5 + 0.5*x); V_y = V_cc * (0.5 + 0.5*y)",
+      "citation": "KY-023 / ALPS RKJXV 10 kOhm dual potentiometer datasheet"
+    },
+    {
+      "id": "ntc_thermistor",
+      "name": "NTC Thermistor (Steinhart-Hart)",
+      "category": "analog_environmental",
+      "interface": "analog",
+      "pins": [
+        "VCC",
+        "GND",
+        "AO"
+      ],
+      "supply_v_range": {
+        "min": 3.3,
+        "max": 5.0
+      },
+      "transfer_function": "R(T) = R0 * exp(B * (1/T - 1/T0)), R0=10kOhm, B=3950K, V_out = V_cc * R(T)/(R_pull + R(T))",
+      "citation": "Vishay NTCLE100E3 10k B=3950K thermistor datasheet"
+    },
+    {
+      "id": "ldr_light",
+      "name": "LDR Light Sensor (CdS Photoresistor)",
+      "category": "analog_environmental",
+      "interface": "analog",
+      "pins": [
+        "VCC",
+        "GND",
+        "AO",
+        "DO"
+      ],
+      "supply_v_range": {
+        "min": 3.3,
+        "max": 5.0
+      },
+      "transfer_function": "R_ldr(lux) = R10 * (10 / lux)^0.7, R10=10kOhm, V_out = V_cc * R_pull/(R_ldr + R_pull)",
+      "citation": "GL5528 CdS photoresistor optical-electrical datasheet"
+    },
+    {
+      "id": "mq2_gas",
+      "name": "MQ-2 Gas / Smoke Sensor",
+      "category": "analog_environmental",
+      "interface": "analog",
+      "pins": [
+        "VCC",
+        "GND",
+        "AO",
+        "DO"
+      ],
+      "supply_v_range": {
+        "min": 5.0,
+        "max": 5.0
+      },
+      "transfer_function": "Rs/R0 = 10^(-0.47 * log10(ppm/200) + 0.35), V_out = V_cc * RL/(Rs + RL)",
+      "citation": "Hanwei MQ-2 semiconductor combustible gas sensor datasheet"
+    },
+    {
+      "id": "flame_sensor",
+      "name": "IR Flame Sensor (760-1100 nm)",
+      "category": "analog_environmental",
+      "interface": "analog",
+      "pins": [
+        "VCC",
+        "GND",
+        "AO",
+        "DO"
+      ],
+      "supply_v_range": {
+        "min": 3.3,
+        "max": 5.0
+      },
+      "transfer_function": "Photodiode photocurrent in 760-1100 nm band pulling comparator AO low on flame",
+      "citation": "YG1006 IR flame photodiode module specification"
+    },
+    {
+      "id": "linear_hall",
+      "name": "Linear Hall Effect Sensor (49E)",
+      "category": "analog_environmental",
+      "interface": "analog",
+      "pins": [
+        "VCC",
+        "GND",
+        "AO"
+      ],
+      "supply_v_range": {
+        "min": 3.3,
+        "max": 5.0
+      },
+      "transfer_function": "V_out = V_cc/2 + S * B_mT, S = 18 mV/mT (clamped to rail)",
+      "citation": "SS49E / AH49E linear Hall-effect sensor datasheet"
+    },
+    {
+      "id": "sound_high_sens",
+      "name": "High-Sensitivity Sound Sensor (KY-037)",
+      "category": "analog_environmental",
+      "interface": "analog",
+      "pins": [
+        "VCC",
+        "GND",
+        "AO",
+        "DO"
+      ],
+      "supply_v_range": {
+        "min": 3.3,
+        "max": 5.0
+      },
+      "transfer_function": "Electret capsule + LM393 envelope voltage proportional to SPL (30..110 dB)",
+      "citation": "KY-037 electret microphone + LM393 comparator datasheet"
+    },
+    {
+      "id": "heartbeat_pulse",
+      "name": "Heartbeat / Optical Pulse Sensor",
+      "category": "analog_environmental",
+      "interface": "analog",
+      "pins": [
+        "VCC",
+        "GND",
+        "SIG"
+      ],
+      "supply_v_range": {
+        "min": 3.3,
+        "max": 5.0
+      },
+      "transfer_function": "PPG photoplethysmograph modulation around V_cc/2 proportional to BPM perfusion",
+      "citation": "PulseSensor Amped / APDS-9008 optical PPG specification"
+    },
+    {
+      "id": "soil_moisture",
+      "name": "Soil Moisture Sensor (Resistive/Capacitive)",
+      "category": "analog_environmental",
+      "interface": "analog",
+      "pins": [
+        "VCC",
+        "GND",
+        "AO",
+        "DO"
+      ],
+      "supply_v_range": {
+        "min": 3.3,
+        "max": 5.0
+      },
+      "transfer_function": "V_out = V_cc * (1 - 0.85 * moisture_pct/100)",
+      "citation": "YL-69 / Capacitive v1.2 soil moisture probe specification"
+    },
+    {
+      "id": "rain_sensor",
+      "name": "Rain Drop Detection Sensor",
+      "category": "analog_environmental",
+      "interface": "analog",
+      "pins": [
+        "VCC",
+        "GND",
+        "AO",
+        "DO"
+      ],
+      "supply_v_range": {
+        "min": 3.3,
+        "max": 5.0
+      },
+      "transfer_function": "Interdigitated nickel trace resistance drops with rain_pct wetness",
+      "citation": "MH-RD / FC-37 raindrop sensor plate + LM393 specification"
+    },
+    {
+      "id": "hx711_load_cell",
+      "name": "HX711 Load Cell (Wheatstone + 24-bit ADC)",
+      "category": "analog_environmental",
+      "interface": "hx711_24bit",
+      "pins": [
+        "VCC",
+        "GND",
+        "DT",
+        "SCK"
+      ],
+      "supply_v_range": {
+        "min": 2.7,
+        "max": 5.5
+      },
+      "transfer_function": "V_diff = V_exc * (2 mV/V) * (force_g / 5000g), 24-bit signed ADC @ gain=128",
+      "citation": "Avia Semiconductor HX711 24-Bit ADC for Weigh Scales datasheet"
+    },
+    {
+      "id": "flex_sensor",
+      "name": "Flex / Bend Sensor (2.2 in)",
+      "category": "analog_environmental",
+      "interface": "analog",
+      "pins": [
+        "VCC",
+        "GND",
+        "AO"
+      ],
+      "supply_v_range": {
+        "min": 3.3,
+        "max": 5.0
+      },
+      "transfer_function": "R_flex(deg) = 25kOhm + 65kOhm * (deg / 90), voltage divider with 47kOhm",
+      "citation": "Spectra Symbol FS-L-0055-253-ST 2.2-inch flex sensor datasheet"
+    },
+    {
+      "id": "push_button",
+      "name": "Tactile Push Button (Debounced)",
+      "category": "digital_timing_motion",
+      "interface": "digital",
+      "pins": [
+        "VCC",
+        "GND",
+        "OUT"
+      ],
+      "supply_v_range": {
+        "min": 3.3,
+        "max": 5.0
+      },
+      "transfer_function": "SPST momentary switch with hardware debounce window (active-low pull-up)",
+      "citation": "Omron B3F-1000 tactile switch electrical specification"
+    },
+    {
+      "id": "hcsr04_ultrasonic",
+      "name": "HC-SR04 Ultrasonic Distance Sensor",
+      "category": "digital_timing_motion",
+      "interface": "echo_timer",
+      "pins": [
+        "VCC",
+        "TRIG",
+        "ECHO",
+        "GND"
+      ],
+      "supply_v_range": {
+        "min": 5.0,
+        "max": 5.0
+      },
+      "transfer_function": "t_echo_us = 2 * d_cm / (0.03313 + 0.0000606 * T_c) (2..400 cm)",
+      "citation": "ElecFreaks HC-SR04 ultrasonic ranging module datasheet"
+    },
+    {
+      "id": "ir_receiver",
+      "name": "IR Receiver (38 kHz NEC Demodulator)",
+      "category": "digital_timing_motion",
+      "interface": "digital",
+      "pins": [
+        "VCC",
+        "GND",
+        "OUT"
+      ],
+      "supply_v_range": {
+        "min": 3.3,
+        "max": 5.0
+      },
+      "transfer_function": "38 kHz carrier demodulation outputting 32-bit NEC address/command frame",
+      "citation": "Vishay VS1838B / TSOP4838 38 kHz IR receiver datasheet"
+    },
+    {
+      "id": "ir_transmitter",
+      "name": "IR Transmitter (940 nm LED)",
+      "category": "digital_timing_motion",
+      "interface": "digital",
+      "pins": [
+        "VCC",
+        "GND",
+        "SIG"
+      ],
+      "supply_v_range": {
+        "min": 3.3,
+        "max": 5.0
+      },
+      "transfer_function": "940 nm GaAs IR emitter modulated at 38 kHz carrier (Vf = 1.25 V)",
+      "citation": "Vishay TSAL6200 940 nm infrared emitting diode datasheet"
+    },
+    {
+      "id": "laser_transmitter",
+      "name": "Laser Transmitter (650 nm 5 mW Diode)",
+      "category": "digital_timing_motion",
+      "interface": "digital",
+      "pins": [
+        "VCC",
+        "GND",
+        "SIG"
+      ],
+      "supply_v_range": {
+        "min": 5.0,
+        "max": 5.0
+      },
+      "transfer_function": "650 nm Class 3R semiconductor laser diode (I_op ~ 25 mA @ 5 V)",
+      "citation": "KY-008 650 nm 5 mW laser transmitter module specification"
+    },
+    {
+      "id": "optical_light_barrier",
+      "name": "Optical Light Barrier (Photo-Interrupter)",
+      "category": "digital_timing_motion",
+      "interface": "digital",
+      "pins": [
+        "VCC",
+        "GND",
+        "OUT"
+      ],
+      "supply_v_range": {
+        "min": 3.3,
+        "max": 5.0
+      },
+      "transfer_function": "Slotted IR beam-break sensor outputs HIGH when obstacle breaks slot (< 5 cm)",
+      "citation": "Sharp GP1A57HR / KY-010 photo-interrupter datasheet"
+    },
+    {
+      "id": "obstacle_avoidance",
+      "name": "IR Obstacle Avoidance Module",
+      "category": "digital_timing_motion",
+      "interface": "digital",
+      "pins": [
+        "VCC",
+        "GND",
+        "OUT"
+      ],
+      "supply_v_range": {
+        "min": 3.3,
+        "max": 5.0
+      },
+      "transfer_function": "Reflected IR proximity comparator triggers active-low when obstacle < 15 cm",
+      "citation": "FC-51 / KY-032 IR reflective obstacle avoidance datasheet"
+    },
+    {
+      "id": "line_tracking",
+      "name": "IR Line Tracking Sensor (TCRT5000)",
+      "category": "digital_timing_motion",
+      "interface": "digital",
+      "pins": [
+        "VCC",
+        "GND",
+        "OUT"
+      ],
+      "supply_v_range": {
+        "min": 3.3,
+        "max": 5.0
+      },
+      "transfer_function": "Reflective optical sensor distinguishes dark line vs bright floor surface",
+      "citation": "Vishay TCRT5000 reflective optical sensor datasheet"
+    },
+    {
+      "id": "reed_switch",
+      "name": "Magnetic Reed Switch Module",
+      "category": "digital_timing_motion",
+      "interface": "digital",
+      "pins": [
+        "VCC",
+        "GND",
+        "DO",
+        "AO"
+      ],
+      "supply_v_range": {
+        "min": 3.3,
+        "max": 5.0
+      },
+      "transfer_function": "Ferromagnetic reed contacts close when B >= 12 mT magnetic flux density",
+      "citation": "KY-025 / Littelfuse MKA-14103 magnetic reed switch datasheet"
+    },
+    {
+      "id": "pir_motion",
+      "name": "PIR Passive Infrared Motion (HC-SR501)",
+      "category": "digital_timing_motion",
+      "interface": "digital",
+      "pins": [
+        "VCC",
+        "OUT",
+        "GND"
+      ],
+      "supply_v_range": {
+        "min": 4.5,
+        "max": 12.0
+      },
+      "transfer_function": "Pyroelectric dual-element Fresnel detector outputs 3.3 V HIGH on human IR delta",
+      "citation": "HC-SR501 / BISS0001 pyroelectric PIR controller datasheet"
+    },
+    {
+      "id": "digital_hall",
+      "name": "Digital Hall Effect Switch (A3144)",
+      "category": "digital_timing_motion",
+      "interface": "digital",
+      "pins": [
+        "VCC",
+        "GND",
+        "OUT"
+      ],
+      "supply_v_range": {
+        "min": 3.3,
+        "max": 5.0
+      },
+      "transfer_function": "Unipolar Hall latch asserts active-low output when south pole B >= 15 mT",
+      "citation": "Allegro A3144 / OH3144E Hall-effect switch datasheet"
+    },
+    {
+      "id": "vibration_sensor",
+      "name": "Vibration Sensor (SW-420)",
+      "category": "digital_timing_motion",
+      "interface": "digital",
+      "pins": [
+        "VCC",
+        "GND",
+        "DO"
+      ],
+      "supply_v_range": {
+        "min": 3.3,
+        "max": 5.0
+      },
+      "transfer_function": "Spring-mass normally-closed switch triggers HIGH pulse when accel > 1.5 g",
+      "citation": "SW-420 non-directional vibration switch + LM393 specification"
+    },
+    {
+      "id": "tilt_switch",
+      "name": "Ball Tilt Switch Module (SW-520D)",
+      "category": "digital_timing_motion",
+      "interface": "digital",
+      "pins": [
+        "VCC",
+        "GND",
+        "DO"
+      ],
+      "supply_v_range": {
+        "min": 3.3,
+        "max": 5.0
+      },
+      "transfer_function": "Conductive rolling-ball switch opens/closes past 45 deg inclination",
+      "citation": "SW-520D / KY-020 ball tilt switch datasheet"
+    },
+    {
+      "id": "rotary_encoder",
+      "name": "Incremental Rotary Encoder (KY-040)",
+      "category": "digital_timing_motion",
+      "interface": "quadrature",
+      "pins": [
+        "VCC",
+        "GND",
+        "CLK",
+        "DT",
+        "SW"
+      ],
+      "supply_v_range": {
+        "min": 3.3,
+        "max": 5.0
+      },
+      "transfer_function": "2-bit Gray-code quadrature phase A/B (00->01->11->10) + push switch",
+      "citation": "Bourns PEC11R / KY-040 20-PPR mechanical rotary encoder datasheet"
+    },
+    {
+      "id": "capacitive_touch",
+      "name": "Capacitive Touch Sensor (TTP223)",
+      "category": "digital_timing_motion",
+      "interface": "digital",
+      "pins": [
+        "VCC",
+        "GND",
+        "IO"
+      ],
+      "supply_v_range": {
+        "min": 2.0,
+        "max": 5.5
+      },
+      "transfer_function": "Self-capacitance pad change (>= 2 pF finger touch) outputs debounced HIGH",
+      "citation": "Tontek TTP223 single-key capacitive touch detector IC datasheet"
+    },
+    {
+      "id": "knock_sensor",
+      "name": "Piezo Knock / Impact Sensor (KY-031)",
+      "category": "digital_timing_motion",
+      "interface": "digital",
+      "pins": [
+        "VCC",
+        "GND",
+        "SIG"
+      ],
+      "supply_v_range": {
+        "min": 3.3,
+        "max": 5.0
+      },
+      "transfer_function": "Momentary impact contact triggers pulse on mechanical shock event",
+      "citation": "KY-031 percussion/knock sensor module specification"
+    },
+    {
+      "id": "rcwl0516_radar",
+      "name": "Microwave Doppler Radar (RCWL-0516)",
+      "category": "digital_timing_motion",
+      "interface": "digital",
+      "pins": [
+        "VIN",
+        "GND",
+        "OUT",
+        "3V3"
+      ],
+      "supply_v_range": {
+        "min": 4.0,
+        "max": 28.0
+      },
+      "transfer_function": "3.18 GHz Doppler shift transceiver outputs 3.3 V HIGH on moving target",
+      "citation": "RCWL-0516 / RCWL-9196 Doppler microwave radar datasheet"
+    },
+    {
+      "id": "ds18b20_temp",
+      "name": "DS18B20 Digital Thermometer (1-Wire)",
+      "category": "bus_output",
+      "interface": "onewire",
+      "pins": [
+        "VDD",
+        "DQ",
+        "GND"
+      ],
+      "supply_v_range": {
+        "min": 3.0,
+        "max": 5.5
+      },
+      "transfer_function": "12-bit signed Q12.4 temperature (0.0625 C/LSB) in 9-byte 1-Wire scratchpad + CRC-8",
+      "citation": "Analog Devices / Maxim DS18B20 Programmable Resolution 1-Wire Thermometer datasheet"
+    },
+    {
+      "id": "dht11_temp_hum",
+      "name": "DHT11 Temp & Humidity Sensor",
+      "category": "bus_output",
+      "interface": "onewire",
+      "pins": [
+        "VCC",
+        "DATA",
+        "GND"
+      ],
+      "supply_v_range": {
+        "min": 3.3,
+        "max": 5.5
+      },
+      "transfer_function": "40-bit single-bus packet [RH_int, RH_dec, T_int, T_dec, checksum]",
+      "citation": "Aosong DHT11 digital temperature and humidity sensor datasheet"
+    },
+    {
+      "id": "tcs3200_color",
+      "name": "TCS3200 / TCS34725 Color Sensor (I2C/Freq)",
+      "category": "bus_output",
+      "interface": "i2c",
+      "pins": [
+        "VCC",
+        "GND",
+        "SDA",
+        "SCL"
+      ],
+      "supply_v_range": {
+        "min": 3.3,
+        "max": 5.0
+      },
+      "transfer_function": "16-bit R/G/B/Clear photodiode channels over I2C (0x29) scaled by ambient lux",
+      "citation": "ams TCS3200 / TCS34725 RGB color light-to-digital converter datasheet"
+    },
+    {
+      "id": "rc522_rfid",
+      "name": "RC522 13.56 MHz RFID Reader (SPI)",
+      "category": "bus_output",
+      "interface": "spi",
+      "pins": [
+        "VCC",
+        "RST",
+        "GND",
+        "MISO",
+        "MOSI",
+        "SCK",
+        "SDA"
+      ],
+      "supply_v_range": {
+        "min": 3.3,
+        "max": 3.3
+      },
+      "transfer_function": "ISO/IEC 14443A 13.56 MHz SPI transceiver returning 4-byte UID + XOR BCC",
+      "citation": "NXP MFRC522 contactless reader IC datasheet (3.3 V only)"
+    },
+    {
+      "id": "fingerprint_uart",
+      "name": "Optical Fingerprint Sensor (AS608 UART)",
+      "category": "bus_output",
+      "interface": "uart",
+      "pins": [
+        "VCC",
+        "GND",
+        "TX",
+        "RX"
+      ],
+      "supply_v_range": {
+        "min": 3.3,
+        "max": 3.3
+      },
+      "transfer_function": "57600 baud UART packet (0xEF01 header) returning template match confidence & checksum",
+      "citation": "Synochip AS608 / R307 optical fingerprint module UART protocol manual"
+    },
+    {
+      "id": "active_buzzer",
+      "name": "Active Piezo Buzzer (2.3 kHz Internal Osc)",
+      "category": "bus_output",
+      "interface": "output_digital",
+      "pins": [
+        "VCC",
+        "GND",
+        "IO"
+      ],
+      "supply_v_range": {
+        "min": 3.3,
+        "max": 5.0
+      },
+      "transfer_function": "Internal oscillator emits 2300 Hz tone (~85 dB @ 10 cm) when driven HIGH",
+      "citation": "KY-012 / TMB12A05 active electromagnetic buzzer datasheet"
+    },
+    {
+      "id": "passive_buzzer",
+      "name": "Passive Piezo Buzzer (PWM Tone)",
+      "category": "bus_output",
+      "interface": "pwm",
+      "pins": [
+        "VCC",
+        "GND",
+        "SIG"
+      ],
+      "supply_v_range": {
+        "min": 3.3,
+        "max": 5.0
+      },
+      "transfer_function": "Acoustic frequency equals applied PWM frequency (200..5000 Hz resonant band)",
+      "citation": "KY-006 passive piezoelectric transducer datasheet"
+    },
+    {
+      "id": "rgb_led_pwm",
+      "name": "RGB LED Module (3-Channel PWM)",
+      "category": "bus_output",
+      "interface": "pwm",
+      "pins": [
+        "R",
+        "G",
+        "B",
+        "GND"
+      ],
+      "supply_v_range": {
+        "min": 3.3,
+        "max": 5.0
+      },
+      "transfer_function": "Independent 3-channel PWM luminous intensity (R=625nm, G=525nm, B=470nm)",
+      "citation": "KY-016 / Kingbright 5 mm common-cathode RGB LED datasheet"
+    },
+    {
+      "id": "relay_module",
+      "name": "Electromechanical Relay Module (5 V Coil)",
+      "category": "bus_output",
+      "interface": "relay_output",
+      "pins": [
+        "VCC",
+        "GND",
+        "IN",
+        "COM",
+        "NO",
+        "NC"
+      ],
+      "supply_v_range": {
+        "min": 5.0,
+        "max": 5.0
+      },
+      "transfer_function": "5 V coil (~70 mA) switches COM->NO; enforces galvanic isolation check when load > 48 V",
+      "citation": "Songle SRD-05VDC-SL-C 10A 250VAC relay + PC817 optocoupler safety datasheet"
+    }
+  ],
+  "equations": [
+    {
+      "name": "ntc_steinhart_hart_beta",
+      "formula": "R(T) = R0 * exp(B * (1/T - 1/T0)); V_ao = V_cc * R(T) / (R_pull + R(T))",
+      "variables": {
+        "R0": "10000 ohm",
+        "B": "3950 K",
+        "T0": "298.15 K",
+        "R_pull": "10000 ohm"
+      },
+      "citation": "Vishay NTCLE100E3 datasheet"
+    },
+    {
+      "name": "ldr_cds_power_law",
+      "formula": "R_ldr(lux) = R10 * (10 / lux)^gamma; V_ao = V_cc * R_pull / (R_ldr + R_pull)",
+      "variables": {
+        "R10": "10000 ohm",
+        "gamma": "0.7",
+        "R_pull": "10000 ohm"
+      },
+      "citation": "GL5528 CdS photoresistor datasheet"
+    },
+    {
+      "name": "hcsr04_ultrasonic_tof",
+      "formula": "c(T) = 331.3 + 0.606 * T_c [m/s]; t_echo_us = 2 * d_cm / (c(T) * 1e-4)",
+      "variables": {
+        "d_cm": "2..400 cm",
+        "T_c": "ambient temperature in C"
+      },
+      "citation": "ElecFreaks HC-SR04 datasheet"
+    },
+    {
+      "name": "hx711_wheatstone_24bit",
+      "formula": "V_diff = V_exc * 0.002 * (m_g / 5000); code_24 = round((V_diff / (0.5 * V_exc / 128)) * 8388607)",
+      "variables": {
+        "gain": "128",
+        "sensitivity": "2 mV/V @ 5 kg"
+      },
+      "citation": "Avia Semiconductor HX711 datasheet"
+    },
+    {
+      "name": "mq2_gas_resistance_ratio",
+      "formula": "Rs / R0 = 10^(-0.47 * log10(ppm / 200) + 0.35); V_ao = V_cc * R_L / (Rs + R_L)",
+      "variables": {
+        "R0": "10000 ohm",
+        "R_L": "5000 ohm"
+      },
+      "citation": "Hanwei MQ-2 datasheet"
+    },
+    {
+      "name": "ds18b20_q12_4_and_crc8",
+      "formula": "raw_i16 = round(T_c * 16); CRC8 poly = x^8 + x^5 + x^4 + 1 (reflected 0x8C)",
+      "variables": {
+        "resolution": "0.0625 C/LSB (12-bit)"
+      },
+      "citation": "Analog Devices / Maxim DS18B20 datasheet"
+    }
+  ],
+  "valid_operating_envelope": {
+    "supply_voltage_v": {
+      "min": 1.8,
+      "max": 5.5,
+      "note": "3.3 V / 5.0 V logic rail modules; MFRC522 strictly 3.3 V max"
+    },
+    "ambient_temperature_c": {
+      "min": -40.0,
+      "max": 125.0,
+      "note": "Sensor-specific spans enforced in ep-chip::sensors (e.g., DHT11 0..50 C, DS18B20 -55..125 C)"
+    },
+    "humidity_pct_rh": {
+      "min": 0.0,
+      "max": 100.0
+    },
+    "illuminance_lux": {
+      "min": 0.0,
+      "max": 100000.0
+    },
+    "ultrasonic_distance_cm": {
+      "min": 2.0,
+      "max": 400.0
+    },
+    "relay_galvanic_isolation_max_unisolated_v": 48.0
+  },
+  "failure_thresholds": {
+    "gpio_3v3_abs_max_v": 3.6,
+    "rc522_supply_abs_max_v": 3.6,
+    "relay_unisolated_hazardous_live_v": 48.0,
+    "relay_contact_max_ac_v": 250.0,
+    "relay_contact_max_current_a": 10.0
+  }
+}

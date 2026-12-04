@@ -7,6 +7,7 @@ import {
   type BoardComponent3D,
   type BoardJumper3D,
 } from './board/breadboardGeometry.js';
+import { buildSensorModuleMesh, type ActiveSensorVisual } from './board/sensorGeometry.js';
 
 export interface Board3DSyncState {
   viewMode: 'breadboard' | 'schematic' | 'pcb';
@@ -25,6 +26,7 @@ export class BayBoard {
   private breadboardBase: THREE.Group;
   private pcbBase: THREE.Group;
   private dynamicGroup = new THREE.Group();
+  private sensorGroup = new THREE.Group();
   private lastSig = '';
 
   constructor() {
@@ -35,7 +37,9 @@ export class BayBoard {
     this.dynamicGroup.name = 'board-dynamic-parts';
     this.group.add(this.breadboardBase);
     this.group.add(this.pcbBase);
+    this.sensorGroup.name = 'board-active-sensor';
     this.group.add(this.dynamicGroup);
+    this.group.add(this.sensorGroup);
   }
 
   sync(state: Board3DSyncState): void {
@@ -62,6 +66,15 @@ export class BayBoard {
     }
     for (const j of state.jumpers) {
       this.dynamicGroup.add(buildJumperOrTraceMesh(j, pcbMode));
+    }
+  }
+
+  syncSensor(sensor: ActiveSensorVisual | null): void {
+    while (this.sensorGroup.children.length > 0) {
+      this.sensorGroup.remove(this.sensorGroup.children[0]);
+    }
+    if (sensor) {
+      this.sensorGroup.add(buildSensorModuleMesh(sensor));
     }
   }
 }

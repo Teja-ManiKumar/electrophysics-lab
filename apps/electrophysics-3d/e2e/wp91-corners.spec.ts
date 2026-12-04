@@ -19,7 +19,7 @@ test.describe('WP-9.1 Multi-corner (TT/SS/FF, -40..125 C) & tolerance vault in S
 
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await page.locator('div[title*="ViewCube"] canvas').waitFor({ state: 'visible', timeout: 60_000 });
-    await expect(page.getByText('SHA-256 8/8 ✓', { exact: true })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText('SHA-256 9/9 ✓', { exact: true })).toBeVisible({ timeout: 60_000 });
 
     // Open Silicon CAD workspace and slide open the right property inspector (Tab hotkey)
     await page.getByRole('button', { name: 'Silicon CAD', exact: true }).click();

@@ -1,6 +1,6 @@
 {
   "format": "invention-lab/reference-library-manifest/1",
-  "generatedAt": "2026-11-20T20:16:05.852Z",
+  "generatedAt": "2026-12-04T10:06:54.000Z",
   "files": [
     {
       "file": "01_fundamental_constants.json",
@@ -41,6 +41,11 @@
       "file": "08_standard_and_multiradix_cells.json",
       "sha256": "5a85ca767e05ffa7827ed7754dc34bdf5732414ec0e4aa4f500ed4aab0658e6d",
       "size_bytes": 5248
+    },
+    {
+      "file": "09_embedded_sensors_actuators.json",
+      "sha256": "2680df080d8abb6bfe9151ccc9bfb3cca55da028cf60d3c40b9e781bb33e5e57",
+      "size_bytes": 23662
     }
   ]
 }

@@ -45,7 +45,7 @@ test('WP-7.3 SoC cutaway default visibility, three view modes, reference geometr
   try {
     if (desktop) await page.reload();
     else await page.goto('/');
-    await expect(page.getByText('SHA-256 8/8 ✓', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('SHA-256 9/9 ✓', { exact: true })).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'SoC Architect', exact: true }).click();
     await expect.poll(() => page.evaluate(() => (window as any).__lab.worldRef.current.currentWorkspace)).toBe('soc');
     await page.evaluate(() => (window as any).__lab.store.set({ inspectorOpen: true }));

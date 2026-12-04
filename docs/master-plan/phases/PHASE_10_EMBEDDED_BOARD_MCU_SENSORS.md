@@ -124,22 +124,22 @@ Every one of the 38 modules defines its exact pinout, electrical interface
 (analog, digital, 1-Wire, I2C, SPI, UART, or relay/actuator load), transfer
 function, operating limits and provenance citation inside the sealed vault.
 
-- [ ] Implement **Analog & Environmental modules**: Joystick (2-axis pot +
+- [x] Implement **Analog & Environmental modules**: Joystick (2-axis pot +
   switch), NTC Thermistor (Steinhart-Hart), LDR Light Sensor, MQ-2 Gas/Smoke,
   Flame Sensor, Linear Hall Effect, High-Sensitivity Sound, Heartbeat/Pulse,
   Soil Moisture, Rain Sensor, HX711 Load Cell (Wheatstone bridge + 24-bit
   ADC), Flex Sensor.
-- [ ] Implement **Digital, Timing & Motion modules**: Push Button (with
+- [x] Implement **Digital, Timing & Motion modules**: Push Button (with
   debounce), HC-SR04 Ultrasonic Distance (trig/echo timing), IR Receiver,
   IR Transmitter, Laser Transmitter, Optical Light Barrier, Obstacle
   Avoidance, Line Tracking, Reed Switch, PIR Motion, Digital Hall Effect,
   Vibration Sensor, Tilt Switch, Rotary Encoder (quadrature A/B + push),
   Capacitive Touch, Knock Sensor, Microwave Radar (RCWL-0516).
-- [ ] Implement **Bus & Output modules**: DS18B20 (1-Wire temp), DHT11
+- [x] Implement **Bus & Output modules**: DS18B20 (1-Wire temp), DHT11
   (temp/humidity), TCS3200/I2C Color Sensor, RC522 RFID (SPI), Fingerprint
   Sensor (UART), Active Buzzer, Passive Buzzer (frequency tone), RGB LED
   (3-channel PWM), Relay Module (coil + COM/NO/NC isolation safety check).
-- [ ] Mount interactive 3D environment controls (ambient temperature, light
+- [x] Mount interactive 3D environment controls (ambient temperature, light
   lux, obstacle distance, magnet proximity, gas ppm, force, sound, motion)
   driving live sensor physics.
 

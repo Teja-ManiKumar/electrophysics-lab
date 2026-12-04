@@ -26,7 +26,7 @@ test('WP-7.4 Wafer Bench default, Q4 Cell Stack 12-layer scale inspection, zero 
   try {
     if (desktop) { await page.evaluate(() => localStorage.clear()); await page.reload(); }
     else await page.goto('/');
-    await expect(page.getByText('SHA-256 8/8 ✓', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('SHA-256 9/9 ✓', { exact: true })).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Silicon CAD', exact: true }).click();
     await expect.poll(() => page.evaluate(() => (window as any).__lab.worldRef.current.currentWorkspace)).toBe('silicon');
     await page.evaluate(() => (window as any).__lab.store.set({ inspectorOpen: true, sandboxOpen: true }));

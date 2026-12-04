@@ -309,6 +309,12 @@ pub enum LivePayload {
         #[serde(rename = "maxSteps", default = "default_mcu_max_steps")]
         max_steps: u64,
     },
+    SensorEval {
+        #[serde(rename = "moduleId", default)]
+        module_id: Option<String>,
+        #[serde(default)]
+        environment: ep_chip::EnvironmentState,
+    },
 }
 
 fn default_mcu_firmware() -> String {
@@ -911,6 +917,10 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             *echo_us,
             *max_steps,
         ),
+        LivePayload::SensorEval {
+            module_id,
+            environment,
+        } => dispatch_sensor_eval(req, backend, module_id.as_deref(), environment),
     }
 }
 
@@ -1616,6 +1626,55 @@ fn dispatch_monte_carlo_sweep(
             format!("{err}"),
             ProvenanceBadge::SimulatedPhysicsModel,
         ),
+    }
+}
+
+fn dispatch_sensor_eval(
+    req: &LiveRequest,
+    backend: &str,
+    module_id: Option<&str>,
+    environment: &ep_chip::EnvironmentState,
+) -> LiveResponse {
+    if let Some(id) = module_id {
+        match ep_chip::evaluate_sensor(id, environment) {
+            Ok(result) => LiveResponse::ok(
+                req,
+                backend,
+                ProvenanceBadge::SimulatedPhysicsModel,
+                "data/reference-library/09_embedded_sensors_actuators.json",
+                None,
+                serde_json::json!({
+                    "moduleCount": ep_chip::ALL_SENSOR_IDS.len(),
+                    "result": result,
+                }),
+            ),
+            Err(err) => LiveResponse::refused(
+                req,
+                backend,
+                format!("{err}"),
+                ProvenanceBadge::SimulatedPhysicsModel,
+            ),
+        }
+    } else {
+        match ep_chip::evaluate_all_sensors(environment) {
+            Ok(results) => LiveResponse::ok(
+                req,
+                backend,
+                ProvenanceBadge::SimulatedPhysicsModel,
+                "data/reference-library/09_embedded_sensors_actuators.json",
+                None,
+                serde_json::json!({
+                    "moduleCount": results.len(),
+                    "results": results,
+                }),
+            ),
+            Err(err) => LiveResponse::refused(
+                req,
+                backend,
+                format!("{err}"),
+                ProvenanceBadge::SimulatedPhysicsModel,
+            ),
+        }
     }
 }
 

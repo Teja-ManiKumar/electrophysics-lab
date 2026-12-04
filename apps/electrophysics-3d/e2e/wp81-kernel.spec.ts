@@ -30,7 +30,7 @@ test('WP-8.1 verifies live kernel badge, input-driven telemetry, over-budget ref
     const expectedBadge = desktop ? 'KERNEL: NATIVE RUST' : 'KERNEL: WASM';
     const expectedBackend = desktop ? 'native-rust' : 'wasm';
 
-    await expect(page.getByText('SHA-256 8/8 ✓', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('SHA-256 9/9 ✓', { exact: true })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('kernel-status-badge')).toHaveText(expectedBadge, { timeout: 30_000 });
 
     await page.getByRole('button', { name: 'Silicon CAD', exact: true }).click();

@@ -29,7 +29,7 @@ test('WP-8.2 Logic & Custom ICs workspace: multi-radix builder, mixed-radix refu
     if (desktop) { await page.evaluate(() => localStorage.clear()); await page.reload(); }
     else await page.goto('/');
 
-    await expect(page.getByText('SHA-256 8/8 ✓', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('SHA-256 9/9 ✓', { exact: true })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('kernel-status-badge')).toContainText(desktop ? 'KERNEL: NATIVE RUST' : 'KERNEL: WASM', { timeout: 30_000 });
 
     // Open Logic & Custom ICs workspace tab (between Silicon CAD and SoC Architect)
@@ -104,7 +104,7 @@ test('WP-8.2 Logic & Custom ICs workspace: multi-radix builder, mixed-radix refu
     await page.evaluate(() => (window as any).__lab.project.autosaveNow());
     await page.waitForTimeout(300);
     await page.reload();
-    await expect(page.getByText('SHA-256 8/8 ✓', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('SHA-256 9/9 ✓', { exact: true })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('logic-studio-panel')).toBeVisible({ timeout: 15_000 });
     const restoredCustomIcs = await page.evaluate(() => (window as any).__lab.store.get().logic.customIcs.map((c: any) => c.icId));
     expect(restoredCustomIcs).toContain('q4_and_custom');

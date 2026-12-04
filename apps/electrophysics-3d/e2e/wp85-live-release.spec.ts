@@ -17,7 +17,7 @@ test.describe('WP-8.5 Co-Inventor, 5-workspace visual sweep & admission refusals
 
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await page.locator('div[title*="ViewCube"] canvas').waitFor({ state: 'visible', timeout: 60_000 });
-    await expect(page.getByText('SHA-256 8/8 ✓', { exact: true })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText('SHA-256 9/9 ✓', { exact: true })).toBeVisible({ timeout: 60_000 });
 
     // 1. Sweep all 5 workspaces with visible interactions and screenshots
     const workspaces: Array<{ button: string; slug: string }> = [

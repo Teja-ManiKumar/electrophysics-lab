@@ -67,6 +67,7 @@ pub mod gpu;
 pub mod isa;
 pub mod peripherals;
 pub mod power;
+pub mod sensors;
 pub mod soc;
 pub mod tpu;
 pub mod twin;
@@ -90,6 +91,10 @@ pub use peripherals::{
     REG_UART_TX,
 };
 pub use power::{DynamicPowerModel, Farad, Hertz, InstructionMix, PowerError};
+pub use sensors::{
+    evaluate_all_sensors, evaluate_sensor, EnvironmentState, SensorError, SensorEvalResult,
+    ALL_SENSOR_IDS,
+};
 pub use soc::{
     alpha_energy, bytes_per_cycle, compare_architectures, copy_time_cycles, littles_law, roofline,
     submission_latency_cycles, ArchResult, CacheHierarchy, CompareDelta, CompareOptions,

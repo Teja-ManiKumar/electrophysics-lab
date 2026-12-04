@@ -19,7 +19,7 @@ test.describe('WP-10.1 Linked 3D breadboard, PCB and schematic studio', () => {
 
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await page.locator('div[title*="ViewCube"] canvas').waitFor({ state: 'visible', timeout: 60_000 });
-    await expect(page.getByText('SHA-256 8/8 ✓', { exact: true })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText('SHA-256 9/9 ✓', { exact: true })).toBeVisible({ timeout: 60_000 });
 
     // 1. Open the 6th toolbar workspace: Board Lab
     await page.getByRole('button', { name: 'Board Lab', exact: true }).click();

@@ -101,7 +101,7 @@ async function boot(page: Page): Promise<string[]> {
     if (m.type() === 'error') errors.push(m.text());
   });
   await page.goto('/');
-  // WP-1.3/WP-1.5 boot contract: SHA-256 8/8 badge (merged reference vault).
+  // WP-1.3/WP-1.5 boot contract: SHA-256 9/9 badge (merged reference vault).
   await expect(page.getByText(/SHA-256 8\/8/)).toBeVisible({ timeout: 40_000 });
   return errors;
 }

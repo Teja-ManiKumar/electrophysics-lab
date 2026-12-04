@@ -19,7 +19,7 @@ test.describe('WP-9.4 Live Build-Success % and Risk Breakdown Dashboard', () => 
 
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await page.locator('div[title*="ViewCube"] canvas').waitFor({ state: 'visible', timeout: 60_000 });
-    await expect(page.getByText('SHA-256 8/8 ✓', { exact: true })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText('SHA-256 9/9 ✓', { exact: true })).toBeVisible({ timeout: 60_000 });
 
     // Switch to Silicon CAD and open Build Confidence dashboard in BottomDock
     await page.getByRole('button', { name: 'Silicon CAD', exact: true }).click();

@@ -32,7 +32,7 @@ const test = base.extend<{ workbench: Page; errors: string[] }>({
 async function boot(page: Page) {
   if (process.env.EP_WP71_DESKTOP_CDP) await page.reload();
   else await page.goto('/');
-  await expect(page.getByText('SHA-256 8/8 ✓', { exact: true })).toBeVisible();
+  await expect(page.getByText('SHA-256 9/9 ✓', { exact: true })).toBeVisible();
   await expect(page.getByTestId('cad-status-bar').getByText(/^VDD .* V$/)).toBeVisible();
 }
 
