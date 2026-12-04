@@ -172,11 +172,11 @@ failure item highlights the offending 3D component/node and lets the user
 edit or run Co-Inventor optimization, then re-test and export the sealed
 experiment bundle.
 
-- [ ] Mount the Build-Success % gauge (point estimate + Wilson 95% CI +
+- [x] Mount the Build-Success % gauge (point estimate + Wilson 95% CI +
   operating envelope + provenance badge) and ranked failure-mode table.
-- [ ] Wire click-to-highlight from any failure row to its 3D component/node
+- [x] Wire click-to-highlight from any failure row to its 3D component/node
   and provide one-click re-test after user edits.
-- [ ] Export/import full Monte Carlo yield evidence inside sealed
+- [x] Export/import full Monte Carlo yield evidence inside sealed
   `.eplab` / experiment bundles.
 
 **Failure modes**

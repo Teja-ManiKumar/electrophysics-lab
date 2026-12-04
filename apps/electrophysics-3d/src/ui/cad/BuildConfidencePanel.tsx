@@ -1,0 +1,599 @@
+import React, { useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { kernelClient } from '../../desktop/kernelClient.js';
+import type { RankedFailureAttribution, YieldReportData } from '../../desktop/contracts.js';
+import { flashToast, store } from '../../state/store.js';
+import { worldRef } from '../../worldRef.js';
+import {
+  buildYieldEvidenceBundle,
+  importYieldEvidenceBundle,
+  serializeExperimentBundle,
+} from '../../state/experimentBundle.js';
+
+const getStore = () => store.get();
+const subscribeStore = (fn: () => void) => store.subscribe(fn);
+
+type DeviceFamilyKey = 'sky130a' | 'freepdk45' | 'asap7';
+type RippleKey = 'pct_5' | 'pct_10' | 'none';
+
+interface DesignParams {
+  deviceFamily: DeviceFamilyKey;
+  trials: number;
+  seed: number;
+  nominalVddV: number;
+  supplyRipple: RippleKey;
+  radix: number;
+  minNoiseMarginV: number;
+  maxDelayPs: number;
+  uncalibratedPart: string;
+}
+
+interface Props {
+  onOpenCoInventor: () => void;
+}
+
+function downloadJson(filename: string, content: string): void {
+  const blob = new Blob([content], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+export function BuildConfidencePanel({ onOpenCoInventor }: Props): React.ReactElement {
+  const state = useSyncExternalStore(subscribeStore, getStore);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [params, setParams] = useState<DesignParams>({
+    deviceFamily: 'sky130a',
+    trials: 400,
+    seed: 2026,
+    nominalVddV: 1.92,
+    supplyRipple: 'pct_10',
+    radix: 4,
+    minNoiseMarginV: 0.28,
+    maxDelayPs: 80,
+    uncalibratedPart: '',
+  });
+
+  const [running, setRunning] = useState<boolean>(false);
+  const [report, setReport] = useState<YieldReportData | null>(null);
+  const [backend, setBackend] = useState<string>('wasm');
+  const [badge, setBadge] = useState<string>('SIMULATED_PHYSICS_MODEL');
+  const [evaluatedSig, setEvaluatedSig] = useState<string | null>(null);
+  const [highlighted, setHighlighted] = useState<RankedFailureAttribution | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [bundleStatus, setBundleStatus] = useState<string | null>(null);
+  const [lastSealedJson, setLastSealedJson] = useState<string | null>(null);
+
+  // Live design signature: ANY edit to dashboard parameters OR workbench circuit/logic state
+  // immediately marks prior yield results STALE until re-run.
+  const designSig = useMemo(
+    () =>
+      JSON.stringify({
+        params,
+        vddSlider: state.vddSlider,
+        drivePowerMW: state.drivePowerMW,
+        sandboxCount: state.sandboxComponents.length,
+        logicFamily: state.logic.family,
+        logicGates: state.logic.gates.length,
+        logicWires: state.logic.wires.length,
+      }),
+    [
+      params,
+      state.vddSlider,
+      state.drivePowerMW,
+      state.sandboxComponents.length,
+      state.logic.family,
+      state.logic.gates.length,
+      state.logic.wires.length,
+    ],
+  );
+
+  const isStale = report !== null && evaluatedSig !== null && evaluatedSig !== designSig;
+
+  const runCampaign = async (override?: Partial<DesignParams>) => {
+    const active: DesignParams = override ? { ...params, ...override } : params;
+    if (override) setParams(active);
+    const sigAtRun = JSON.stringify({
+      params: active,
+      vddSlider: state.vddSlider,
+      drivePowerMW: state.drivePowerMW,
+      sandboxCount: state.sandboxComponents.length,
+      logicFamily: state.logic.family,
+      logicGates: state.logic.gates.length,
+      logicWires: state.logic.wires.length,
+    });
+
+    setRunning(true);
+    setError(null);
+    setBundleStatus(null);
+    try {
+      await kernelClient.init();
+      const uncal = active.uncalibratedPart.trim() ? [active.uncalibratedPart.trim()] : [];
+      const resp = await kernelClient.dispatch(state.workspace, {
+        kind: 'yieldReport',
+        deviceFamily: active.deviceFamily,
+        trials: Math.max(1, Math.round(active.trials)),
+        seed: Math.max(1, Math.round(active.seed)),
+        cornerMode: 'ALL',
+        nominalTempC: 30,
+        tempSigmaC: 15,
+        nominalVddV: active.nominalVddV,
+        supplyRipple: active.supplyRipple,
+        resistorTol: 'pct_5',
+        capacitorTol: 'pct_5',
+        maxDelayPs: active.maxDelayPs,
+        radix: active.radix,
+        minNoiseMarginV: active.minNoiseMarginV,
+        cryoLoadW: state.drivePowerMW > 12 ? state.drivePowerMW / 1000 : null,
+        uncalibratedComponents: uncal,
+      });
+      setBackend(resp.backend);
+      setBadge(resp.provenance?.badge ?? 'SIMULATED_PHYSICS_MODEL');
+      if (!resp.admitted || !resp.data) {
+        setReport(null);
+        setEvaluatedSig(null);
+        setError(resp.reason ?? 'Yield campaign refused by kernel admission');
+        return;
+      }
+      setReport(resp.data as unknown as YieldReportData);
+      setEvaluatedSig(sigAtRun);
+      setHighlighted(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const highlightFailureIn3D = (item: RankedFailureAttribution) => {
+    setHighlighted(item);
+    const targetWorkspace = item.domain === 'cryo_quench' ? 'quantum' : 'silicon';
+    if (store.get().workspace !== targetWorkspace) {
+      store.set({ workspace: targetWorkspace });
+    }
+    store.set({
+      hover: {
+        name: `${item.componentId} (${item.nodeId})`,
+        meta: `${item.label} · ${item.failingTrials} fails · ${item.worstCorner} (+${item.maxMarginShortfall.toFixed(2)} ${item.unit})`,
+        x: 240,
+        y: 110,
+      },
+    });
+    try {
+      const w = worldRef.current as unknown as {
+        handleFaultFx?: (fx: { type: string; intensity?: number }) => void;
+      } | null;
+      if (item.domain === 'sky130_soa_overstress') {
+        w?.handleFaultFx?.({ type: 'oxide_arc', intensity: 1 });
+      } else if (item.domain === 'copper_fusing' || item.domain === 'fr4_delamination') {
+        w?.handleFaultFx?.({ type: 'trace_glow', intensity: 1 });
+      }
+    } catch {
+      // 3D highlight FX is best-effort under software WebGL
+    }
+    if (typeof window !== 'undefined') {
+      (window as unknown as Record<string, unknown>).__epHighlightedFailure = item;
+      window.dispatchEvent(new CustomEvent('ep:highlight-failure', { detail: item }));
+    }
+    flashToast(`3D Highlight: ${item.componentId} @ ${item.nodeId} (${item.label})`);
+  };
+
+  const handleExportSealedBundle = async () => {
+    if (!report || isStale) {
+      setBundleStatus('Refused: run a fresh calibrated sweep before exporting.');
+      return;
+    }
+    try {
+      const sealed = await buildYieldEvidenceBundle({
+        report,
+        workspace: state.workspace,
+        designParams: { ...params },
+        notes: `Exported from Build Confidence Dashboard (${backend})`,
+      });
+      const serialized = serializeExperimentBundle(sealed);
+      const verified = await importYieldEvidenceBundle(serialized);
+      setLastSealedJson(serialized);
+      downloadJson(`eplab-yield-${params.deviceFamily}-${params.seed}.json`, serialized);
+      setBundleStatus(
+        `SEALED & VERIFIED · sha256=${verified.sha256.slice(0, 16)}… (${serialized.length} B)`,
+      );
+      flashToast('Sealed WP-9.4 yield evidence bundle exported');
+    } catch (e) {
+      setBundleStatus(`Export refused: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const verified = await importYieldEvidenceBundle(bytes);
+      setReport(verified.report as YieldReportData);
+      setEvaluatedSig(designSig);
+      setBundleStatus(`IMPORTED & VERIFIED · sha256=${verified.sha256.slice(0, 16)}…`);
+    } catch (err) {
+      setBundleStatus(`Import refused: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const sim = report?.conditionalSimulatedYield;
+  const hw = report?.physicalHardwareQualification;
+  const isCalibrated = sim?.status === 'CALIBRATED' && sim.buildSuccessPct !== null;
+  const pct = isCalibrated && !isStale ? sim.buildSuccessPct! : 0;
+  const gaugeColor =
+    !isCalibrated || isStale ? '#f59e0b' : pct >= 90 ? '#22c55e' : pct >= 60 ? '#f59e0b' : '#ef4444';
+  const radius = 34;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset = circumference * (1 - Math.max(0, Math.min(100, pct)) / 100);
+
+  return (
+    <div
+      data-testid="wp94-build-confidence-panel"
+      style={{
+        marginTop: 8,
+        display: 'grid',
+        gridTemplateColumns: 'minmax(240px, 295px) minmax(0, 1fr)',
+        gap: 12,
+        alignItems: 'start',
+        maxWidth: '100%',
+        overflowX: 'hidden',
+        boxSizing: 'border-box',
+      }}
+    >
+      {/* Left column: Gauge + Envelope + Provenance + Export */}
+      <div
+        style={{
+          background: 'rgba(13,19,30,0.85)',
+          border: '1px solid #28364a',
+          borderRadius: 8,
+          padding: '8px 10px',
+          boxSizing: 'border-box',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <svg width={84} height={84} viewBox="0 0 84 84" style={{ flexShrink: 0 }}>
+            <circle cx={42} cy={42} r={radius} fill="none" stroke="#1e293b" strokeWidth={7} />
+            <circle
+              cx={42}
+              cy={42}
+              r={radius}
+              fill="none"
+              stroke={gaugeColor}
+              strokeWidth={7}
+              strokeDasharray={circumference}
+              strokeDashoffset={isCalibrated && !isStale ? dashOffset : circumference}
+              strokeLinecap="round"
+              transform="rotate(-90 42 42)"
+            />
+            <text
+              x={42}
+              y={46}
+              textAnchor="middle"
+              fill={gaugeColor}
+              fontSize={isCalibrated && !isStale ? 14 : 11}
+              fontWeight={700}
+              fontFamily="monospace"
+              data-testid="wp94-gauge-value"
+            >
+              {!report
+                ? 'IDLE'
+                : isStale
+                  ? 'STALE'
+                  : isCalibrated
+                    ? `${sim.buildSuccessPct!.toFixed(1)}%`
+                    : 'UNKNOWN'}
+            </text>
+          </svg>
+
+          <div style={{ minWidth: 0, fontSize: 11, fontFamily: 'monospace', color: '#e2e8f0', lineHeight: 1.45 }}>
+            <div style={{ fontWeight: 700, fontSize: 11.5 }}>Simulated Build Success</div>
+            {isCalibrated && !isStale && sim.wilson95LowerPct !== null && sim.wilson95UpperPct !== null ? (
+              <div data-testid="wp94-wilson-bounds" style={{ color: '#7dd3fc' }}>
+                Wilson 95%: [{sim.wilson95LowerPct.toFixed(1)}%, {sim.wilson95UpperPct.toFixed(1)}%]
+              </div>
+            ) : (
+              <div style={{ color: '#94a3b8' }}>
+                {isStale ? 'Design edited — re-test required' : sim?.unknownReason ?? 'Run sweep to evaluate'}
+              </div>
+            )}
+            <div data-testid="wp94-provenance" style={{ color: '#ffd54f', fontSize: 10 }}>
+              {badge} · ep-kernel/{backend}
+            </div>
+            {hw && (
+              <div data-testid="wp94-hw-qual" style={{ color: '#fca5a5', fontSize: 10 }}>
+                HW: <b>{hw.status}</b>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {sim && (
+          <div
+            data-testid="wp94-envelope"
+            style={{ marginTop: 6, fontSize: 10, color: '#94a3b8', fontFamily: 'monospace' }}
+          >
+            Envelope: {sim.testedEnvelope.pdk} ({sim.testedEnvelope.corners.join('/')}) ·{' '}
+            {sim.testedEnvelope.tempMinC.toFixed(0)}..{sim.testedEnvelope.tempMaxC.toFixed(0)} °C ·{' '}
+            VDD {sim.testedEnvelope.vddNominalV.toFixed(2)} V ±{sim.testedEnvelope.supplyRipplePct.toFixed(0)}%
+          </div>
+        )}
+
+        {isStale && (
+          <div
+            data-testid="wp94-stale-banner"
+            style={{
+              marginTop: 6,
+              padding: '4px 6px',
+              borderRadius: 4,
+              background: 'rgba(245,158,11,0.18)',
+              border: '1px solid rgba(245,158,11,0.55)',
+              color: '#fde68a',
+              fontSize: 10.5,
+              fontFamily: 'monospace',
+            }}
+          >
+            STALE RESULT REFUSED: parameters changed — click Re-Test Yield.
+          </div>
+        )}
+
+        <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+          <button
+            data-testid="wp94-export-bundle-btn"
+            disabled={!isCalibrated || isStale || running}
+            onClick={() => void handleExportSealedBundle()}
+            style={{
+              ...miniBtn,
+              opacity: !isCalibrated || isStale || running ? 0.45 : 1,
+              borderColor: '#38bdf8',
+              color: '#bae6fd',
+            }}
+          >
+            Export Sealed Yield Bundle
+          </button>
+          <button
+            data-testid="wp94-import-bundle-btn"
+            onClick={() => fileInputRef.current?.click()}
+            style={miniBtn}
+          >
+            Import Bundle
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/json,.json"
+            style={{ display: 'none' }}
+            onChange={(e) => void handleImportFile(e)}
+          />
+        </div>
+        {bundleStatus && (
+          <div
+            data-testid="wp94-bundle-status"
+            data-sealed-bytes={lastSealedJson ? String(lastSealedJson.length) : '0'}
+            style={{ marginTop: 5, fontSize: 10, color: '#86efac', fontFamily: 'monospace', wordBreak: 'break-all' }}
+          >
+            {bundleStatus}
+          </div>
+        )}
+      </div>
+
+      {/* Right column: Stress Controls + Ranked Failure Table + 3D Highlight */}
+      <div style={{ minWidth: 0, boxSizing: 'border-box' }}>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6 }}>
+          <label style={lbl}>
+            VDD (V)
+            <input
+              data-testid="wp94-vdd-input"
+              type="number"
+              step="0.02"
+              value={params.nominalVddV}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (Number.isFinite(v)) setParams((p) => ({ ...p, nominalVddV: v }));
+              }}
+              style={numInput}
+            />
+          </label>
+          <label style={lbl}>
+            Ripple
+            <select
+              data-testid="wp94-ripple-select"
+              value={params.supplyRipple}
+              onChange={(e) => setParams((p) => ({ ...p, supplyRipple: e.target.value as RippleKey }))}
+              style={selInput}
+            >
+              <option value="pct_10">±10%</option>
+              <option value="pct_5">±5%</option>
+              <option value="none">0%</option>
+            </select>
+          </label>
+          <label style={lbl}>
+            Min NM (V)
+            <input
+              data-testid="wp94-nm-input"
+              type="number"
+              step="0.02"
+              value={params.minNoiseMarginV}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (Number.isFinite(v)) setParams((p) => ({ ...p, minNoiseMarginV: v }));
+              }}
+              style={numInput}
+            />
+          </label>
+          <label style={lbl}>
+            Max Delay (ps)
+            <input
+              data-testid="wp94-delay-input"
+              type="number"
+              step="5"
+              value={params.maxDelayPs}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (Number.isFinite(v)) setParams((p) => ({ ...p, maxDelayPs: v }));
+              }}
+              style={numInput}
+            />
+          </label>
+          <label style={lbl}>
+            Uncalibrated
+            <input
+              data-testid="wp94-uncal-input"
+              type="text"
+              placeholder="none"
+              value={params.uncalibratedPart}
+              onChange={(e) => setParams((p) => ({ ...p, uncalibratedPart: e.target.value }))}
+              style={{ ...numInput, width: 92 }}
+            />
+          </label>
+          <button
+            data-testid={report ? 'wp94-retest-btn' : 'wp94-run-btn'}
+            disabled={running}
+            onClick={() => void runCampaign()}
+            style={{
+              ...miniBtn,
+              background: isStale ? '#d97706' : '#0284c7',
+              borderColor: isStale ? '#f59e0b' : '#38bdf8',
+              color: '#fff',
+              fontWeight: 700,
+            }}
+          >
+            {running ? 'Running…' : report ? 'Re-Test Yield' : 'Run Stress Campaign'}
+          </button>
+        </div>
+
+        {error && (
+          <div data-testid="wp94-error" style={{ color: '#fca5a5', fontSize: 11, fontFamily: 'monospace', marginBottom: 6 }}>
+            {error}
+          </div>
+        )}
+
+        {highlighted && (
+          <div
+            data-testid="wp94-highlight-banner"
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 8,
+              marginBottom: 6,
+              padding: '4px 8px',
+              borderRadius: 5,
+              background: 'rgba(56,189,248,0.14)',
+              border: '1px solid rgba(56,189,248,0.45)',
+              color: '#e0f2fe',
+              fontSize: 11,
+              fontFamily: 'monospace',
+            }}
+          >
+            <span>
+              3D Focus: <b>{highlighted.componentId}</b> @ <code>{highlighted.nodeId}</code> ·{' '}
+              {highlighted.label}
+            </span>
+            <button data-testid="wp94-open-coinventor-btn" onClick={onOpenCoInventor} style={miniBtn}>
+              Optimize in Co-Inventor
+            </button>
+          </div>
+        )}
+
+        <div style={{ maxHeight: 120, overflowY: 'auto', border: '1px solid #243247', borderRadius: 6 }}>
+          <table
+            data-testid="wp94-failure-table"
+            style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11, fontFamily: 'monospace', color: '#e2e8f0' }}
+          >
+            <thead>
+              <tr style={{ background: '#111926', color: '#94a3b8', textAlign: 'left' }}>
+                <th style={th}>#</th>
+                <th style={th}>Failure Mode</th>
+                <th style={th}>Component / Node</th>
+                <th style={th}>Fails</th>
+                <th style={th}>Corner</th>
+                <th style={th}>Shortfall</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(!report || report.rankedFailures.length === 0) && (
+                <tr>
+                  <td colSpan={6} style={{ padding: '6px 8px', color: '#86efac' }}>
+                    {!report
+                      ? 'Click "Run Stress Campaign" to compute multi-domain failure attribution.'
+                      : '0 failure modes tripped across tested operating envelope.'}
+                  </td>
+                </tr>
+              )}
+              {report?.rankedFailures.map((f, idx) => (
+                <tr
+                  key={`${f.domain}-${f.componentId}-${f.nodeId}`}
+                  data-testid={`wp94-failure-row-${idx}`}
+                  onClick={() => highlightFailureIn3D(f)}
+                  title="Click to highlight offending component/node in 3D"
+                  style={{
+                    cursor: 'pointer',
+                    borderTop: '1px solid #1e293b',
+                    background:
+                      highlighted?.domain === f.domain && highlighted?.componentId === f.componentId
+                        ? 'rgba(56,189,248,0.18)'
+                        : 'transparent',
+                  }}
+                >
+                  <td style={td}>#{f.rank}</td>
+                  <td style={td}>{f.label}</td>
+                  <td style={td}>
+                    <b>{f.componentId}</b> ({f.nodeId})
+                  </td>
+                  <td style={td}>{f.failingTrials}</td>
+                  <td style={td}>{f.worstCorner}</td>
+                  <td style={td}>+{f.maxMarginShortfall.toFixed(2)} {f.unit}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const lbl: React.CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 4,
+  color: '#aeb9c8',
+  fontSize: 10.5,
+  fontFamily: 'monospace',
+};
+const numInput: React.CSSProperties = {
+  width: 58,
+  background: '#111926',
+  color: '#eceff4',
+  border: '1px solid #2b3a4f',
+  borderRadius: 4,
+  padding: '2px 4px',
+  fontSize: 11,
+  fontFamily: 'monospace',
+};
+const selInput: React.CSSProperties = {
+  background: '#111926',
+  color: '#eceff4',
+  border: '1px solid #2b3a4f',
+  borderRadius: 4,
+  padding: '2px 4px',
+  fontSize: 11,
+  fontFamily: 'monospace',
+};
+const miniBtn: React.CSSProperties = {
+  background: '#1c2635',
+  color: '#eceff4',
+  border: '1px solid #3a4a60',
+  borderRadius: 6,
+  padding: '3px 8px',
+  fontSize: 11,
+  cursor: 'pointer',
+  whiteSpace: 'nowrap',
+};
+const th: React.CSSProperties = { padding: '4px 6px', fontWeight: 600 };
+const td: React.CSSProperties = { padding: '4px 6px' };

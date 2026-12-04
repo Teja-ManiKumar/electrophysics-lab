@@ -8,6 +8,7 @@ import { CoInventorStudio } from './CoInventorStudio.js';
 import { flashToast } from '../../state/store.js';
 import { SolverScope } from './SolverScope.js';
 import { LogicAnalyzer } from './LogicAnalyzer.js';
+import { BuildConfidencePanel } from './BuildConfidencePanel.js';
 import { AdmissionBanner } from './AdmissionBanner.js';
 import { createTelemetryHistory, sampleFrameStore, TELEMETRY_SAMPLE_MS } from './telemetryScope.mjs';
 
@@ -152,7 +153,7 @@ export function BottomDock(): React.ReactElement | null {
   const state = useSyncExternalStore(subscribeStore, getStore);
   const forensic = state.forensic;
   const open = state.dockOpen;
-  const [wp16Tab, setWp16Tab] = useState<'logic' | null>(null);
+  const [wp16Tab, setWp16Tab] = useState<'logic' | 'confidence' | null>(null);
   // WP-1.6 telemetry history: allocated exactly once per dock mount; the
   // sampler writes the ring on the solver-frame cadence (zero-alloc).
   const [telemetry] = useState(() => createTelemetryHistory());
@@ -161,7 +162,36 @@ export function BottomDock(): React.ReactElement | null {
     const timer = setInterval(() => sampleFrameStore(telemetry), TELEMETRY_SAMPLE_MS);
     return () => clearInterval(timer);
   }, [open, telemetry]);
-  if (!open) return <BundleExporter state={state} compact />;
+  if (!open) {
+    return (
+      <>
+        <BundleExporter state={state} compact />
+        <button
+          data-testid="wp94-open-dock-btn"
+          onClick={() => {
+            setWp16Tab('confidence');
+            store.set({ dockOpen: true });
+          }}
+          style={{
+            position: 'absolute',
+            bottom: 12,
+            left: 14,
+            zIndex: 105,
+            background: 'rgba(15,23,36,0.92)',
+            color: '#bae6fd',
+            border: '1px solid #38bdf8',
+            borderRadius: 8,
+            padding: '4px 10px',
+            fontSize: 11.5,
+            fontWeight: 600,
+            cursor: 'pointer',
+          }}
+        >
+          Build Confidence %
+        </button>
+      </>
+    );
+  }
   const report = forensic?.report as ForensicReport | undefined;
   const replay = (forensic?.replay ?? []) as Array<PhysicsSnapshot>;
   const fix = forensic?.fix as ProposedFix | null;
@@ -226,6 +256,22 @@ export function BottomDock(): React.ReactElement | null {
           >
             Logic Analyzer
           </button>
+          <button
+            data-testid="wp94-confidence-tab"
+            onClick={() => setWp16Tab('confidence')}
+            style={{
+              background: wp16Tab === 'confidence' ? '#d8a03a' : 'rgba(26,32,41,0.9)',
+              color: wp16Tab === 'confidence' ? '#14171c' : '#eceff4',
+              border: '1px solid #3a4250',
+              borderRadius: 8,
+              padding: '3px 12px',
+              cursor: 'pointer',
+              fontSize: 12.5,
+              fontWeight: wp16Tab === 'confidence' ? 700 : 400,
+            }}
+          >
+            Build Confidence
+          </button>
         </div>
         <BundleExporter state={state} />
         <button
@@ -242,6 +288,9 @@ export function BottomDock(): React.ReactElement | null {
       <AdmissionBanner />
 
       {wp16Tab === 'logic' && <LogicAnalyzer />}
+      {wp16Tab === 'confidence' && (
+        <BuildConfidencePanel onOpenCoInventor={() => selectStoreTab('ai')} />
+      )}
       {wp16Tab === null && tab === 'autopsy' && report && (
         <div style={{ marginTop: 10 }}>
           <div style={{ color: '#c9a29a', fontSize: 12.5, lineHeight: 1.55 }}>

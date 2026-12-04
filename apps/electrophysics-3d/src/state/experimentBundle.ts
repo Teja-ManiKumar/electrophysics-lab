@@ -512,3 +512,87 @@ export async function verifyKernelCoInventorBundle(bundle) {
   requireField(computed === sha256, '$.sha256', 'Co-Inventor bundle SHA-256 seal mismatch');
   return { verified: true, sha256, kind: bundle.kind, badge: bundle.badge, seed: bundle.seed };
 }
+
+
+export const YIELD_BUNDLE_FORMAT = 'invention-lab/yield-evidence-bundle/1';
+
+/**
+ * Seal a verified WP-9.3 multi-domain yield report and design configuration
+ * into a canonical SHA-256 experiment bundle (WP-9.4).
+ * Refuses UNKNOWN/uncalibrated yields, mismatched trial counts, or any attempt
+ * to claim physical hardware qualification without an authenticated digest.
+ */
+export async function buildYieldEvidenceBundle({ report, workspace, designParams, notes = '' }) {
+  requireField(record(report), '$.report', 'yield report object required');
+  requireField(report.format === 'invention-lab/yield-report/1', '$.report.format', 'unsupported yield report format');
+  const sim = report.conditionalSimulatedYield;
+  const hw = report.physicalHardwareQualification;
+  requireField(record(sim), '$.report.conditionalSimulatedYield', 'conditionalSimulatedYield missing');
+  requireField(sim.status === 'CALIBRATED', '$.report.conditionalSimulatedYield.status',
+    'refusing to seal UNKNOWN/uncalibrated yield evidence');
+  const pct = finite(sim.buildSuccessPct, '$.report.conditionalSimulatedYield.buildSuccessPct');
+  const lo = finite(sim.wilson95LowerPct, '$.report.conditionalSimulatedYield.wilson95LowerPct');
+  const hi = finite(sim.wilson95UpperPct, '$.report.conditionalSimulatedYield.wilson95UpperPct');
+  requireField(Number.isInteger(sim.totalTrials) && sim.totalTrials >= 1, '$.report.conditionalSimulatedYield.totalTrials',
+    'totalTrials must be an integer >= 1');
+  requireField(Number.isInteger(sim.passedTrials) && Number.isInteger(sim.failedTrials)
+    && sim.passedTrials >= 0 && sim.failedTrials >= 0
+    && sim.passedTrials + sim.failedTrials === sim.totalTrials,
+    '$.report.conditionalSimulatedYield.passedTrials', 'mismatched trial denominator');
+  requireField(lo >= 0 && lo <= pct + 1e-9 && pct <= hi + 1e-9 && hi <= 100,
+    '$.report.conditionalSimulatedYield.wilson95LowerPct', 'Wilson 95% bounds out of range');
+  requireField(record(hw) && hw.status === 'UNQUALIFIED_NO_GO' && hw.authenticatedMeasurementSha256 === null,
+    '$.report.physicalHardwareQualification', 'simulated yield cannot claim physical hardware signoff');
+  requireField(nonempty(workspace), '$.workspace', 'workspace identifier required');
+  requireField(record(designParams), '$.designParams', 'designParams object required');
+  requireField(Array.isArray(report.rankedFailures), '$.report.rankedFailures', 'rankedFailures must be an array');
+
+  const payload = {
+    format: YIELD_BUNDLE_FORMAT,
+    badge: 'SIMULATED_PHYSICS_MODEL',
+    workspace,
+    reproducibility: { codeVersion: PRODUCER_CODE_VERSION },
+    designParams,
+    report,
+    notes: typeof notes === 'string' ? notes : '',
+  };
+  const sha256 = await sha256BundleText(canonicalBundleJson(payload));
+  const sealed = { ...payload, sha256 };
+  serializeExperimentBundle(sealed);
+  return sealed;
+}
+
+/**
+ * Import and verify a SHA-256-sealed WP-9.4 yield evidence bundle.
+ * Rejects tampered bytes, invalid SHA-256 seals, uncalibrated yields,
+ * or non-canonical JSON.
+ */
+export async function importYieldEvidenceBundle(bytes) {
+  const raw = typeof bytes === 'string' ? ENCODER.encode(bytes) : bytes;
+  requireField(raw instanceof Uint8Array && raw.byteLength <= BUNDLE_MAX_BYTES, '$',
+    'yield bundle exceeds the 512 KiB limit or is unreadable');
+  let text;
+  let bundle;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(raw);
+    bundle = JSON.parse(text);
+  } catch {
+    throw new BundleError('$', 'expected valid UTF-8 JSON');
+  }
+  requireField(record(bundle), '$', 'expected JSON object');
+  requireField(bundle.format === YIELD_BUNDLE_FORMAT, '$.format', 'unsupported yield bundle format');
+  requireField(bundle.badge === 'SIMULATED_PHYSICS_MODEL', '$.badge', 'unexpected provenance badge');
+  requireField(typeof bundle.sha256 === 'string' && SHA256.test(bundle.sha256), '$.sha256', 'integrity seal missing or invalid');
+  const { sha256, ...payload } = bundle;
+  const computed = await sha256BundleText(canonicalBundleJson(payload));
+  requireField(computed === sha256, '$.sha256', 'yield bundle SHA-256 seal mismatch');
+  const rebuilt = await buildYieldEvidenceBundle({
+    report: bundle.report,
+    workspace: bundle.workspace,
+    designParams: bundle.designParams,
+    notes: bundle.notes ?? '',
+  });
+  requireField(rebuilt.sha256 === sha256, '$.sha256', 'yield bundle verification digest mismatch');
+  requireField(serializeExperimentBundle(bundle) === text, '$', 'canonical file bytes mismatch');
+  return bundle;
+}
