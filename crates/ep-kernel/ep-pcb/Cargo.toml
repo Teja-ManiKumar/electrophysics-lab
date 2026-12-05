@@ -1,0 +1,14 @@
+[package]
+name = "ep-pcb"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Sprint 4 physically predictive PCB & breadboard engine: FR-4 stackups, 2.5D Hammerstad-Jensen RLC & crosstalk extraction, IPC-2221 DRC, coupled IPC-2152 PDN thermal rise, and KiCad/Gerber I/O"
+
+[dependencies]
+ep-core = { path = "../ep-core" }
+ep-circuit = { path = "../ep-circuit" }
+ep-thermal = { path = "../ep-thermal" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
