@@ -1,0 +1,13 @@
+[package]
+name = "ep-mech"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Phase 2 electro-mechanical & thermal enclosure co-simulation engine: symplectic implicit-midpoint DC/fan dynamics, gearboxes, quadrature encoders, hybrid steppers, PWM servos, and forced-convection heatsinks"
+
+[dependencies]
+ep-core = { path = "../ep-core" }
+ep-thermal = { path = "../ep-thermal" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }

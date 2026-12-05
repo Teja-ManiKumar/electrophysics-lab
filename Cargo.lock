@@ -144,6 +144,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ep-mech"
+version = "0.1.0"
+dependencies = [
+ "ep-core",
+ "ep-thermal",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "ep-mixed"
 version = "0.1.0"
 dependencies = [
