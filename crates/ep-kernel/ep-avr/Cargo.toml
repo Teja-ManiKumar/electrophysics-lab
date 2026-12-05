@@ -1,0 +1,16 @@
+[package]
+name = "ep-avr"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Sprint 2 cycle-accurate AVR8 (ATmega328P) microcontroller core, peripherals (GPIO, Timer0/1/2, 10-bit SAR ADC with 14pF S&H physics, USART0, SPI, TWI, BOD), and Intel HEX loader"
+
+[dependencies]
+ep-core = { path = "../ep-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+
+[dev-dependencies]
+ep-circuit = { path = "../ep-circuit" }
+ep-mixed = { path = "../ep-mixed" }

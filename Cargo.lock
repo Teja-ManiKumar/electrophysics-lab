@@ -64,6 +64,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ep-avr"
+version = "0.1.0"
+dependencies = [
+ "ep-circuit",
+ "ep-core",
+ "ep-mixed",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "ep-chip"
 version = "0.1.0"
 dependencies = [
