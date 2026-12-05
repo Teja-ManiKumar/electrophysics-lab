@@ -20,6 +20,7 @@ pub mod monte_carlo;
 pub mod mosfet;
 pub mod netlist;
 pub mod solver;
+pub mod transient;
 #[cfg(test)]
 mod tests;
 
@@ -42,6 +43,11 @@ pub use monte_carlo::{
 };
 pub use mosfet::{mosfet_current, operating_point, MosfetParams, MosfetType, OperatingPoint};
 pub use netlist::{Element, ElementKind, Netlist};
+pub use transient::{
+    clamp_diode_current, Capacitor, ClampDiode, Inductor, IntegrationMethod, RailNortonStamp,
+    ThermalNode, TransientCircuit, TransientError, TransientOptions, TransientState,
+    TransientStepReport,
+};
 pub use solver::{
     kcl_max_residual, solve_dc, solve_dc_default, BsimDeviceTelemetry, SolveError, SolveOptions,
     SolveResult,

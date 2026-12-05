@@ -128,6 +128,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ep-mixed"
+version = "0.1.0"
+dependencies = [
+ "ep-circuit",
+ "ep-core",
+ "ep-logic",
+ "ep-thermal",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "ep-quantum"
 version = "0.1.0"
 dependencies = [

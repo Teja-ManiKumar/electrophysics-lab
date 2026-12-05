@@ -1,0 +1,15 @@
+[package]
+name = "ep-mixed"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Phase 1A mixed-signal co-simulation backplane: u64 picosecond scheduler, rail-referenced Norton DAC bridges, hysteretic multi-radix ADC samplers with secant rollback, and SOA/ESD guards"
+
+[dependencies]
+ep-core = { path = "../ep-core" }
+ep-circuit = { path = "../ep-circuit" }
+ep-logic = { path = "../ep-logic" }
+ep-thermal = { path = "../ep-thermal" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
