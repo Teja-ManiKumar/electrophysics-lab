@@ -63,6 +63,43 @@ pub extern "C" fn ep_wasm_out_len() -> usize {
     LAST_OUT.with(|cell| cell.borrow().len())
 }
 
+thread_local! {
+    static LAST_BIN: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Phase 3A: Dispatch a `mixedSignalRun` request directly into a flat `EPWF` binary frame
+/// with zero `serde_json` waveform float serialization. Returns 0 on refusal/error.
+///
+/// # Safety
+/// `ptr..ptr+len` must be valid UTF-8 bytes inside WASM linear memory.
+#[no_mangle]
+pub unsafe extern "C" fn ep_wasm_dispatch_binary(ptr: *const u8, len: usize) -> usize {
+    let slice = if ptr.is_null() || len == 0 {
+        &[]
+    } else {
+        std::slice::from_raw_parts(ptr, len)
+    };
+    let req_str = std::str::from_utf8(slice).unwrap_or("");
+    let bytes = ep_kernel::dispatch_mixed_binary(req_str).unwrap_or_default();
+    let out_len = bytes.len();
+    LAST_BIN.with(|cell| {
+        *cell.borrow_mut() = bytes;
+    });
+    out_len
+}
+
+/// Pointer to the latest `EPWF` binary waveform frame written by `ep_wasm_dispatch_binary`.
+#[no_mangle]
+pub extern "C" fn ep_wasm_bin_ptr() -> *const u8 {
+    LAST_BIN.with(|cell| cell.borrow().as_ptr())
+}
+
+/// Byte length of the latest `EPWF` binary waveform frame written by `ep_wasm_dispatch_binary`.
+#[no_mangle]
+pub extern "C" fn ep_wasm_bin_len() -> usize {
+    LAST_BIN.with(|cell| cell.borrow().len())
+}
+
 /// wasm-bindgen wrapper over the same `ep-kernel::live::dispatch_json`.
 #[wasm_bindgen]
 pub fn dispatch_live(request_json: &str) -> String {

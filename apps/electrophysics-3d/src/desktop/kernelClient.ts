@@ -1,4 +1,5 @@
 export type { KernelStatus, LivePayload, LiveResponse } from './contracts.js';
+import { decodeEpwf, EPWF_VERSION, type EpwfDecoded } from './binaryFrame.js';
 import { desktopBridge, type DesktopBridge } from './bridge.js';
 import {
   KERNEL_PROTOCOL_VERSION,
@@ -16,6 +17,8 @@ export interface KernelClient {
   dispatch(workspaceId: string, payload: LivePayload): Promise<LiveResponse>;
   checkAdmission(workspaceId: string, request: KernelAdmissionRequest): Promise<LiveResponse>;
   solveDivider(workspaceId: string, vdd: number, r1?: number, r2?: number): Promise<LiveResponse>;
+  dispatchMixedBinary(workspaceId: string, payload: Extract<LivePayload, { kind: 'mixedSignalRun' }>): Promise<EpwfDecoded>;
+  cancelWorkspace(workspaceId: string): void;
   getStatus(): KernelStatus;
   subscribe(fn: Listener): () => void;
 }
@@ -40,6 +43,7 @@ export function createKernelClient(bridge: DesktopBridge = desktopBridge): Kerne
   let worker: Worker | null = null;
   let initPromise: Promise<KernelStatus> | null = null;
   const pending = new Map<string, { resolve: (json: string) => void; reject: (err: Error) => void }>();
+  const pendingBin = new Map<string, { resolve: (buf: ArrayBuffer) => void; reject: (err: Error) => void }>();
   const latestWorkspaceSeq = new Map<string, number>();
   const listeners = new Set<Listener>();
 
@@ -65,7 +69,22 @@ export function createKernelClient(bridge: DesktopBridge = desktopBridge): Kerne
     if (worker) return worker;
     worker = new Worker(new URL('../workers/kernel.worker.ts', import.meta.url), { type: 'module' });
     worker.onmessage = (e: MessageEvent) => {
-      const msg = e.data as { type: string; id: string; ok: boolean; responseJson?: string; error?: string };
+      const msg = e.data as {
+        type: string;
+        id: string;
+        ok: boolean;
+        responseJson?: string;
+        buffer?: ArrayBuffer;
+        error?: string;
+      };
+      if (msg.type === 'dispatchBinaryResult') {
+        const pb = pendingBin.get(msg.id);
+        if (!pb) return;
+        pendingBin.delete(msg.id);
+        if (msg.ok && msg.buffer) pb.resolve(msg.buffer);
+        else pb.reject(new Error(msg.error ?? 'WASM binary worker error'));
+        return;
+      }
       const p = pending.get(msg.id);
       if (!p) return;
       pending.delete(msg.id);
@@ -76,6 +95,8 @@ export function createKernelClient(bridge: DesktopBridge = desktopBridge): Kerne
       const err = new Error(ev.message || 'WASM kernel worker crashed');
       for (const [, p] of pending) p.reject(err);
       pending.clear();
+      for (const [, pb] of pendingBin) pb.reject(err);
+      pendingBin.clear();
       emit({ backend: 'error', state: 'error', label: 'KERNEL: ERROR', error: err.message });
     };
     return worker;
@@ -171,6 +192,47 @@ export function createKernelClient(bridge: DesktopBridge = desktopBridge): Kerne
     });
   }
 
+  function dispatchRawWasmBinary(requestJson: string): Promise<ArrayBuffer> {
+    const w = ensureWorker();
+    const id = `wasm-bin-${++seq}`;
+    return new Promise<ArrayBuffer>((resolve, reject) => {
+      pendingBin.set(id, { resolve, reject });
+      w.postMessage({ type: 'dispatchBinary', id, requestJson });
+    });
+  }
+
+  async function dispatchMixedBinary(
+    workspaceId: string,
+    payload: Extract<LivePayload, { kind: 'mixedSignalRun' }>,
+  ): Promise<EpwfDecoded> {
+    const cur = await init();
+    if (cur.backend === 'wasm') {
+      const buf = await dispatchRawWasmBinary(JSON.stringify({ payload }));
+      return decodeEpwf(buf);
+    }
+    const resp = await dispatch(workspaceId, payload);
+    if (!resp.admitted || !resp.data) {
+      throw new Error(resp.reason ?? 'mixedSignalRun refused');
+    }
+    const samples = (resp.data.samples as Array<{
+      time_ps: number;
+      node_voltages: number[];
+      dac_currents_a: number[];
+    }>) ?? [];
+    const nSamples = samples.length;
+    const nNodes = nSamples > 0 ? samples[0].node_voltages.length : 0;
+    const nDacs = nSamples > 0 ? samples[0].dac_currents_a.length : 0;
+    const numChannels = nNodes + nDacs;
+    const timestampsPs = new Float64Array(nSamples);
+    const channels: Float32Array[] = Array.from({ length: numChannels }, () => new Float32Array(nSamples));
+    for (let i = 0; i < nSamples; i += 1) {
+      timestampsPs[i] = samples[i].time_ps;
+      for (let n = 0; n < nNodes; n += 1) channels[n][i] = samples[i].node_voltages[n];
+      for (let d = 0; d < nDacs; d += 1) channels[nNodes + d][i] = samples[i].dac_currents_a[d];
+    }
+    return { version: EPWF_VERSION, numChannels, numSamples: nSamples, timestampsPs, channels };
+  }
+
   async function dispatch(workspaceId: string, payload: LivePayload): Promise<LiveResponse> {
     const cur = await init();
     const mySeq = ++seq;
@@ -247,6 +309,10 @@ export function createKernelClient(bridge: DesktopBridge = desktopBridge): Kerne
           { kind: 'resistor', a: 'mid', b: 'gnd', r: r2, label: 'R2' },
         ],
       });
+    },
+    dispatchMixedBinary,
+    cancelWorkspace(workspaceId: string) {
+      latestWorkspaceSeq.set(workspaceId, ++seq);
     },
     getStatus: () => status,
     subscribe(fn: Listener) {

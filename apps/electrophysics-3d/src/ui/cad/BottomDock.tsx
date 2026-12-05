@@ -9,6 +9,7 @@ import { flashToast } from '../../state/store.js';
 import { SolverScope } from './SolverScope.js';
 import { LogicAnalyzer } from './LogicAnalyzer.js';
 import { BuildConfidencePanel } from './BuildConfidencePanel.js';
+import { V6MultiPhysicsStudio } from './V6MultiPhysicsStudio.js';
 import { AdmissionBanner } from './AdmissionBanner.js';
 import { createTelemetryHistory, sampleFrameStore, TELEMETRY_SAMPLE_MS } from './telemetryScope.mjs';
 
@@ -153,7 +154,7 @@ export function BottomDock(): React.ReactElement | null {
   const state = useSyncExternalStore(subscribeStore, getStore);
   const forensic = state.forensic;
   const open = state.dockOpen;
-  const [wp16Tab, setWp16Tab] = useState<'logic' | 'confidence' | null>(null);
+  const [wp16Tab, setWp16Tab] = useState<'logic' | 'confidence' | 'v6studio' | null>(null);
   useEffect(() => {
     const onOpenLa = () => {
       setWp16Tab('logic');
@@ -280,6 +281,22 @@ export function BottomDock(): React.ReactElement | null {
           >
             Build Confidence
           </button>
+          <button
+            data-testid="v6-studio-tab"
+            onClick={() => setWp16Tab('v6studio')}
+            style={{
+              background: wp16Tab === 'v6studio' ? '#d8a03a' : 'rgba(26,32,41,0.9)',
+              color: wp16Tab === 'v6studio' ? '#14171c' : '#eceff4',
+              border: '1px solid #3a4250',
+              borderRadius: 6,
+              padding: '4px 10px',
+              fontSize: 12,
+              cursor: 'pointer',
+              fontWeight: wp16Tab === 'v6studio' ? 700 : 400,
+            }}
+          >
+            v6.0 Multi-Physics
+          </button>
         </div>
         <BundleExporter state={state} />
         <button
@@ -299,6 +316,7 @@ export function BottomDock(): React.ReactElement | null {
       {wp16Tab === 'confidence' && (
         <BuildConfidencePanel onOpenCoInventor={() => selectStoreTab('ai')} />
       )}
+      {wp16Tab === 'v6studio' && <V6MultiPhysicsStudio />}
       {wp16Tab === null && tab === 'autopsy' && report && (
         <div style={{ marginTop: 10 }}>
           <div style={{ color: '#c9a29a', fontSize: 12.5, lineHeight: 1.55 }}>

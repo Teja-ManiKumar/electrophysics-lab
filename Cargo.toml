@@ -17,6 +17,12 @@ members = [
     "crates/ep-kernel/ep-quantum",
     "crates/ep-kernel/ep-logic",
     "crates/ep-kernel/ep-thermal",
+    "crates/ep-kernel/ep-mixed",
+    "crates/ep-kernel/ep-avr",
+    "crates/ep-kernel/ep-pcb",
+    "crates/ep-kernel/ep-packager",
+    "crates/ep-kernel/ep-mech",
+    "crates/ep-kernel/ep-hil",
     "crates/ep-kernel-wasm",
 ]
 

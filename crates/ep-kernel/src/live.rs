@@ -39,6 +39,11 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 
+#[path = "live_v6.rs"]
+mod live_v6;
+#[path = "live_v6_phase2.rs"]
+mod live_v6_phase2;
+
 pub const KERNEL_PROTOCOL_VERSION: &str = "ep-kernel/live/1";
 pub const MAX_RESPONSE_BYTES: usize = 1024 * 1024; // 1 MiB frame/response bound
 
@@ -314,6 +319,104 @@ pub enum LivePayload {
         module_id: Option<String>,
         #[serde(default)]
         environment: ep_chip::EnvironmentState,
+    },
+    MixedSignalRun {
+        #[serde(default = "live_v6::default_mixed_preset")]
+        preset: String,
+        #[serde(rename = "endPs", default = "live_v6::default_mixed_end_ps")]
+        end_ps: u64,
+        #[serde(rename = "vddV", default = "live_v6::default_vdd_5v")]
+        vdd_v: f64,
+        #[serde(rename = "rOhm", default = "live_v6::default_r_1k")]
+        r_ohm: f64,
+        #[serde(rename = "cF", default = "live_v6::default_c_100pf")]
+        c_f: f64,
+        #[serde(rename = "maxPinCurrentA", default = "live_v6::default_pin_max_a")]
+        max_pin_current_a: f64,
+    },
+    AvrRun {
+        #[serde(rename = "intelHex", default)]
+        intel_hex: Option<String>,
+        #[serde(default = "live_v6::default_avr_preset")]
+        preset: String,
+        #[serde(rename = "maxCycles", default = "live_v6::default_avr_cycles")]
+        max_cycles: u64,
+        #[serde(rename = "vCcV", default = "live_v6::default_vdd_5v")]
+        v_cc_v: f64,
+        #[serde(rename = "bodLevel", default = "live_v6::default_bod_level")]
+        bod_level: String,
+        #[serde(rename = "adcChannels", default)]
+        adc_channels: Vec<live_v6::AvrAdcChannelInput>,
+    },
+    PcbAnalyze {
+        board: ep_pcb::PcbBoard,
+        #[serde(rename = "tempC", default = "live_v6::default_temp_25c")]
+        temp_c: f64,
+        #[serde(rename = "signalRiseTimeNs", default = "live_v6::default_rise_1ns")]
+        signal_rise_time_ns: f64,
+        #[serde(rename = "segmentCurrentsA", default)]
+        segment_currents_a: BTreeMap<String, f64>,
+        #[serde(rename = "includeFabricationBundle", default)]
+        include_fabrication_bundle: bool,
+        #[serde(rename = "breadboardMode", default)]
+        breadboard_mode: bool,
+    },
+    PackagerCompile {
+        #[serde(default = "live_v6::default_pkg_name")]
+        name: String,
+        #[serde(default = "live_v6::default_pkg_radix")]
+        radix: String,
+        #[serde(default = "live_v6::default_pkg_footprint")]
+        footprint: String,
+        #[serde(rename = "vDdV", default = "live_v6::default_vdd_1v8")]
+        v_dd_v: f64,
+        #[serde(rename = "rOnTt25cOhm", default = "live_v6::default_ron_200")]
+        r_on_tt_25c_ohm: f64,
+        #[serde(rename = "cIntF", default = "live_v6::default_cint_20ff")]
+        c_int_f: f64,
+        #[serde(rename = "leakageW", default = "live_v6::default_leakage_1uw")]
+        leakage_w: f64,
+        #[serde(rename = "ssoSwitchingOutputs", default = "live_v6::default_sso_outputs")]
+        sso_switching_outputs: usize,
+        #[serde(rename = "aluReceipts", default)]
+        alu_receipts: Vec<ep_packager::AluPhysicalReceipt>,
+    },
+    MechSimulate {
+        #[serde(default = "live_v6_phase2::default_motor_params")]
+        motor: ep_mech::DcMotorParams,
+        #[serde(rename = "vSupplyV", default = "live_v6_phase2::default_v_12v")]
+        v_supply_v: f64,
+        #[serde(rename = "tauExtNm", default)]
+        tau_ext_nm: f64,
+        #[serde(rename = "dtS", default = "live_v6_phase2::default_dt_1ms")]
+        dt_s: f64,
+        #[serde(default = "live_v6_phase2::default_mech_steps")]
+        steps: usize,
+        #[serde(rename = "rotorLocked", default)]
+        rotor_locked: bool,
+        #[serde(rename = "enclosurePowerW", default)]
+        enclosure_power_w: Option<f64>,
+        #[serde(rename = "airflowMPerS", default)]
+        airflow_m_per_s: f64,
+    },
+    QuantumCryoStack {
+        #[serde(rename = "driveLine", default = "live_v6_phase2::default_cryo_config")]
+        drive_line: ep_quantum::CryoDriveLineConfig,
+        #[serde(rename = "iqImbalance", default = "live_v6_phase2::default_iq_imbalance")]
+        iq_imbalance: ep_quantum::IqMixerImbalance,
+        #[serde(rename = "readoutParams", default)]
+        readout_params: Option<ep_quantum::DispersiveReadoutParams>,
+    },
+    HilCalibrate {
+        #[serde(rename = "csvText")]
+        csv_text: String,
+        #[serde(rename = "simulatedValues")]
+        simulated_values: Vec<f64>,
+        provenance: ep_hil::InstrumentProvenance,
+        #[serde(rename = "priorBiasSigma", default = "live_v6_phase2::default_prior_sigma")]
+        prior_bias_sigma: f64,
+        #[serde(rename = "targetTolerance", default = "live_v6_phase2::default_target_tol")]
+        target_tolerance: f64,
     },
 }
 
@@ -921,6 +1024,127 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             module_id,
             environment,
         } => dispatch_sensor_eval(req, backend, module_id.as_deref(), environment),
+        LivePayload::MixedSignalRun {
+            preset,
+            end_ps,
+            vdd_v,
+            r_ohm,
+            c_f,
+            max_pin_current_a,
+        } => live_v6::dispatch_mixed_signal_run(
+            req,
+            backend,
+            preset,
+            *end_ps,
+            *vdd_v,
+            *r_ohm,
+            *c_f,
+            *max_pin_current_a,
+        ),
+        LivePayload::AvrRun {
+            intel_hex,
+            preset,
+            max_cycles,
+            v_cc_v,
+            bod_level,
+            adc_channels,
+        } => live_v6::dispatch_avr_run(
+            req,
+            backend,
+            intel_hex.as_deref(),
+            preset,
+            *max_cycles,
+            *v_cc_v,
+            bod_level,
+            adc_channels,
+        ),
+        LivePayload::PcbAnalyze {
+            board,
+            temp_c,
+            signal_rise_time_ns,
+            segment_currents_a,
+            include_fabrication_bundle,
+            breadboard_mode,
+        } => live_v6::dispatch_pcb_analyze(
+            req,
+            backend,
+            board,
+            *temp_c,
+            *signal_rise_time_ns,
+            segment_currents_a,
+            *include_fabrication_bundle,
+            *breadboard_mode,
+        ),
+        LivePayload::PackagerCompile {
+            name,
+            radix,
+            footprint,
+            v_dd_v,
+            r_on_tt_25c_ohm,
+            c_int_f,
+            leakage_w,
+            sso_switching_outputs,
+            alu_receipts,
+        } => live_v6::dispatch_packager_compile(
+            req,
+            backend,
+            name,
+            radix,
+            footprint,
+            *v_dd_v,
+            *r_on_tt_25c_ohm,
+            *c_int_f,
+            *leakage_w,
+            *sso_switching_outputs,
+            alu_receipts,
+        ),
+        LivePayload::MechSimulate {
+            motor,
+            v_supply_v,
+            tau_ext_nm,
+            dt_s,
+            steps,
+            rotor_locked,
+            enclosure_power_w,
+            airflow_m_per_s,
+        } => live_v6_phase2::dispatch_mech_simulate(
+            req,
+            backend,
+            motor,
+            *v_supply_v,
+            *tau_ext_nm,
+            *dt_s,
+            *steps,
+            *rotor_locked,
+            *enclosure_power_w,
+            *airflow_m_per_s,
+        ),
+        LivePayload::QuantumCryoStack {
+            drive_line,
+            iq_imbalance,
+            readout_params,
+        } => live_v6_phase2::dispatch_quantum_cryo_stack(
+            req,
+            backend,
+            drive_line,
+            iq_imbalance,
+            readout_params.as_ref(),
+        ),
+        LivePayload::HilCalibrate {
+            csv_text,
+            simulated_values,
+            provenance,
+            prior_bias_sigma,
+            target_tolerance,
+        } => live_v6_phase2::dispatch_hil_calibrate(
+            req,
+            backend,
+            csv_text,
+            simulated_values,
+            provenance,
+            *prior_bias_sigma,
+            *target_tolerance,
+        ),
     }
 }
 

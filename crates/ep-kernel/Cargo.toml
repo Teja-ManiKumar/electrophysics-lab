@@ -12,5 +12,11 @@ ep-thermal = { path = "ep-thermal" }
 ep-logic = { path = "ep-logic" }
 ep-chip = { path = "ep-chip" }
 ep-quantum = { path = "ep-quantum" }
+ep-mixed = { path = "ep-mixed" }
+ep-avr = { path = "ep-avr" }
+ep-pcb = { path = "ep-pcb" }
+ep-packager = { path = "ep-packager" }
+ep-mech = { path = "ep-mech" }
+ep-hil = { path = "ep-hil" }
 serde = { workspace = true }
 serde_json = { workspace = true }

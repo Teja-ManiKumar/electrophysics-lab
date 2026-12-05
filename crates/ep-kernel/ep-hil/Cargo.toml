@@ -1,0 +1,12 @@
+[package]
+name = "ep-hil"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Phase 2C Hardware-in-the-Loop quarantine importer, device-holdout separation gate, and conjugate Bayesian discrepancy calibration passport"
+
+[dependencies]
+ep-core = { path = "../ep-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }

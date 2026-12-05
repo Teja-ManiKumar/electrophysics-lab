@@ -1,5 +1,6 @@
 //! `ep-kernel` — native and WASM kernel entry (WP-1.2 / WP-8.1).
 
+pub mod binary_frame;
 pub mod live;
 
 pub use ep_core::admission::{
@@ -8,6 +9,10 @@ pub use ep_core::admission::{
 pub use ep_core::reference::{verify_library_dir, LibraryError};
 pub use ep_core::schema_types::{ProvenanceBadge, SolverFrame};
 pub use ep_core::{Ampere, Celsius, Kelvin, Ohm, Volt, Watt};
+pub use binary_frame::{
+    decode_epwf, dispatch_mixed_binary, encode_epwf, pack_mixed_samples, EpwfFrame, EPWF_MAGIC,
+    EPWF_VERSION,
+};
 pub use live::{
     dispatch, dispatch_json, LivePayload, LiveRequest, LiveResponse, KERNEL_PROTOCOL_VERSION,
 };
