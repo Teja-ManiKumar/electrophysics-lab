@@ -425,6 +425,7 @@ pub fn dispatch_avr_run(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn dispatch_pcb_analyze(
     req: &LiveRequest,
     backend: &str,

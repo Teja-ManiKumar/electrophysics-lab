@@ -1,4 +1,4 @@
-// WP-8.1 — Browser WASM kernel worker (runs ep-kernel-wasm off the UI thread).
+// WP-8.1 + v6.0 Phase 3B — Browser WASM kernel worker (runs ep-kernel-wasm off the UI thread).
 
 interface WasmKernelExports {
   memory: WebAssembly.Memory;
@@ -7,6 +7,9 @@ interface WasmKernelExports {
   ep_wasm_dispatch(ptr: number, len: number): number;
   ep_wasm_out_ptr(): number;
   ep_wasm_out_len(): number;
+  ep_wasm_dispatch_binary?: (ptr: number, len: number) => number;
+  ep_wasm_bin_ptr?: () => number;
+  ep_wasm_bin_len?: () => number;
 }
 
 const encoder = new TextEncoder();
@@ -78,10 +81,41 @@ function dispatchSync(requestJson: string): string {
   }
 }
 
+function dispatchBinarySync(requestJson: string): ArrayBuffer {
+  if (!exportsRef) {
+    throw new Error(initError ?? 'ep-kernel-wasm is not initialized');
+  }
+  if (
+    typeof exportsRef.ep_wasm_dispatch_binary !== 'function' ||
+    typeof exportsRef.ep_wasm_bin_ptr !== 'function' ||
+    typeof exportsRef.ep_wasm_bin_len !== 'function'
+  ) {
+    throw new Error('ep_kernel_wasm.wasm missing Phase 3A EPWF binary exports');
+  }
+  const reqBytes = encoder.encode(requestJson);
+  const ptr = exportsRef.ep_wasm_alloc(reqBytes.length);
+  try {
+    new Uint8Array(exportsRef.memory.buffer, ptr, reqBytes.length).set(reqBytes);
+    const outLen = exportsRef.ep_wasm_dispatch_binary(ptr, reqBytes.length);
+    const outPtr = exportsRef.ep_wasm_bin_ptr();
+    const actualLen = exportsRef.ep_wasm_bin_len();
+    const len = Math.min(outLen, actualLen);
+    if (len === 0) {
+      throw new Error('Binary mixed-signal dispatch refused or produced empty EPWF frame');
+    }
+    const copy = new Uint8Array(len);
+    copy.set(new Uint8Array(exportsRef.memory.buffer, outPtr, len));
+    return copy.buffer;
+  } finally {
+    exportsRef.ep_wasm_free(ptr, reqBytes.length);
+  }
+}
+
 self.onmessage = async (event: MessageEvent) => {
   const msg = event.data as
     | { type: 'init'; id: string; wasmUrl: string }
-    | { type: 'dispatch'; id: string; requestJson: string };
+    | { type: 'dispatch'; id: string; requestJson: string }
+    | { type: 'dispatchBinary'; id: string; requestJson: string };
 
   if (msg.type === 'init') {
     try {
@@ -101,6 +135,20 @@ self.onmessage = async (event: MessageEvent) => {
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
       (self as unknown as Worker).postMessage({ type: 'dispatchResult', id: msg.id, ok: false, error });
+    }
+    return;
+  }
+
+  if (msg.type === 'dispatchBinary') {
+    try {
+      const buffer = dispatchBinarySync(msg.requestJson);
+      (self as unknown as Worker).postMessage(
+        { type: 'dispatchBinaryResult', id: msg.id, ok: true, buffer },
+        [buffer],
+      );
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      (self as unknown as Worker).postMessage({ type: 'dispatchBinaryResult', id: msg.id, ok: false, error });
     }
   }
 };

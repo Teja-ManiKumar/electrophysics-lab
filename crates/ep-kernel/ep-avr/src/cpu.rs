@@ -342,10 +342,7 @@ impl Atmega328p {
         for b in 0..8u8 {
             let mask = 1u8 << b;
             let bit_hi = if (self.data[ddr_a] & mask) != 0 {
-                match self.pin_electrical_mode(port, b) {
-                    PinElectricalMode::OutputHigh { .. } => true,
-                    _ => false,
-                }
+                matches!(self.pin_electrical_mode(port, b), PinElectricalMode::OutputHigh { .. })
             } else {
                 (self.pin_sync[p_idx] & mask) != 0
             };
@@ -499,6 +496,27 @@ impl Atmega328p {
             }
         }
         Ok(self.cycles)
+    }
+
+    /// Execute up to `budget_cycles`, checking `cancel` cooperatively every 256 steps.
+    /// Returns `(total_cycles, was_cancelled)`.
+    pub fn run_cycles_cancelable(
+        &mut self,
+        budget_cycles: u64,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<(u64, bool), AvrError> {
+        let target = self.cycles.saturating_add(budget_cycles);
+        let mut iter = 0u64;
+        while self.cycles < target && !self.halted {
+            if (iter & 255) == 0 && cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                return Ok((self.cycles, true));
+            }
+            iter += 1;
+            if matches!(self.step()?, StepStatus::BreakHit) {
+                break;
+            }
+        }
+        Ok((self.cycles, false))
     }
 
     fn take_highest_priority_interrupt(&mut self) -> Option<u16> {
@@ -1097,7 +1115,7 @@ impl Atmega328p {
 
         // LDD / STD (Y+q, Z+q) — 0x8000..0x8FFF and 0xA000..0xAFFF
         if (op & 0xD000) == 0x8000 {
-            let q = (((op & 0x2000) >> 8) | ((op & 0x0C00) >> 7) | (op & 0x0007)) as u16;
+            let q = ((op & 0x2000) >> 8) | ((op & 0x0C00) >> 7) | (op & 0x0007);
             let base = if (op & 0x0008) != 0 {
                 self.read_pair(28) // Y
             } else {
@@ -1131,7 +1149,7 @@ impl Atmega328p {
         // ADIW / SBIW
         if (op & 0xFF00) == 0x9600 || (op & 0xFF00) == 0x9700 {
             let lo = 24 + 2 * (((op >> 4) & 3) as usize);
-            let k = (((op & 0x00C0) >> 2) | (op & 0x000F)) as u16;
+            let k = ((op & 0x00C0) >> 2) | (op & 0x000F);
             let a = self.read_pair(lo);
             let is_add = (op & 0xFF00) == 0x9600;
             let res = if is_add { a.wrapping_add(k) } else { a.wrapping_sub(k) };

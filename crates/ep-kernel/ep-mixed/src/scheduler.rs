@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MixedEvent {
@@ -188,6 +190,7 @@ pub enum MixedError {
     UnknownId(String),
     NotInitialized,
     StepBudgetExceeded(u64),
+    Cancelled,
 }
 
 impl std::fmt::Display for MixedError {
@@ -197,6 +200,7 @@ impl std::fmt::Display for MixedError {
             MixedError::UnknownId(id) => write!(f, "unknown mixed-signal endpoint: {id}"),
             MixedError::NotInitialized => write!(f, "scheduler not initialized"),
             MixedError::StepBudgetExceeded(n) => write!(f, "step budget exceeded ({n} steps)"),
+            MixedError::Cancelled => write!(f, "mixed-signal simulation cancelled"),
         }
     }
 }
@@ -225,6 +229,7 @@ pub struct MixedScheduler {
     analog_steps: u64,
     digital_events: u64,
     threshold_rollbacks: u64,
+    cancel_flag: Option<Arc<AtomicBool>>,
 }
 
 impl MixedScheduler {
@@ -251,7 +256,12 @@ impl MixedScheduler {
             analog_steps: 0,
             digital_events: 0,
             threshold_rollbacks: 0,
+            cancel_flag: None,
         }
+    }
+
+    pub fn set_cancel_flag(&mut self, flag: Arc<AtomicBool>) {
+        self.cancel_flag = Some(flag);
     }
 
     pub fn add_dac_pin(
@@ -432,6 +442,13 @@ impl MixedScheduler {
 
         let mut loop_steps = 0u64;
         while self.now_ps < end_ps {
+            if (loop_steps & 63) == 0 {
+                if let Some(flag) = &self.cancel_flag {
+                    if flag.load(Ordering::Relaxed) {
+                        return Err(MixedError::Cancelled);
+                    }
+                }
+            }
             loop_steps += 1;
             if loop_steps > self.max_total_steps {
                 return Err(MixedError::StepBudgetExceeded(self.max_total_steps));

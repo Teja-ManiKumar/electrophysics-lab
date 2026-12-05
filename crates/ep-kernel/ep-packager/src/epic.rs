@@ -27,6 +27,7 @@ pub struct EpicBundle {
 
 impl EpicBundle {
     /// Compile a multi-corner (SS/TT/FF) sealed `.epic` package from physical CMOS parameters.
+    #[allow(clippy::too_many_arguments)]
     pub fn compile_multicorner(
         name: impl Into<String>,
         radix: RadixProfile,

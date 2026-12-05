@@ -149,7 +149,7 @@ fn gm_and_gds_match_numeric_derivatives_of_the_evaluated_id() {
     for p in profiles() {
         let mut checked = 0usize;
         for &(vgs0, vds0, _) in p.probes {
-            if vgs0 < 0.15 || vgs0 > 1.7 {
+            if !(0.15..=1.7).contains(&vgs0) {
                 continue; // keep the derivative probes inside the table domain
             }
             let at = |vg: f64, vd: f64| eval_mag(p, vg, vd).i;

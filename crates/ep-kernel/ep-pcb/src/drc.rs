@@ -47,20 +47,10 @@ pub struct DrcViolation {
 /// IPC-2221B Table 6-1 external uncoated conductor spacing (mm) by peak working voltage.
 pub fn ipc2221_min_clearance_mm(peak_voltage_v: f64) -> f64 {
     let v = peak_voltage_v.abs();
-    if v <= 15.0 {
+    if v <= 30.0 {
         0.10
-    } else if v <= 30.0 {
-        0.10
-    } else if v <= 50.0 {
-        0.60
-    } else if v <= 100.0 {
-        0.60
     } else if v <= 150.0 {
         0.60
-    } else if v <= 170.0 {
-        1.25
-    } else if v <= 250.0 {
-        1.25
     } else if v <= 300.0 {
         1.25
     } else if v <= 500.0 {

@@ -803,6 +803,7 @@ impl TransientCircuit {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn eval_residual(
         &self,
         x: &[f64],
@@ -1015,7 +1016,7 @@ fn mosfet_i(
 }
 
 fn solve_linear_system(a: &[Vec<f64>], b: &[f64], n: usize) -> Vec<f64> {
-    let mut u: Vec<Vec<f64>> = a.iter().cloned().collect();
+    let mut u: Vec<Vec<f64>> = a.to_vec();
     let mut y = b.to_vec();
     for col in 0..n {
         let mut piv = col;

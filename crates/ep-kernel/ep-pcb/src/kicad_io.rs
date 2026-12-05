@@ -177,17 +177,17 @@ fn export_copper_gerber(board: &PcbBoard, layer: CopperLayer) -> String {
     let mut next_d = 10usize;
     for seg in board.segments.iter().filter(|s| s.layer == layer) {
         let key = (seg.width_mm * 1000.0).round() as i64;
-        if !apertures.contains_key(&key) {
+        if let std::collections::btree_map::Entry::Vacant(e) = apertures.entry(key) {
             let _ = writeln!(out, "%ADD{}C,{:.4}*%", next_d, seg.width_mm);
-            apertures.insert(key, next_d);
+            e.insert(next_d);
             next_d += 1;
         }
     }
     for v in &board.vias {
         let key = (v.pad_diameter_mm * 1000.0).round() as i64;
-        if !apertures.contains_key(&key) {
+        if let std::collections::btree_map::Entry::Vacant(e) = apertures.entry(key) {
             let _ = writeln!(out, "%ADD{}C,{:.4}*%", next_d, v.pad_diameter_mm);
-            apertures.insert(key, next_d);
+            e.insert(next_d);
             next_d += 1;
         }
     }
@@ -252,9 +252,9 @@ fn export_excellon_drill(board: &PcbBoard) -> String {
     let mut next_t = 1usize;
     for v in &board.vias {
         let key = (v.drill_mm * 1000.0).round() as i64;
-        if !tools.contains_key(&key) {
+        if let std::collections::btree_map::Entry::Vacant(e) = tools.entry(key) {
             let _ = writeln!(out, "T{next_t:02}C{:.4}", v.drill_mm);
-            tools.insert(key, next_t);
+            e.insert(next_t);
             next_t += 1;
         }
     }

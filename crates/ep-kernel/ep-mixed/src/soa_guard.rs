@@ -70,6 +70,7 @@ impl SoaGuard {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn observe_pin(
         &mut self,
         time_ps: u64,

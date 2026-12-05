@@ -197,3 +197,34 @@ test('v6.0 WASM: mechSimulate, quantumCryoStack, and hilCalibrate execute end-to
   assert.equal(hil.data.passport.upgraded_to_tier4, true);
   assert.equal(hil.data.passport.tier, 'Tier4PhysicallyCalibrated');
 });
+
+test('v6.0 WASM Phase 3: ep_wasm_dispatch_binary emits valid zero-JSON EPWF buffer', { skip: !hasWasm }, async () => {
+  const exp = await getWasmExports();
+  assert.equal(typeof exp.ep_wasm_dispatch_binary, 'function');
+  const reqBytes = encoder.encode(JSON.stringify({ preset: 'bus_contention', endPs: 20_000, vddV: 5.0 }));
+  const ptr = exp.ep_wasm_alloc(reqBytes.length);
+  let buf;
+  try {
+    new Uint8Array(exp.memory.buffer, ptr, reqBytes.length).set(reqBytes);
+    const outLen = exp.ep_wasm_dispatch_binary(ptr, reqBytes.length);
+    const outPtr = exp.ep_wasm_bin_ptr();
+    const len = Math.min(outLen, exp.ep_wasm_bin_len());
+    assert.ok(len > 16, `expected non-empty EPWF frame, got ${len} bytes`);
+    const copy = new Uint8Array(len);
+    copy.set(new Uint8Array(exp.memory.buffer, outPtr, len));
+    buf = copy.buffer;
+  } finally {
+    exp.ep_wasm_free(ptr, reqBytes.length);
+  }
+  const view = new DataView(buf);
+  assert.equal(view.getUint32(0, true), 0x45505746);
+  assert.equal(view.getUint32(4, true), 1);
+  const nCh = view.getUint32(8, true);
+  const nSamples = view.getUint32(12, true);
+  assert.equal(nCh, 5);
+  assert.ok(nSamples >= 10);
+  const chBus = new Float32Array(buf, 16 + nSamples * 8 + 2 * nSamples * 4, nSamples);
+  const chIhi = new Float32Array(buf, 16 + nSamples * 8 + 3 * nSamples * 4, nSamples);
+  assert.ok(Math.abs(chBus[nSamples - 1] - 2.5) < 0.01, `bus voltage ${chBus[nSamples - 1]}`);
+  assert.ok(Math.abs(chIhi[nSamples - 1] - 0.1) < 0.002, `pin current ${chIhi[nSamples - 1]}`);
+});
