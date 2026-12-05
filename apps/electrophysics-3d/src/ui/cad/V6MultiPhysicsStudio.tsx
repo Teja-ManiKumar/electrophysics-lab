@@ -3,7 +3,7 @@ import { kernelClient } from '../../desktop/kernelClient.js';
 import type { EpwfDecoded } from '../../desktop/binaryFrame.js';
 import type { LiveResponse } from '../../desktop/contracts.js';
 
-type V6Tool = 'mixed' | 'avr' | 'pcb' | 'packager' | 'mech' | 'cryo' | 'hil';
+type V6Tool = 'mixed' | 'avr' | 'pcb' | 'packager' | 'mech' | 'cryo' | 'hil' | 'custom';
 
 const TOOLS: Array<{ id: V6Tool; label: string }> = [
   { id: 'mixed', label: 'Mixed-Signal Scope' },
@@ -13,6 +13,7 @@ const TOOLS: Array<{ id: V6Tool; label: string }> = [
   { id: 'mech', label: 'Mech & Heatsink' },
   { id: 'cryo', label: 'Cryo-Quantum' },
   { id: 'hil', label: 'HIL Passport' },
+  { id: 'custom', label: 'Custom AD Device' },
 ];
 
 const TRACE_COLORS = ['#62d0ff', '#f0a94f', '#7ee787', '#ff7b72', '#d2a8ff', '#ffa657'];
@@ -172,6 +173,12 @@ export function V6MultiPhysicsStudio(): React.ReactElement {
   const [hilSynthetic, setHilSynthetic] = useState(false);
   const [hilDeviceId, setHilDeviceId] = useState('unit_3');
   const [hilTol, setHilTol] = useState(0.05);
+
+  // Custom AD Device state
+  const [adName, setAdName] = useState('memristor');
+  const [adEq, setAdEq] = useState('(g_on * state + g_off * (1.0 - state)) * v');
+  const [adState, setAdState] = useState(0.4);
+  const [adVMax, setAdVMax] = useState(1.2);
 
   const runMixed = async () => {
     setBusy(true);
@@ -390,6 +397,28 @@ export function V6MultiPhysicsStudio(): React.ReactElement {
     }
   };
 
+  const runCustomAd = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const resp = await kernelClient.dispatch('silicon', {
+        kind: 'customDeviceSweep',
+        name: adName,
+        equation: adEq,
+        vMin: 0.0,
+        vMax: adVMax,
+        points: 25,
+        state: adState,
+        params: { g_on: 1e-2, g_off: 1e-5, is: 1e-12, n: 1.0, vt: 0.02585 },
+      });
+      setLastResp(resp);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const fabBundle = (lastResp?.data?.fabricationBundle as { kicad_pcb?: string; gerber_f_cu?: string } | null | undefined) ?? null;
 
   return (
@@ -537,6 +566,37 @@ export function V6MultiPhysicsStudio(): React.ReactElement {
           <button data-testid="v6-run-hil" disabled={busy} onClick={runHil} style={runBtnStyle}>
             {busy ? 'Evaluating...' : 'Evaluate HIL Passport'}
           </button>
+        </div>
+      )}
+
+      {tool === 'custom' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+            <button
+              onClick={() => { setAdName('memristor'); setAdEq('(g_on * state + g_off * (1.0 - state)) * v'); setAdVMax(1.2); }}
+              style={{ ...inputStyle, cursor: 'pointer' }}
+            >
+              Memristor Preset
+            </button>
+            <button
+              onClick={() => { setAdName('shockley_diode'); setAdEq('is * (exp(v / (n * vt)) - 1.0)'); setAdVMax(0.7); }}
+              style={{ ...inputStyle, cursor: 'pointer' }}
+            >
+              Shockley Diode Preset
+            </button>
+            <label>State: <input type="number" step="0.1" value={adState} onChange={(e) => setAdState(Number(e.target.value))} style={{ ...inputStyle, width: 60 }} /></label>
+            <label>V_max (V): <input type="number" step="0.1" value={adVMax} onChange={(e) => setAdVMax(Number(e.target.value))} style={{ ...inputStyle, width: 60 }} /></label>
+            <button data-testid="v6-run-custom-ad" disabled={busy} onClick={runCustomAd} style={runBtnStyle}>
+              {busy ? 'Evaluating...' : 'Sweep I(V) & dI/dV'}
+            </button>
+          </div>
+          <input
+            type="text"
+            value={adEq}
+            onChange={(e) => setAdEq(e.target.value)}
+            placeholder="I(v, state, params...)"
+            style={{ ...inputStyle, width: '100%' }}
+          />
         </div>
       )}
 

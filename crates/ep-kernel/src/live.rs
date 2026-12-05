@@ -418,6 +418,20 @@ pub enum LivePayload {
         #[serde(rename = "targetTolerance", default = "live_v6_phase2::default_target_tol")]
         target_tolerance: f64,
     },
+    CustomDeviceSweep {
+        name: String,
+        equation: String,
+        #[serde(rename = "vMin", default = "live_v6_phase2::default_v_min")]
+        v_min: f64,
+        #[serde(rename = "vMax", default = "live_v6_phase2::default_v_max")]
+        v_max: f64,
+        #[serde(default = "live_v6_phase2::default_sweep_points")]
+        points: usize,
+        #[serde(default)]
+        state: f64,
+        #[serde(default)]
+        params: std::collections::BTreeMap<String, f64>,
+    },
 }
 
 fn default_mcu_firmware() -> String {
@@ -1144,6 +1158,25 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             provenance,
             *prior_bias_sigma,
             *target_tolerance,
+        ),
+        LivePayload::CustomDeviceSweep {
+            name,
+            equation,
+            v_min,
+            v_max,
+            points,
+            state,
+            params,
+        } => live_v6_phase2::dispatch_custom_device_sweep(
+            req,
+            backend,
+            name,
+            equation,
+            *v_min,
+            *v_max,
+            *points,
+            *state,
+            params,
         ),
     }
 }
