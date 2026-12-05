@@ -20,6 +20,7 @@ members = [
     "crates/ep-kernel/ep-mixed",
     "crates/ep-kernel/ep-avr",
     "crates/ep-kernel/ep-pcb",
+    "crates/ep-kernel/ep-packager",
     "crates/ep-kernel-wasm",
 ]
 

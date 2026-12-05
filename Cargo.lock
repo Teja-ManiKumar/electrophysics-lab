@@ -153,6 +153,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ep-packager"
+version = "0.1.0"
+dependencies = [
+ "ep-circuit",
+ "ep-core",
+ "ep-mixed",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "ep-pcb"
 version = "0.1.0"
 dependencies = [
