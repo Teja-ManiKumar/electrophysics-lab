@@ -41,6 +41,8 @@ use std::sync::OnceLock;
 
 #[path = "live_v6.rs"]
 mod live_v6;
+#[path = "live_v6_phase2.rs"]
+mod live_v6_phase2;
 
 pub const KERNEL_PROTOCOL_VERSION: &str = "ep-kernel/live/1";
 pub const MAX_RESPONSE_BYTES: usize = 1024 * 1024; // 1 MiB frame/response bound
@@ -378,6 +380,43 @@ pub enum LivePayload {
         sso_switching_outputs: usize,
         #[serde(rename = "aluReceipts", default)]
         alu_receipts: Vec<ep_packager::AluPhysicalReceipt>,
+    },
+    MechSimulate {
+        #[serde(default = "live_v6_phase2::default_motor_params")]
+        motor: ep_mech::DcMotorParams,
+        #[serde(rename = "vSupplyV", default = "live_v6_phase2::default_v_12v")]
+        v_supply_v: f64,
+        #[serde(rename = "tauExtNm", default)]
+        tau_ext_nm: f64,
+        #[serde(rename = "dtS", default = "live_v6_phase2::default_dt_1ms")]
+        dt_s: f64,
+        #[serde(default = "live_v6_phase2::default_mech_steps")]
+        steps: usize,
+        #[serde(rename = "rotorLocked", default)]
+        rotor_locked: bool,
+        #[serde(rename = "enclosurePowerW", default)]
+        enclosure_power_w: Option<f64>,
+        #[serde(rename = "airflowMPerS", default)]
+        airflow_m_per_s: f64,
+    },
+    QuantumCryoStack {
+        #[serde(rename = "driveLine", default = "live_v6_phase2::default_cryo_config")]
+        drive_line: ep_quantum::CryoDriveLineConfig,
+        #[serde(rename = "iqImbalance", default = "live_v6_phase2::default_iq_imbalance")]
+        iq_imbalance: ep_quantum::IqMixerImbalance,
+        #[serde(rename = "readoutParams", default)]
+        readout_params: Option<ep_quantum::DispersiveReadoutParams>,
+    },
+    HilCalibrate {
+        #[serde(rename = "csvText")]
+        csv_text: String,
+        #[serde(rename = "simulatedValues")]
+        simulated_values: Vec<f64>,
+        provenance: ep_hil::InstrumentProvenance,
+        #[serde(rename = "priorBiasSigma", default = "live_v6_phase2::default_prior_sigma")]
+        prior_bias_sigma: f64,
+        #[serde(rename = "targetTolerance", default = "live_v6_phase2::default_target_tol")]
+        target_tolerance: f64,
     },
 }
 
@@ -1058,6 +1097,53 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             *leakage_w,
             *sso_switching_outputs,
             alu_receipts,
+        ),
+        LivePayload::MechSimulate {
+            motor,
+            v_supply_v,
+            tau_ext_nm,
+            dt_s,
+            steps,
+            rotor_locked,
+            enclosure_power_w,
+            airflow_m_per_s,
+        } => live_v6_phase2::dispatch_mech_simulate(
+            req,
+            backend,
+            motor,
+            *v_supply_v,
+            *tau_ext_nm,
+            *dt_s,
+            *steps,
+            *rotor_locked,
+            *enclosure_power_w,
+            *airflow_m_per_s,
+        ),
+        LivePayload::QuantumCryoStack {
+            drive_line,
+            iq_imbalance,
+            readout_params,
+        } => live_v6_phase2::dispatch_quantum_cryo_stack(
+            req,
+            backend,
+            drive_line,
+            iq_imbalance,
+            readout_params.as_ref(),
+        ),
+        LivePayload::HilCalibrate {
+            csv_text,
+            simulated_values,
+            provenance,
+            prior_bias_sigma,
+            target_tolerance,
+        } => live_v6_phase2::dispatch_hil_calibrate(
+            req,
+            backend,
+            csv_text,
+            simulated_values,
+            provenance,
+            *prior_bias_sigma,
+            *target_tolerance,
         ),
     }
 }
