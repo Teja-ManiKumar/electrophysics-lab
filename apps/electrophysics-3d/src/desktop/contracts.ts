@@ -329,6 +329,16 @@ export type LivePayload =
       provenance: Record<string, unknown>;
       priorBiasSigma?: number;
       targetTolerance?: number;
+    }
+  | {
+      kind: 'customDeviceSweep';
+      name: string;
+      equation: string;
+      vMin?: number;
+      vMax?: number;
+      points?: number;
+      state?: number;
+      params?: Record<string, number>;
     };
 
 export interface SensorEvalResultData {

@@ -228,3 +228,24 @@ test('v6.0 WASM Phase 3: ep_wasm_dispatch_binary emits valid zero-JSON EPWF buff
   assert.ok(Math.abs(chBus[nSamples - 1] - 2.5) < 0.01, `bus voltage ${chBus[nSamples - 1]}`);
   assert.ok(Math.abs(chIhi[nSamples - 1] - 0.1) < 0.002, `pin current ${chIhi[nSamples - 1]}`);
 });
+
+test('v6.0 WASM Phase 4: customDeviceSweep computes exact Forward-Mode AD (I, dI/dV)', { skip: !hasWasm }, async () => {
+  const res = await dispatchWasm({
+    kind: 'customDeviceSweep',
+    name: 'memristor',
+    equation: '(g_on * state + g_off * (1.0 - state)) * v',
+    vMin: 0.0,
+    vMax: 1.2,
+    points: 13,
+    state: 0.4,
+    params: { g_on: 1e-2, g_off: 1e-5 },
+  }, 'silicon');
+  assert.equal(res.admitted, true);
+  assert.equal(res.data.deviceProvenance, 'USER_DEFINED_UNVALIDATED_MODEL');
+  assert.equal(res.data.voltagesV.length, 13);
+  const expectedG = 1e-2 * 0.4 + 1e-5 * 0.6;
+  const lastG = res.data.conductancesS[12];
+  const lastI = res.data.currentsA[12];
+  assert.ok(Math.abs(lastG - expectedG) < 1e-12, `got g=${lastG}`);
+  assert.ok(Math.abs(lastI - expectedG * 1.2) < 1e-12, `got i=${lastI}`);
+});
