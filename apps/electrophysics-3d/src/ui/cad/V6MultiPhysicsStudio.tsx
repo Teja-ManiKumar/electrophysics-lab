@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { kernelClient } from '../../desktop/kernelClient.js';
 import type { EpwfDecoded } from '../../desktop/binaryFrame.js';
 import type { LiveResponse } from '../../desktop/contracts.js';
+import { worldRef } from '../../worldRef.js';
+import { buildMechOverlayFromResponse, buildPcbOverlayFromResponse } from '../../bays/board/physicsOverlay.mjs';
 
 type V6Tool = 'mixed' | 'avr' | 'pcb' | 'packager' | 'mech' | 'cryo' | 'hil' | 'custom';
 
@@ -272,6 +274,7 @@ export function V6MultiPhysicsStudio(): React.ReactElement {
         includeFabricationBundle: true,
         breadboardMode: pcbBreadboard,
       });
+      worldRef.current?.bayBoard?.syncPhysicsOverlay(buildPcbOverlayFromResponse(resp.data));
       setLastResp(resp);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -316,6 +319,7 @@ export function V6MultiPhysicsStudio(): React.ReactElement {
         enclosurePowerW: mechPowerW,
         airflowMPerS: mechAirflow,
       });
+      worldRef.current?.bayBoard?.syncPhysicsOverlay(buildMechOverlayFromResponse(resp.data));
       setLastResp(resp);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
