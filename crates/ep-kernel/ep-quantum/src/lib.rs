@@ -38,6 +38,7 @@
 #![forbid(unsafe_code)]
 
 pub mod admission;
+pub mod cryo_stack;
 pub mod devices;
 pub mod hybrid;
 pub mod lindblad;
@@ -47,6 +48,11 @@ pub mod qasm;
 pub mod qec;
 
 pub use admission::{admit_offline, dense_working_set_bytes, offline_max_qubits};
+pub use cryo_stack::{
+    analyze_cryo_drive_line, bose_einstein_photons, evaluate_dispersive_decoherence,
+    CryoDriveLineConfig, CryoDriveLineReport, CryoStageConfig, CryoStageTelemetry,
+    DispersiveDecoherenceReport, DispersiveReadoutParams, IqMixerImbalance,
+};
 pub use devices::{
     apply_rydberg_cz_phase, drag_pulse, verify_embedded_reference, DragParams, DragSample,
     ModalityParams, NeutralAtomDevice, PhotonicDevice, Pulse, TransmonDevice,
