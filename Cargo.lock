@@ -108,10 +108,14 @@ dependencies = [
 name = "ep-kernel"
 version = "0.1.0"
 dependencies = [
+ "ep-avr",
  "ep-chip",
  "ep-circuit",
  "ep-core",
  "ep-logic",
+ "ep-mixed",
+ "ep-packager",
+ "ep-pcb",
  "ep-quantum",
  "ep-thermal",
  "serde",
