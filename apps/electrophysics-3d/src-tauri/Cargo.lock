@@ -780,6 +780,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4ef6b89e5b37196644d8796de5268852ff179b44e96276cf4290264843743bb7"
 
 [[package]]
+name = "ep-avr"
+version = "0.1.0"
+dependencies = [
+ "ep-core",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "ep-chip"
 version = "0.1.0"
 dependencies = [
@@ -807,13 +817,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "ep-hil"
+version = "0.1.0"
+dependencies = [
+ "ep-core",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "ep-kernel"
 version = "0.1.0"
 dependencies = [
+ "ep-avr",
  "ep-chip",
  "ep-circuit",
  "ep-core",
+ "ep-hil",
  "ep-logic",
+ "ep-mech",
+ "ep-mixed",
+ "ep-packager",
+ "ep-pcb",
  "ep-quantum",
  "ep-thermal",
  "serde",
@@ -828,6 +854,54 @@ dependencies = [
  "ep-core",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "ep-mech"
+version = "0.1.0"
+dependencies = [
+ "ep-core",
+ "ep-thermal",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "ep-mixed"
+version = "0.1.0"
+dependencies = [
+ "ep-circuit",
+ "ep-core",
+ "ep-logic",
+ "ep-thermal",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "ep-packager"
+version = "0.1.0"
+dependencies = [
+ "ep-circuit",
+ "ep-core",
+ "ep-mixed",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "ep-pcb"
+version = "0.1.0"
+dependencies = [
+ "ep-circuit",
+ "ep-core",
+ "ep-thermal",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]

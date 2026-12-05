@@ -265,6 +265,70 @@ export type LivePayload =
       kind: 'sensorEval';
       moduleId?: string;
       environment?: Record<string, unknown>;
+    }
+  | {
+      kind: 'mixedSignalRun';
+      preset?: 'ring_oscillator' | 'bus_contention' | 'q4_staircase' | 'inductive_flyback';
+      endPs?: number;
+      vddV?: number;
+      rOhm?: number;
+      cF?: number;
+      maxPinCurrentA?: number;
+    }
+  | {
+      kind: 'avrRun';
+      intelHex?: string | null;
+      preset?: 'blink_toggle' | 'timer0_pwm' | 'adc_read' | 'usart_hello';
+      maxCycles?: number;
+      vCcV?: number;
+      bodLevel?: 'disabled' | '1.8' | '2.7' | '4.3';
+      adcChannels?: Array<{ channel: number; voltageV: number; sourceImpedanceOhm?: number }>;
+    }
+  | {
+      kind: 'pcbAnalyze';
+      board: Record<string, unknown>;
+      tempC?: number;
+      signalRiseTimeNs?: number;
+      segmentCurrentsA?: Record<string, number>;
+      includeFabricationBundle?: boolean;
+      breadboardMode?: boolean;
+    }
+  | {
+      kind: 'packagerCompile';
+      name?: string;
+      radix?: 'binary' | 'ternary' | 'q4';
+      footprint?: 'dip8' | 'dip14' | 'dip16' | 'dip28' | 'soic8' | 'soic16' | 'qfn32';
+      vDdV?: number;
+      rOnTt25cOhm?: number;
+      cIntF?: number;
+      leakageW?: number;
+      ssoSwitchingOutputs?: number;
+      aluReceipts?: Array<Record<string, unknown>>;
+    }
+  | {
+      kind: 'mechSimulate';
+      motor?: Record<string, unknown>;
+      vSupplyV?: number;
+      tauExtNm?: number;
+      dtS?: number;
+      steps?: number;
+      rotorLocked?: boolean;
+      enclosurePowerW?: number | null;
+      airflowMPerS?: number;
+    }
+  | {
+      kind: 'quantumCryoStack';
+      driveLine?: Record<string, unknown>;
+      iqImbalance?: Record<string, unknown>;
+      readoutParams?: Record<string, unknown> | null;
+    }
+  | {
+      kind: 'hilCalibrate';
+      csvText: string;
+      simulatedValues: number[];
+      provenance: Record<string, unknown>;
+      priorBiasSigma?: number;
+      targetTolerance?: number;
     };
 
 export interface SensorEvalResultData {
