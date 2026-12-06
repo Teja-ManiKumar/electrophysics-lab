@@ -9,6 +9,8 @@ import {
 } from './board/breadboardGeometry.js';
 import { buildSensorModuleMesh, type ActiveSensorVisual } from './board/sensorGeometry.js';
 import type { BoardPhysicsOverlay } from './board/physicsOverlay.mjs';
+import { holeCoordsMm } from './board/schematicSync.js';
+import { buildBreadboardSnapPoints, findNearestBreadboardHole, type SnapPoint } from './board/boardSnap.mjs';
 
 export interface Board3DSyncState {
   viewMode: 'breadboard' | 'schematic' | 'pcb';
@@ -29,6 +31,12 @@ export class BayBoard {
   private dynamicGroup = new THREE.Group();
   private sensorGroup = new THREE.Group();
   private overlayGroup = new THREE.Group();
+  private interactionGroup = new THREE.Group();
+  private snapPoints: SnapPoint[] = [];
+  private hoverRing: THREE.Mesh;
+  private anchorRing: THREE.Mesh;
+  private previewArc: THREE.Line;
+  private localSurfacePlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.06);
   private rotorMesh: THREE.Object3D | null = null;
   private rotorOmega = 0;
   private haloMeshes: THREE.Mesh[] = [];
@@ -45,9 +53,30 @@ export class BayBoard {
     this.group.add(this.pcbBase);
     this.sensorGroup.name = 'board-active-sensor';
     this.overlayGroup.name = 'board-physics-overlay';
+    this.interactionGroup.name = 'board-3d-interaction';
+    this.snapPoints = buildBreadboardSnapPoints(holeCoordsMm, 0.085);
+    this.hoverRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.075, 0.125, 24),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.95 })
+    );
+    this.hoverRing.rotation.x = -Math.PI / 2;
+    this.hoverRing.visible = false;
+    this.anchorRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.08, 0.14, 24),
+      new THREE.MeshBasicMaterial({ color: 0x22c55e, side: THREE.DoubleSide, transparent: true, opacity: 0.95 })
+    );
+    this.anchorRing.rotation.x = -Math.PI / 2;
+    this.anchorRing.visible = false;
+    this.previewArc = new THREE.Line(
+      new THREE.BufferGeometry(),
+      new THREE.LineBasicMaterial({ color: 0x38bdf8 })
+    );
+    this.previewArc.visible = false;
+    this.interactionGroup.add(this.hoverRing, this.anchorRing, this.previewArc);
     this.group.add(this.dynamicGroup);
     this.group.add(this.sensorGroup);
     this.group.add(this.overlayGroup);
+    this.group.add(this.interactionGroup);
   }
 
   sync(state: Board3DSyncState): void {
@@ -155,6 +184,63 @@ export class BayBoard {
       this.overlayGroup.add(rotorGroup);
       this.rotorMesh = rotorGroup;
       this.rotorOmega = overlay.rotor.omegaRadS;
+    }
+  }
+
+  /** Cast a world-space Three.js ray onto the breadboard surface and snap to the nearest socket. */
+  pickHoleFromRay(worldRay: THREE.Ray): SnapPoint | null {
+    this.group.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(this.group.matrixWorld).invert();
+    const localRay = worldRay.clone().applyMatrix4(inv);
+    const hit = new THREE.Vector3();
+    if (!localRay.intersectPlane(this.localSurfacePlane, hit)) return null;
+    const snapped = findNearestBreadboardHole(hit.x, hit.z, this.snapPoints, 0.34);
+    return snapped ? { holeId: snapped.holeId, x: snapped.x, z: snapped.z } : null;
+  }
+
+  /** Render live 3D socket hover ring, locked Pin A ring, and parabolic rubber-band wire preview. */
+  setInteractionPreview(opts: {
+    hovered: SnapPoint | null;
+    pending: SnapPoint | null;
+    mode: 'place' | 'wire' | 'probe' | null;
+    colorHex?: string;
+  }): void {
+    const modeColor =
+      opts.mode === 'wire'
+        ? (opts.colorHex ? new THREE.Color(opts.colorHex).getHex() : 0x22c55e)
+        : opts.mode === 'probe'
+          ? 0xf59e0b
+          : 0x38bdf8;
+
+    if (opts.hovered && opts.mode) {
+      this.hoverRing.visible = true;
+      this.hoverRing.position.set(opts.hovered.x, 1.078, opts.hovered.z);
+      (this.hoverRing.material as THREE.MeshBasicMaterial).color.setHex(modeColor);
+    } else {
+      this.hoverRing.visible = false;
+    }
+
+    if (opts.pending && (opts.mode === 'place' || opts.mode === 'wire')) {
+      this.anchorRing.visible = true;
+      this.anchorRing.position.set(opts.pending.x, 1.08, opts.pending.z);
+      (this.anchorRing.material as THREE.MeshBasicMaterial).color.setHex(modeColor);
+    } else {
+      this.anchorRing.visible = false;
+    }
+
+    if (opts.pending && opts.hovered && (opts.mode === 'place' || opts.mode === 'wire')) {
+      const a = new THREE.Vector3(opts.pending.x, 1.08, opts.pending.z);
+      const b = new THREE.Vector3(opts.hovered.x, 1.08, opts.hovered.z);
+      const dist = a.distanceTo(b);
+      const mid = a.clone().add(b).multiplyScalar(0.5);
+      mid.y += Math.min(0.9, 0.18 + dist * 0.22);
+      const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
+      this.previewArc.geometry.dispose();
+      this.previewArc.geometry = new THREE.BufferGeometry().setFromPoints(curve.getPoints(20));
+      (this.previewArc.material as THREE.LineBasicMaterial).color.setHex(modeColor);
+      this.previewArc.visible = true;
+    } else {
+      this.previewArc.visible = false;
     }
   }
 
