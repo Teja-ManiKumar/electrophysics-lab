@@ -31,5 +31,21 @@ export default defineConfig({
     },
   },
   worker: { format: 'es' },
-  build: { target: 'esnext', chunkSizeWarningLimit: 1500 },
+  build: {
+    target: 'esnext',
+    chunkSizeWarningLimit: 850,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/three')) return 'vendor-three';
+          if (id.includes('node_modules/react') || id.includes('node_modules/scheduler')) return 'vendor-react';
+          if (id.includes('packages/physics-engine')) return 'engine-physics';
+          if (id.includes('packages/quantum-engine')) return 'engine-quantum';
+          if (id.includes('packages/chip-engine')) return 'engine-chip';
+          if (id.includes('data/reference-library')) return 'data-reflib';
+          return undefined;
+        },
+      },
+    },
+  },
 });

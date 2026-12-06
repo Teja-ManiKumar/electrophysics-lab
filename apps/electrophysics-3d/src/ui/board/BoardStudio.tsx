@@ -34,7 +34,7 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
   const board = state.board;
 
   const [boardTab, setBoardTab] = useState<'parts' | 'code' | 'sensors' | 'netlist'>('parts');
-  const [showManualCoords, setShowManualCoords] = useState(false);
+  const [selectedCompId, setSelectedCompId] = useState<string | null>(null);
   const [partKind, setPartKind] = useState<'resistor' | 'led' | 'capacitor' | 'button'>('resistor');
   const [partOhm, setPartOhm] = useState<string>('2200');
   const [pinA, setPinA] = useState<string>('E14');
@@ -599,11 +599,23 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
           {netlist.components.map((c, idx) => {
             const x = 44 + (idx % 5) * 66;
             const br = branches[c.id];
-            const col = c.kind === 'led' ? (br?.lit ? '#22c55e' : '#64748b') : '#38bdf8';
+            const isSel = selectedCompId === c.id;
+            const col = isSel ? '#facc15' : c.kind === 'led' ? (br?.lit ? '#22c55e' : '#64748b') : '#38bdf8';
             return (
-              <g key={c.id}>
-                <line x1={x} y1={22} x2={x} y2={48} stroke="#475569" strokeWidth={1.3} />
-                <rect x={x - 22} y={48} width={44} height={34} rx={4} fill="#162235" stroke={col} strokeWidth={1.5} />
+              <g
+                key={c.id}
+                data-testid={`schematic-comp-${c.id}`}
+                style={{ cursor: 'pointer' }}
+                onClick={() => {
+                  const nextId = isSel ? null : c.id;
+                  setSelectedCompId(nextId);
+                  if (nextId && c.netA && c.netA !== 'nc') setBoard({ probeNet: c.netA }, false);
+                  window.dispatchEvent(new CustomEvent('ep:board-cross-probe', { detail: { componentId: nextId } }));
+                  if (nextId) flashToast(`Cross-probed ${c.label} (${c.netA} → ${c.netB})`);
+                }}
+              >
+                <line x1={x} y1={22} x2={x} y2={48} stroke={isSel ? '#facc15' : '#475569'} strokeWidth={isSel ? 1.8 : 1.3} />
+                <rect x={x - 22} y={48} width={44} height={34} rx={4} fill={isSel ? '#262417' : '#162235'} stroke={col} strokeWidth={isSel ? 2.2 : 1.5} />
                 <text x={x} y={63} textAnchor="middle" fill="#f8fafc" fontSize={9} fontFamily="monospace">
                   {c.label}
                 </text>

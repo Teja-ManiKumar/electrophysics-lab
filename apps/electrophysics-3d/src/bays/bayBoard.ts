@@ -38,6 +38,7 @@ export class BayBoard {
   private hoverRing: THREE.Mesh;
   private anchorRing: THREE.Mesh;
   private previewArc: THREE.Line;
+  private selectionHalo: THREE.Mesh;
   private localSurfacePlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.06);
   private unoHeaderPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.305);
   private rotorMesh: THREE.Object3D | null = null;
@@ -77,7 +78,14 @@ export class BayBoard {
       new THREE.LineBasicMaterial({ color: 0x38bdf8 })
     );
     this.previewArc.visible = false;
-    this.interactionGroup.add(this.hoverRing, this.anchorRing, this.previewArc);
+    this.selectionHalo = new THREE.Mesh(
+      new THREE.RingGeometry(0.24, 0.34, 32),
+      new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide, transparent: true, opacity: 0.92 })
+    );
+    this.selectionHalo.rotation.x = -Math.PI / 2;
+    this.selectionHalo.visible = false;
+    this.selectionHalo.name = 'board-crossprobe-halo';
+    this.interactionGroup.add(this.hoverRing, this.anchorRing, this.previewArc, this.selectionHalo);
     this.group.add(this.dynamicGroup);
     this.group.add(this.sensorGroup);
     this.group.add(this.overlayGroup);
@@ -271,6 +279,27 @@ export class BayBoard {
     }
   }
 
+  /** Cross-probe highlight: place a pulsing selection halo around a 3D board component by id. */
+  highlightComponent(compId: string | null): boolean {
+    if (!compId) {
+      this.selectionHalo.visible = false;
+      return false;
+    }
+    const target = this.dynamicGroup.getObjectByName(`board-comp-${compId}`);
+    if (!target) {
+      this.selectionHalo.visible = false;
+      return false;
+    }
+    const box = new THREE.Box3().setFromObject(target);
+    const center = new THREE.Vector3();
+    box.getCenter(center);
+    const inv = new THREE.Matrix4().copy(this.group.matrixWorld).invert();
+    center.applyMatrix4(inv);
+    this.selectionHalo.position.set(center.x, 1.09, center.z);
+    this.selectionHalo.visible = true;
+    return true;
+  }
+
   /** Advance animated 3D rotor and pulsing DRC violation halos. */
   tick(dt: number): void {
     this.overlayClock += dt;
@@ -278,6 +307,10 @@ export class BayBoard {
       // Scale high RPM visually so rotation remains legible at 60 FPS
       const visualOmega = Math.sign(this.rotorOmega) * Math.min(18, Math.abs(this.rotorOmega) * 0.15);
       this.rotorMesh.rotation.y += visualOmega * dt;
+    }
+    if (this.selectionHalo.visible) {
+      const s = 1 + 0.1 * Math.sin(this.overlayClock * 7.5);
+      this.selectionHalo.scale.set(s, s, 1);
     }
     if (this.haloMeshes.length > 0) {
       const pulse = 0.55 + 0.45 * Math.sin(this.overlayClock * 6.0);
