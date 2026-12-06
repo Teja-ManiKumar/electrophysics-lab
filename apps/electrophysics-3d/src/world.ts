@@ -1,3 +1,4 @@
+import { clearLiveTelemetry } from './engine/liveTelemetry.js';
 import { formatHoverLabel } from './engine/hoverLabels.mjs';
 import * as THREE from 'three';
 import { ElectronFlow } from './engine/electronFlow.js';
@@ -178,6 +179,7 @@ export class LabWorld {
     if (this.activeWorkspace !== id) {
       this.flow.clear();
       store.set({ hover: null, cursor: null });
+      clearLiveTelemetry();
     }
     this.activeWorkspace = id;
     for (const [key, g] of Object.entries(this.workspaceGroups)) {
