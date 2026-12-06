@@ -1,3 +1,4 @@
+import { formatHoverLabel } from './engine/hoverLabels.mjs';
 import * as THREE from 'three';
 import { ElectronFlow } from './engine/electronFlow.js';
 import { frameStore } from './engine/solverFrame.mjs';
@@ -356,16 +357,17 @@ export class LabWorld {
       p = p.parent;
       if (p) name = p.name || '';
     }
+    const formatted = formatHoverLabel(name || obj.type, this.currentWorkspace);
     const parts: string[] = [];
+    if (formatted.detail) parts.push(formatted.detail);
     if (this.currentWorkspace === 'silicon') parts.push('SKY130A');
-    if (this.currentWorkspace === 'quantum') parts.push('cryo 15 mK');
+    if (this.currentWorkspace === 'quantum') parts.push('Cryo 15 mK');
     if (frameStore.stats.ingested > 0) {
-      parts.push(`T_trace ${frameStore.thermal.traceC.toFixed(0)} °C`);
+      parts.push(`T ${frameStore.thermal.traceC.toFixed(0)} °C`);
       parts.push(`I ${Math.abs(frameStore.readCurrent('RAIL') * 1000).toFixed(1)} mA`);
       parts.push(`VDD ${frameStore.vdd.toFixed(2)} V`);
-      parts.push(`${frameStore.provenance.badge} · frame ${frameStore.frameId}`);
     }
-    this.hoverResult.name = name || obj.type;
+    this.hoverResult.name = formatted.name;
     this.hoverResult.meta = parts.join(' · ');
     return this.hoverResult;
   }

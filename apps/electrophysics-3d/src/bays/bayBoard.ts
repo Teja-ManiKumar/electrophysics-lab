@@ -10,8 +10,8 @@ import {
 } from './board/breadboardGeometry.js';
 import { buildSensorModuleMesh, type ActiveSensorVisual } from './board/sensorGeometry.js';
 import type { BoardPhysicsOverlay } from './board/physicsOverlay.mjs';
-import { holeCoordsMm } from './board/schematicSync.js';
-import { buildBreadboardSnapPoints, findNearestBreadboardHole, type SnapPoint } from './board/boardSnap.mjs';
+import { UNO_HEADER_PINS, holeCoordsMm } from './board/schematicSync.js';
+import { buildBoardAndUnoSnapPoints, findNearestBreadboardHole, type SnapPoint } from './board/boardSnap.mjs';
 
 export interface Board3DSyncState {
   viewMode: 'breadboard' | 'schematic' | 'pcb';
@@ -38,7 +38,9 @@ export class BayBoard {
   private hoverRing: THREE.Mesh;
   private anchorRing: THREE.Mesh;
   private previewArc: THREE.Line;
+  private selectionHalo: THREE.Mesh;
   private localSurfacePlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.06);
+  private unoHeaderPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.305);
   private rotorMesh: THREE.Object3D | null = null;
   private rotorOmega = 0;
   private haloMeshes: THREE.Mesh[] = [];
@@ -58,7 +60,7 @@ export class BayBoard {
     this.sensorGroup.name = 'board-active-sensor';
     this.overlayGroup.name = 'board-physics-overlay';
     this.interactionGroup.name = 'board-3d-interaction';
-    this.snapPoints = buildBreadboardSnapPoints(holeCoordsMm, 0.085);
+    this.snapPoints = buildBoardAndUnoSnapPoints(holeCoordsMm, UNO_HEADER_PINS, 0.085);
     this.hoverRing = new THREE.Mesh(
       new THREE.RingGeometry(0.075, 0.125, 24),
       new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.95 })
@@ -76,7 +78,14 @@ export class BayBoard {
       new THREE.LineBasicMaterial({ color: 0x38bdf8 })
     );
     this.previewArc.visible = false;
-    this.interactionGroup.add(this.hoverRing, this.anchorRing, this.previewArc);
+    this.selectionHalo = new THREE.Mesh(
+      new THREE.RingGeometry(0.24, 0.34, 32),
+      new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide, transparent: true, opacity: 0.92 })
+    );
+    this.selectionHalo.rotation.x = -Math.PI / 2;
+    this.selectionHalo.visible = false;
+    this.selectionHalo.name = 'board-crossprobe-halo';
+    this.interactionGroup.add(this.hoverRing, this.anchorRing, this.previewArc, this.selectionHalo);
     this.group.add(this.dynamicGroup);
     this.group.add(this.sensorGroup);
     this.group.add(this.overlayGroup);
@@ -196,10 +205,32 @@ export class BayBoard {
     this.group.updateMatrixWorld(true);
     const inv = new THREE.Matrix4().copy(this.group.matrixWorld).invert();
     const localRay = worldRay.clone().applyMatrix4(inv);
+
+    // Check elevated Arduino Uno header plane first
+    const unoHit = new THREE.Vector3();
+    if (localRay.intersectPlane(this.unoHeaderPlane, unoHit)) {
+      const unoPts = this.snapPoints.filter((p) => p.surface === 'uno');
+      const snappedUno = findNearestBreadboardHole(unoHit.x, unoHit.z, unoPts, 0.24);
+      if (snappedUno) {
+        return { holeId: snappedUno.holeId, x: snappedUno.x, z: snappedUno.z, y: 1.314, surface: 'uno' };
+      }
+    }
+
     const hit = new THREE.Vector3();
     if (!localRay.intersectPlane(this.localSurfacePlane, hit)) return null;
-    const snapped = findNearestBreadboardHole(hit.x, hit.z, this.snapPoints, 0.34);
-    return snapped ? { holeId: snapped.holeId, x: snapped.x, z: snapped.z } : null;
+    const boardPts = this.snapPoints.filter((p) => p.surface !== 'uno');
+    const snapped = findNearestBreadboardHole(hit.x, hit.z, boardPts, 0.34);
+    return snapped ? { holeId: snapped.holeId, x: snapped.x, z: snapped.z, y: 1.078, surface: 'breadboard' } : null;
+  }
+
+  /** Drive the 3D Arduino Uno R3 onboard PB5 (D13/L) SMD LED live from ep-avr sketch output. */
+  setArduinoLedState(pb5High: boolean): void {
+    const led = this.arduinoDock.getObjectByName('arduino-pb5-led') as THREE.Mesh | undefined;
+    if (!led) return;
+    const mat = led.material as THREE.MeshStandardMaterial;
+    if (!mat) return;
+    mat.emissiveIntensity = pb5High ? 3.4 : 0.12;
+    mat.color.setHex(pb5High ? 0xfbbf24 : 0x78350f);
   }
 
   /** Render live 3D socket hover ring, locked Pin A ring, and parabolic rubber-band wire preview. */
@@ -218,7 +249,7 @@ export class BayBoard {
 
     if (opts.hovered && opts.mode) {
       this.hoverRing.visible = true;
-      this.hoverRing.position.set(opts.hovered.x, 1.078, opts.hovered.z);
+      this.hoverRing.position.set(opts.hovered.x, opts.hovered.y ?? 1.078, opts.hovered.z);
       (this.hoverRing.material as THREE.MeshBasicMaterial).color.setHex(modeColor);
     } else {
       this.hoverRing.visible = false;
@@ -226,15 +257,15 @@ export class BayBoard {
 
     if (opts.pending && (opts.mode === 'place' || opts.mode === 'wire')) {
       this.anchorRing.visible = true;
-      this.anchorRing.position.set(opts.pending.x, 1.08, opts.pending.z);
+      this.anchorRing.position.set(opts.pending.x, opts.pending.y ?? 1.08, opts.pending.z);
       (this.anchorRing.material as THREE.MeshBasicMaterial).color.setHex(modeColor);
     } else {
       this.anchorRing.visible = false;
     }
 
     if (opts.pending && opts.hovered && (opts.mode === 'place' || opts.mode === 'wire')) {
-      const a = new THREE.Vector3(opts.pending.x, 1.08, opts.pending.z);
-      const b = new THREE.Vector3(opts.hovered.x, 1.08, opts.hovered.z);
+      const a = new THREE.Vector3(opts.pending.x, opts.pending.y ?? 1.08, opts.pending.z);
+      const b = new THREE.Vector3(opts.hovered.x, opts.hovered.y ?? 1.08, opts.hovered.z);
       const dist = a.distanceTo(b);
       const mid = a.clone().add(b).multiplyScalar(0.5);
       mid.y += Math.min(0.9, 0.18 + dist * 0.22);
@@ -248,6 +279,27 @@ export class BayBoard {
     }
   }
 
+  /** Cross-probe highlight: place a pulsing selection halo around a 3D board component by id. */
+  highlightComponent(compId: string | null): boolean {
+    if (!compId) {
+      this.selectionHalo.visible = false;
+      return false;
+    }
+    const target = this.dynamicGroup.getObjectByName(`board-comp-${compId}`);
+    if (!target) {
+      this.selectionHalo.visible = false;
+      return false;
+    }
+    const box = new THREE.Box3().setFromObject(target);
+    const center = new THREE.Vector3();
+    box.getCenter(center);
+    const inv = new THREE.Matrix4().copy(this.group.matrixWorld).invert();
+    center.applyMatrix4(inv);
+    this.selectionHalo.position.set(center.x, 1.09, center.z);
+    this.selectionHalo.visible = true;
+    return true;
+  }
+
   /** Advance animated 3D rotor and pulsing DRC violation halos. */
   tick(dt: number): void {
     this.overlayClock += dt;
@@ -255,6 +307,10 @@ export class BayBoard {
       // Scale high RPM visually so rotation remains legible at 60 FPS
       const visualOmega = Math.sign(this.rotorOmega) * Math.min(18, Math.abs(this.rotorOmega) * 0.15);
       this.rotorMesh.rotation.y += visualOmega * dt;
+    }
+    if (this.selectionHalo.visible) {
+      const s = 1 + 0.1 * Math.sin(this.overlayClock * 7.5);
+      this.selectionHalo.scale.set(s, s, 1);
     }
     if (this.haloMeshes.length > 0) {
       const pulse = 0.55 + 0.45 * Math.sin(this.overlayClock * 6.0);

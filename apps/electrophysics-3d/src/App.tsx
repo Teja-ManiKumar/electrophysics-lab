@@ -1,3 +1,7 @@
+import { CadMenuBar } from './ui/cad/CadMenuBar.js';
+import { CadToolRail } from './ui/cad/CadToolRail.js';
+import { BundleExporter } from './ui/cad/BundleExporter.js';
+import { ThermalLegend } from './ui/cad/ThermalLegend.js';
 import { boardToolBridge } from './bays/board/boardToolBridge.js';
 import { LiveStatusTelemetry } from './engine/liveTelemetry.js';
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -631,6 +635,16 @@ export function App() {
     container.addEventListener('pointermove', onBoardPointerMove);
     container.addEventListener('pointerdown', onBoardPointerDown);
     container.addEventListener('pointerup', onBoardPointerUp);
+    const onArduinoPinState = (ev: Event) => {
+      const d = (ev as CustomEvent<{ pb5High?: boolean }>).detail;
+      world.bayBoard.setArduinoLedState(Boolean(d?.pb5High));
+    };
+    window.addEventListener('ep:arduino-pin-state', onArduinoPinState);
+    const onCrossProbe = (ev: Event) => {
+      const d = (ev as CustomEvent<{ componentId?: string | null }>).detail;
+      world.bayBoard.highlightComponent(d?.componentId ?? null);
+    };
+    window.addEventListener('ep:board-cross-probe', onCrossProbe);
 
     // WP-1.3 — auto-save: 30 s interval + window blur, sealed committed state
     // only. Boot: fail-closed restore of the auto-save slot (refused slots
@@ -671,6 +685,8 @@ export function App() {
       container.removeEventListener('pointermove', onBoardPointerMove);
       container.removeEventListener('pointerdown', onBoardPointerDown);
       container.removeEventListener('pointerup', onBoardPointerUp);
+      window.removeEventListener('ep:arduino-pin-state', onArduinoPinState);
+      window.removeEventListener('ep:board-cross-probe', onCrossProbe);
       window.clearInterval(autosaveTimer);
       window.removeEventListener('blur', autosaveNow);
       world.dispose();
@@ -823,167 +839,113 @@ export function App() {
     <div style={{ width: '100%', height: '100%', boxSizing: 'border-box', position: 'relative', overflow: 'clip',
       display: 'flex', flexDirection: 'column', paddingTop: TOOLBAR_H, background: '#14171c' }}>
       {/* CAD toolbar (40 px) */}
-      <div
-        style={{
-          position: 'absolute', top: 0, left: 0, right: 0, height: TOOLBAR_H,
-          background: '#14171c', borderBottom: '1px solid #3a4250',
-          display: 'flex', alignItems: 'center', gap: 6, padding: '0 10px', zIndex: 130,
-          overflowX: 'auto', overflowY: 'hidden', whiteSpace: 'nowrap', scrollbarWidth: 'none',
+            <CadMenuBar
+        workspaces={WORKSPACES}
+        activeWorkspace={state.workspace}
+        onSelectWorkspace={(id) => {
+          const autoInspect = id === 'quantum' || id === 'silicon' || id === 'soc';
+          store.set({ workspace: id as typeof state.workspace, inspectorOpen: autoInspect, libraryOpen: false });
         }}
-      >
-        {WORKSPACES.map((w) => (
-          <button
-            key={w.id}
-            onClick={() => store.set({ workspace: w.id, inspectorOpen: false, libraryOpen: false })}
-            style={{
-              background: state.workspace === w.id ? '#d8a03a' : 'rgba(26,32,41,0.9)',
-              color: state.workspace === w.id ? '#14171c' : '#eceff4',
-              border: '1px solid #3a4250', borderRadius: 8, padding: '3px 12px',
-              cursor: 'pointer', fontSize: 12.5, fontWeight: state.workspace === w.id ? 700 : 500, flexShrink: 0, whiteSpace: 'nowrap',
-            }}
-            title={`Workspace: ${w.name}`}
-          >
-            {w.name}
-          </button>
-        ))}
-        <span style={{ width: 1, height: 22, background: '#3a4250', flexShrink: 0 }} />
-        {([['select', 'V', 'Select'], ['place', 'C', 'Place'], ['wire', 'W', 'Route Wire'], ['probe', 'P', 'Probe']] as Array<[typeof state.activeTool, string, string]>).map(([tool, key, name]) => (
-          <button
-            key={tool}
-            onClick={() => store.set({ activeTool: tool })}
-            style={{
-              background: state.activeTool === tool ? '#2e6ea6' : 'rgba(26,32,41,0.9)',
-              color: '#eceff4',
-              border: '1px solid #3a4250', borderRadius: 8, padding: '3px 9px',
-              cursor: 'pointer', fontSize: 12, flexShrink: 0, whiteSpace: 'nowrap',
-            }}
-            title={`${name} [${key}]`}
-          >
-            {name} {key}
-          </button>
-        ))}
-        <button style={toolBtn} onClick={() => {
-          const next = store.get().peelMode === 'assembled' ? 'exploded' : 'assembled';
-          store.set({ peelMode: next });
-        }} title="Layer Peel [L]">Peel L</button>
-        <button style={toolBtn} onClick={() => {
-          const on = !store.get().thermalView;
-          store.set({ thermalView: on });
-          bundleRef.current?.world.setThermalView(on);
-        }} title="Thermal Camera [T]">Thermal T</button>
-        <button
-          data-testid="toggle-instruments-dock"
-          style={{
-            ...toolBtn,
-            background: state.dockOpen ? '#2e6ea6' : 'rgba(26,32,41,0.9)',
-            color: '#eceff4',
-            borderColor: state.dockOpen ? '#60a5fa' : '#3a4250',
-          }}
-          onClick={() => {
-            const cur = store.get();
-            if (cur.dockOpen) {
-              store.set({ dockOpen: false });
-            } else {
-              store.set({ dockOpen: true, dockTab: 'v6' });
-            }
-          }}
-          title="Toggle Instruments & Multi-Physics Studio Dock"
-        >Instruments</button>
-        <button style={toolBtn} onClick={() => store.set({ ortho: !state.ortho })} title="Ortho/Persp [O]">
-          {state.ortho ? 'Ortho O' : 'Persp O'}
-        </button>
-        <select
-          data-testid="graphics-preset-select"
-          aria-label="Graphics quality preset"
-          title="Graphics quality preset (Ultra / High / Medium / Low)"
-          value={state.graphicsPreset}
-          onChange={(e) => {
-            const next = e.target.value as QualityLevel;
-            store.set({ graphicsPreset: next });
-            flashToast(`Graphics preset: ${next.toUpperCase()}`);
-          }}
-          style={{
-            ...toolBtn,
-            padding: '0 6px',
-            background: '#1c212b',
-            color: '#eceff4',
-            cursor: 'pointer',
-          }}
-        >
-          <option value="ultra">Ultra</option>
-          <option value="high">High</option>
-          <option value="medium">Medium</option>
-          <option value="low">Low</option>
-        </select>
-        <span style={{ width: 1, height: 22, background: '#3a4250', flexShrink: 0 }} />
-        <button style={{ ...toolBtn, color: state.playing ? '#8ef0b2' : '#eceff4' }} onClick={() => {
+        playing={state.playing}
+        onTogglePlay={() => {
           const next = !store.get().playing;
           store.set({ playing: next });
           if (next) physicsClient.resume();
           else physicsClient.pauseSimulation();
-        }} title="Run/Pause [Space]">{state.playing ? '❚❚ Pause' : '▶ Run'}</button>
-        <button style={toolBtn} onClick={() => physicsClient.stepOnce()} title="Step one tick [.]">Step</button>
-        <button style={toolBtn} onClick={() => { physicsClient.reset(); worldRef.current?.clearFailureVisuals(); }} title="Reset">Reset</button>
-        <span style={{ width: 1, height: 22, background: '#3a4250', flexShrink: 0 }} />
-        <button style={toolBtn} onClick={() => { void saveProjectAction(); }} title="Save project (.eplab) — SHA-256 sealed">Save</button>
-        <button style={toolBtn} onClick={() => { void openProjectAction(); }} title="Open project (.eplab) — validated fail-closed">Open</button>
-        <RecorderControl viewport={bundleRef} renderHook={recorderRender} />
-        <AcademyDrawer progress={academyProgress} buttonStyle={toolBtn} />
-        {(state.toast ?? state.projectStatus?.message) && (() => {
-          const bannerText = state.toast ?? state.projectStatus!.message;
-          return (
-            <span
-              data-testid="project-toast"
-              style={{
-                maxWidth: 420, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                color: /refused|failed|mismatch/i.test(bannerText) ? '#f07a4f' : '#8ef0b2',
-                fontSize: 11.5, fontFamily: 'monospace',
-              }}
-              title={bannerText}
-            >
-              {bannerText}
-            </span>
-          );
-        })()}
-        <div style={{ flex: 1 }} />
-        <span style={{ color: state.fps >= 55 ? '#8ef0b2' : state.fps >= 42 ? '#f0c94f' : '#f07a4f', fontWeight: 700, fontSize: 12, fontVariantNumeric: 'tabular-nums', flexShrink: 0, whiteSpace: 'nowrap' }}>
-          {state.fps} FPS
-        </span>
-        <span
-          data-testid="kernel-status-badge"
-          title={kernelStatus.lastRefusalReason ?? kernelStatus.error ?? kernelStatus.label}
-          style={{
-            color:
-              kernelStatus.state === 'error'
-                ? '#f07a4f'
-                : kernelStatus.state === 'refused'
-                ? '#f0c94f'
-                : kernelStatus.backend === 'native-rust' || kernelStatus.backend === 'wasm'
-                ? '#8ef0b2'
-                : '#8fa0b4',
-            fontSize: 11,
-            fontFamily: 'monospace',
-            fontWeight: 700,
-            padding: '2px 6px',
-            borderRadius: 5,
-            border: '1px solid #3a4250',
-            background: 'rgba(22, 28, 37, 0.85)',
-            flexShrink: 0,
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {kernelStatus.label}
-        </span>
-        <span style={{ color: state.integrity.allVerified ? '#8ef0b2' : '#8fa0b4', fontSize: 11, fontFamily: 'monospace', flexShrink: 0, whiteSpace: 'nowrap' }}>
-          {state.integrity.done ? `SHA-256 ${state.integrity.verified}/${state.integrity.total}${state.integrity.allVerified ? ' ✓' : ' ✗'}` : 'SHA-256 …'}
-        </span>
-      </div>
+        }}
+        onStep={() => physicsClient.stepOnce()}
+        onReset={() => {
+          physicsClient.reset();
+          worldRef.current?.clearFailureVisuals();
+        }}
+        onSave={() => { void saveProjectAction(); }}
+        onOpen={() => { void openProjectAction(); }}
+        peelMode={state.peelMode}
+        onTogglePeel={() => {
+          const next = store.get().peelMode === 'assembled' ? 'exploded' : 'assembled';
+          store.set({ peelMode: next });
+        }}
+        thermalView={state.thermalView}
+        onToggleThermal={() => {
+          const on = !store.get().thermalView;
+          store.set({ thermalView: on });
+          bundleRef.current?.world.setThermalView(on);
+        }}
+        ortho={state.ortho}
+        onToggleOrtho={() => store.set({ ortho: !state.ortho })}
+        inspectorOpen={state.inspectorOpen}
+        onToggleInspector={() => store.set({ inspectorOpen: !store.get().inspectorOpen })}
+        dockOpen={state.dockOpen}
+        onOpenDockTab={(tab) => {
+          if (tab === 'v6studio') window.dispatchEvent(new CustomEvent('ep:open-v6-studio'));
+          else if (tab === 'confidence') window.dispatchEvent(new CustomEvent('ep:open-confidence-dock'));
+          else if (tab === 'logic') window.dispatchEvent(new CustomEvent('ep:open-logic-analyzer'));
+          else window.dispatchEvent(new CustomEvent('ep:open-oscilloscope'));
+        }}
+        graphicsPreset={state.graphicsPreset}
+        onChangePreset={(next) => {
+          store.set({ graphicsPreset: next });
+          flashToast(`Graphics preset: ${next.toUpperCase()}`);
+        }}
+        fps={state.fps}
+        kernelLabel={kernelStatus.label}
+        kernelTone={
+          kernelStatus.state === 'error'
+            ? 'err'
+            : kernelStatus.state === 'refused'
+              ? 'warn'
+              : kernelStatus.backend === 'native-rust' || kernelStatus.backend === 'wasm'
+                ? 'ok'
+                : 'muted'
+        }
+        kernelTitle={kernelStatus.lastRefusalReason ?? kernelStatus.error ?? kernelStatus.label}
+        integrityText={
+          state.integrity.done
+            ? `SHA-256 ${state.integrity.verified}/${state.integrity.total}${state.integrity.allVerified ? ' ✓' : ' ✗'}`
+            : 'SHA-256 …'
+        }
+        integrityOk={state.integrity.allVerified}
+        bannerText={state.toast ?? state.projectStatus?.message ?? null}
+        recorderSlot={<RecorderControl viewport={bundleRef} renderHook={recorderRender} />}
+        academySlot={<AcademyDrawer progress={academyProgress} buttonStyle={{ ...toolBtn, height: 24, padding: '2px 8px', fontSize: 11.5 }} />}
+      />
 
-      <div style={{ position: 'relative', flex: '1 1 0', minHeight: 0 }}>
+      <div style={{ display: 'flex', flex: '1 1 0', minHeight: 0, overflow: 'hidden' }}>
+        <CadToolRail
+          activeTool={state.activeTool}
+          onSelectTool={(tool) => store.set({ activeTool: tool })}
+          peelActive={state.peelMode === 'exploded'}
+          onTogglePeel={() => {
+            const next = store.get().peelMode === 'assembled' ? 'exploded' : 'assembled';
+            store.set({ peelMode: next });
+          }}
+          thermalActive={state.thermalView}
+          onToggleThermal={() => {
+            const on = !store.get().thermalView;
+            store.set({ thermalView: on });
+            bundleRef.current?.world.setThermalView(on);
+          }}
+          orthoActive={state.ortho}
+          onToggleOrtho={() => store.set({ ortho: !state.ortho })}
+          inspectorOpen={state.inspectorOpen}
+          onToggleInspector={() => store.set({ inspectorOpen: !store.get().inspectorOpen })}
+          dockOpen={state.dockOpen}
+          onToggleInstruments={() => {
+            if (store.get().dockOpen) store.set({ dockOpen: false });
+            else window.dispatchEvent(new CustomEvent('ep:open-v6-studio'));
+          }}
+          graphicsPreset={state.graphicsPreset}
+          onChangePreset={(next) => {
+            store.set({ graphicsPreset: next });
+            flashToast(`Graphics preset: ${next.toUpperCase()}`);
+          }}
+        />
+
+      <div style={{ position: 'relative', flex: '1 1 0', minWidth: 0, minHeight: 0, overflow: 'hidden' }}>
         <div ref={mountRef} data-testid="cad-viewport" style={{ position: 'absolute', inset: 0, overflow: 'hidden' }} />
 
         {/* Axis triad hint (bottom-left) */}
-        <div
+        {state.workspace !== 'library' && !state.dockOpen && <div
           style={{
             position: 'absolute', bottom: 8, left: 10, zIndex: 60,
             color: '#8fa0b4', fontSize: 11, fontFamily: 'monospace',
@@ -993,7 +955,7 @@ export function App() {
           <span style={{ color: '#e05a40' }}>X</span>
           <span style={{ color: '#8ef0b2' }}> Y</span>
           <span style={{ color: '#62a8e0' }}> Z</span> · {unit}
-        </div>
+        </div>}
 
         {/* Hover callout — replaces all permanent floating labels */}
         {state.hover && (
@@ -1058,8 +1020,43 @@ export function App() {
           <LibraryOverlay mode="workspace" onClose={() => store.set({ workspace: 'quantum' })} />
         )}
 
+        {/* Docked right-edge Properties handle when inspector is collapsed */}
+        {!state.inspectorOpen && (state.workspace === 'quantum' || state.workspace === 'silicon' || state.workspace === 'soc') && (
+          <button
+            data-testid="expand-properties-handle"
+            onClick={() => store.set({ inspectorOpen: true })}
+            style={{
+              position: 'absolute',
+              top: '50%',
+              right: 0,
+              transform: 'translateY(-50%)',
+              writingMode: 'vertical-rl',
+              background: 'rgba(17,22,30,0.92)',
+              color: '#cbd5e1',
+              border: '1px solid #334155',
+              borderRight: 'none',
+              borderRadius: '6px 0 0 6px',
+              padding: '10px 4px',
+              fontSize: 11,
+              fontWeight: 600,
+              letterSpacing: '0.04em',
+              cursor: 'pointer',
+              zIndex: 85,
+            }}
+            title="Expand Properties Inspector"
+          >
+            ◀ Properties
+          </button>
+        )}
+
+        {/* Calibrated Thermal Legend (when Thermal T is active) */}
+        {state.thermalView && state.workspace !== 'library' && (
+          <ThermalLegend fallbackTempC={state.telemetry?.traceC} dockOpen={state.dockOpen} />
+        )}
+
         {/* Bottom instrument dock */}
         <BottomDock />
+      </div>
       </div>
 
       {/* ViewCube gizmo (top-right of viewport) */}
@@ -1121,6 +1118,28 @@ export function App() {
         )}
         <AdmissionBanner compact />
         <span>{WORKSPACES.find((w) => w.id === state.workspace)?.name}</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 8, flexShrink: 0 }}>
+          <button
+            data-testid="wp94-open-dock-btn"
+            onClick={() => window.dispatchEvent(new CustomEvent('ep:open-confidence-dock'))}
+            style={{
+              background: '#16202e',
+              color: '#7dd3fc',
+              border: '1px solid #2b4c6f',
+              borderRadius: 4,
+              padding: '1px 7px',
+              fontSize: 10.5,
+              fontWeight: 600,
+              cursor: 'pointer',
+              height: 20,
+              whiteSpace: 'nowrap',
+            }}
+            title="Open Build Confidence & Monte Carlo Yield Dashboard"
+          >
+            Build Confidence %
+          </button>
+          {!state.dockOpen && <BundleExporter state={state} />}
+        </div>
       </footer>
     </div>
   );

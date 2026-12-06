@@ -56,3 +56,24 @@ export function findNearestBreadboardHole(localX, localZ, snapPoints, maxDist = 
   }
   return best;
 }
+
+/**
+ * Build all 400 breadboard snap sockets plus all 24 Arduino Uno R3 header sockets.
+ */
+export function buildBoardAndUnoSnapPoints(holeCoordsMm, unoHeaderPins, mmToWorld = 0.085) {
+  const boardPts = buildBreadboardSnapPoints(holeCoordsMm, mmToWorld).map((p) => ({
+    ...p,
+    y: 1.078,
+    surface: 'breadboard',
+  }));
+  const unoPts = Array.isArray(unoHeaderPins)
+    ? unoHeaderPins.map((u) => ({
+        holeId: u.id,
+        x: u.xMm * mmToWorld,
+        z: u.zMm * mmToWorld,
+        y: 1.312,
+        surface: 'uno',
+      }))
+    : [];
+  return [...boardPts, ...unoPts];
+}

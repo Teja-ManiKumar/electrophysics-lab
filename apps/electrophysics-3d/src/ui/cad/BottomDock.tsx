@@ -160,8 +160,28 @@ export function BottomDock(): React.ReactElement | null {
       setWp16Tab('logic');
       store.set({ dockOpen: true });
     };
+    const onOpenV6 = () => {
+      setWp16Tab('v6studio');
+      store.set({ dockOpen: true });
+    };
+    const onOpenConf = () => {
+      setWp16Tab('confidence');
+      store.set({ dockOpen: true });
+    };
+    const onOpenScope = () => {
+      setWp16Tab(null);
+      store.set({ dockOpen: true, dockTab: 'scope' });
+    };
     window.addEventListener('ep:open-logic-analyzer', onOpenLa);
-    return () => window.removeEventListener('ep:open-logic-analyzer', onOpenLa);
+    window.addEventListener('ep:open-v6-studio', onOpenV6);
+    window.addEventListener('ep:open-confidence-dock', onOpenConf);
+    window.addEventListener('ep:open-oscilloscope', onOpenScope);
+    return () => {
+      window.removeEventListener('ep:open-logic-analyzer', onOpenLa);
+      window.removeEventListener('ep:open-v6-studio', onOpenV6);
+      window.removeEventListener('ep:open-confidence-dock', onOpenConf);
+      window.removeEventListener('ep:open-oscilloscope', onOpenScope);
+    };
   }, []);
   // WP-1.6 telemetry history: allocated exactly once per dock mount; the
   // sampler writes the ring on the solver-frame cadence (zero-alloc).
@@ -171,36 +191,7 @@ export function BottomDock(): React.ReactElement | null {
     const timer = setInterval(() => sampleFrameStore(telemetry), TELEMETRY_SAMPLE_MS);
     return () => clearInterval(timer);
   }, [open, telemetry]);
-  if (!open) {
-    return (
-      <>
-        <BundleExporter state={state} compact />
-        <button
-          data-testid="wp94-open-dock-btn"
-          onClick={() => {
-            setWp16Tab('confidence');
-            store.set({ dockOpen: true });
-          }}
-          style={{
-            position: 'absolute',
-            bottom: 12,
-            left: 14,
-            zIndex: 105,
-            background: 'rgba(15,23,36,0.92)',
-            color: '#bae6fd',
-            border: '1px solid #38bdf8',
-            borderRadius: 8,
-            padding: '4px 10px',
-            fontSize: 11.5,
-            fontWeight: 600,
-            cursor: 'pointer',
-          }}
-        >
-          Build Confidence %
-        </button>
-      </>
-    );
-  }
+  if (!open) return null;
   const report = forensic?.report as ForensicReport | undefined;
   const replay = (forensic?.replay ?? []) as Array<PhysicsSnapshot>;
   const fix = forensic?.fix as ProposedFix | null;
