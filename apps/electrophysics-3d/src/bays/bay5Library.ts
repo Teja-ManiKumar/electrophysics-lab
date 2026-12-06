@@ -54,6 +54,7 @@ const DATASET_META: Record<string, { title: string; category: Exclude<SpecCatego
   '06_failure_physics_thresholds.json': { title: 'Failure Physics Thresholds', category: 'failures', color: 0xff9d5c },
   '07_soc_interposer_memory_baselines.json': { title: 'SoC Interposer & Memory Baselines', category: 'architecture', color: 0x6fd0ff },
   '08_standard_and_multiradix_cells.json': { title: 'Standard & Multi-Radix Cells', category: 'multiradix-cells', color: 0xa6f08e },
+  '09_embedded_sensors_actuators.json': { title: 'Embedded Sensors & Actuators (38 Modules)', category: 'architecture', color: 0x38bdf8 },
 };
 
 const UNIT_SUFFIXES: Array<[RegExp, string]> = [
