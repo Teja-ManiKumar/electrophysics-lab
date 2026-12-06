@@ -571,6 +571,108 @@ pub async fn read_project_file(path: String) -> ProjectFileReadResult {
     })
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArduinoCompileResult {
+  pub ok: bool,
+  pub toolchain: String,
+  pub intel_hex: Option<String>,
+  pub reason: Option<String>,
+  pub diagnostics: Vec<String>,
+}
+
+pub fn compile_arduino_sketch_blocking(source: &str) -> ArduinoCompileResult {
+  if source.trim().is_empty() {
+    return ArduinoCompileResult {
+      ok: false,
+      toolchain: "none".to_string(),
+      intel_hex: None,
+      reason: Some("Sketch source is empty".to_string()),
+      diagnostics: vec!["Sketch source is empty".to_string()],
+    };
+  }
+
+  // Probe local arduino-cli on PATH for full C++ AVR compilation
+  let cli_probe = std::process::Command::new("arduino-cli").arg("version").output();
+  if let Ok(ver) = cli_probe {
+    if ver.status.success() {
+      let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+      let work_dir = std::env::temp_dir().join(format!("ep_sketch_{stamp}"));
+      let build_dir = work_dir.join("build");
+      let sketch_name = format!("ep_sketch_{stamp}");
+      let sketch_file = work_dir.join(format!("{sketch_name}.ino"));
+      if std::fs::create_dir_all(&build_dir).is_ok() && std::fs::write(&sketch_file, source).is_ok() {
+        let out = std::process::Command::new("arduino-cli")
+          .args(["compile", "--fqbn", "arduino:avr:uno", "--output-dir"])
+          .arg(&build_dir)
+          .arg(&work_dir)
+          .output();
+        let hex_path = build_dir.join(format!("{sketch_name}.ino.hex"));
+        let res = match out {
+          Ok(o) if o.status.success() => match std::fs::read_to_string(&hex_path) {
+            Ok(hex) => ArduinoCompileResult {
+              ok: true,
+              toolchain: "arduino-cli".to_string(),
+              intel_hex: Some(hex),
+              reason: None,
+              diagnostics: Vec::new(),
+            },
+            Err(e) => ArduinoCompileResult {
+              ok: false,
+              toolchain: "arduino-cli".to_string(),
+              intel_hex: None,
+              reason: Some(format!("Failed reading compiled .hex: {e}")),
+              diagnostics: vec![format!("{e}")],
+            },
+          },
+          Ok(o) => {
+            let stderr = String::from_utf8_lossy(&o.stderr).trim().to_string();
+            ArduinoCompileResult {
+              ok: false,
+              toolchain: "arduino-cli".to_string(),
+              intel_hex: None,
+              reason: Some("arduino-cli compilation failed".to_string()),
+              diagnostics: if stderr.is_empty() { vec!["Compilation failed".to_string()] } else { vec![stderr] },
+            }
+          }
+          Err(e) => ArduinoCompileResult {
+            ok: false,
+            toolchain: "none".to_string(),
+            intel_hex: None,
+            reason: Some(format!("Failed invoking arduino-cli: {e}")),
+            diagnostics: vec![format!("{e}")],
+          },
+        };
+        let _ = std::fs::remove_dir_all(&work_dir);
+        return res;
+      }
+    }
+  }
+
+  ArduinoCompileResult {
+    ok: false,
+    toolchain: "none".to_string(),
+    intel_hex: None,
+    reason: Some("arduino-cli not found on PATH; use built-in AVR compiler".to_string()),
+    diagnostics: Vec::new(),
+  }
+}
+
+#[tauri::command]
+pub async fn compile_arduino_sketch(source: String) -> ArduinoCompileResult {
+  tauri::async_runtime::spawn_blocking(move || compile_arduino_sketch_blocking(&source))
+    .await
+    .unwrap_or_else(|e| ArduinoCompileResult {
+      ok: false,
+      toolchain: "none".to_string(),
+      intel_hex: None,
+      reason: Some(format!("Compiler worker failed: {e}")),
+      diagnostics: vec![format!("{e}")],
+    })
+}
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -647,5 +749,12 @@ mod tests {
     .unwrap();
     assert_eq!(tpu_ok["admitted"], true);
     assert_eq!(tpu_ok["backend"], "native-rust");
+  }
+
+  #[test]
+  fn compile_arduino_sketch_refuses_empty_source_fail_closed() {
+    let res = compile_arduino_sketch_blocking("   ");
+    assert!(!res.ok);
+    assert!(res.intel_hex.is_none());
   }
 }
