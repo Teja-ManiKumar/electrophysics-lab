@@ -78,6 +78,49 @@ export class BayLogic {
     this.group.add(inner);
 
     // Brass standoffs
+    // Corner ENIG mounting rings + drilled vias
+    const mRingGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.018, 16);
+    const mHoleGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.022, 12);
+    const mHoleMat = new THREE.MeshStandardMaterial({ color: 0x0a0d12, roughness: 0.9 });
+    for (const [dx, dz] of [[-2.5, -1.6], [2.5, -1.6], [-2.5, 1.6], [2.5, 1.6]]) {
+      const mRing = new THREE.Mesh(mRingGeo, MAT.enigGold);
+      mRing.position.set(dx, 0.96, dz);
+      const mHole = new THREE.Mesh(mHoleGeo, mHoleMat);
+      mHole.position.set(dx, 0.962, dz);
+      this.group.add(mRing, mHole);
+    }
+
+    // Crisp carrier board silkscreen nameplate
+    if (typeof document !== 'undefined') {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 96;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = '#11161f';
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.strokeStyle = 'rgba(212,175,55,0.55)';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(4, 4, c.width - 8, c.height - 8);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = 'bold 24px monospace';
+        ctx.fillText('MULTI-RADIX EVALUATION CARRIER', 20, 42);
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '18px monospace';
+        ctx.fillText('4L FR-4 · ENIG · ELECTROPHYSICS LAB V7.0', 20, 74);
+        const tex = new THREE.CanvasTexture(c);
+        tex.anisotropy = 4;
+        const plate = new THREE.Mesh(
+          new THREE.PlaneGeometry(2.6, 0.46),
+          new THREE.MeshStandardMaterial({ map: tex, roughness: 0.45, metalness: 0.1 }),
+        );
+        plate.rotation.x = -Math.PI / 2;
+        plate.position.set(0.9, 0.981, -1.24);
+        plate.name = 'logic-carrier-silkscreen';
+        this.group.add(plate);
+      }
+    }
+
     for (const [dx, dz] of [[-2.5, -1.6], [2.5, -1.6], [-2.5, 1.6], [2.5, 1.6]]) {
       const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.88, 12), MAT.matteSteel);
       leg.position.set(dx, 0.44, dz);
@@ -139,7 +182,7 @@ export class BayLogic {
         ctx.fillStyle = '#94a3b8';
         ctx.font = '26px monospace';
         ctx.fillText(`RADIX: ${radixDomain.toUpperCase()}`, 32, 152);
-        ctx.fillText(`PINS: ${pins.length} · EP-V6`, 32, 202);
+        ctx.fillText(`PINS: ${pins.length} · EP-V7`, 32, 202);
         const tex = new THREE.CanvasTexture(c);
         tex.anisotropy = 4;
         const labelPlate = new THREE.Mesh(
