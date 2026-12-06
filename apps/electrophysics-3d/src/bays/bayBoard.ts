@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {
+  buildArduinoUnoDock,
   buildBreadboardBase,
   buildComponentMesh,
   buildJumperOrTraceMesh,
@@ -28,6 +29,7 @@ export class BayBoard {
   readonly group = new THREE.Group();
   private breadboardBase: THREE.Group;
   private pcbBase: THREE.Group;
+  private arduinoDock: THREE.Group;
   private dynamicGroup = new THREE.Group();
   private sensorGroup = new THREE.Group();
   private overlayGroup = new THREE.Group();
@@ -48,9 +50,11 @@ export class BayBoard {
     this.breadboardBase = buildBreadboardBase();
     this.pcbBase = buildPcbBase();
     this.pcbBase.visible = false;
+    this.arduinoDock = buildArduinoUnoDock();
     this.dynamicGroup.name = 'board-dynamic-parts';
     this.group.add(this.breadboardBase);
     this.group.add(this.pcbBase);
+    this.group.add(this.arduinoDock);
     this.sensorGroup.name = 'board-active-sensor';
     this.overlayGroup.name = 'board-physics-overlay';
     this.interactionGroup.name = 'board-3d-interaction';

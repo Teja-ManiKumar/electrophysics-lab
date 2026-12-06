@@ -11,6 +11,7 @@ import {
   getGraphicsPresetConfig,
   nextLowerPreset,
 } from './graphicsPresets.mjs';
+import { GOVERNOR_DEFAULTS, evaluateGovernorWindow } from './qualityGovernorPolicy.mjs';
 
 export type QualityLevel = 'ultra' | 'high' | 'medium' | 'low';
 
@@ -175,43 +176,62 @@ export function createQualityGovernor(
   bundle: RendererBundle,
   onAutoStep?: (level: QualityLevel) => void
 ): (deltaMs: number) => void {
-  const WARMUP_MS = 1500;
+  const WARMUP_MS = GOVERNOR_DEFAULTS.warmupMs;
+  const WINDOW_MS = GOVERNOR_DEFAULTS.windowMs;
   let lastObserved: QualityLevel = bundle.quality;
   let warmupUntil = performance.now() + WARMUP_MS;
   let windowStart = warmupUntil;
   let frames = 0;
+  let slowWindows = 0;
   let degradedOnce = false;
+  void nextLowerPreset;
+
   return (deltaMs: number) => {
     void deltaMs;
     const now = performance.now();
-    // Explicit preset switch from the user resets the warmup & measurement window
-    // so one-time shader recompilation does not immediately override user intent.
+    const tabHidden = typeof document !== 'undefined' && document.hidden;
+
+    if (tabHidden) {
+      warmupUntil = now + WARMUP_MS;
+      windowStart = warmupUntil;
+      frames = 0;
+      slowWindows = 0;
+      return;
+    }
+
     if (bundle.quality !== lastObserved) {
       lastObserved = bundle.quality;
       warmupUntil = now + WARMUP_MS;
       windowStart = warmupUntil;
       frames = 0;
+      slowWindows = 0;
       degradedOnce = false;
       return;
     }
+
     if (now < warmupUntil) return;
     frames++;
-    if (now - windowStart >= 2000) {
-      const fps = (frames * 1000) / (now - windowStart);
+    if (now - windowStart >= WINDOW_MS) {
+      const fps = (frames * 1000) / Math.max(1, now - windowStart);
       frames = 0;
       windowStart = now;
-      if (fps < 55) {
-        const lower = nextLowerPreset(bundle.quality) as QualityLevel | null;
-        if (lower && !(bundle.quality === 'medium' && degradedOnce)) {
-          if (lower === 'low') degradedOnce = true;
-          bundle.setQuality(lower);
-          lastObserved = lower;
-          warmupUntil = now + WARMUP_MS;
-          windowStart = warmupUntil;
-          onAutoStep?.(lower);
-        } else if (bundle.quality === 'low' && !degradedOnce) {
-          degradedOnce = true;
-        }
+
+      const decision = evaluateGovernorWindow({
+        currentQuality: bundle.quality,
+        measuredFps: fps,
+        consecutiveSlowWindows: slowWindows,
+        tabHidden: false,
+        degradedOnce,
+      });
+      slowWindows = decision.consecutiveSlowWindows;
+
+      if (decision.nextQuality) {
+        if (decision.nextQuality === 'low') degradedOnce = true;
+        bundle.setQuality(decision.nextQuality);
+        lastObserved = decision.nextQuality;
+        warmupUntil = now + WARMUP_MS;
+        windowStart = warmupUntil;
+        onAutoStep?.(decision.nextQuality);
       }
     }
   };

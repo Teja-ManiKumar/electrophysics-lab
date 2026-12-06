@@ -112,6 +112,63 @@ export class BayLogic {
     lid.name = 'logic-pkg-lid';
     this.activePackageGroup.add(lid);
 
+    // Pin-1 recessed chamfer dimple
+    const pin1Dot = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.07, 0.07, 0.02, 16),
+      new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.35, metalness: 0.5 }),
+    );
+    pin1Dot.position.set(-0.9 - pkgW * 0.34, 1.262, -pkgD * 0.3);
+    pin1Dot.name = 'logic-pkg-pin1';
+    this.activePackageGroup.add(pin1Dot);
+
+    // Crisp laser-etched IC package silkscreen texture
+    if (typeof document !== 'undefined') {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 256;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = '#1e242d';
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.strokeStyle = 'rgba(226,232,240,0.28)';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(12, 12, c.width - 24, c.height - 24);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = 'bold 40px monospace';
+        ctx.fillText(icId.toUpperCase().slice(0, 14), 32, 92);
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '26px monospace';
+        ctx.fillText(`RADIX: ${radixDomain.toUpperCase()}`, 32, 152);
+        ctx.fillText(`PINS: ${pins.length} · EP-V6`, 32, 202);
+        const tex = new THREE.CanvasTexture(c);
+        tex.anisotropy = 4;
+        const labelPlate = new THREE.Mesh(
+          new THREE.PlaneGeometry(pkgW * 0.72, pkgD * 0.64),
+          new THREE.MeshStandardMaterial({ map: tex, roughness: 0.4, metalness: 0.15 }),
+        );
+        labelPlate.rotation.x = -Math.PI / 2;
+        labelPlate.position.set(-0.9, 1.264, 0);
+        labelPlate.name = 'logic-pkg-silkscreen';
+        this.activePackageGroup.add(labelPlate);
+      }
+    }
+
+    // Dual-side tinned copper gull-wing IC leads
+    const leadsPerSide = Math.max(4, Math.min(10, pins.length + 2));
+    const leadStep = (pkgW * 0.8) / Math.max(1, leadsPerSide - 1);
+    const leadMat = new THREE.MeshStandardMaterial({ color: 0xdbe4ee, metalness: 0.88, roughness: 0.22 });
+    for (let i = 0; i < leadsPerSide; i++) {
+      const lx = -0.9 - pkgW * 0.4 + i * leadStep;
+      for (const side of [-1, 1]) {
+        const zEdge = side * (pkgD * 0.5 + 0.08);
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.04, 0.18), leadMat);
+        leg.position.set(lx, 1.03, zEdge);
+        const foot = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.11, 0.04), leadMat);
+        foot.position.set(lx, 1.075, side * (pkgD * 0.5 + 0.01));
+        this.activePackageGroup.add(leg, foot);
+      }
+    }
+
     const accentColor = RADIX_COLORS[radixDomain] ?? RADIX_COLORS.custom;
     const stripeMat = new THREE.MeshStandardMaterial({
       color: accentColor,

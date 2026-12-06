@@ -1,0 +1,1 @@
+export function resistorColorBandsHex(ohms: number | undefined): [number, number, number, number];
