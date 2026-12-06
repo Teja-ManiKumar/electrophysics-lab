@@ -3,7 +3,7 @@
 // The renderer supplies the workbench's installed Three.js namespace.
 
 const softboxes = [
-  { position: [7, 10, 8], size: [6, 4], color: 0xfff4e6, radiance: 5.4 },
+  { position: [7, 10, 8], size: [6, 4], color: 0xfff4e6, radiance: 3.8 },
   { position: [-8, 4, 6], size: [5, 5], color: 0xd4e6ff, radiance: 2.8 },
   { position: [-4, 7, -9], size: [3.5, 7], color: 0xdcebff, radiance: 4.5 },
   { position: [1, 9, -1], size: [8, 2.5], color: 0xf6f3ed, radiance: 3.4 },
@@ -87,7 +87,7 @@ export function mountStudioEnvironment(THREE, renderer, scene) {
   }
   target.texture.name = 'studio-softbox-pmrem';
   scene.environment = target.texture;
-  scene.environmentIntensity = 0.85;
+  scene.environmentIntensity = 0.66;
   scene.background = horizon;
 
   const studio = new THREE.Group();
@@ -123,7 +123,7 @@ export function mountStudioEnvironment(THREE, renderer, scene) {
   floor.rotation.x = -Math.PI / 2;
   studio.add(sky, floor);
 
-  const key = new THREE.DirectionalLight(0xfff4e6, 2.35);
+  const key = new THREE.DirectionalLight(0xfff4e6, 1.85);
   key.position.set(7, 10, 8);
   key.castShadow = true;
   key.shadow.mapSize.set(2048, 2048);

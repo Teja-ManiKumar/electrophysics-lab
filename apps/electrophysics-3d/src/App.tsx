@@ -836,8 +836,8 @@ export function App() {
   const ph = state.physics;
 
   return (
-    <div style={{ width: '100%', height: '100%', boxSizing: 'border-box', position: 'relative', overflow: 'clip',
-      display: 'flex', flexDirection: 'column', paddingTop: TOOLBAR_H, background: '#14171c' }}>
+    <div style={{ width: '100%', height: '100vh', boxSizing: 'border-box', position: 'relative', overflow: 'hidden',
+      display: 'flex', flexDirection: 'column', paddingTop: 0, background: '#14171c' }}>
       {/* CAD toolbar (40 px) */}
             <CadMenuBar
         workspaces={WORKSPACES}
@@ -905,7 +905,7 @@ export function App() {
             : 'SHA-256 …'
         }
         integrityOk={state.integrity.allVerified}
-        bannerText={state.toast ?? state.projectStatus?.message ?? null}
+        bannerText={state.toast ?? (state.projectStatus?.kind === 'refused' ? state.projectStatus.message : null)}
         recorderSlot={<RecorderControl viewport={bundleRef} renderHook={recorderRender} />}
         academySlot={<AcademyDrawer progress={academyProgress} buttonStyle={{ ...toolBtn, height: 24, padding: '2px 8px', fontSize: 11.5 }} />}
       />
@@ -1031,12 +1031,18 @@ export function App() {
               right: 0,
               transform: 'translateY(-50%)',
               writingMode: 'vertical-rl',
-              background: 'rgba(17,22,30,0.92)',
-              color: '#cbd5e1',
+              textOrientation: 'mixed',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: 24,
+              lineHeight: 1,
+              background: 'rgba(17,22,30,0.95)',
+              color: '#e2e8f0',
               border: '1px solid #334155',
               borderRight: 'none',
               borderRadius: '6px 0 0 6px',
-              padding: '10px 4px',
+              padding: '10px 0',
               fontSize: 11,
               fontWeight: 600,
               letterSpacing: '0.04em',

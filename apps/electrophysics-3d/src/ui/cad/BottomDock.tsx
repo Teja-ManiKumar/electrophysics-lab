@@ -205,21 +205,36 @@ export function BottomDock(): React.ReactElement | null {
 
   return (
     <div
+      data-testid="cad-bottom-dock"
       style={{
         position: 'absolute',
         bottom: 0,
         left: 0,
         width: '100%',
         height: '32%',
-        background: 'rgba(20,23,28,0.97)',
-        borderTop: '2px solid #3a4250',
+        minHeight: 224,
+        background: 'rgba(18,22,29,0.98)',
+        borderTop: '1px solid #334155',
         zIndex: 110,
-        padding: '10px 16px',
         boxSizing: 'border-box',
-        overflowY: 'auto',
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'hidden',
       }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div
+        data-testid="bottom-dock-header"
+        style={{
+          flexShrink: 0,
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 8,
+          padding: '6px 14px',
+          background: '#11161e',
+          borderBottom: '1px solid #263040',
+        }}
+      >
         <div style={{ display: 'flex', gap: 6 }}>
           {([['scope', 'Oscilloscope'], ['autopsy', report ? `Forensic Autopsy — ${report.failure.type}` : 'Forensic Autopsy'], ['ai', 'AI Co-Inventor'], ['bloch', 'Bloch Instruments']] as Array<[DockTab, string]>).map(([id, label]) => (
             <button
@@ -301,6 +316,7 @@ export function BottomDock(): React.ReactElement | null {
 
       {/* WP-1.6 — admission-refusal strip: every { admitted:false, reason }
           payload is surfaced here verbatim (fail-closed, never hidden). */}
+      <div data-testid="bottom-dock-body" style={{ flex: '1 1 0', minHeight: 0, overflowY: 'auto', padding: '8px 14px 10px' }}>
       <AdmissionBanner />
 
       {wp16Tab === 'logic' && <LogicAnalyzer />}
@@ -379,6 +395,7 @@ export function BottomDock(): React.ReactElement | null {
       )}
       {wp16Tab === null && tab === 'ai' && <CoInventorStudio />}
       {wp16Tab === null && tab === 'bloch' && <BlochPanel />}
+      </div>
     </div>
   );
 }

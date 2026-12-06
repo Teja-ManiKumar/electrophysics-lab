@@ -365,7 +365,7 @@ export function SolverScope({ history }: { history: TelemetryHistory }): React.R
         ref={canvasRef}
         data-testid="wp16-scope-canvas"
         width={760}
-        height={165}
+        height={124}
         onClick={handleCanvasClick}
         title="Click canvas to reposition nearest measurement cursor (T1 / T2)"
         style={{ width: '100%', borderRadius: 6, border: '1px solid #334155', cursor: cursorsOn ? 'crosshair' : 'default' }}

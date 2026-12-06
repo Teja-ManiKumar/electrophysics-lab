@@ -917,8 +917,8 @@ const SocTileDrilldownPanel = React.memo(function SocTileDrilldownPanel({ verifi
   return (
     <div style={sectionStyle}>
       <div style={labelStyle}>TILE DRILL-DOWN → LAYER 1 STRESS</div>
-      <div data-testid="wp47-selected-tile">{selection ? `${selection.label} (${selection.tileId})` : 'Click a tile in the SoC view'}</div>
-      {selection && !telemetry && <div role="status">{verified ? 'Waiting for live Fourier telemetry for this tile.' : 'Waiting for verified reference data.'}</div>}
+      <div data-testid="wp47-selected-tile" style={{ color: '#e2e8f0', fontSize: 11.5, marginTop: 4 }}>{selection ? `${selection.label} (${selection.tileId})` : 'Click a tile in the SoC view'}</div>
+      {selection && !telemetry && <div role="status" style={{ color: '#94a3b8', fontSize: 11, marginTop: 4 }}>{verified ? 'Waiting for live Fourier telemetry for this tile.' : 'Waiting for verified reference data.'}</div>}
       {profile && telemetry && (
         <>
           <div data-testid="wp47-stress-panel" style={{ fontSize: 11, lineHeight: 1.6, marginTop: 6 }}>

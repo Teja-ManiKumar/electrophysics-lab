@@ -93,7 +93,7 @@ export const MAT = {
   bgaSolder: new THREE.MeshStandardMaterial({ color: 0xb5bcc4, metalness: 0.85, roughness: 0.25 }),
   epoxyDie: new THREE.MeshStandardMaterial({ color: 0x1f242c, metalness: 0.3, roughness: 0.5 }),
   interposerGrey: new THREE.MeshStandardMaterial({ color: 0x4a515c, metalness: 0.5, roughness: 0.4 }),
-  aluHeatSpreader: applyProceduralPbr(new THREE.MeshStandardMaterial({ color: 0xb7bdc7, metalness: 0.9, roughness: 0.32 }), 'aluminum'),
+  aluHeatSpreader: applyProceduralPbr(new THREE.MeshStandardMaterial({ color: 0x8e98a6, metalness: 0.78, roughness: 0.46 }), 'aluminum'),
   copper: applyProceduralPbr(new THREE.MeshStandardMaterial({ color: 0xb87333, metalness: 0.95, roughness: 0.28 }), 'copper'),
   aluminium: applyProceduralPbr(new THREE.MeshStandardMaterial({ color: 0xb7bdc7, metalness: 0.95, roughness: 0.22 }), 'aluminum'),
   // Bench & environment

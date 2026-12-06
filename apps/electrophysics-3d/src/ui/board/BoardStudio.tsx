@@ -745,7 +745,54 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
       {/* Place Component */}
       {boardTab === 'parts' && (
         <>
-          <div style={boxStyle}>
+          {/* Direct 3D Click-to-Place / Click-to-Wire / Click-to-Probe Bar */}
+      <div data-testid="board-3d-interact-bar" style={{ ...boxStyle, borderColor: '#2e6ea6' }}>
+        <div style={{ ...hdrStyle, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span>3D VIEWPORT SNAP TOOLS</span>
+          <span style={{ color: '#38bdf8', fontFamily: 'monospace', fontSize: 10.5 }}>
+            {interact3d.pending
+              ? `Pin A: ${interact3d.pending.holeId} → click Pin B (Esc cancel)`
+              : interact3d.hovered
+                ? `Socket: ${interact3d.hovered.holeId}`
+                : 'Hover any breadboard socket'}
+          </span>
+        </div>
+        <div style={{ display: 'flex', gap: 4 }}>
+          {([
+            ['place', '3D Place (C)'],
+            ['wire', '3D Wire (W)'],
+            ['probe', '3D Probe (P)'],
+            ['select', 'Orbit (V)'],
+          ] as const).map(([toolId, label]) => (
+            <button
+              key={toolId}
+              data-testid={`board-3d-tool-${toolId}`}
+              onClick={() => {
+                boardToolBridge.setPending(null);
+                store.set({ activeTool: toolId });
+              }}
+              style={{
+                ...miniBtn,
+                flex: 1,
+                background: state.activeTool === toolId ? '#2e6ea6' : '#161d27',
+                borderColor: state.activeTool === toolId ? '#60a5fa' : '#334155',
+                color: '#eceff4',
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Route Color-Coded Jumper */}
+
+          <details style={{ marginBottom: 8 }}>
+            <summary style={{ cursor: 'pointer', fontSize: 10.5, color: '#94a3b8', padding: '4px 2px', userSelect: 'none' }}>
+              Manual Hole Coordinates (Advanced)
+            </summary>
+            <div style={{ marginTop: 6 }}>
+              <div style={boxStyle}>
         <div style={hdrStyle}>PLACE COMPONENT (FREE SANDBOX)</div>
         <div style={{ display: 'flex', gap: 4, marginBottom: 5 }}>
           <select
@@ -791,49 +838,7 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
           </button>
         </div>
       </div>
-
-      {/* Direct 3D Click-to-Place / Click-to-Wire / Click-to-Probe Bar */}
-      <div data-testid="board-3d-interact-bar" style={{ ...boxStyle, borderColor: '#2e6ea6' }}>
-        <div style={{ ...hdrStyle, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span>3D VIEWPORT SNAP TOOLS</span>
-          <span style={{ color: '#38bdf8', fontFamily: 'monospace', fontSize: 10.5 }}>
-            {interact3d.pending
-              ? `Pin A: ${interact3d.pending.holeId} → click Pin B (Esc cancel)`
-              : interact3d.hovered
-                ? `Socket: ${interact3d.hovered.holeId}`
-                : 'Hover any breadboard socket'}
-          </span>
-        </div>
-        <div style={{ display: 'flex', gap: 4 }}>
-          {([
-            ['place', '3D Place (C)'],
-            ['wire', '3D Wire (W)'],
-            ['probe', '3D Probe (P)'],
-            ['select', 'Orbit (V)'],
-          ] as const).map(([toolId, label]) => (
-            <button
-              key={toolId}
-              data-testid={`board-3d-tool-${toolId}`}
-              onClick={() => {
-                boardToolBridge.setPending(null);
-                store.set({ activeTool: toolId });
-              }}
-              style={{
-                ...miniBtn,
-                flex: 1,
-                background: state.activeTool === toolId ? '#2e6ea6' : '#161d27',
-                borderColor: state.activeTool === toolId ? '#60a5fa' : '#334155',
-                color: '#eceff4',
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Route Color-Coded Jumper */}
-      <div style={boxStyle}>
+              <div style={boxStyle}>
         <div style={hdrStyle}>ROUTE COLOR-CODED JUMPER</div>
         <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
           <input
@@ -864,6 +869,8 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
           </button>
         </div>
       </div>
+            </div>
+          </details>
         </>
       )}
 
