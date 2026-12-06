@@ -104,7 +104,7 @@ export function EnvironmentControls({ onCoupleToMcu }: Props): React.ReactElemen
   return (
     <div data-testid="wp103-sensor-env-panel" style={boxStyle}>
       <div style={hdrStyle}>
-        SEALED 38-MODULE SENSORS &amp; 3D ENVIRONMENT (WP-10.3 · {CATALOG.length} MODULES)
+        SENSORS &amp; 3D ENVIRONMENT ({CATALOG.length} MODULES)
       </div>
       <div style={{ display: 'flex', gap: 5, marginBottom: 6 }}>
         <select

@@ -1,3 +1,5 @@
+import { boardToolBridge } from './bays/board/boardToolBridge.js';
+import { LiveStatusTelemetry } from './engine/liveTelemetry.js';
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import * as THREE from 'three';
 import { createRenderer, createQualityGovernor, type QualityLevel, type RendererBundle } from './engine/renderer.js';
@@ -403,7 +405,7 @@ export function App() {
       frameId = requestAnimationFrame(loop);
       const dt = Math.min(clock.getDelta(), 0.05);
       rig.update(dt);
-      world.update(dt);
+      world.update(dt); world.bayBoard.tick(dt);
       world.bay1.setPulseLevel(world.bay1.pulseBeamLevel * Math.exp(-dt * 6));
       governor(dt);
       const capture = recorderRender.current;
@@ -553,6 +555,83 @@ export function App() {
     };
     window.addEventListener('pointermove', onPointerMove);
 
+    let boardDownPos: { x: number; y: number; button: number } | null = null;
+    const castBoardHole = (e: PointerEvent) => {
+      const rect = container.getBoundingClientRect();
+      const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      const ny = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(new THREE.Vector2(nx, ny), renderer.activeCamera);
+      return world.bayBoard.pickHoleFromRay(ray.ray);
+    };
+
+    const onBoardPointerMove = (e: PointerEvent) => {
+      const s = store.get();
+      if (s.workspace !== 'board' || (s.activeTool !== 'place' && s.activeTool !== 'wire' && s.activeTool !== 'probe')) {
+        world.bayBoard.setInteractionPreview({ hovered: null, pending: null, mode: null });
+        boardToolBridge.setHovered(null);
+        return;
+      }
+      const hit = castBoardHole(e);
+      boardToolBridge.setHovered(hit);
+      const cur = boardToolBridge.get();
+      world.bayBoard.setInteractionPreview({
+        hovered: hit,
+        pending: cur.pending,
+        mode: s.activeTool,
+        colorHex: cur.activeColor,
+      });
+    };
+
+    const onBoardPointerDown = (e: PointerEvent) => {
+      boardDownPos = { x: e.clientX, y: e.clientY, button: e.button };
+    };
+
+    const onBoardPointerUp = (e: PointerEvent) => {
+      if (!boardDownPos || boardDownPos.button !== 0) return;
+      const moved = Math.hypot(e.clientX - boardDownPos.x, e.clientY - boardDownPos.y);
+      boardDownPos = null;
+      if (moved > 5) return; // Ignore camera orbit drags
+      const s = store.get();
+      if (s.workspace !== 'board') return;
+      const tool = s.activeTool;
+      if (tool !== 'place' && tool !== 'wire' && tool !== 'probe') return;
+
+      const hit = castBoardHole(e);
+      if (!hit) return;
+
+      if (tool === 'probe') {
+        boardToolBridge.setPending(null);
+        boardToolBridge.commitProbe(hit.holeId);
+        world.bayBoard.setInteractionPreview({ hovered: hit, pending: null, mode: 'probe' });
+        return;
+      }
+
+      const pending = boardToolBridge.get().pending;
+      if (!pending) {
+        boardToolBridge.setPending(hit);
+        world.bayBoard.setInteractionPreview({
+          hovered: hit,
+          pending: hit,
+          mode: tool,
+          colorHex: boardToolBridge.get().activeColor,
+        });
+        flashToast(`${tool === 'place' ? 'Pin A' : 'Wire start'} locked at ${hit.holeId} — click destination socket`);
+      } else if (pending.holeId !== hit.holeId) {
+        if (tool === 'place') {
+          boardToolBridge.commitPlace(pending.holeId, hit.holeId);
+        } else {
+          boardToolBridge.commitWire(pending.holeId, hit.holeId);
+        }
+        boardToolBridge.setPending(null);
+        world.bayBoard.setInteractionPreview({ hovered: hit, pending: null, mode: tool, colorHex: boardToolBridge.get().activeColor });
+      }
+    };
+
+    container.addEventListener('pointermove', onBoardPointerMove);
+    container.addEventListener('pointerdown', onBoardPointerDown);
+    container.addEventListener('pointerup', onBoardPointerUp);
+
     // WP-1.3 — auto-save: 30 s interval + window blur, sealed committed state
     // only. Boot: fail-closed restore of the auto-save slot (refused slots
     // are cleared, never partially applied).
@@ -589,6 +668,9 @@ export function App() {
       cancelAnimationFrame(frameId);
       container.removeEventListener('pointerdown', onViewportClick);
       window.removeEventListener('pointermove', onPointerMove);
+      container.removeEventListener('pointermove', onBoardPointerMove);
+      container.removeEventListener('pointerdown', onBoardPointerDown);
+      container.removeEventListener('pointerup', onBoardPointerUp);
       window.clearInterval(autosaveTimer);
       window.removeEventListener('blur', autosaveNow);
       world.dispose();
@@ -721,6 +803,7 @@ export function App() {
       if (e.key === 'Escape') {
         const s = store.get();
         if (s.libraryOpen) store.set({ libraryOpen: false });
+        else if (boardToolBridge.get().pending) { boardToolBridge.setPending(null); bundleRef.current?.world.bayBoard.setInteractionPreview({ hovered: null, pending: null, mode: null }); flashToast('Cancelled board pin selection'); }
         else if (s.inspectorOpen) store.set({ inspectorOpen: false });
         else if (s.dockOpen) store.set({ dockOpen: false });
       }
@@ -788,6 +871,24 @@ export function App() {
           store.set({ thermalView: on });
           bundleRef.current?.world.setThermalView(on);
         }} title="Thermal Camera [T]">Thermal T</button>
+        <button
+          data-testid="toggle-instruments-dock"
+          style={{
+            ...toolBtn,
+            background: state.dockOpen ? '#2e6ea6' : 'rgba(26,32,41,0.9)',
+            color: '#eceff4',
+            borderColor: state.dockOpen ? '#60a5fa' : '#3a4250',
+          }}
+          onClick={() => {
+            const cur = store.get();
+            if (cur.dockOpen) {
+              store.set({ dockOpen: false });
+            } else {
+              store.set({ dockOpen: true, dockTab: 'v6' });
+            }
+          }}
+          title="Toggle Instruments & Multi-Physics Studio Dock"
+        >Instruments</button>
         <button style={toolBtn} onClick={() => store.set({ ortho: !state.ortho })} title="Ortho/Persp [O]">
           {state.ortho ? 'Ortho O' : 'Persp O'}
         </button>
@@ -996,14 +1097,7 @@ export function App() {
           {state.cursor ? state.cursor.z.toFixed(3) : '—'} {unit}
         </span>
         <span>tool: {state.activeTool}</span>
-        {ph && (
-          <>
-            <span>VDD {ph.vdd.toFixed(2)} V</span>
-            <span>I_rail {Math.abs(ph.iRail * 1000).toFixed(1)} mA</span>
-            <span style={{ color: ph.traceC > 200 ? '#f07a4f' : '#8fa0b4' }}>T_trace {ph.traceC.toFixed(0)} °C</span>
-            {(ph.shorted || ph.melted) && <span style={{ color: '#f07a4f', fontWeight: 700 }}>FAULT</span>}
-          </>
-        )}
+        <LiveStatusTelemetry fallback={ph} />
         <div style={{ flex: 1 }} />
         {/* WP-1.6 — admission refusals surface in the status bar too. */}
         {kernelStatus.lastRefusalReason && (

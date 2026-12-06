@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { store, flashToast } from '../../state/store.js';
+import { publishLiveTelemetry } from '../../engine/liveTelemetry.js';
+import { boardToolBridge, type BoardInteractionState } from '../../bays/board/boardToolBridge.js';
 import { kernelClient } from '../../desktop/kernelClient.js';
 import type { McuRunReportData, SensorEvalResultData, YieldReportData } from '../../desktop/contracts.js';
 import { EnvironmentControls, type EnvStimulusState } from './EnvironmentControls.js';
@@ -14,6 +16,7 @@ import {
   commitBoardEdit,
   deriveBranchTelemetry,
   redoBoardEdit,
+  tieStripForHole,
   undoBoardEdit,
 } from '../../bays/board/schematicSync.js';
 
@@ -76,6 +79,29 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
     () => deriveBranchTelemetry(netlist, nodeVoltages),
     [netlist, nodeVoltages],
   );
+  const [interact3d, setInteract3d] = useState<BoardInteractionState>(() => boardToolBridge.get());
+
+  // Publish live Board Lab VDD, total rail current, and fault status to the bottom status bar.
+  useEffect(() => {
+    if (state.workspace !== 'board') return;
+    const branchList = Array.isArray(branches)
+      ? branches
+      : Object.values((branches ?? {}) as Record<string, { currentMa?: number }>);
+    const totalMa = branchList.reduce((acc, b) => acc + Math.abs(Number(b?.currentMa ?? 0)), 0);
+    const estTempC = 25 + Math.min(95, totalMa * 0.18);
+    publishLiveTelemetry({
+      source: 'BOARD',
+      vddV: board.supplyV,
+      iRailMa: totalMa,
+      tempC: estTempC,
+      fault: Boolean(netlist.powerRailShort || solveError),
+    });
+  }, [state.workspace, board.supplyV, branches, netlist.powerRailShort, solveError]);
+
+  useEffect(() => boardToolBridge.subscribe(setInteract3d), []);
+  useEffect(() => {
+    boardToolBridge.setActiveColor(jumpColor);
+  }, [jumpColor]);
 
   // Live standalone Rust/WASM ep-kernel circuitDc solve whenever canonical netlist changes.
   useEffect(() => {
@@ -171,6 +197,43 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
     });
     flashToast(`Routed jumper ${jumpFrom.trim()} ↔ ${jumpTo.trim()}`);
   };
+
+  useEffect(() => {
+    boardToolBridge.registerCallbacks({
+      onPlaceTwoHoles: (a, b) => {
+        setPinA(a);
+        setPinB(b);
+        const idx = board.components.length + 1;
+        const prefix = partKind === 'resistor' ? 'R' : partKind === 'led' ? 'LED' : partKind === 'capacitor' ? 'C' : 'SW';
+        const label = `${prefix}${idx}`;
+        const id = `${prefix.toLowerCase()}${idx}_${Date.now() % 1000}`;
+        const nextComp =
+          partKind === 'resistor'
+            ? { id, kind: 'resistor', label, valueOhm: Math.max(10, Number(partOhm) || 1000), pinA: a, pinB: b, rotationDeg: 0 }
+            : partKind === 'led'
+              ? { id, kind: 'led', label, forwardV: 1.8, seriesOhm: 120, color: '#38bdf8', pinA: a, pinB: b, rotationDeg: 0 }
+              : { id, kind: partKind, label, pinA: a, pinB: b, rotationDeg: 0 };
+        setBoard({ components: [...board.components, nextComp] });
+        flashToast(`Placed ${label} (${a} → ${b}) via 3D snap`);
+      },
+      onWireTwoHoles: (fromHole, toHole) => {
+        setJumpFrom(fromHole);
+        setJumpTo(toHole);
+        const id = `j${board.jumpers.length + 1}_${Date.now() % 1000}`;
+        setBoard({ jumpers: [...board.jumpers, { id, from: fromHole, to: toHole, color: jumpColor }] });
+        flashToast(`Routed jumper ${fromHole} ↔ ${toHole} via 3D snap`);
+      },
+      onProbeHole: (holeId) => {
+        const strip = tieStripForHole(holeId);
+        if (!strip) return;
+        const targetNet = strip === 'rail_top+' || strip === 'rail_bot+' ? 'vdd' : strip === 'rail_top-' || strip === 'rail_bot-' ? 'gnd' : strip;
+        setBoard({ selectedProbeNet: targetNet }, false);
+        const v = nodeVoltages[targetNet];
+        flashToast(`Probed ${holeId} (${targetNet}): ${typeof v === 'number' ? v.toFixed(3) + ' V' : 'floating'}`);
+      },
+    });
+    return () => boardToolBridge.registerCallbacks(null);
+  }, [board, partKind, partOhm, jumpColor, nodeVoltages]);
 
   const handleUndo = () => {
     const prev = undoBoardEdit(store.get().board);
@@ -426,7 +489,7 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
         <div style={{ fontWeight: 700, fontSize: 13.5, color: '#f8fafc' }}>
-          Embedded &amp; Board Lab <span style={{ color: '#38bdf8', fontSize: 11 }}>WP-10.1</span>
+          Embedded &amp; Board Lab <span style={{ color: '#38bdf8', fontSize: 11 }}>v6.1</span>
         </div>
         <div style={{ display: 'flex', gap: 4 }}>
           <button
@@ -650,6 +713,46 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
         </div>
       </div>
 
+      {/* Direct 3D Click-to-Place / Click-to-Wire / Click-to-Probe Bar */}
+      <div data-testid="board-3d-interact-bar" style={{ ...boxStyle, borderColor: '#2e6ea6' }}>
+        <div style={{ ...hdrStyle, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span>3D VIEWPORT SNAP TOOLS</span>
+          <span style={{ color: '#38bdf8', fontFamily: 'monospace', fontSize: 10.5 }}>
+            {interact3d.pending
+              ? `Pin A: ${interact3d.pending.holeId} → click Pin B (Esc cancel)`
+              : interact3d.hovered
+                ? `Socket: ${interact3d.hovered.holeId}`
+                : 'Hover any breadboard socket'}
+          </span>
+        </div>
+        <div style={{ display: 'flex', gap: 4 }}>
+          {([
+            ['place', '3D Place (C)'],
+            ['wire', '3D Wire (W)'],
+            ['probe', '3D Probe (P)'],
+            ['select', 'Orbit (V)'],
+          ] as const).map(([toolId, label]) => (
+            <button
+              key={toolId}
+              data-testid={`board-3d-tool-${toolId}`}
+              onClick={() => {
+                boardToolBridge.setPending(null);
+                store.set({ activeTool: toolId });
+              }}
+              style={{
+                ...miniBtn,
+                flex: 1,
+                background: state.activeTool === toolId ? '#2e6ea6' : '#161d27',
+                borderColor: state.activeTool === toolId ? '#60a5fa' : '#334155',
+                color: '#eceff4',
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* Route Color-Coded Jumper */}
       <div style={boxStyle}>
         <div style={hdrStyle}>ROUTE COLOR-CODED JUMPER</div>
@@ -688,7 +791,7 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
 
       {/* Standalone RV32IM MCU Peripheral Bus (WP-10.2) */}
       <div data-testid="wp102-mcu-panel" style={boxStyle}>
-        <div style={hdrStyle}>MCU FIRMWARE &amp; PERIPHERAL BUS (WP-10.2 RV32IM)</div>
+        <div style={hdrStyle}>MCU FIRMWARE &amp; PERIPHERAL BUS (RV32IM)</div>
         <textarea
           data-testid="wp102-firmware-input"
           rows={5}
@@ -782,7 +885,7 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
 
       {/* Sensor -> MCU -> Program Logic -> Output + Build-Success % Stress Sweep (WP-10.4) */}
       <div data-testid="wp104-automation-panel" style={boxStyle}>
-        <div style={hdrStyle}>SENSOR-TO-FIRMWARE AUTOMATION &amp; BUILD-SUCCESS % (WP-10.4)</div>
+        <div style={hdrStyle}>AUTOMATION &amp; BUILD-SUCCESS %</div>
         <div style={{ display: 'flex', gap: 5, marginBottom: 5 }}>
           <select
             data-testid="wp104-scenario-select"

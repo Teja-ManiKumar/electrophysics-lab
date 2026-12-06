@@ -594,3 +594,12 @@ export interface KernelStatus {
   lastResponse: LiveResponse | null;
   error: string | null;
 }
+
+export interface ArduinoCompileResult {
+  available: boolean;
+  ok: boolean;
+  toolchain: string;
+  intelHex: string | null;
+  reason: string | null;
+  diagnostics: string[];
+}

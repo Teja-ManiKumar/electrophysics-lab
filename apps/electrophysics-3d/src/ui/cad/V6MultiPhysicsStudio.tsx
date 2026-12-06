@@ -2,6 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { kernelClient } from '../../desktop/kernelClient.js';
 import type { EpwfDecoded } from '../../desktop/binaryFrame.js';
 import type { LiveResponse } from '../../desktop/contracts.js';
+import { V6Instruments } from './V6Instruments.js';
+import { desktopBridge } from '../../desktop/bridge.js';
+import { DEFAULT_ARDUINO_SKETCH, compileArduinoSketchToHex } from '../../bays/board/arduinoSketchCompiler.mjs';
 import { worldRef } from '../../worldRef.js';
 import { buildMechOverlayFromResponse, buildPcbOverlayFromResponse } from '../../bays/board/physicsOverlay.mjs';
 
@@ -147,6 +150,8 @@ export function V6MultiPhysicsStudio(): React.ReactElement {
   const [avrVcc, setAvrVcc] = useState(5.0);
   const [avrAdcV, setAvrAdcV] = useState(2.5);
   const [avrAdcZ, setAvrAdcZ] = useState(1000);
+  const [avrSketch, setAvrSketch] = useState(DEFAULT_ARDUINO_SKETCH);
+  const [avrCompileNote, setAvrCompileNote] = useState<string | null>(null);
 
   // PCB state
   const [pcbLayers, setPcbLayers] = useState<2 | 4>(4);
@@ -214,6 +219,52 @@ export function V6MultiPhysicsStudio(): React.ReactElement {
       const resp = await kernelClient.dispatch('board', {
         kind: 'avrRun',
         intelHex: avrHex.trim() ? avrHex.trim() : null,
+        preset: avrPreset,
+        maxCycles: 20_000,
+        vCcV: avrVcc,
+        bodLevel: '4.3',
+        adcChannels: [{ channel: 0, voltageV: avrAdcV, sourceImpedanceOhm: avrAdcZ }],
+      });
+      setLastResp(resp);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const compileAndRunSketch = async () => {
+    setBusy(true);
+    setError(null);
+    setAvrCompileNote(null);
+    try {
+      let intelHex: string | null = null;
+      let toolchain = 'builtin-avr-subset';
+
+      if (desktopBridge.isDesktop()) {
+        const nativeRes = await desktopBridge.compileArduinoSketch(avrSketch);
+        if (nativeRes.ok && nativeRes.intelHex) {
+          intelHex = nativeRes.intelHex;
+          toolchain = nativeRes.toolchain;
+        }
+      }
+
+      if (!intelHex) {
+        const localRes = compileArduinoSketchToHex(avrSketch);
+        if (!localRes.ok || !localRes.intelHex) {
+          setError(localRes.diagnostics.join(' | ') || 'Arduino sketch compilation failed');
+          return;
+        }
+        intelHex = localRes.intelHex;
+        toolchain = `${localRes.toolchain} (${localRes.wordCount} AVR words)`;
+      }
+
+      setAvrHex(intelHex);
+      setAvrCompileNote(`Compiled via ${toolchain}`);
+
+      const resp = await kernelClient.dispatch('board', {
+        kind: 'avrRun',
+        intelHex,
         preset: avrPreset,
         maxCycles: 20_000,
         vCcV: avrVcc,
@@ -484,6 +535,41 @@ export function V6MultiPhysicsStudio(): React.ReactElement {
               {busy ? 'Running...' : 'Run ATmega328P'}
             </button>
           </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5, background: '#0c1016', border: '1px solid #2b3544', borderRadius: 6, padding: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: '#7dd3fc' }}>ARDUINO C/C++ SKETCH EDITOR (ATmega328P)</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                {avrCompileNote && (
+                  <span style={{ fontSize: 10.5, fontFamily: 'monospace', color: '#86efac' }}>{avrCompileNote}</span>
+                )}
+                <button
+                  data-testid="v6-compile-run-sketch"
+                  disabled={busy}
+                  onClick={compileAndRunSketch}
+                  style={{ ...runBtnStyle, background: '#15803d', borderColor: '#22c55e' }}
+                >
+                  {busy ? 'Compiling...' : 'Compile & Run Sketch'}
+                </button>
+              </div>
+            </div>
+            <textarea
+              data-testid="v6-arduino-sketch"
+              value={avrSketch}
+              onChange={(e) => setAvrSketch(e.target.value)}
+              rows={7}
+              spellCheck={false}
+              style={{
+                ...inputStyle,
+                width: '100%',
+                fontFamily: 'monospace',
+                fontSize: 11.5,
+                lineHeight: 1.4,
+                background: '#070a0f',
+                color: '#e2e8f0',
+                resize: 'vertical',
+              }}
+            />
+          </div>
           <input
             type="text"
             placeholder="Optional Intel .hex (leave blank to run preset)"
@@ -611,7 +697,11 @@ export function V6MultiPhysicsStudio(): React.ReactElement {
       )}
 
       {lastResp && (
-        <pre
+        <>
+          <V6Instruments tool={tool} resp={lastResp} />
+          <details style={{ marginTop: 6 }}>
+            <summary style={{ cursor: 'pointer', color: '#8fa0b4', fontSize: 11 }}>Raw Kernel JSON Telemetry</summary>
+            <pre
           data-testid="v6-result-json"
           style={{
             marginTop: 8,
@@ -641,6 +731,8 @@ export function V6MultiPhysicsStudio(): React.ReactElement {
             2,
           )}
         </pre>
+          </details>
+        </>
       )}
     </div>
   );

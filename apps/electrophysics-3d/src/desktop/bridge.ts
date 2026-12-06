@@ -2,6 +2,7 @@ import {
   KERNEL_PROTOCOL_VERSION,
   type AdmissionStatus,
   type DesktopRuntime,
+  type ArduinoCompileResult,
   type FileDialogOptions,
   type FileDialogResult,
   type PingResponse,
@@ -46,6 +47,7 @@ export interface DesktopBridge {
   openNativeFileDialog(options?: FileDialogOptions): Promise<FileDialogResult>;
   writeProjectFile(path: string, contents: string): Promise<ProjectFileWriteResult>;
   readProjectFile(path: string): Promise<ProjectFileReadResult>;
+  compileArduinoSketch(source: string): Promise<ArduinoCompileResult>;
 }
 
 const BROWSER_DEGRADATION_REASON =
@@ -192,6 +194,23 @@ export function createDesktopBridge(scope: unknown = globalThis): DesktopBridge 
       }
       const res = await call<Omit<ProjectFileReadResult, 'available'>>('read_project_file', {
         path: filePath,
+      });
+      return { ...res, available: true };
+    },
+
+    async compileArduinoSketch(source: string): Promise<ArduinoCompileResult> {
+      if (!invoke) {
+        return {
+          available: false,
+          ok: false,
+          toolchain: 'none',
+          intelHex: null,
+          reason: BROWSER_DEGRADATION_REASON,
+          diagnostics: [],
+        };
+      }
+      const res = await call<Omit<ArduinoCompileResult, 'available'>>('compile_arduino_sketch', {
+        source,
       });
       return { ...res, available: true };
     },

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { MAT } from '../materials.js';
 import { BOARD_COLS, BOT_ROWS, TOP_ROWS, holeCoordsMm } from './schematicSync.js';
+import { resistorColorBandsHex } from './resistorBands.mjs';
 
 const MM_TO_WORLD = 0.085; // 84 mm breadboard -> ~7.14 world units wide
 
@@ -10,6 +11,7 @@ export interface BoardComponent3D {
   label: string;
   pinA: string;
   pinB: string;
+  valueOhm?: number;
   color?: string;
   rotationDeg?: number;
 }
@@ -183,7 +185,7 @@ export function buildComponentMesh(
     body.rotation.x = Math.PI / 2;
     bodyHolder.add(body);
     // Color bands
-    const bands = [0x8b4513, 0x111827, 0xdc2626, 0xd4af37];
+    const bands = resistorColorBandsHex(comp.valueOhm ?? 1000);
     bands.forEach((col, i) => {
       const band = new THREE.Mesh(
         new THREE.CylinderGeometry(0.089, 0.089, 0.035, 12),
@@ -261,4 +263,158 @@ export function buildJumperOrTraceMesh(jumper: BoardJumper3D, pcbMode: boolean):
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = `board-jumper-${jumper.id}`;
   return mesh;
+}
+
+/** Build a crisp procedural silkscreen CanvasTexture for 3D PCB/IC assets. */
+function makeSilkscreenTexture(lines: string[], bgHex: string, fgHex = '#f8fafc'): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.fillStyle = bgHex;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.strokeStyle = 'rgba(248,250,252,0.45)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(10, 10, canvas.width - 20, canvas.height - 20);
+  ctx.fillStyle = fgHex;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  lines.forEach((line, i) => {
+    ctx.font = i === 0 ? 'bold 34px monospace' : '24px monospace';
+    ctx.fillText(line, 28, 62 + i * 56);
+  });
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Priority 3 (v6.1) — Detailed 3D Arduino Uno R3 (ATmega328P) MCU Dock
+ * mounted cleanly behind the solderless breadboard in Board Lab.
+ */
+export function buildArduinoUnoDock(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'board-arduino-uno-dock';
+  g.position.set(0, 0, -3.55);
+
+  const unoBlueMat = new THREE.MeshStandardMaterial({
+    color: 0x0b6e7f,
+    roughness: 0.42,
+    metalness: 0.12,
+  });
+  const pcb = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.12, 2.35), unoBlueMat);
+  pcb.position.set(0, 0.92, 0);
+  pcb.castShadow = true;
+  pcb.receiveShadow = true;
+  pcb.name = 'arduino-uno-pcb';
+  g.add(pcb);
+
+  // Brass standoffs
+  for (const [dx, dz] of [[-1.95, -0.95], [1.95, -0.95], [-1.95, 0.95], [1.95, 0.95]]) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.86, 12), MAT.matteSteel);
+    leg.position.set(dx, 0.43, dz);
+    g.add(leg);
+  }
+
+  // Crisp silkscreen decal on the board surface
+  const silkTex = makeSilkscreenTexture(
+    ['ARDUINO UNO R3', 'ATmega328P · 16 MHz', 'D0..D13   A0..A5   5V/GND'],
+    '#0b6e7f',
+    '#e2f8fb',
+  );
+  if (silkTex) {
+    const silk = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.6, 1.05),
+      new THREE.MeshStandardMaterial({ map: silkTex, roughness: 0.45, metalness: 0.05 }),
+    );
+    silk.rotation.x = -Math.PI / 2;
+    silk.position.set(-0.2, 0.985, -0.15);
+    g.add(silk);
+  }
+
+  // USB-B metallic housing (left rear)
+  const usb = new THREE.Mesh(
+    new THREE.BoxGeometry(0.75, 0.46, 0.56),
+    new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.85, roughness: 0.22 }),
+  );
+  usb.position.set(-2.05, 1.21, -0.45);
+  usb.castShadow = true;
+  g.add(usb);
+
+  // DC Barrel power jack (left front)
+  const barrel = new THREE.Mesh(
+    new THREE.BoxGeometry(0.68, 0.42, 0.44),
+    new THREE.MeshStandardMaterial({ color: 0x181c22, roughness: 0.65 }),
+  );
+  barrel.position.set(-2.05, 1.19, 0.65);
+  barrel.castShadow = true;
+  g.add(barrel);
+
+  // Socketed ATmega328P DIP-28 MCU with 28 silver pins
+  const mcuBody = new THREE.Mesh(
+    new THREE.BoxGeometry(1.75, 0.22, 0.48),
+    new THREE.MeshStandardMaterial({ color: 0x1b2028, roughness: 0.55, metalness: 0.1 }),
+  );
+  mcuBody.position.set(0.55, 1.09, 0.35);
+  mcuBody.castShadow = true;
+  mcuBody.name = 'arduino-atmega328p-dip28';
+  g.add(mcuBody);
+
+  const pinGeo = new THREE.BoxGeometry(0.035, 0.16, 0.035);
+  for (let i = 0; i < 14; i++) {
+    const px = -0.22 + i * 0.118;
+    for (const pz of [0.09, 0.61]) {
+      const pin = new THREE.Mesh(pinGeo, MAT.matteSteel);
+      pin.position.set(px, 1.02, pz);
+      g.add(pin);
+    }
+  }
+
+  // Dual black female pin-header strips (Digital top, Power + Analog bottom)
+  const hdrMat = new THREE.MeshStandardMaterial({ color: 0x11151b, roughness: 0.6 });
+  for (const [hx, hz, hw] of [
+    [0.45, -1.02, 2.75],
+    [0.55, 1.02, 2.45],
+  ] as const) {
+    const hdr = new THREE.Mesh(new THREE.BoxGeometry(hw, 0.32, 0.16), hdrMat);
+    hdr.position.set(hx, 1.14, hz);
+    hdr.castShadow = true;
+    g.add(hdr);
+  }
+
+  // 16 MHz crystal can & tactile reset button
+  const xtal = new THREE.Mesh(
+    new THREE.BoxGeometry(0.32, 0.12, 0.16),
+    new THREE.MeshStandardMaterial({ color: 0xdbe4ee, metalness: 0.9, roughness: 0.18 }),
+  );
+  xtal.position.set(-0.75, 1.04, 0.45);
+  g.add(xtal);
+
+  const resetBase = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.1, 0.24), MAT.matteSteel);
+  resetBase.position.set(-1.35, 1.03, -0.82);
+  const resetCap = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.07, 0.07, 0.12, 12),
+    new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4 }),
+  );
+  resetCap.position.set(-1.35, 1.1, -0.82);
+  g.add(resetBase, resetCap);
+
+  // Power ON (green) and PB5/L (amber) SMD indicator LEDs
+  const onLed = new THREE.Mesh(
+    new THREE.BoxGeometry(0.11, 0.06, 0.07),
+    new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x22c55e, emissiveIntensity: 2.0 }),
+  );
+  onLed.position.set(1.65, 1.01, -0.58);
+  const pb5Led = new THREE.Mesh(
+    new THREE.BoxGeometry(0.11, 0.06, 0.07),
+    new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xf59e0b, emissiveIntensity: 1.4 }),
+  );
+  pb5Led.position.set(1.35, 1.01, -0.58);
+  pb5Led.name = 'arduino-pb5-led';
+  g.add(onLed, pb5Led);
+
+  return g;
 }
