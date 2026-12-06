@@ -1,3 +1,4 @@
+import { LiveStatusTelemetry } from './engine/liveTelemetry.js';
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import * as THREE from 'three';
 import { createRenderer, createQualityGovernor, type QualityLevel, type RendererBundle } from './engine/renderer.js';
@@ -788,6 +789,24 @@ export function App() {
           store.set({ thermalView: on });
           bundleRef.current?.world.setThermalView(on);
         }} title="Thermal Camera [T]">Thermal T</button>
+        <button
+          data-testid="toggle-instruments-dock"
+          style={{
+            ...toolBtn,
+            background: state.dockOpen ? '#2e6ea6' : 'rgba(26,32,41,0.9)',
+            color: '#eceff4',
+            borderColor: state.dockOpen ? '#60a5fa' : '#3a4250',
+          }}
+          onClick={() => {
+            const cur = store.get();
+            if (cur.dockOpen) {
+              store.set({ dockOpen: false });
+            } else {
+              store.set({ dockOpen: true, dockTab: 'v6' });
+            }
+          }}
+          title="Toggle Instruments & Multi-Physics Studio Dock"
+        >Instruments</button>
         <button style={toolBtn} onClick={() => store.set({ ortho: !state.ortho })} title="Ortho/Persp [O]">
           {state.ortho ? 'Ortho O' : 'Persp O'}
         </button>
@@ -996,14 +1015,7 @@ export function App() {
           {state.cursor ? state.cursor.z.toFixed(3) : '—'} {unit}
         </span>
         <span>tool: {state.activeTool}</span>
-        {ph && (
-          <>
-            <span>VDD {ph.vdd.toFixed(2)} V</span>
-            <span>I_rail {Math.abs(ph.iRail * 1000).toFixed(1)} mA</span>
-            <span style={{ color: ph.traceC > 200 ? '#f07a4f' : '#8fa0b4' }}>T_trace {ph.traceC.toFixed(0)} °C</span>
-            {(ph.shorted || ph.melted) && <span style={{ color: '#f07a4f', fontWeight: 700 }}>FAULT</span>}
-          </>
-        )}
+        <LiveStatusTelemetry fallback={ph} />
         <div style={{ flex: 1 }} />
         {/* WP-1.6 — admission refusals surface in the status bar too. */}
         {kernelStatus.lastRefusalReason && (

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { kernelClient } from '../../desktop/kernelClient.js';
 import type { EpwfDecoded } from '../../desktop/binaryFrame.js';
 import type { LiveResponse } from '../../desktop/contracts.js';
+import { V6Instruments } from './V6Instruments.js';
 import { worldRef } from '../../worldRef.js';
 import { buildMechOverlayFromResponse, buildPcbOverlayFromResponse } from '../../bays/board/physicsOverlay.mjs';
 
@@ -611,7 +612,11 @@ export function V6MultiPhysicsStudio(): React.ReactElement {
       )}
 
       {lastResp && (
-        <pre
+        <>
+          <V6Instruments tool={tool} resp={lastResp} />
+          <details style={{ marginTop: 6 }}>
+            <summary style={{ cursor: 'pointer', color: '#8fa0b4', fontSize: 11 }}>Raw Kernel JSON Telemetry</summary>
+            <pre
           data-testid="v6-result-json"
           style={{
             marginTop: 8,
@@ -641,6 +646,8 @@ export function V6MultiPhysicsStudio(): React.ReactElement {
             2,
           )}
         </pre>
+          </details>
+        </>
       )}
     </div>
   );

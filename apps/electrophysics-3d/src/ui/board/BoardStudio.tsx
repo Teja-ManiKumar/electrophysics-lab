@@ -426,7 +426,7 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
         <div style={{ fontWeight: 700, fontSize: 13.5, color: '#f8fafc' }}>
-          Embedded &amp; Board Lab <span style={{ color: '#38bdf8', fontSize: 11 }}>WP-10.1</span>
+          Embedded &amp; Board Lab <span style={{ color: '#38bdf8', fontSize: 11 }}>v6.1</span>
         </div>
         <div style={{ display: 'flex', gap: 4 }}>
           <button
@@ -688,7 +688,7 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
 
       {/* Standalone RV32IM MCU Peripheral Bus (WP-10.2) */}
       <div data-testid="wp102-mcu-panel" style={boxStyle}>
-        <div style={hdrStyle}>MCU FIRMWARE &amp; PERIPHERAL BUS (WP-10.2 RV32IM)</div>
+        <div style={hdrStyle}>MCU FIRMWARE &amp; PERIPHERAL BUS (RV32IM)</div>
         <textarea
           data-testid="wp102-firmware-input"
           rows={5}
@@ -782,7 +782,7 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
 
       {/* Sensor -> MCU -> Program Logic -> Output + Build-Success % Stress Sweep (WP-10.4) */}
       <div data-testid="wp104-automation-panel" style={boxStyle}>
-        <div style={hdrStyle}>SENSOR-TO-FIRMWARE AUTOMATION &amp; BUILD-SUCCESS % (WP-10.4)</div>
+        <div style={hdrStyle}>AUTOMATION &amp; BUILD-SUCCESS %</div>
         <div style={{ display: 'flex', gap: 5, marginBottom: 5 }}>
           <select
             data-testid="wp104-scenario-select"

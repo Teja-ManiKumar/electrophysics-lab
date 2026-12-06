@@ -39,7 +39,7 @@ export function thermalColorHex(tempC) {
 export function buildPcbOverlayFromResponse(data) {
   if (!data || typeof data !== 'object') return null;
 
-  const thermalEntries = Array.isArray(data.thermal) ? data.thermal : [];
+  const thermalEntries = Array.isArray(data.thermalReports) ? data.thermalReports : (Array.isArray(data.thermal) ? data.thermal : []);
   const drcList = Array.isArray(data.drcViolations) ? data.drcViolations : [];
 
   const heatTraces = thermalEntries.map((t, idx) => {

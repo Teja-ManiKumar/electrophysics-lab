@@ -37,3 +37,13 @@ test('Phase 5: buildMechOverlayFromResponse flags locked rotor stall halo', () =
   assert.equal(stalled.drcHalos.length, 1);
   assert.equal(stalled.drcHalos[0].rule, 'ROTOR_STALL');
 });
+
+test('Phase 5/v6.1: buildPcbOverlayFromResponse accepts live_v6 thermalReports key', () => {
+  const overlay = buildPcbOverlayFromResponse({
+    thermalReports: [{ segment_id: 'T_live', steady_temp_c: 112.0, delta_t_c: 87.0 }],
+    drcViolations: [],
+  });
+  assert.equal(overlay.heatTraces.length, 1);
+  assert.equal(overlay.heatTraces[0].id, 'T_live');
+  assert.equal(overlay.heatTraces[0].overTemp, true);
+});
