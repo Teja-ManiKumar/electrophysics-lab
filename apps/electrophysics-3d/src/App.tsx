@@ -634,6 +634,11 @@ export function App() {
     container.addEventListener('pointermove', onBoardPointerMove);
     container.addEventListener('pointerdown', onBoardPointerDown);
     container.addEventListener('pointerup', onBoardPointerUp);
+    const onArduinoPinState = (ev: Event) => {
+      const d = (ev as CustomEvent<{ pb5High?: boolean }>).detail;
+      world.bayBoard.setArduinoLedState(Boolean(d?.pb5High));
+    };
+    window.addEventListener('ep:arduino-pin-state', onArduinoPinState);
 
     // WP-1.3 — auto-save: 30 s interval + window blur, sealed committed state
     // only. Boot: fail-closed restore of the auto-save slot (refused slots
@@ -674,6 +679,7 @@ export function App() {
       container.removeEventListener('pointermove', onBoardPointerMove);
       container.removeEventListener('pointerdown', onBoardPointerDown);
       container.removeEventListener('pointerup', onBoardPointerUp);
+      window.removeEventListener('ep:arduino-pin-state', onArduinoPinState);
       window.clearInterval(autosaveTimer);
       window.removeEventListener('blur', autosaveNow);
       world.dispose();

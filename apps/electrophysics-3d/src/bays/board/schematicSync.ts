@@ -14,6 +14,36 @@ export const TOP_ROWS = ['A', 'B', 'C', 'D', 'E'];
 export const BOT_ROWS = ['F', 'G', 'H', 'I', 'J'];
 export const RAIL_IDS = ['top+', 'top-', 'bot+', 'bot-'];
 
+// Canonical 3D Arduino Uno R3 female header pins (coordinates in mm matching MM_TO_WORLD = 0.085)
+const UNO_DIGITAL_NAMES = [
+  'UNO_D13', 'UNO_D12', 'UNO_D11', 'UNO_D10', 'UNO_D9', 'UNO_D8',
+  'UNO_D7', 'UNO_D6', 'UNO_D5', 'UNO_D4', 'UNO_D3', 'UNO_D2', 'UNO_D1', 'UNO_D0',
+];
+const UNO_POWER_ANALOG_NAMES = [
+  'UNO_3V3', 'UNO_5V', 'UNO_GND', 'UNO_VIN',
+  'UNO_A0', 'UNO_A1', 'UNO_A2', 'UNO_A3', 'UNO_A4', 'UNO_A5',
+];
+
+export const UNO_HEADER_PINS = Object.freeze([
+  ...UNO_DIGITAL_NAMES.map((id, i) => ({
+    id,
+    bank: 'digital',
+    xMm: (-0.79 + (i * 2.48) / 13) / 0.085,
+    zMm: -4.57 / 0.085,
+  })),
+  ...UNO_POWER_ANALOG_NAMES.map((id, i) => ({
+    id,
+    bank: i < 4 ? 'power' : 'analog',
+    xMm: (-0.53 + (i * 2.16) / 9) / 0.085,
+    zMm: -2.53 / 0.085,
+  })),
+]);
+
+const UNO_PIN_BY_ID = new Map(UNO_HEADER_PINS.map((p) => [p.id, p]));
+export function isUnoPin(holeId) {
+  return typeof holeId === 'string' && UNO_PIN_BY_ID.has(holeId.trim().toUpperCase());
+}
+
 export const JUMPER_COLORS = [
   { id: 'red', hex: '#ef4444', label: 'Red (VDD)' },
   { id: 'black', hex: '#1e293b', label: 'Black (GND)' },
@@ -70,6 +100,12 @@ export function tieStripForHole(holeId) {
   if (typeof holeId !== 'string') return null;
   const h = holeId.trim();
   if (RAIL_IDS.includes(h)) return `rail_${h}`;
+  const hu = h.toUpperCase();
+  if (UNO_PIN_BY_ID.has(hu)) {
+    if (hu === 'UNO_5V') return 'rail_top+';
+    if (hu === 'UNO_GND') return 'rail_top-';
+    return hu.toLowerCase();
+  }
   const m = /^([A-Ja-j])([1-9]|[12][0-9]|30)$/.exec(h);
   if (!m) return null;
   const row = m[1].toUpperCase();
@@ -84,6 +120,9 @@ export function holeCoordsMm(holeId) {
   if (holeId === 'top-') return { x: -34, z: -18.5, row: 'top-', col: 2 };
   if (holeId === 'bot+') return { x: -34, z: 18.5, row: 'bot+', col: 2 };
   if (holeId === 'bot-') return { x: -34, z: 21.5, row: 'bot-', col: 2 };
+  const hu = String(holeId ?? '').trim().toUpperCase();
+  const uno = UNO_PIN_BY_ID.get(hu);
+  if (uno) return { x: uno.xMm, z: uno.zMm, row: 'uno', col: 0, isUno: true };
   const m = /^([A-Ja-j])([1-9]|[12][0-9]|30)$/.exec(String(holeId).trim());
   if (!m) return { x: 0, z: 0, row: 'E', col: 15 };
   const row = m[1].toUpperCase();

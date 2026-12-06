@@ -5,6 +5,8 @@ import { boardToolBridge, type BoardInteractionState } from '../../bays/board/bo
 import { kernelClient } from '../../desktop/kernelClient.js';
 import type { McuRunReportData, SensorEvalResultData, YieldReportData } from '../../desktop/contracts.js';
 import { EnvironmentControls, type EnvStimulusState } from './EnvironmentControls.js';
+import { BoardComponentGallery } from './BoardComponentGallery.js';
+import { BoardArduinoPanel } from './BoardArduinoPanel.js';
 import {
   attachLogicStream,
   publishLogicEvents,
@@ -31,6 +33,8 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
   const state = useSyncExternalStore(subscribeStore, getStore);
   const board = state.board;
 
+  const [boardTab, setBoardTab] = useState<'parts' | 'code' | 'sensors' | 'netlist'>('parts');
+  const [showManualCoords, setShowManualCoords] = useState(false);
   const [partKind, setPartKind] = useState<'resistor' | 'led' | 'capacitor' | 'button'>('resistor');
   const [partOhm, setPartOhm] = useState<string>('2200');
   const [pinA, setPinA] = useState<string>('E14');
@@ -477,7 +481,9 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
         width: 392,
         maxHeight: 'calc(100% - 76px)',
         overflowY: 'auto',
-        background: 'rgba(15,21,31,0.94)',
+        overflowX: 'hidden',
+        boxSizing: 'border-box',
+        background: 'rgba(17,22,30,0.96)',
         border: '1px solid #334155',
         borderRadius: 10,
         padding: 12,
@@ -489,7 +495,7 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
         <div style={{ fontWeight: 700, fontSize: 13.5, color: '#f8fafc' }}>
-          Embedded &amp; Board Lab <span style={{ color: '#38bdf8', fontSize: 11 }}>v6.1</span>
+          Embedded &amp; Board Lab <span style={{ color: '#38bdf8', fontSize: 11 }}>v7.0</span>
         </div>
         <div style={{ display: 'flex', gap: 4 }}>
           <button
@@ -612,6 +618,63 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
         </svg>
       )}
 
+      {/* v7.0 Clean 4-Tab Sidebar Navigation */}
+      <div data-testid="board-sidebar-tabs" style={{ display: 'flex', gap: 3, marginBottom: 8, borderBottom: '1px solid #263040', paddingBottom: 6 }}>
+        {([
+          ['parts', 'Parts'],
+          ['code', 'Code & MCU'],
+          ['sensors', 'Sensors'],
+          ['netlist', 'Netlist'],
+        ] as const).map(([tid, label]) => (
+          <button
+            key={tid}
+            data-testid={`board-tab-${tid}`}
+            onClick={() => setBoardTab(tid)}
+            style={{
+              flex: 1,
+              padding: '4px 4px',
+              borderRadius: 5,
+              border: boardTab === tid ? '1px solid #60a5fa' : '1px solid #263040',
+              background: boardTab === tid ? 'rgba(46,110,166,0.34)' : '#141a24',
+              color: boardTab === tid ? '#f0f9ff' : '#94a3b8',
+              fontWeight: boardTab === tid ? 700 : 500,
+              fontSize: 11,
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* PARTS TAB: Visual Gallery + Quick Uno Bridge */}
+      {boardTab === 'parts' && (
+        <BoardComponentGallery
+          partKind={partKind}
+          partOhm={partOhm}
+          activeTool={state.activeTool}
+          jumpColor={jumpColor}
+          onPickPart={(kind) => {
+            setPartKind(kind);
+            boardToolBridge.setPending(null);
+            store.set({ activeTool: 'place' });
+            flashToast(`Selected ${kind} — click Pin A then Pin B in 3D`);
+          }}
+          onChangeOhm={setPartOhm}
+          onArmWire={(hex) => {
+            setJumpColor(hex);
+            boardToolBridge.setPending(null);
+            store.set({ activeTool: 'wire' });
+          }}
+          onQuickBridge={(fromHole, toHole, colorHex, desc) => {
+            const id = `j${board.jumpers.length + 1}_${Date.now() % 1000}`;
+            setBoard({ jumpers: [...board.jumpers, { id, from: fromHole, to: toHole, color: colorHex }] });
+            flashToast(`Bridged ${desc}`);
+          }}
+        />
+      )}
+
       {/* Virtual Multimeter & Oscilloscope Hook */}
       <div style={boxStyle}>
         <div style={hdrStyle}>VIRTUAL MULTIMETER &amp; LIVE PROBE</div>
@@ -666,7 +729,9 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
       </div>
 
       {/* Place Component */}
-      <div style={boxStyle}>
+      {boardTab === 'parts' && (
+        <>
+          <div style={boxStyle}>
         <div style={hdrStyle}>PLACE COMPONENT (FREE SANDBOX)</div>
         <div style={{ display: 'flex', gap: 4, marginBottom: 5 }}>
           <select
@@ -785,12 +850,17 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
           </button>
         </div>
       </div>
+        </>
+      )}
 
       {/* Sealed 38-Module Sensors & Live 3D Environment Controls (WP-10.3) */}
-      <EnvironmentControls onCoupleToMcu={handleCoupleSensorToMcu} />
+      {boardTab === 'sensors' && <EnvironmentControls onCoupleToMcu={handleCoupleSensorToMcu} />}
 
       {/* Standalone RV32IM MCU Peripheral Bus (WP-10.2) */}
-      <div data-testid="wp102-mcu-panel" style={boxStyle}>
+      {boardTab === 'code' && (
+        <>
+          <BoardArduinoPanel supplyV={board.supplyV} />
+          <div data-testid="wp102-mcu-panel" style={boxStyle}>
         <div style={hdrStyle}>MCU FIRMWARE &amp; PERIPHERAL BUS (RV32IM)</div>
         <textarea
           data-testid="wp102-firmware-input"
@@ -882,9 +952,12 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
           </div>
         )}
       </div>
+        </>
+      )}
 
       {/* Sensor -> MCU -> Program Logic -> Output + Build-Success % Stress Sweep (WP-10.4) */}
-      <div data-testid="wp104-automation-panel" style={boxStyle}>
+      {boardTab === 'sensors' && (
+        <div data-testid="wp104-automation-panel" style={boxStyle}>
         <div style={hdrStyle}>AUTOMATION &amp; BUILD-SUCCESS %</div>
         <div style={{ display: 'flex', gap: 5, marginBottom: 5 }}>
           <select
@@ -925,9 +998,12 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
           </div>
         )}
       </div>
+      )}
 
       {/* Placed Components List */}
-      <div style={boxStyle}>
+      {boardTab === 'netlist' && (
+        <>
+<div style={boxStyle}>
         <div style={hdrStyle}>PLACED COMPONENTS ({board.components.length}) &amp; JUMPERS ({board.jumpers.length})</div>
         {board.components.map((c) => {
           const br = branches[c.id];
@@ -956,6 +1032,8 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
           );
         })}
       </div>
+        </>
+      )}
     </div>
   );
 }

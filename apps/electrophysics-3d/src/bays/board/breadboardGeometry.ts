@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { MAT } from '../materials.js';
-import { BOARD_COLS, BOT_ROWS, TOP_ROWS, holeCoordsMm } from './schematicSync.js';
+import { BOARD_COLS, BOT_ROWS, TOP_ROWS, UNO_HEADER_PINS, holeCoordsMm, isUnoPin } from './schematicSync.js';
 import { resistorColorBandsHex } from './resistorBands.mjs';
 
 const MM_TO_WORLD = 0.085; // 84 mm breadboard -> ~7.14 world units wide
@@ -25,7 +25,8 @@ export interface BoardJumper3D {
 
 export function holeToWorld(holeId: string, ySurface = 1.06): THREE.Vector3 {
   const c = holeCoordsMm(holeId);
-  return new THREE.Vector3(c.x * MM_TO_WORLD, ySurface, c.z * MM_TO_WORLD);
+  const y = isUnoPin(holeId) ? 1.305 : ySurface;
+  return new THREE.Vector3(c.x * MM_TO_WORLD, y, c.z * MM_TO_WORLD);
 }
 
 /** Build a parametric 30-column solderless breadboard with ABS body, power rail stripes, center trench, and socket matrix. */
@@ -232,13 +233,12 @@ export function buildComponentMesh(
 }
 
 /** Build either an arched insulated jumper wire (breadboard) or flat copper trace (2-layer PCB). */
-export function buildJumperOrTraceMesh(jumper: BoardJumper3D, pcbMode: boolean): THREE.Mesh {
-  const yBase = pcbMode ? 1.07 : 1.07;
+export function buildJumperOrTraceMesh(jumper: BoardJumper3D, pcbMode: boolean): THREE.Object3D {
+  const yBase = 1.07;
   const pA = holeToWorld(jumper.from, yBase);
   const pB = holeToWorld(jumper.to, yBase);
 
-  if (pcbMode) {
-    // Flat copper trace along Manhattan path on the top copper layer
+  if (pcbMode && !isUnoPin(jumper.from) && !isUnoPin(jumper.to)) {
     const corner = new THREE.Vector3(pB.x, yBase + 0.015, pA.z);
     const curve = new THREE.CatmullRomCurve3([
       pA.clone().setY(yBase + 0.015),
@@ -251,18 +251,41 @@ export function buildJumperOrTraceMesh(jumper: BoardJumper3D, pcbMode: boolean):
     return mesh;
   }
 
-  const mid = pA.clone().add(pB).multiplyScalar(0.5);
-  mid.y = yBase + 0.52;
-  const curve = new THREE.QuadraticBezierCurve3(pA, mid, pB);
-  const geo = new THREE.TubeGeometry(curve, 16, 0.032, 8, false);
-  const mat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(jumper.color || '#38bdf8'),
-    roughness: 0.42,
-    metalness: 0.1,
-  });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.name = `board-jumper-${jumper.id}`;
-  return mesh;
+  const g = new THREE.Group();
+  g.name = `board-jumper-${jumper.id}`;
+
+  const ferruleH = 0.16;
+  const start = pA.clone().add(new THREE.Vector3(0, ferruleH, 0));
+  const end = pB.clone().add(new THREE.Vector3(0, ferruleH, 0));
+  const span = start.distanceTo(end);
+  const archH = Math.min(1.15, 0.32 + span * 0.19);
+  const mid = start.clone().add(end).multiplyScalar(0.5);
+  mid.y = Math.max(start.y, end.y) + archH;
+
+  const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
+  const wireMesh = new THREE.Mesh(
+    new THREE.TubeGeometry(curve, 22, 0.03, 8, false),
+    new THREE.MeshStandardMaterial({
+      color: new THREE.Color(jumper.color || '#38bdf8'),
+      roughness: 0.38,
+      metalness: 0.12,
+    }),
+  );
+  wireMesh.castShadow = true;
+  g.add(wireMesh);
+
+  // Black DuPont crimp housings + metallic pin tips at both ends
+  const housingMat = new THREE.MeshStandardMaterial({ color: 0x11151b, roughness: 0.55, metalness: 0.15 });
+  const housingGeo = new THREE.BoxGeometry(0.085, ferruleH, 0.085);
+  const pinTipGeo = new THREE.CylinderGeometry(0.018, 0.018, 0.09, 6);
+  for (const pt of [pA, pB]) {
+    const boot = new THREE.Mesh(housingGeo, housingMat);
+    boot.position.set(pt.x, pt.y + ferruleH * 0.5, pt.z);
+    const tip = new THREE.Mesh(pinTipGeo, MAT.matteSteel);
+    tip.position.set(pt.x, pt.y + 0.02, pt.z);
+    g.add(boot, tip);
+  }
+  return g;
 }
 
 /** Build a crisp procedural silkscreen CanvasTexture for 3D PCB/IC assets. */
@@ -383,6 +406,17 @@ export function buildArduinoUnoDock(): THREE.Group {
     hdr.position.set(hx, 1.14, hz);
     hdr.castShadow = true;
     g.add(hdr);
+  }
+
+  // Visible female socket openings on top of both Arduino Uno headers (24 interactive pins)
+  const sockGeo = new THREE.BoxGeometry(0.075, 0.02, 0.075);
+  const sockMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, roughness: 0.4, metalness: 0.65 });
+  for (const pin of UNO_HEADER_PINS) {
+    const s = new THREE.Mesh(sockGeo, sockMat);
+    // Convert BayBoard local coordinates into arduinoDock local space (z offset -3.55)
+    s.position.set(pin.xMm * MM_TO_WORLD, 1.302, pin.zMm * MM_TO_WORLD + 3.55);
+    s.name = `uno-pin-${pin.id}`;
+    g.add(s);
   }
 
   // 16 MHz crystal can & tactile reset button

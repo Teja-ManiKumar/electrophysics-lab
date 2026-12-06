@@ -2,6 +2,8 @@ export interface SnapPoint {
   holeId: string;
   x: number;
   z: number;
+  y?: number;
+  surface?: 'breadboard' | 'uno';
 }
 
 export interface SnapHit extends SnapPoint {
@@ -10,6 +12,12 @@ export interface SnapHit extends SnapPoint {
 
 export function buildBreadboardSnapPoints(
   holeCoordsMm: (holeId: string) => { x: number; z: number },
+  mmToWorld?: number,
+): SnapPoint[];
+
+export function buildBoardAndUnoSnapPoints(
+  holeCoordsMm: (holeId: string) => { x: number; z: number },
+  unoHeaderPins: ReadonlyArray<{ id: string; xMm: number; zMm: number }>,
   mmToWorld?: number,
 ): SnapPoint[];
 
