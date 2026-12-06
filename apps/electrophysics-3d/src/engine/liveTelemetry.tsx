@@ -6,6 +6,8 @@ export interface LiveTelemetrySnapshot {
   iRailMa: number;
   tempC: number;
   fault: boolean;
+  probeNet?: string;
+  probeV?: number;
   updatedAt: number;
 }
 
@@ -17,6 +19,10 @@ const listeners = new Set<Listener>();
 export function publishLiveTelemetry(snap: Omit<LiveTelemetrySnapshot, 'updatedAt'>): void {
   currentSnapshot = { ...snap, updatedAt: Date.now() };
   for (const fn of listeners) fn(currentSnapshot);
+}
+
+export function getLiveTelemetrySnapshot(): LiveTelemetrySnapshot | null {
+  return currentSnapshot;
 }
 
 export function clearLiveTelemetry(): void {

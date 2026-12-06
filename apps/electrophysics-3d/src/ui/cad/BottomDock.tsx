@@ -170,7 +170,7 @@ export function BottomDock(): React.ReactElement | null {
     };
     const onOpenScope = () => {
       setWp16Tab(null);
-      store.set({ dockOpen: true, dockTab: 'oscilloscope' });
+      store.set({ dockOpen: true, dockTab: 'scope' });
     };
     window.addEventListener('ep:open-logic-analyzer', onOpenLa);
     window.addEventListener('ep:open-v6-studio', onOpenV6);

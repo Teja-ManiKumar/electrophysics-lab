@@ -99,6 +99,8 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
       iRailMa: totalMa,
       tempC: estTempC,
       fault: Boolean(netlist.powerRailShort || solveError),
+      probeNet: board.probeNet,
+      probeV: Number(nodeVoltages[board.probeNet] ?? 0),
     });
   }, [state.workspace, board.supplyV, branches, netlist.powerRailShort, solveError]);
 

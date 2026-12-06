@@ -1,6 +1,7 @@
 import { CadMenuBar } from './ui/cad/CadMenuBar.js';
 import { CadToolRail } from './ui/cad/CadToolRail.js';
 import { BundleExporter } from './ui/cad/BundleExporter.js';
+import { ThermalLegend } from './ui/cad/ThermalLegend.js';
 import { boardToolBridge } from './bays/board/boardToolBridge.js';
 import { LiveStatusTelemetry } from './engine/liveTelemetry.js';
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -1040,6 +1041,11 @@ export function App() {
           >
             ◀ Properties
           </button>
+        )}
+
+        {/* Calibrated Thermal Legend (when Thermal T is active) */}
+        {state.thermalView && state.workspace !== 'library' && (
+          <ThermalLegend fallbackTempC={state.telemetry?.traceC} dockOpen={state.dockOpen} />
         )}
 
         {/* Bottom instrument dock */}
