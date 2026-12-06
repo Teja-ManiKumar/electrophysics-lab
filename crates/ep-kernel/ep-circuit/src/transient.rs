@@ -850,6 +850,42 @@ impl TransientCircuit {
                     let out_idx = if in_is_drain { e.nodes[2] } else { e.nodes[1] };
                     stamp_kcl(out, in_idx, out_idx, i);
                 }
+                ElementKind::Diode => {
+                    let d = e.diode.as_ref().expect("diode params");
+                    let i = crate::devices::diode_current(
+                        d,
+                        voltage_at(x, e.nodes[0]) - voltage_at(x, e.nodes[1]),
+                    );
+                    stamp_kcl(out, e.nodes[0], e.nodes[1], i);
+                }
+                ElementKind::Bjt => {
+                    let bjt = e.bjt.as_ref().expect("bjt params");
+                    let (ib, ic, ie) = crate::devices::bjt_terminal_currents(
+                        bjt,
+                        voltage_at(x, e.nodes[0]),
+                        voltage_at(x, e.nodes[1]),
+                        voltage_at(x, e.nodes[2]),
+                    );
+                    if e.nodes[0] != 0 {
+                        out[e.nodes[0] - 1] += ib;
+                    }
+                    if e.nodes[1] != 0 {
+                        out[e.nodes[1] - 1] += ic;
+                    }
+                    if e.nodes[2] != 0 {
+                        out[e.nodes[2] - 1] += ie;
+                    }
+                }
+                ElementKind::Vcvs => {
+                    let amp = e.vcvs.as_ref().expect("vcvs params");
+                    let v_diff = voltage_at(x, e.nodes[2]) - voltage_at(x, e.node4);
+                    let i_in = v_diff / amp.r_in_ohm.max(1.0);
+                    stamp_kcl(out, e.nodes[2], e.node4, i_in);
+                    let v_target = amp.target_voltage(v_diff);
+                    let i_out = (voltage_at(x, e.nodes[0]) - voltage_at(x, e.nodes[1]) - v_target)
+                        / amp.r_out_ohm.max(1e-6);
+                    stamp_kcl(out, e.nodes[0], e.nodes[1], i_out);
+                }
             }
         }
 

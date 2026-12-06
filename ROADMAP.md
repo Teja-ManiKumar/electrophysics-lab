@@ -159,3 +159,16 @@ Create and route complete binary, ternary and Q4 ALUs at both four- and eight-di
 Extend from the bounded virtual Forth monitor to an independently verified full RISC-V Linux boot; from idealized Bloch/qudit state to live attributed Qiskit hardware streams; and from mock/read-only instrument parsers to real FPGA, SCPI/oscilloscope, sigrok and wafer-lot datasets. Require instrument calibration, independent holdout measurements, original provenance and trusted physical reviewers before any future PHYSICALLY_QUALIFIED decision. Keep Level-2 UNQUALIFIED_NO_GO until those gates pass.
 
 Every frontier uses source-bounded design reviews, exact GitHub head-SHA CI and negative fail-closed tests. See [verification](docs/VERIFICATION_STATUS.md) and [continuation](docs/CONTINUATION_GUIDE.md).
+
+---
+
+## v8.0 — Independent Self-Contained EDA Plan
+Building every layer natively in Rust (`ep-kernel`) with zero third-party vendor lock-in:
+1. **Phase 1:** Core Fundamentals, Analog Semiconductors (Diode, BJT, Op-Amp) & Native SPICE I/O
+2. **Phase 2:** Sequential Logic, Timing Checks & Native Verilog RTL Exporter
+3. **Phase 3:** Silicon Parasitics, LVS & Native GDSII Writer
+4. **Phase 4:** Native Multi-Layer PCB Layout, DRC & Pure-Rust Gerber/Excellon/BOM Generator
+5. **Phase 5:** Deep AVR8 Emulation, Expanded Built-In C Compiler & Active Parts Library
+6. **Phase 6:** Quantum Pulse Calibration & Multi-Physics Signoff
+
+Full living checklist and exit criteria: [`docs/V8_INDEPENDENT_EDA_ROADMAP.md`](docs/V8_INDEPENDENT_EDA_ROADMAP.md)

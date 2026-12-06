@@ -2,6 +2,7 @@
 //! `packages/physics-engine/src/mna.mjs` → `createNetlist`. Node index 0 is
 //! the ground reference.
 
+use crate::devices::{BjtParams, DiodeParams, VcvsParams};
 use crate::mosfet::MosfetParams;
 use std::collections::HashMap;
 
@@ -11,6 +12,9 @@ pub enum ElementKind {
     VSource,
     ISource,
     Mosfet,
+    Diode,
+    Bjt,
+    Vcvs,
 }
 
 #[derive(Debug, Clone)]
@@ -25,7 +29,12 @@ pub struct Element {
     pub r: f64,
     pub v: f64,
     pub i: f64,
+    /// Fourth terminal node index (used by 4-terminal VCVS / Op-Amp for in-).
+    pub node4: usize,
     pub mosfet: Option<MosfetParams>,
+    pub diode: Option<DiodeParams>,
+    pub bjt: Option<BjtParams>,
+    pub vcvs: Option<VcvsParams>,
     /// Permanent post-breakdown fault: gate tied to source through `gate_short_r`.
     pub gate_shorted: bool,
     pub gate_short_r: f64,
@@ -70,6 +79,98 @@ impl Netlist {
         *self.node_index.get(name).expect("unknown node name")
     }
 
+    /// Ensure a node exists (interning dynamically if absent) and return its index.
+    pub fn ensure_node(&mut self, name: &str) -> usize {
+        if name == "0" || name.eq_ignore_ascii_case("gnd") {
+            return 0;
+        }
+        if let Some(&idx) = self.node_index.get(name) {
+            return idx;
+        }
+        let idx = self.node_names.len();
+        self.node_names.push(name.to_string());
+        self.node_index.insert(name.to_string(), idx);
+        idx
+    }
+
+    pub fn add_diode(&mut self, anode: &str, cathode: &str, params: DiodeParams, label: &str) {
+        let (ia, ic) = (self.idx(anode), self.idx(cathode));
+        self.elements.push(Element {
+            kind: ElementKind::Diode,
+            label: label.to_string(),
+            nodes: [ia, ic, 0],
+            node4: 0,
+            r: 0.0,
+            v: 0.0,
+            i: 0.0,
+            mosfet: None,
+            diode: Some(params),
+            bjt: None,
+            vcvs: None,
+            gate_shorted: false,
+            gate_short_r: 0.0,
+        });
+    }
+
+    /// Add an Ebers-Moll BJT with terminal order `(base, collector, emitter)`.
+    pub fn add_bjt(&mut self, label: &str, b: &str, c: &str, e: &str, params: BjtParams) {
+        let (ib, ic, ie) = (self.idx(b), self.idx(c), self.idx(e));
+        self.elements.push(Element {
+            kind: ElementKind::Bjt,
+            label: label.to_string(),
+            nodes: [ib, ic, ie],
+            node4: 0,
+            r: 0.0,
+            v: 0.0,
+            i: 0.0,
+            mosfet: None,
+            diode: None,
+            bjt: Some(params),
+            vcvs: None,
+            gate_shorted: false,
+            gate_short_r: 0.0,
+        });
+    }
+
+    /// Add a 4-terminal VCVS or rail-clamped Op-Amp (`out+`, `out-`, `in+`, `in-`).
+    pub fn add_vcvs(
+        &mut self,
+        label: &str,
+        out_p: &str,
+        out_n: &str,
+        in_p: &str,
+        in_n: &str,
+        params: VcvsParams,
+    ) {
+        let (iop, ion, iip, iin) = (
+            self.idx(out_p),
+            self.idx(out_n),
+            self.idx(in_p),
+            self.idx(in_n),
+        );
+        self.elements.push(Element {
+            kind: ElementKind::Vcvs,
+            label: label.to_string(),
+            nodes: [iop, ion, iip],
+            node4: iin,
+            r: 0.0,
+            v: 0.0,
+            i: 0.0,
+            mosfet: None,
+            diode: None,
+            bjt: None,
+            vcvs: Some(params),
+            gate_shorted: false,
+            gate_short_r: 0.0,
+        });
+    }
+
+    /// Convenience: single-ended op-amp (`in+`, `in-`, `out`, referenced to ground).
+    pub fn add_opamp(&mut self, label: &str, in_p: &str, in_n: &str, out: &str, params: VcvsParams) {
+        let gnd = self.node_names[0].clone();
+        self.add_vcvs(label, out, &gnd, in_p, in_n, params);
+    }
+
     pub fn add_resistor(&mut self, a: &str, b: &str, r: f64, label: &str) {
         let (ia, ib) = (self.idx(a), self.idx(b));
         self.elements.push(Element {
@@ -79,7 +180,11 @@ impl Netlist {
             r,
             v: 0.0,
             i: 0.0,
+            node4: 0,
             mosfet: None,
+            diode: None,
+            bjt: None,
+            vcvs: None,
             gate_shorted: false,
             gate_short_r: 0.0,
         });
@@ -94,7 +199,11 @@ impl Netlist {
             r: 0.0,
             v,
             i: 0.0,
+            node4: 0,
             mosfet: None,
+            diode: None,
+            bjt: None,
+            vcvs: None,
             gate_shorted: false,
             gate_short_r: 0.0,
         });
@@ -109,7 +218,11 @@ impl Netlist {
             r: 0.0,
             v: 0.0,
             i,
+            node4: 0,
             mosfet: None,
+            diode: None,
+            bjt: None,
+            vcvs: None,
             gate_shorted: false,
             gate_short_r: 0.0,
         });
@@ -124,7 +237,11 @@ impl Netlist {
             r: 0.0,
             v: 0.0,
             i: 0.0,
+            node4: 0,
             mosfet: Some(params),
+            diode: None,
+            bjt: None,
+            vcvs: None,
             gate_shorted: false,
             gate_short_r: 1.0,
         });

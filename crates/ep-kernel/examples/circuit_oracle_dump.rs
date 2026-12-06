@@ -159,6 +159,52 @@ fn dump_case(id: &str, title: &str, description: &str, netlist: &Netlist) -> Val
                     "inIsDrain": op.in_is_drain,
                 })
             }
+            ElementKind::Diode => {
+                let d = e.diode.as_ref().expect("diode params");
+                json!({
+                    "kind": "D",
+                    "label": e.label,
+                    "nodes": [node_names[0], node_names[1]],
+                    "isA": d.is_a,
+                    "n": d.n,
+                    "rsOhm": d.rs_ohm,
+                    "bvV": if d.bv_v.is_finite() { Some(d.bv_v) } else { None },
+                    "deviceCurrentA": result.device_currents.get(&e.label).copied(),
+                })
+            }
+            ElementKind::Bjt => {
+                let b = e.bjt.as_ref().expect("bjt params");
+                json!({
+                    "kind": "Q",
+                    "label": e.label,
+                    "nodes": [node_names[0], node_names[1], node_names[2]],
+                    "polarity": format!("{:?}", b.polarity).to_ascii_uppercase(),
+                    "isA": b.is_a,
+                    "bf": b.bf,
+                    "br": b.br,
+                    "vafV": if b.vaf_v.is_finite() { Some(b.vaf_v) } else { None },
+                    "collectorCurrentA": result.device_currents.get(&e.label).copied(),
+                })
+            }
+            ElementKind::Vcvs => {
+                let amp = e.vcvs.as_ref().expect("vcvs params");
+                json!({
+                    "kind": "E",
+                    "label": e.label,
+                    "nodes": [
+                        node_names[0],
+                        node_names[1],
+                        node_names[2],
+                        netlist.node_names[e.node4].clone()
+                    ],
+                    "gain": amp.gain,
+                    "rInOhm": amp.r_in_ohm,
+                    "rOutOhm": amp.r_out_ohm,
+                    "vRailMin": amp.v_rail_min,
+                    "vRailMax": amp.v_rail_max,
+                    "deviceCurrentA": result.device_currents.get(&e.label).copied(),
+                })
+            }
         };
         elements.push(element);
     }

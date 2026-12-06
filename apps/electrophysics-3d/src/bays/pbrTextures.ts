@@ -56,9 +56,11 @@ function profile(surface, u, v, grain, rake) {
 }
 
 function pcbLayer(u, v) {
-  const x = Math.floor((u - 0.09) * 64);
-  const y = Math.floor((v - 0.80) * 64);
-  if (x >= 0 && x < 11 && y >= 0 && y < 5 && LETTERS[Math.floor(x / 4)]?.[y]?.[x % 4] === '1') return 2;
+  // Symmetric PCB registration fiducial (crosshair + silkscreen ring) — orientation-safe on all UV faces
+  const fx = u - 0.14;
+  const fy = v - 0.84;
+  const fr = Math.hypot(fx, fy);
+  if ((fr > 0.032 && fr < 0.044) || (fr < 0.022 && (Math.abs(fx) < 0.006 || Math.abs(fy) < 0.006))) return 2;
   if (u < 0.1 || u > 0.9 || v < 0.09 || v > 0.72) return 0;
   const t = (v - 0.09) / 0.63 * 6;
   const lane = Math.floor(t);

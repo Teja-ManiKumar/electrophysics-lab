@@ -8,6 +8,7 @@
 //! refused fail-closed at admission time before any Newton iteration.
 
 use crate::bsim::{self, BsimOp, MosfetModel, SoaTelemetry};
+use crate::devices::{bjt_terminal_currents, diode_current};
 use crate::mosfet::operating_point;
 use crate::netlist::{ElementKind, Netlist};
 use ep_core::admission::{AdmissionController, AdmissionDecision};
@@ -229,6 +230,54 @@ fn residual(ctx: &ResidualContext, x: &[f64], out: &mut [f64]) {
                     out[out_idx - 1] -= i;
                 }
             }
+            ElementKind::Diode => {
+                let d = e.diode.as_ref().expect("diode params");
+                let i = diode_current(d, v(e.nodes[0]) - v(e.nodes[1]));
+                if e.nodes[0] != 0 {
+                    out[e.nodes[0] - 1] += i;
+                }
+                if e.nodes[1] != 0 {
+                    out[e.nodes[1] - 1] -= i;
+                }
+            }
+            ElementKind::Bjt => {
+                let bjt = e.bjt.as_ref().expect("bjt params");
+                let (ib, ic, ie) = bjt_terminal_currents(bjt, v(e.nodes[0]), v(e.nodes[1]), v(e.nodes[2]));
+                if e.nodes[0] != 0 {
+                    out[e.nodes[0] - 1] += ib;
+                }
+                if e.nodes[1] != 0 {
+                    out[e.nodes[1] - 1] += ic;
+                }
+                if e.nodes[2] != 0 {
+                    out[e.nodes[2] - 1] += ie;
+                }
+            }
+            ElementKind::Vcvs => {
+                let amp = e.vcvs.as_ref().expect("vcvs params");
+                let v_diff = v(e.nodes[2]) - v(e.node4);
+                let i_in = v_diff / amp.r_in_ohm.max(1.0);
+                if e.nodes[2] != 0 {
+                    out[e.nodes[2] - 1] += i_in;
+                }
+                if e.node4 != 0 {
+                    out[e.node4 - 1] -= i_in;
+                }
+                let eff_gain = if ctx.src_scale < 1.0 && amp.gain.abs() > 10.0 {
+                    amp.gain.signum()
+                        * 10.0_f64.powf(1.0 + (amp.gain.abs().log10() - 1.0) * ctx.src_scale)
+                } else {
+                    amp.gain
+                };
+                let v_target = amp.target_voltage_with_gain(v_diff, eff_gain);
+                let i_out = (v(e.nodes[0]) - v(e.nodes[1]) - v_target) / amp.r_out_ohm.max(1e-6);
+                if e.nodes[0] != 0 {
+                    out[e.nodes[0] - 1] += i_out;
+                }
+                if e.nodes[1] != 0 {
+                    out[e.nodes[1] - 1] -= i_out;
+                }
+            }
         }
     }
     // gmin leakage to ground folded into the residual (Jacobian stays consistent).
@@ -259,7 +308,9 @@ fn newton_loop(
     };
     let mut f = vec![0.0; n];
     let mut f2 = vec![0.0; n];
+    let mut f_minus = vec![0.0; n];
     let mut j_mat = vec![vec![0.0; n]; n];
+    let mut x_trial = vec![0.0; n];
 
     let norm_of =
         |buf: &[f64]| -> f64 { buf.iter().fold(0.0_f64, |m: f64, v: &f64| m.max(v.abs())) };
@@ -271,33 +322,60 @@ fn newton_loop(
         if norm < opts.tolerance {
             return true;
         }
-        // Numeric Jacobian (forward differences), consistent with the residual.
+        // Numeric Jacobian (central differences): cancels O(h) curvature bias so
+        // differential devices (op-amps, BJT/MOSFET diff pairs) keep exact CMRR.
         for jj in 0..n {
             let h = (1e-7_f64).max(x[jj].abs() * 1e-7);
             let orig = x[jj];
             x[jj] = orig + h;
             ctx_res(&ctx, x, &mut f2);
+            x[jj] = orig - h;
+            ctx_res(&ctx, x, &mut f_minus);
             x[jj] = orig;
+            let inv_2h = 0.5 / h;
             for ii in 0..n {
-                j_mat[ii][jj] = (f2[ii] - f[ii]) / h;
+                j_mat[ii][jj] = (f2[ii] - f_minus[ii]) * inv_2h;
             }
         }
-        // Damped Newton step with adaptive limiter.
+        // Damped Newton step with L2-merit backtracking line search (prevents
+        // rail-to-rail oscillation on high-gain op-amps and steep diode knees).
         let dx = solve_linear_system(&j_mat, &f, n);
         let mut worst: f64 = 0.0;
         for d in dx.iter().take(netlist.n_nodes() - 1) {
             worst = worst.max(d.abs());
         }
-        let t = if worst > opts.max_step {
+        let base_t = if worst > opts.max_step {
             opts.max_step / worst
         } else {
             1.0
         };
-        for ii in 0..n {
-            x[ii] -= t * dx[ii];
-        }
-        if t < 0.02 && worst > 1e3 {
+        if base_t < 0.02 && worst > 1e3 {
             return false;
+        }
+        let f_l2_sq: f64 = f.iter().map(|v| v * v).sum();
+        let mut t = base_t;
+        let mut best_t = base_t;
+        let mut best_l2 = f64::INFINITY;
+        for _bt in 0..24 {
+            for ii in 0..n {
+                x_trial[ii] = x[ii] - t * dx[ii];
+            }
+            ctx_res(&ctx, &x_trial, &mut f2);
+            let trial_l2: f64 = f2.iter().map(|v| v * v).sum();
+            if trial_l2.is_finite() && trial_l2 < best_l2 {
+                best_l2 = trial_l2;
+                best_t = t;
+            }
+            if trial_l2.is_finite() && trial_l2 <= f_l2_sq {
+                break;
+            }
+            t *= 0.5;
+        }
+        if !best_l2.is_finite() {
+            return false;
+        }
+        for ii in 0..n {
+            x[ii] -= best_t * dx[ii];
         }
     }
     // Final residual check after exhausting steps.
@@ -492,6 +570,30 @@ pub fn solve_dc(
                     }
                 }
             }
+            ElementKind::Diode => {
+                let d = e.diode.as_ref().unwrap();
+                let vd = v(e.nodes[0]) - v(e.nodes[1]);
+                let i = diode_current(d, vd);
+                device_currents.insert(e.label.clone(), i);
+                device_power.insert(e.label.clone(), i * vd);
+            }
+            ElementKind::Bjt => {
+                let bjt = e.bjt.as_ref().unwrap();
+                let (vb, vc, ve) = (v(e.nodes[0]), v(e.nodes[1]), v(e.nodes[2]));
+                let (ib, ic, ie) = bjt_terminal_currents(bjt, vb, vc, ve);
+                device_currents.insert(e.label.clone(), ic);
+                device_currents.insert(format!("{}.ib", e.label), ib);
+                device_currents.insert(format!("{}.ie", e.label), ie);
+                device_power.insert(e.label.clone(), ic * (vc - ve) + ib * (vb - ve));
+            }
+            ElementKind::Vcvs => {
+                let amp = e.vcvs.as_ref().unwrap();
+                let v_diff = v(e.nodes[2]) - v(e.node4);
+                let v_out = v(e.nodes[0]) - v(e.nodes[1]);
+                let i_out = (v_out - amp.target_voltage(v_diff)) / amp.r_out_ohm.max(1e-6);
+                device_currents.insert(e.label.clone(), -i_out);
+                device_power.insert(e.label.clone(), -i_out * v_out);
+            }
         }
     }
 
@@ -577,6 +679,48 @@ pub fn kcl_max_residual(netlist: &Netlist, result: &SolveResult) -> f64 {
                 }
                 if out_idx != 0 {
                     residuals[out_idx - 1] -= i;
+                }
+            }
+            ElementKind::Diode => {
+                let d = e.diode.as_ref().unwrap();
+                let i = diode_current(d, v(e.nodes[0]) - v(e.nodes[1]));
+                if e.nodes[0] != 0 {
+                    residuals[e.nodes[0] - 1] += i;
+                }
+                if e.nodes[1] != 0 {
+                    residuals[e.nodes[1] - 1] -= i;
+                }
+            }
+            ElementKind::Bjt => {
+                let bjt = e.bjt.as_ref().unwrap();
+                let (ib, ic, ie) = bjt_terminal_currents(bjt, v(e.nodes[0]), v(e.nodes[1]), v(e.nodes[2]));
+                if e.nodes[0] != 0 {
+                    residuals[e.nodes[0] - 1] += ib;
+                }
+                if e.nodes[1] != 0 {
+                    residuals[e.nodes[1] - 1] += ic;
+                }
+                if e.nodes[2] != 0 {
+                    residuals[e.nodes[2] - 1] += ie;
+                }
+            }
+            ElementKind::Vcvs => {
+                let amp = e.vcvs.as_ref().unwrap();
+                let v_diff = v(e.nodes[2]) - v(e.node4);
+                let i_in = v_diff / amp.r_in_ohm.max(1.0);
+                if e.nodes[2] != 0 {
+                    residuals[e.nodes[2] - 1] += i_in;
+                }
+                if e.node4 != 0 {
+                    residuals[e.node4 - 1] -= i_in;
+                }
+                let v_target = amp.target_voltage(v_diff);
+                let i_out = (v(e.nodes[0]) - v(e.nodes[1]) - v_target) / amp.r_out_ohm.max(1e-6);
+                if e.nodes[0] != 0 {
+                    residuals[e.nodes[0] - 1] += i_out;
+                }
+                if e.nodes[1] != 0 {
+                    residuals[e.nodes[1] - 1] -= i_out;
                 }
             }
         }
