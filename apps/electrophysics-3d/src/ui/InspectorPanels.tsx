@@ -1,3 +1,4 @@
+import { SiliconTapeoutPanel } from './soc/SiliconTapeoutPanel.js';
 import React, { useEffect, useRef, useState } from 'react';
 import type { SandboxComponent } from '../state/store.js';
 import { PackageViewControl } from './soc/PackageViewControl.js';
@@ -108,9 +109,19 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
               </span>
             </div>
           ))}
-          <div style={{ color: state.physics && state.physics.cryoK > 1.2 ? '#ff9d7a' : '#9fd8ff', fontSize: 12.5, marginTop: 6, fontFamily: 'monospace' }}>
-            mixing chamber: {ph ? (ph.cryoK * 1000).toFixed(1) : '15.0'} mK
-          </div>
+          {(() => {
+            const liveK = ph ? ph.cryoK : 0.015;
+            const quenched = liveK > 0.05 || state.drivePowerMW > 12;
+            const tempLabel = liveK >= 1.0 ? `${liveK.toFixed(2)} K` : `${(liveK * 1000).toFixed(1)} mK`;
+            return (
+              <div
+                data-testid="cryo-mxc-readout"
+                style={{ color: quenched ? '#ff9d7a' : '#9fd8ff', fontSize: 12.5, marginTop: 6, fontFamily: 'monospace' }}
+              >
+                mixing chamber: {tempLabel}{quenched ? ` · QUENCH (${state.drivePowerMW} mW > 12 mW)` : ''}
+              </div>
+            );
+          })()}
         </div>
         <div style={sectionStyle}>
           <div style={labelStyle}>MICROWAVE DRIVE LOAD (dT/dt = (Q_load − Q_cool)/C_th)</div>
@@ -313,6 +324,10 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
         <div style={sectionStyle}>
           <div style={labelStyle}>INSPECTION SCALE MODE</div>
           <WaferModeControl getBay2={() => worldRef.current?.bay2} btnStyle={btnStyle} />
+        </div>
+        <div style={sectionStyle}>
+          <div style={labelStyle}>SKY130A SILICON TAPE-OUT (GDSII / DRC / LVS)</div>
+          <SiliconTapeoutPanel />
         </div>
         <div style={sectionStyle}>
           <div style={labelStyle}>MULTI-CORNER &amp; TOLERANCE VAULT (WP-9.1)</div>

@@ -499,7 +499,7 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
         <div style={{ fontWeight: 700, fontSize: 13.5, color: '#f8fafc' }}>
-          Embedded &amp; Board Lab <span style={{ color: '#38bdf8', fontSize: 11 }}>v7.0</span>
+          Embedded &amp; Board Lab <span style={{ color: '#38bdf8', fontSize: 11 }}>v9.0</span>
         </div>
         <div style={{ display: 'flex', gap: 4 }}>
           <button
@@ -523,7 +523,7 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
       </div>
 
       {/* Synchronized 3-View Selector */}
-      <div style={{ display: 'flex', gap: 5, marginBottom: 8 }}>
+      <div data-testid="board-view-switcher" style={{ display: 'flex', gap: 5, marginBottom: 8 }}>
         {([
           ['breadboard', '3D Breadboard'],
           ['schematic', '2D Schematic'],

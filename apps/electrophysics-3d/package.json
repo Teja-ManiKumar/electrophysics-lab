@@ -1,6 +1,6 @@
 {
   "name": "electrophysics-3d",
-  "version": "7.0.1",
+  "version": "9.0.1",
   "private": true,
   "type": "module",
   "scripts": {

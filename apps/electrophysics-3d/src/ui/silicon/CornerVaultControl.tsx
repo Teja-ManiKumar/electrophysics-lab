@@ -196,7 +196,7 @@ export function CornerVaultControl({ btnStyle }: Props) {
         ))}
       </div>
 
-      <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 8 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center', marginBottom: 8 }}>
         <span style={{ color: '#aeb9c8', fontSize: 11 }}>Passive tol</span>
         {(['pct_1', 'pct_5', 'pct_10'] as const).map((tk) => (
           <button

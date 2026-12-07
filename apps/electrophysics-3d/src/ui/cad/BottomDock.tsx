@@ -49,7 +49,7 @@ function Scope({ replay, scrub }: { replay: Array<Record<string, number>>; scrub
       ctx.beginPath();
       replay.forEach((r, i) => {
         const x = ((r.t - t0) / (t1 - t0)) * W;
-        const y = H - 8 - ((r[s.key] ?? 0) * s.scale / max) * (H - 20);
+        const y = H - 8 - ((r[s.key] ?? 0) * s.scale / max) * (H - 34);
         if (i === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       });
