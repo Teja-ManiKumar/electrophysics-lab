@@ -12,7 +12,7 @@ const PINB = 0x23, DDRB = 0x24, PORTB = 0x25;
 const PINC = 0x26, DDRC = 0x27, PORTC = 0x28;
 const PIND = 0x29, DDRD = 0x2a, PORTD = 0x2b;
 const EIMSK = 0x3d;
-const TCCR0A = 0x44, TCCR0B = 0x45, OCR0A = 0x47, OCR0B = 0x48;
+const TCCR0A = 0x44, TCCR0B = 0x45, TCNT0 = 0x46, OCR0A = 0x47, OCR0B = 0x48;
 const SPCR = 0x4c, SPSR = 0x4d, SPDR = 0x4e;
 const SREG = 0x5f;
 const EICRA = 0x69;
@@ -21,7 +21,7 @@ const ADCL = 0x78, ADCH = 0x79, ADCSRA = 0x7a, ADMUX = 0x7c;
 const TCCR1A = 0x80, TCCR1B = 0x81, OCR1AL = 0x88, OCR1AH = 0x89, OCR1BL = 0x8a, OCR1BH = 0x8b;
 const TCCR2A = 0xb0, TCCR2B = 0xb1, OCR2A = 0xb3, OCR2B = 0xb4;
 const TWDR = 0xbb, TWCR = 0xbc;
-const UCSR0B = 0xc1, UDR0 = 0xc6;
+const UCSR0A = 0xc0, UCSR0B = 0xc1, UDR0 = 0xc6;
 
 const ISR_VECTORS = Object.freeze({
   INT0_vect: 0x0002,
@@ -402,7 +402,8 @@ function parseBlock(src, startIdx, endIdx, diagnostics) {
 /**
  * Compile an Arduino C/C++ sketch into checksummed ATmega328P Intel HEX.
  */
-export function compileArduinoSketchToHex(source) {
+export function compileArduinoSketchToHex(source, options = {}) {
+  const continuousLoop = Boolean(options && options.continuousLoop);
   if (typeof source !== 'string' || !source.trim()) {
     return {
       ok: false,
@@ -570,6 +571,27 @@ export function compileArduinoSketchToHex(source) {
       words.push(andi(destReg, 1 << pin.bit));
       words.push(breq(1));
       words.push(ldi(destReg, 1));
+      return true;
+    }
+
+    // Serial.available() -> 1 if UCSR0A.RXC0 (bit 7) is set, else 0
+    if (/^Serial\.available\s*\(\s*\)$/.test(expr)) {
+      words.push(...lds(destReg, UCSR0A));
+      words.push(andi(destReg, 0x80));
+      words.push(breq(1));
+      words.push(ldi(destReg, 1));
+      return true;
+    }
+
+    // Serial.read() -> pop next byte from USART0 RX queue via UDR0
+    if (/^Serial\.read\s*\(\s*\)$/.test(expr)) {
+      words.push(...lds(destReg, UDR0));
+      return true;
+    }
+
+    // millis() -> read live Timer0 counter TCNT0 (8-bit rolling tick)
+    if (/^millis\s*\(\s*\)$/.test(expr)) {
+      words.push(ioIn(destReg, TCNT0));
       return true;
     }
 
@@ -954,6 +976,14 @@ export function compileArduinoSketchToHex(source) {
       if (emitExpr(stmt, 18, lineNo)) statementsCompiled++;
       return;
     }
+    m = /^Serial\.write\s*\(\s*([^)]+)\s*\)$/.exec(stmt);
+    if (m) {
+      if (!emitExpr(m[1], 16, lineNo)) return;
+      words.push(...sts(UDR0, 16));
+      statementsCompiled++;
+      return;
+    }
+
     m = /^delay(?:Microseconds)?\s*\(\s*(\d+)\s*\)$/.exec(stmt);
     if (m) {
       const nops = Math.min(8, Math.max(1, Number(m[1])));
@@ -1034,11 +1064,23 @@ export function compileArduinoSketchToHex(source) {
     words[0] = rjmp(VECTOR_TABLE_WORDS - 1);
   }
 
-  // Emit globals -> setup() -> loop() -> BREAK
+  // Emit globals -> setup() -> loop() (either continuous rjmp or single-pass BREAK)
   emitBlock(globals);
+  if (/\bmillis\s*\(\s*\)/.test(topSrc)) {
+    words.push(ldi(16, 0x03), ioOut(TCCR0B, 16));
+  }
   if (functions.has('setup')) emitBlock(functions.get('setup').body);
-  if (functions.has('loop')) emitBlock(functions.get('loop').body);
-  words.push(BREAK_WORD);
+  const loopEntryPc = words.length;
+  if (functions.has('loop')) {
+    emitBlock(functions.get('loop').body);
+    if (continuousLoop) {
+      words.push(rjmp(loopEntryPc - (words.length + 1)));
+    } else {
+      words.push(BREAK_WORD);
+    }
+  } else {
+    words.push(BREAK_WORD);
+  }
 
   // Emit user helper functions
   const fnAddresses = new Map();
@@ -1142,6 +1184,8 @@ export function compileArduinoSketchToHex(source) {
     intelHex: encodeIntelHex(words),
     wordCount: words.length,
     statementsCompiled,
+    continuousLoop,
+    loopEntryPc,
     diagnostics: [],
   };
 }
