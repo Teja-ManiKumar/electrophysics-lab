@@ -11,7 +11,7 @@
 | **Phase 1** | Core Fundamentals, Analog Semiconductors & Native SPICE I/O | `ep-circuit`, `pbrTextures.ts`, `world.ts` | **Complete** |
 | **Phase 2** | Sequential Logic, Timing Analysis & Native Verilog RTL Engine | `ep-logic`, `LogicStudio` | **Complete** |
 | **Phase 3** | Silicon Devices, Parasitics, LVS & Native GDSII Writer | `ep-chip`, `ep-circuit`, `Bay2Foundry` | **Complete** |
-| **Phase 4** | Native Multi-Layer PCB Layout, DRC & Gerber/Excellon/BOM Generator | `ep-pcb`, `BayBoard` | Planned |
+| **Phase 4** | Native Multi-Layer PCB Layout, DRC & Gerber/Excellon/BOM Generator | `ep-pcb`, `BayBoard` | **Complete** |
 | **Phase 5** | Full AVR8 Instruction Set, Expanded Built-In C Compiler & Active Parts | `ep-avr`, `BoardStudio` | Planned |
 | **Phase 6** | Quantum Pulse Calibration, Noise Models & Multi-Physics Signoff | `ep-quantum`, `ep-mech`, `ep-mixed` | Planned |
 
@@ -41,9 +41,9 @@
 - [x] One-click `.spice` + `.gds` SHA-256 fabrication bundle export from Silicon CAD (`BundleExporter.tsx` + `siliconTapeout.mjs`)
 
 ### Phase 4 — PCB & Hardware (`ep-pcb` + Board Lab)
-- [ ] Real parametric component footprints (THT & SMD) with multi-layer trace routing & vias
-- [ ] Copper pour ground/power planes + full clearance, width, and IPC-2152 thermal DRC
-- [ ] Native pure-Rust **Gerber RS-274X** (copper, mask, silkscreen, outline), **Excellon Drill**, and **BOM CSV** generator
+- [x] Real parametric component footprints (THT & SMD) with multi-layer trace routing & vias
+- [x] Copper pour ground/power planes + full clearance, width, and IPC-2152 thermal DRC
+- [x] Native pure-Rust **Gerber RS-274X** (copper, mask, silkscreen, outline), **Excellon Drill**, and **BOM CSV** generator
 
 ### Phase 5 — Arduino & Embedded Systems (`ep-avr` + Board Lab)
 - [ ] Complete ATmega328P opcode, Timer0/1/2 PWM, external/timer interrupts, ADC, I2C, SPI, and UART peripheral accuracy

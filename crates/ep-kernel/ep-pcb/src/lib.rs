@@ -9,6 +9,9 @@ pub mod drc;
 pub mod kicad_io;
 pub mod parasitics;
 pub mod pdn_thermal;
+pub mod footprints;
+pub mod manufacturing;
+pub mod pours;
 pub mod stackup;
 
 pub use breadboard::{BreadboardNetParasitics, BreadboardProfile};
@@ -21,4 +24,7 @@ pub use parasitics::{
     StampModel, TraceParasitics, ViaParasitics,
 };
 pub use pdn_thermal::{evaluate_trace_pdn_thermal, TraceThermalReport};
+pub use footprints::{place_footprint, AbsolutePad, FootprintPackage, LocalPad, PadKind, PadShape, PlacedFootprint, SilkLine};
+pub use manufacturing::{export_bom_csv, export_cpl_csv, export_manufacturing_bundle, run_assembly_drc, validate_excellon_drl, validate_gerber_rs274x, AssemblyDrcKind, AssemblyDrcReport, AssemblyDrcViolation, PcbAssembly, PcbManufacturingBundle};
+pub use pours::{evaluate_copper_pour, AntiPadVoid, CopperPour, PourAnalysis, ThermalReliefSpec};
 pub use stackup::{CopperLayer, PcbBoard, PcbStackup, TraceSegment, Via};
