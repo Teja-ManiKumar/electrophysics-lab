@@ -12,6 +12,7 @@ import { buildSensorModuleMesh, type ActiveSensorVisual } from './board/sensorGe
 import type { BoardPhysicsOverlay } from './board/physicsOverlay.mjs';
 import { UNO_HEADER_PINS, holeCoordsMm } from './board/schematicSync.js';
 import { buildBoardAndUnoSnapPoints, findNearestBreadboardHole, type SnapPoint } from './board/boardSnap.mjs';
+import { getAbsolutePads, type PcbAssembly } from './board/pcbLayoutModel.mjs';
 
 export interface Board3DSyncState {
   viewMode: 'breadboard' | 'schematic' | 'pcb';
@@ -34,6 +35,7 @@ export class BayBoard {
   private sensorGroup = new THREE.Group();
   private overlayGroup = new THREE.Group();
   private interactionGroup = new THREE.Group();
+  private pcbCadGroup = new THREE.Group();
   private snapPoints: SnapPoint[] = [];
   private hoverRing: THREE.Mesh;
   private anchorRing: THREE.Mesh;
@@ -90,12 +92,22 @@ export class BayBoard {
     this.group.add(this.sensorGroup);
     this.group.add(this.overlayGroup);
     this.group.add(this.interactionGroup);
+    this.pcbCadGroup.name = 'board-pcb-cad-3d';
+    this.pcbCadGroup.visible = false;
+    this.group.add(this.pcbCadGroup);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('ep:pcb-layout-sync', (ev: Event) => {
+        const detail = (ev as CustomEvent<{ assembly?: PcbAssembly; violations?: Array<{ xMm: number; yMm: number }> }>).detail;
+        if (detail?.assembly) this.syncPcbAssembly(detail.assembly, detail.violations ?? []);
+      });
+    }
   }
 
   sync(state: Board3DSyncState): void {
     const pcbMode = state.viewMode === 'pcb';
     this.breadboardBase.visible = !pcbMode;
     this.pcbBase.visible = pcbMode;
+    this.pcbCadGroup.visible = pcbMode;
 
     const sig = JSON.stringify({
       pcbMode,
@@ -317,6 +329,95 @@ export class BayBoard {
       for (const ring of this.haloMeshes) {
         (ring.material as THREE.MeshBasicMaterial).opacity = pulse;
       }
+    }
+  }
+
+  /** v9.0 Track 1: Render live PCB footprints, copper tracks, vias, and DRC halos in 3D. */
+  syncPcbAssembly(assembly: PcbAssembly, violations: Array<{ xMm: number; yMm: number }> = []): void {
+    while (this.pcbCadGroup.children.length > 0) {
+      this.pcbCadGroup.remove(this.pcbCadGroup.children[0]);
+    }
+    const S = 0.085;
+    const cx = assembly.board.width_mm * 0.5;
+    const cy = assembly.board.height_mm * 0.5;
+    const yTop = 0.375;
+    const yBot = 0.235;
+
+    // Copper tracks
+    for (const seg of assembly.board.segments) {
+      const dx = (seg.x2_mm - seg.x1_mm) * S;
+      const dz = (seg.y2_mm - seg.y1_mm) * S;
+      const len = Math.max(0.02, Math.hypot(dx, dz));
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(len, 0.014, Math.max(0.025, seg.width_mm * S)),
+        new THREE.MeshStandardMaterial({
+          color: seg.layer === 'BCu' ? 0x3b82f6 : seg.layer === 'FCu' ? 0xd97706 : 0x22c55e,
+          metalness: 0.78,
+          roughness: 0.28,
+        })
+      );
+      mesh.position.set(
+        ((seg.x1_mm + seg.x2_mm) * 0.5 - cx) * S,
+        seg.layer === 'BCu' ? yBot : yTop,
+        ((seg.y1_mm + seg.y2_mm) * 0.5 - cy) * S
+      );
+      mesh.rotation.y = -Math.atan2(dz, dx);
+      mesh.name = `pcb-trace-${seg.net}-${seg.id}`;
+      this.pcbCadGroup.add(mesh);
+    }
+
+    // Plated vias
+    for (const v of assembly.board.vias) {
+      const viaMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(Math.max(0.02, (v.pad_diameter_mm * S) / 2), Math.max(0.02, (v.pad_diameter_mm * S) / 2), 0.16, 12),
+        new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.85, roughness: 0.25 })
+      );
+      viaMesh.position.set((v.x_mm - cx) * S, 0.305, (v.y_mm - cy) * S);
+      viaMesh.name = `pcb-via-${v.net}-${v.id}`;
+      this.pcbCadGroup.add(viaMesh);
+    }
+
+    // 3D Footprints + Pads
+    for (const fp of assembly.footprints) {
+      const wx = (fp.x_mm - cx) * S;
+      const wz = (fp.y_mm - cy) * S;
+      const bodyH =
+        fp.package === 'UsbCReceptacle' ? 0.26 :
+        fp.package === 'To220' ? 0.45 :
+        fp.package === 'MountingHoleM3' ? 0.04 :
+        fp.package === 'Qfn24' || fp.package === 'Soic8' || fp.package === 'Dip8' ? 0.12 : 0.08;
+      const bodyColor =
+        fp.package === 'UsbCReceptacle' ? 0xcbd5e1 :
+        fp.package === 'MountingHoleM3' ? 0xeab308 :
+        fp.package === 'Smd1206' ? 0x22c55e : 0x1e293b;
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(Math.max(0.08, fp.courtyard_w_mm * S * 0.72), bodyH, Math.max(0.08, fp.courtyard_h_mm * S * 0.72)),
+        new THREE.MeshStandardMaterial({ color: bodyColor, metalness: fp.package === 'UsbCReceptacle' ? 0.85 : 0.2, roughness: 0.4 })
+      );
+      body.position.set(wx, (fp.bottom_side ? yBot - bodyH / 2 : yTop + bodyH / 2), wz);
+      body.rotation.y = -(fp.rotation_deg * Math.PI) / 180;
+      body.name = `pcb-part-${fp.refdes}-${fp.value}`;
+      this.pcbCadGroup.add(body);
+
+      for (const p of getAbsolutePads(fp)) {
+        const padMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(Math.max(0.02, p.width_mm * S), 0.016, Math.max(0.02, p.height_mm * S)),
+          new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.9, roughness: 0.2 })
+        );
+        padMesh.position.set((p.x_mm - cx) * S, p.bottom_side ? yBot : yTop + 0.004, (p.y_mm - cy) * S);
+        this.pcbCadGroup.add(padMesh);
+      }
+    }
+
+    // 3D DRC Violation Markers
+    for (const v of violations) {
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.10, 0.16, 20),
+        new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set((v.xMm - cx) * S, yTop + 0.06, (v.yMm - cy) * S);
+      this.pcbCadGroup.add(ring);
     }
   }
 }

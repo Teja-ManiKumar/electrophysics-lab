@@ -5,8 +5,9 @@ import { boardToolBridge, type BoardInteractionState } from '../../bays/board/bo
 import { kernelClient } from '../../desktop/kernelClient.js';
 import type { McuRunReportData, SensorEvalResultData, YieldReportData } from '../../desktop/contracts.js';
 import { EnvironmentControls, type EnvStimulusState } from './EnvironmentControls.js';
-import { BoardComponentGallery } from './BoardComponentGallery.js';
+import { BoardComponentGallery, type BoardPartKind } from './BoardComponentGallery.js';
 import { BoardArduinoPanel } from './BoardArduinoPanel.js';
+import { PcbEditorPanel } from './PcbEditorPanel.js';
 import {
   attachLogicStream,
   publishLogicEvents,
@@ -35,7 +36,7 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
 
   const [boardTab, setBoardTab] = useState<'parts' | 'code' | 'sensors' | 'netlist'>('parts');
   const [selectedCompId, setSelectedCompId] = useState<string | null>(null);
-  const [partKind, setPartKind] = useState<'resistor' | 'led' | 'capacitor' | 'button'>('resistor');
+  const [partKind, setPartKind] = useState<BoardPartKind>('resistor');
   const [partOhm, setPartOhm] = useState<string>('2200');
   const [pinA, setPinA] = useState<string>('E14');
   const [pinB, setPinB] = useState<string>('top-');
@@ -582,6 +583,9 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
           {solveError}
         </div>
       )}
+
+      {/* v9.0 Track 1: Interactive 2D/3D PCB Studio (wired to WASM ep-pcb) */}
+      {board.viewMode === 'pcb' && <PcbEditorPanel schematicNetlist={netlist} />}
 
       {/* 2D Schematic SVG View (rendered over the exact same canonical netlist) */}
       {board.viewMode === 'schematic' && (

@@ -361,6 +361,35 @@ pub enum LivePayload {
         #[serde(rename = "breadboardMode", default)]
         breadboard_mode: bool,
     },
+    PcbManufacture {
+        assembly: ep_pcb::PcbAssembly,
+        #[serde(default)]
+        rules: Option<ep_pcb::DrcRules>,
+        #[serde(rename = "includeZipBase64", default)]
+        include_zip_base64: bool,
+    },
+    PcbRoute45 {
+        #[serde(rename = "idPrefix", default = "live_v6::default_route_prefix")]
+        id_prefix: String,
+        net: String,
+        layer: ep_pcb::CopperLayer,
+        #[serde(rename = "widthMm", default = "live_v6::default_route_width")]
+        width_mm: f64,
+        #[serde(rename = "isPowerNet", default)]
+        is_power_net: bool,
+        #[serde(rename = "maxVoltageV", default = "live_v6::default_vdd_5v")]
+        max_voltage_v: f64,
+        #[serde(rename = "x1Mm")]
+        x1_mm: f64,
+        #[serde(rename = "y1Mm")]
+        y1_mm: f64,
+        #[serde(rename = "x2Mm")]
+        x2_mm: f64,
+        #[serde(rename = "y2Mm")]
+        y2_mm: f64,
+        #[serde(rename = "horizFirst", default)]
+        horiz_first: bool,
+    },
     PackagerCompile {
         #[serde(default = "live_v6::default_pkg_name")]
         name: String,
@@ -1088,6 +1117,44 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             segment_currents_a,
             *include_fabrication_bundle,
             *breadboard_mode,
+        ),
+        LivePayload::PcbManufacture {
+            assembly,
+            rules,
+            include_zip_base64,
+        } => live_v6::dispatch_pcb_manufacture(
+            req,
+            backend,
+            assembly,
+            rules.as_ref(),
+            *include_zip_base64,
+        ),
+        LivePayload::PcbRoute45 {
+            id_prefix,
+            net,
+            layer,
+            width_mm,
+            is_power_net,
+            max_voltage_v,
+            x1_mm,
+            y1_mm,
+            x2_mm,
+            y2_mm,
+            horiz_first,
+        } => live_v6::dispatch_pcb_route45(
+            req,
+            backend,
+            id_prefix,
+            net,
+            *layer,
+            *width_mm,
+            *is_power_net,
+            *max_voltage_v,
+            *x1_mm,
+            *y1_mm,
+            *x2_mm,
+            *y2_mm,
+            *horiz_first,
         ),
         LivePayload::PackagerCompile {
             name,

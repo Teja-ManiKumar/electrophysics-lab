@@ -1,0 +1,886 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { kernelClient } from '../../desktop/kernelClient.js';
+import { flashToast } from '../../state/store.js';
+import {
+  PCB_NET_CLASSES,
+  PCB_PACKAGE_CATALOG,
+  buildPcbFromSchematicNetlist,
+  createPlacedFootprint,
+  createUsbMcu4LayerPreset,
+  getAbsolutePads,
+  makeGroundPour,
+  makeStackup,
+  type CopperLayerId,
+  type PcbAssembly,
+} from '../../bays/board/pcbLayoutModel.mjs';
+
+interface RatsnestAirwire {
+  net: string;
+  fromId: string;
+  toId: string;
+  x1Mm: number;
+  y1Mm: number;
+  x2Mm: number;
+  y2Mm: number;
+  lengthMm: number;
+}
+
+interface DrcViolation {
+  kind: string;
+  message: string;
+  xMm: number;
+  yMm: number;
+  measuredMm: number;
+  limitMm: number;
+}
+
+interface FabState {
+  signoffPass: boolean;
+  unroutedCount: number;
+  ratsnest: RatsnestAirwire[];
+  violations: DrcViolation[];
+  bundleSha256: string;
+  zipBytes: number;
+  zipBase64: string | null;
+  gerberFCu: string;
+  gerberFPaste: string;
+  excellonDrl: string;
+  bomCsv: string;
+  cplCsv: string;
+  pourSummary: Array<{ id: string; net: string; layer: string; planeCapacitancePf: number }>;
+}
+
+interface Props {
+  schematicNetlist: unknown;
+}
+
+type PcbTool = 'select' | 'route' | 'via' | 'place';
+
+const LAYER_COLORS: Record<CopperLayerId, string> = {
+  FCu: '#ef4444',
+  In1Cu: '#22c55e',
+  In2Cu: '#f59e0b',
+  BCu: '#3b82f6',
+};
+
+function snapMm(val: number, grid: number): number {
+  return Math.round(val / grid) * grid;
+}
+
+export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement {
+  const [assembly, setAssembly] = useState<PcbAssembly>(() => createUsbMcu4LayerPreset());
+  const [tool, setTool] = useState<PcbTool>('select');
+  const [activeLayer, setActiveLayer] = useState<CopperLayerId>('FCu');
+  const [gridMm, setGridMm] = useState<number>(1.0);
+  const [netClassId, setNetClassId] = useState<string>('Default');
+  const [activeNet, setActiveNet] = useState<string>('3V3');
+  const [horizFirst, setHorizFirst] = useState<boolean>(true);
+  const [placePkg, setPlacePkg] = useState<string>('Smd0805');
+  const [selectedRef, setSelectedRef] = useState<string | null>('U2');
+  const [draggingRef, setDraggingRef] = useState<string | null>(null);
+  const [routeStart, setRouteStart] = useState<{ xMm: number; yMm: number; net: string } | null>(null);
+  const [visibleLayers, setVisibleLayers] = useState({
+    FCu: true,
+    In1Cu: true,
+    In2Cu: true,
+    BCu: true,
+    Silk: true,
+    Ratsnest: true,
+    Courtyard: false,
+  });
+  const [fab, setFab] = useState<FabState | null>(null);
+  const [busy, setBusy] = useState<boolean>(false);
+  const [previewTab, setPreviewTab] = useState<'drc' | 'fcu' | 'paste' | 'drl' | 'bom' | 'cpl'>('drc');
+  const svgRef = useRef<SVGSVGElement | null>(null);
+
+  const netClass = useMemo(
+    () => PCB_NET_CLASSES.find((n) => n.id === netClassId) ?? PCB_NET_CLASSES[0],
+    [netClassId]
+  );
+
+  // Sync live PCB layout + DRC violations into the 3D BayBoard viewport
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent('ep:pcb-layout-sync', {
+        detail: {
+          assembly,
+          violations: fab?.violations ?? [],
+          activeLayer,
+        },
+      })
+    );
+  }, [assembly, fab, activeLayer]);
+
+  // Run WASM DRC + Ratsnest + Manufacturing bundle
+  const runManufacture = async (targetAsm: PcbAssembly = assembly, notify = true) => {
+    setBusy(true);
+    try {
+      await kernelClient.init();
+      const resp = await kernelClient.dispatch('board', {
+        kind: 'pcbManufacture',
+        assembly: targetAsm as unknown as Record<string, unknown>,
+        includeZipBase64: true,
+      });
+      if (!resp.admitted || !resp.data) {
+        flashToast(resp.reason ?? 'PCB manufacture refused');
+        return;
+      }
+      const d = resp.data as Record<string, any>;
+      const b = d.bundle ?? {};
+      const drc = b.drc ?? {};
+      const coreViolations: DrcViolation[] = (drc.coreViolations ?? []).map((v: any) => ({
+        kind: String(v.kind ?? 'CoreBoardRule'),
+        message: String(v.message ?? 'Board DRC error'),
+        xMm: Number(v.x_mm ?? v.xMm ?? targetAsm.board.width_mm / 2),
+        yMm: Number(v.y_mm ?? v.yMm ?? targetAsm.board.height_mm / 2),
+        measuredMm: Number(v.measured_mm ?? v.measuredMm ?? 0),
+        limitMm: Number(v.limit_mm ?? v.limitMm ?? 0),
+      }));
+      const asmViolations: DrcViolation[] = (drc.violations ?? []).map((v: any) => ({
+        kind: String(v.kind ?? 'AssemblyDrc'),
+        message: String(v.message ?? 'Assembly DRC error'),
+        xMm: Number(v.xMm ?? v.x_mm ?? 0),
+        yMm: Number(v.yMm ?? v.y_mm ?? 0),
+        measuredMm: Number(v.measuredMm ?? v.measured_mm ?? 0),
+        limitMm: Number(v.limitMm ?? v.limit_mm ?? 0),
+      }));
+
+      const nextFab: FabState = {
+        signoffPass: Boolean(b.signoffPass),
+        unroutedCount: Number(d.unroutedCount ?? 0),
+        ratsnest: (d.ratsnest ?? []) as RatsnestAirwire[],
+        violations: [...coreViolations, ...asmViolations],
+        bundleSha256: String(b.bundleSha256 ?? ''),
+        zipBytes: Number(d.zipBytes ?? 0),
+        zipBase64: typeof d.zipBase64 === 'string' ? d.zipBase64 : null,
+        gerberFCu: String(b.gerberFCu ?? ''),
+        gerberFPaste: String(b.gerberFPaste ?? ''),
+        excellonDrl: String(b.excellonDrl ?? ''),
+        bomCsv: String(b.bomCsv ?? ''),
+        cplCsv: String(b.cplCsv ?? ''),
+        pourSummary: (b.pours ?? []).map((p: any) => ({
+          id: String(p.id),
+          net: String(p.net),
+          layer: String(p.layer),
+          planeCapacitancePf: Number(p.planeCapacitancePf ?? 0),
+        })),
+      };
+      setFab(nextFab);
+      if (notify) {
+        flashToast(
+          nextFab.signoffPass
+            ? `PCB Signoff PASS · ${nextFab.unroutedCount} airwires · ${(nextFab.zipBytes / 1024).toFixed(1)} KB .zip ready`
+            : `PCB DRC: ${nextFab.violations.length} violation(s) flagged`
+        );
+      }
+    } catch (err) {
+      flashToast(err instanceof Error ? err.message : 'WASM pcbManufacture failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Auto-evaluate initial layout once mounted
+  useEffect(() => {
+    void runManufacture(assembly, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const toBoardMm = (ev: React.MouseEvent<SVGSVGElement>): { xMm: number; yMm: number } => {
+    const svg = svgRef.current;
+    if (!svg) return { xMm: 0, yMm: 0 };
+    const rect = svg.getBoundingClientRect();
+    const pad = 4;
+    const vbW = assembly.board.width_mm + pad * 2;
+    const vbH = assembly.board.height_mm + pad * 2;
+    const nx = ((ev.clientX - rect.left) / Math.max(1, rect.width)) * vbW - pad;
+    const ny = ((ev.clientY - rect.top) / Math.max(1, rect.height)) * vbH - pad;
+    return {
+      xMm: Math.max(1, Math.min(assembly.board.width_mm - 1, snapMm(nx, gridMm))),
+      yMm: Math.max(1, Math.min(assembly.board.height_mm - 1, snapMm(ny, gridMm))),
+    };
+  };
+
+  const handleCanvasClick = async (ev: React.MouseEvent<SVGSVGElement>) => {
+    const pt = toBoardMm(ev);
+
+    if (tool === 'place') {
+      const spec = PCB_PACKAGE_CATALOG.find((p) => p.id === placePkg) ?? PCB_PACKAGE_CATALOG[0];
+      const nextNum = assembly.footprints.filter((f) => f.refdes.startsWith(spec.prefix)).length + 1;
+      const fp = createPlacedFootprint({
+        refdes: `${spec.prefix}${nextNum}`,
+        value: spec.defaultVal,
+        mpn: spec.defaultMpn,
+        pkg: spec.id,
+        xMm: pt.xMm,
+        yMm: pt.yMm,
+        pinNets: { '1': activeNet, '2': 'GND' },
+      });
+      const next = { ...assembly, footprints: [...assembly.footprints, fp] };
+      setAssembly(next);
+      setSelectedRef(fp.refdes);
+      setTool('select');
+      void runManufacture(next, false);
+      return;
+    }
+
+    if (tool === 'via') {
+      const via = {
+        id: `V_${assembly.board.vias.length + 1}`,
+        net: activeNet,
+        x_mm: pt.xMm,
+        y_mm: pt.yMm,
+        drill_mm: netClass.viaDrillMm,
+        pad_diameter_mm: netClass.viaDiamMm,
+      };
+      const next: PcbAssembly = {
+        ...assembly,
+        board: { ...assembly.board, vias: [...assembly.board.vias, via] },
+      };
+      setAssembly(next);
+      setActiveLayer((prev) => (prev === 'FCu' ? 'BCu' : 'FCu'));
+      flashToast(`Dropped via ${via.id} (${activeNet}) → switched layer`);
+      void runManufacture(next, false);
+      return;
+    }
+
+    if (tool === 'route') {
+      if (!routeStart) {
+        setRouteStart({ xMm: pt.xMm, yMm: pt.yMm, net: activeNet });
+        return;
+      }
+      try {
+        await kernelClient.init();
+        const resp = await kernelClient.dispatch('board', {
+          kind: 'pcbRoute45',
+          idPrefix: `T_${assembly.board.segments.length + 1}`,
+          net: routeStart.net,
+          layer: activeLayer,
+          widthMm: netClass.widthMm,
+          isPowerNet: netClass.isPower,
+          maxVoltageV: 5.0,
+          x1Mm: routeStart.xMm,
+          y1Mm: routeStart.yMm,
+          x2Mm: pt.xMm,
+          y2Mm: pt.yMm,
+          horizFirst,
+        });
+        if (resp.admitted && resp.data && Array.isArray((resp.data as any).segments)) {
+          const newSegs = (resp.data as any).segments;
+          const next: PcbAssembly = {
+            ...assembly,
+            board: { ...assembly.board, segments: [...assembly.board.segments, ...newSegs] },
+          };
+          setAssembly(next);
+          void runManufacture(next, false);
+        }
+      } finally {
+        setRouteStart(null);
+      }
+    }
+  };
+
+  const handlePadClick = async (ev: React.MouseEvent, xMm: number, yMm: number, net: string) => {
+    ev.stopPropagation();
+    if (tool !== 'route') return;
+    if (!routeStart) {
+      setActiveNet(net);
+      setRouteStart({ xMm, yMm, net });
+      return;
+    }
+    try {
+      await kernelClient.init();
+      const resp = await kernelClient.dispatch('board', {
+        kind: 'pcbRoute45',
+        idPrefix: `T_${assembly.board.segments.length + 1}`,
+        net: routeStart.net,
+        layer: activeLayer,
+        widthMm: netClass.widthMm,
+        isPowerNet: netClass.isPower,
+        maxVoltageV: 5.0,
+        x1Mm: routeStart.xMm,
+        y1Mm: routeStart.yMm,
+        x2Mm: xMm,
+        y2Mm: yMm,
+        horizFirst,
+      });
+      if (resp.admitted && resp.data && Array.isArray((resp.data as any).segments)) {
+        const next: PcbAssembly = {
+          ...assembly,
+          board: {
+            ...assembly.board,
+            segments: [...assembly.board.segments, ...(resp.data as any).segments],
+          },
+        };
+        setAssembly(next);
+        void runManufacture(next, false);
+      }
+    } finally {
+      setRouteStart(null);
+    }
+  };
+
+  const handleCanvasMove = (ev: React.MouseEvent<SVGSVGElement>) => {
+    if (!draggingRef || tool !== 'select') return;
+    const pt = toBoardMm(ev);
+    setAssembly((prev) => ({
+      ...prev,
+      footprints: prev.footprints.map((fp) =>
+        fp.refdes === draggingRef ? { ...fp, x_mm: pt.xMm, y_mm: pt.yMm } : fp
+      ),
+    }));
+  };
+
+  const handleCanvasUp = () => {
+    if (draggingRef) {
+      setDraggingRef(null);
+      void runManufacture(assembly, false);
+    }
+  };
+
+  const rotateSelected = () => {
+    if (!selectedRef) return;
+    const next: PcbAssembly = {
+      ...assembly,
+      footprints: assembly.footprints.map((fp) =>
+        fp.refdes === selectedRef ? { ...fp, rotation_deg: (fp.rotation_deg + 90) % 360 } : fp
+      ),
+    };
+    setAssembly(next);
+    void runManufacture(next, false);
+  };
+
+  const flipSelected = () => {
+    if (!selectedRef) return;
+    const next: PcbAssembly = {
+      ...assembly,
+      footprints: assembly.footprints.map((fp) =>
+        fp.refdes === selectedRef ? { ...fp, bottom_side: !fp.bottom_side } : fp
+      ),
+    };
+    setAssembly(next);
+    void runManufacture(next, false);
+  };
+
+  const deleteSelected = () => {
+    if (!selectedRef) return;
+    const next: PcbAssembly = {
+      ...assembly,
+      footprints: assembly.footprints.filter((fp) => fp.refdes !== selectedRef),
+    };
+    setSelectedRef(null);
+    setAssembly(next);
+    void runManufacture(next, false);
+  };
+
+  const toggleLayerCount = () => {
+    const nextCount = assembly.board.stackup.layer_count === 4 ? 2 : 4;
+    const pours =
+      nextCount === 4
+        ? [
+            makeGroundPour('POUR_GND_IN1', 'GND', 'In1Cu', assembly.board.width_mm, assembly.board.height_mm),
+            makeGroundPour('POUR_3V3_IN2', '3V3', 'In2Cu', assembly.board.width_mm, assembly.board.height_mm),
+          ]
+        : [makeGroundPour('POUR_GND_BOT', 'GND', 'BCu', assembly.board.width_mm, assembly.board.height_mm)];
+    const next: PcbAssembly = {
+      ...assembly,
+      board: { ...assembly.board, stackup: makeStackup(nextCount) },
+      pours,
+    };
+    setAssembly(next);
+    void runManufacture(next, true);
+  };
+
+  const downloadJlcpcbZip = () => {
+    if (!fab?.zipBase64) {
+      flashToast('Run DRC & Fab first to build the JLCPCB .zip');
+      return;
+    }
+    const raw = atob(fab.zipBase64);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    const blob = new Blob([bytes], { type: 'application/zip' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${assembly.board.name}-JLCPCB.zip`;
+    a.click();
+    URL.revokeObjectURL(url);
+    flashToast(`Downloaded ${assembly.board.name}-JLCPCB.zip (${(bytes.length / 1024).toFixed(1)} KB)`);
+  };
+
+  const padMargin = 4;
+  const vb = `${-padMargin} ${-padMargin} ${assembly.board.width_mm + padMargin * 2} ${assembly.board.height_mm + padMargin * 2}`;
+  const selectedFp = assembly.footprints.find((f) => f.refdes === selectedRef) ?? null;
+
+  return (
+    <div
+      data-testid="v9-pcb-studio-panel"
+      style={{
+        background: '#0c1320',
+        border: '1px solid #26354d',
+        borderRadius: 8,
+        padding: 8,
+        marginBottom: 8,
+        color: '#e2e8f0',
+      }}
+    >
+      {/* Header & Presets */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 4 }}>
+        <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.05em', color: '#93c5fd' }}>
+          PCB CAD STUDIO ({assembly.board.stackup.layer_count}L FR-4 · {assembly.board.width_mm}×{assembly.board.height_mm}mm)
+        </span>
+        <div style={{ display: 'flex', gap: 4 }}>
+          <button
+            data-testid="pcb-stackup-toggle"
+            onClick={toggleLayerCount}
+            style={{ background: '#162235', border: '1px solid #334155', color: '#cbd5e1', borderRadius: 4, fontSize: 10, padding: '2px 6px', cursor: 'pointer' }}
+          >
+            {assembly.board.stackup.layer_count === 4 ? 'Switch 2L' : 'Switch 4L'}
+          </button>
+          <button
+            data-testid="pcb-sync-schematic"
+            onClick={() => {
+              const next = buildPcbFromSchematicNetlist(schematicNetlist);
+              setAssembly(next);
+              setSelectedRef(next.footprints[0]?.refdes ?? null);
+              void runManufacture(next, true);
+            }}
+            style={{ background: '#1e293b', border: '1px solid #475569', color: '#93c5fd', borderRadius: 4, fontSize: 10, padding: '2px 6px', cursor: 'pointer' }}
+          >
+            Sync Schematic
+          </button>
+          <button
+            onClick={() => {
+              const next = createUsbMcu4LayerPreset();
+              setAssembly(next);
+              setSelectedRef('U2');
+              void runManufacture(next, true);
+            }}
+            style={{ background: '#1e293b', border: '1px solid #475569', color: '#fcd34d', borderRadius: 4, fontSize: 10, padding: '2px 6px', cursor: 'pointer' }}
+          >
+            4L USB Preset
+          </button>
+        </div>
+      </div>
+
+      {/* Tool Strip */}
+      <div style={{ display: 'flex', gap: 4, marginBottom: 6, flexWrap: 'wrap' }}>
+        {([
+          ['select', 'Select/Drag'],
+          ['route', 'Route 45° (X)'],
+          ['via', 'Drop Via (V)'],
+          ['place', 'Place Part'],
+        ] as const).map(([id, label]) => (
+          <button
+            key={id}
+            data-testid={`pcb-tool-${id}`}
+            onClick={() => {
+              setTool(id);
+              setRouteStart(null);
+            }}
+            style={{
+              flex: 1,
+              padding: '3px 5px',
+              borderRadius: 4,
+              border: tool === id ? '1px solid #60a5fa' : '1px solid #263448',
+              background: tool === id ? 'rgba(56,189,248,0.22)' : '#141d2c',
+              color: tool === id ? '#f0f9ff' : '#94a3b8',
+              fontSize: 10.5,
+              fontWeight: tool === id ? 700 : 500,
+              cursor: 'pointer',
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* Active Layer, Net Class & Grid Bar */}
+      <div style={{ display: 'flex', gap: 5, alignItems: 'center', marginBottom: 6, flexWrap: 'wrap', fontSize: 10 }}>
+        <select
+          value={activeLayer}
+          onChange={(e) => setActiveLayer(e.target.value as CopperLayerId)}
+          style={{ background: '#0a101b', color: LAYER_COLORS[activeLayer], border: '1px solid #334155', borderRadius: 4, padding: '2px 4px', fontSize: 10 }}
+        >
+          <option value="FCu">Active: F.Cu</option>
+          <option value="BCu">Active: B.Cu</option>
+          {assembly.board.stackup.layer_count >= 4 && <option value="In1Cu">Active: In1.Cu</option>}
+          {assembly.board.stackup.layer_count >= 4 && <option value="In2Cu">Active: In2.Cu</option>}
+        </select>
+        <select
+          value={netClassId}
+          onChange={(e) => setNetClassId(e.target.value)}
+          style={{ background: '#0a101b', color: '#cbd5e1', border: '1px solid #334155', borderRadius: 4, padding: '2px 4px', fontSize: 10 }}
+        >
+          {PCB_NET_CLASSES.map((nc) => (
+            <option key={nc.id} value={nc.id}>{nc.label}</option>
+          ))}
+        </select>
+        <select
+          value={String(gridMm)}
+          onChange={(e) => setGridMm(Number(e.target.value))}
+          style={{ background: '#0a101b', color: '#cbd5e1', border: '1px solid #334155', borderRadius: 4, padding: '2px 4px', fontSize: 10 }}
+        >
+          <option value="0.5">Grid 0.5mm</option>
+          <option value="1">Grid 1.0mm</option>
+          <option value="2.54">Grid 2.54mm</option>
+        </select>
+        {tool === 'place' && (
+          <select
+            value={placePkg}
+            onChange={(e) => setPlacePkg(e.target.value)}
+            style={{ background: '#0a101b', color: '#fcd34d', border: '1px solid #475569', borderRadius: 4, padding: '2px 4px', fontSize: 10 }}
+          >
+            {PCB_PACKAGE_CATALOG.map((p) => (
+              <option key={p.id} value={p.id}>{p.label}</option>
+            ))}
+          </select>
+        )}
+        {tool === 'route' && (
+          <button
+            onClick={() => setHorizFirst((h) => !h)}
+            style={{ background: '#162235', color: '#7dd3fc', border: '1px solid #334155', borderRadius: 4, padding: '2px 5px', fontSize: 10, cursor: 'pointer' }}
+          >
+            {horizFirst ? '45°: H-First' : '45°: Diag-First'}
+          </button>
+        )}
+      </div>
+
+      {/* Interactive 2D PCB Layout Canvas */}
+      <svg
+        ref={svgRef}
+        data-testid="v9-pcb-2d-canvas"
+        viewBox={vb}
+        onClick={(e) => void handleCanvasClick(e)}
+        onMouseMove={handleCanvasMove}
+        onMouseUp={handleCanvasUp}
+        onMouseLeave={handleCanvasUp}
+        style={{
+          width: '100%',
+          height: 215,
+          background: '#070c14',
+          borderRadius: 6,
+          border: '1px solid #2b3c54',
+          cursor: tool === 'select' ? 'default' : 'crosshair',
+          userSelect: 'none',
+          display: 'block',
+        }}
+      >
+        {/* Board Edge.Cuts Outline & Substrate */}
+        <rect
+          x={0}
+          y={0}
+          width={assembly.board.width_mm}
+          height={assembly.board.height_mm}
+          fill="#0b2419"
+          stroke="#facc15"
+          strokeWidth={0.35}
+        />
+
+        {/* Copper Pour Zones */}
+        {assembly.pours.map((p) =>
+          visibleLayers[p.layer] ? (
+            <rect
+              key={p.id}
+              x={p.x0_mm}
+              y={p.y0_mm}
+              width={p.x1_mm - p.x0_mm}
+              height={p.y1_mm - p.y0_mm}
+              fill={LAYER_COLORS[p.layer]}
+              fillOpacity={0.11}
+              stroke={LAYER_COLORS[p.layer]}
+              strokeDasharray="1.2 0.8"
+              strokeWidth={0.2}
+            />
+          ) : null
+        )}
+
+        {/* Copper Traces */}
+        {assembly.board.segments.map((seg) =>
+          visibleLayers[seg.layer] ? (
+            <line
+              key={seg.id}
+              x1={seg.x1_mm}
+              y1={seg.y1_mm}
+              x2={seg.x2_mm}
+              y2={seg.y2_mm}
+              stroke={LAYER_COLORS[seg.layer]}
+              strokeWidth={Math.max(0.25, seg.width_mm)}
+              strokeLinecap="round"
+              opacity={seg.layer === activeLayer ? 0.96 : 0.45}
+            />
+          ) : null
+        )}
+
+        {/* Plated Through-Hole Vias */}
+        {assembly.board.vias.map((v) => (
+          <g key={v.id}>
+            <circle cx={v.x_mm} cy={v.y_mm} r={v.pad_diameter_mm / 2} fill="#eab308" stroke="#fef08a" strokeWidth={0.08} />
+            <circle cx={v.x_mm} cy={v.y_mm} r={v.drill_mm / 2} fill="#05080f" />
+          </g>
+        ))}
+
+        {/* Footprints (Pads, Silkscreen, Courtyard, RefDes) */}
+        {assembly.footprints.map((fp) => {
+          const pads = getAbsolutePads(fp);
+          const isSel = selectedRef === fp.refdes;
+          return (
+            <g
+              key={fp.refdes}
+              onMouseDown={(e) => {
+                if (tool === 'select') {
+                  e.stopPropagation();
+                  setSelectedRef(fp.refdes);
+                  setDraggingRef(fp.refdes);
+                }
+              }}
+              style={{ cursor: tool === 'select' ? 'grab' : 'crosshair' }}
+            >
+              {(visibleLayers.Courtyard || isSel) && (
+                <rect
+                  x={fp.x_mm - fp.courtyard_w_mm / 2}
+                  y={fp.y_mm - fp.courtyard_h_mm / 2}
+                  width={fp.courtyard_w_mm}
+                  height={fp.courtyard_h_mm}
+                  fill="none"
+                  stroke={isSel ? '#38bdf8' : '#64748b'}
+                  strokeWidth={isSel ? 0.35 : 0.16}
+                  strokeDasharray="0.7 0.5"
+                />
+              )}
+              {visibleLayers.Silk &&
+                fp.local_silk.map((ln, i) => {
+                  const rad = (fp.rotation_deg * Math.PI) / 180;
+                  const c = Math.cos(rad);
+                  const s = Math.sin(rad);
+                  const tx = (x: number, y: number) => fp.x_mm + (fp.bottom_side ? -x : x) * c - y * s;
+                  const ty = (x: number, y: number) => fp.y_mm + (fp.bottom_side ? -x : x) * s + y * c;
+                  return (
+                    <line
+                      key={i}
+                      x1={tx(ln.x1_mm, ln.y1_mm)}
+                      y1={ty(ln.x1_mm, ln.y1_mm)}
+                      x2={tx(ln.x2_mm, ln.y2_mm)}
+                      y2={ty(ln.x2_mm, ln.y2_mm)}
+                      stroke={fp.bottom_side ? '#60a5fa' : '#e2e8f0'}
+                      strokeWidth={0.18}
+                    />
+                  );
+                })}
+              {pads.map((p) => (
+                <g
+                  key={`${fp.refdes}.${p.pin}`}
+                  onClick={(e) => void handlePadClick(e, p.x_mm, p.y_mm, p.net)}
+                >
+                  {p.shape === 'Circle' ? (
+                    <circle
+                      cx={p.x_mm}
+                      cy={p.y_mm}
+                      r={p.width_mm / 2}
+                      fill={p.kind === 'ThroughHole' ? '#eab308' : p.bottom_side ? '#3b82f6' : '#ef4444'}
+                    />
+                  ) : (
+                    <rect
+                      x={p.x_mm - p.width_mm / 2}
+                      y={p.y_mm - p.height_mm / 2}
+                      width={p.width_mm}
+                      height={p.height_mm}
+                      rx={p.shape === 'Oval' ? Math.min(p.width_mm, p.height_mm) / 2 : 0.08}
+                      fill={p.kind === 'ThroughHole' ? '#eab308' : p.bottom_side ? '#3b82f6' : '#ef4444'}
+                    />
+                  )}
+                  {p.drill_mm > 0 && <circle cx={p.x_mm} cy={p.y_mm} r={p.drill_mm / 2} fill="#05080f" />}
+                </g>
+              ))}
+              <text
+                x={fp.x_mm}
+                y={fp.y_mm + 0.8}
+                textAnchor="middle"
+                fill="#f8fafc"
+                fontSize={2.1}
+                fontFamily="monospace"
+                pointerEvents="none"
+              >
+                {fp.refdes}
+              </text>
+            </g>
+          );
+        })}
+
+        {/* MST Ratsnest Airwires from WASM */}
+        {visibleLayers.Ratsnest &&
+          (fab?.ratsnest ?? []).map((aw, idx) => (
+            <line
+              key={`${aw.net}-${idx}`}
+              x1={aw.x1Mm}
+              y1={aw.y1Mm}
+              x2={aw.x2Mm}
+              y2={aw.y2Mm}
+              stroke="#38bdf8"
+              strokeWidth={0.22}
+              strokeDasharray="0.9 0.7"
+              pointerEvents="none"
+            />
+          ))}
+
+        {/* Active Route Anchor */}
+        {routeStart && (
+          <circle cx={routeStart.xMm} cy={routeStart.yMm} r={1.1} fill="none" stroke="#22c55e" strokeWidth={0.35} />
+        )}
+
+        {/* DRC Violation Markers */}
+        {(fab?.violations ?? []).map((v, idx) => (
+          <g key={idx}>
+            <circle cx={v.xMm} cy={v.yMm} r={1.6} fill="rgba(239,68,68,0.28)" stroke="#ef4444" strokeWidth={0.35} />
+            <text x={v.xMm} y={v.yMm + 0.7} textAnchor="middle" fill="#fecaca" fontSize={2.1} fontWeight="bold">!</text>
+          </g>
+        ))}
+      </svg>
+
+      {/* Selected Footprint Controls + Layer Visibility */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6, gap: 4, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+          {selectedFp ? (
+            <>
+              <span style={{ fontSize: 10, fontFamily: 'monospace', color: '#7dd3fc' }}>
+                {selectedFp.refdes} ({selectedFp.x_mm.toFixed(1)}, {selectedFp.y_mm.toFixed(1)}mm · {selectedFp.rotation_deg}°)
+              </span>
+              <button onClick={rotateSelected} style={{ background: '#162235', border: '1px solid #334155', color: '#e2e8f0', borderRadius: 4, fontSize: 10, padding: '2px 5px', cursor: 'pointer' }}>Rot 90°</button>
+              <button onClick={flipSelected} style={{ background: '#162235', border: '1px solid #334155', color: '#e2e8f0', borderRadius: 4, fontSize: 10, padding: '2px 5px', cursor: 'pointer' }}>Flip</button>
+              <button onClick={deleteSelected} style={{ background: '#2b1318', border: '1px solid #7f1d1d', color: '#fca5a5', borderRadius: 4, fontSize: 10, padding: '2px 5px', cursor: 'pointer' }}>Del</button>
+            </>
+          ) : (
+            <span style={{ fontSize: 10, color: '#64748b' }}>Click a footprint to drag, rotate, or flip</span>
+          )}
+        </div>
+        <div style={{ display: 'flex', gap: 3 }}>
+          {(['FCu', 'BCu', 'In1Cu', 'Ratsnest', 'Silk'] as const).map((k) => (
+            <button
+              key={k}
+              onClick={() => setVisibleLayers((v) => ({ ...v, [k]: !v[k] }))}
+              style={{
+                background: visibleLayers[k] ? '#1e293b' : '#0a0f17',
+                border: '1px solid #334155',
+                color: visibleLayers[k] ? '#e2e8f0' : '#475569',
+                borderRadius: 3,
+                fontSize: 9.5,
+                padding: '1px 4px',
+                cursor: 'pointer',
+              }}
+            >
+              {k}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Manufacturing Actions & Signoff Status */}
+      <div style={{ display: 'flex', gap: 5, marginTop: 7 }}>
+        <button
+          data-testid="pcb-run-drc-fab"
+          disabled={busy}
+          onClick={() => void runManufacture(assembly, true)}
+          style={{
+            flex: 1,
+            background: '#1d4ed8',
+            border: '1px solid #3b82f6',
+            color: '#fff',
+            borderRadius: 5,
+            padding: '5px 6px',
+            fontSize: 11,
+            fontWeight: 600,
+            cursor: busy ? 'wait' : 'pointer',
+          }}
+        >
+          {busy ? 'Running WASM DRC...' : 'Run DRC & Build Fab'}
+        </button>
+        <button
+          data-testid="pcb-download-jlcpcb-zip"
+          disabled={!fab?.zipBase64}
+          onClick={downloadJlcpcbZip}
+          style={{
+            flex: 1,
+            background: fab?.signoffPass ? '#15803d' : '#334155',
+            border: fab?.signoffPass ? '1px solid #22c55e' : '1px solid #475569',
+            color: '#f8fafc',
+            borderRadius: 5,
+            padding: '5px 6px',
+            fontSize: 11,
+            fontWeight: 600,
+            cursor: fab?.zipBase64 ? 'pointer' : 'not-allowed',
+          }}
+        >
+          Download JLCPCB .zip {fab ? `(${(fab.zipBytes / 1024).toFixed(1)} KB)` : ''}
+        </button>
+      </div>
+
+      {/* Signoff Summary & Gerber/BOM/CPL Inspector */}
+      {fab && (
+        <div style={{ marginTop: 7, background: '#080e18', border: '1px solid #1e293b', borderRadius: 5, padding: 6 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, fontFamily: 'monospace', marginBottom: 5 }}>
+            <span style={{ color: fab.signoffPass ? '#4ade80' : '#f87171', fontWeight: 700 }}>
+              {fab.signoffPass ? 'SIGNOFF: PASS' : `SIGNOFF: ${fab.violations.length} DRC ERR`}
+            </span>
+            <span style={{ color: '#93c5fd' }}>
+              Airwires: {fab.unroutedCount} · SHA: {fab.bundleSha256.slice(0, 10)}
+            </span>
+          </div>
+          <div style={{ display: 'flex', gap: 3, marginBottom: 4 }}>
+            {([
+              ['drc', `DRC (${fab.violations.length})`],
+              ['fcu', 'F.Cu'],
+              ['paste', 'F.Paste'],
+              ['drl', 'Excellon'],
+              ['bom', 'BOM'],
+              ['cpl', 'CPL'],
+            ] as const).map(([tid, lbl]) => (
+              <button
+                key={tid}
+                onClick={() => setPreviewTab(tid)}
+                style={{
+                  flex: 1,
+                  background: previewTab === tid ? '#1e3a5f' : '#111827',
+                  border: '1px solid #2b3a4e',
+                  color: previewTab === tid ? '#e0f2fe' : '#94a3b8',
+                  borderRadius: 3,
+                  fontSize: 9.5,
+                  padding: '2px 2px',
+                  cursor: 'pointer',
+                }}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+          <pre
+            style={{
+              margin: 0,
+              maxHeight: 92,
+              overflow: 'auto',
+              fontSize: 9.5,
+              lineHeight: 1.35,
+              color: '#cbd5e1',
+              fontFamily: 'monospace',
+              whiteSpace: 'pre-wrap',
+            }}
+          >
+            {previewTab === 'drc'
+              ? fab.violations.length === 0
+                ? `All IPC-2221 / Assembly DRC checks passed.\n${fab.pourSummary.map((p) => `Pour ${p.id} (${p.net} on ${p.layer}): C_plane = ${p.planeCapacitancePf.toFixed(1)} pF`).join('\n')}`
+                : fab.violations.map((v) => `[${v.kind}] (${v.xMm.toFixed(1)},${v.yMm.toFixed(1)}mm) ${v.message}`).join('\n')
+              : previewTab === 'fcu'
+                ? fab.gerberFCu.slice(0, 900)
+                : previewTab === 'paste'
+                  ? fab.gerberFPaste.slice(0, 900)
+                  : previewTab === 'drl'
+                    ? fab.excellonDrl.slice(0, 900)
+                    : previewTab === 'bom'
+                      ? fab.bomCsv
+                      : fab.cplCsv}
+          </pre>
+        </div>
+      )}
+    </div>
+  );
+}

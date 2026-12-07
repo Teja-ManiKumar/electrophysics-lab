@@ -5,6 +5,7 @@ use crate::drc::{run_drc, DrcRules, DrcViolation};
 use crate::footprints::{AbsolutePad, PadKind, PadShape, PlacedFootprint};
 use crate::pours::{evaluate_copper_pour, CopperPour, PourAnalysis};
 use crate::stackup::{CopperLayer, PcbBoard};
+use crate::zip_writer::build_stored_zip;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -480,6 +481,49 @@ fn emit_soldermask_gerber(assembly: &PcbAssembly, bottom: bool) -> String {
     out
 }
 
+fn emit_paste_gerber(assembly: &PcbAssembly, bottom: bool) -> String {
+    let side = if bottom { "Bot" } else { "Top" };
+    let pads: Vec<AbsolutePad> = assembly
+        .footprints
+        .iter()
+        .flat_map(|f| f.absolute_pads())
+        .filter(|p| p.kind == PadKind::Smd && p.bottom_side == bottom)
+        .collect();
+
+    let mut apertures: BTreeMap<(char, i64, i64), usize> = BTreeMap::new();
+    for pad in &pads {
+        let ch = match pad.shape {
+            PadShape::Circle => 'C',
+            PadShape::Rect => 'R',
+            PadShape::Oval => 'O',
+        };
+        let key = aperture_key(ch, pad.width_mm, pad.height_mm);
+        let next = 10 + apertures.len();
+        apertures.entry(key).or_insert(next);
+    }
+
+    let mut out = String::new();
+    let _ = writeln!(out, "%TF.GenerationSoftware,ElectrophysicsLab,ep-pcb,9.0*%");
+    let _ = writeln!(out, "%TF.FileFunction,Paste,{side}*%");
+    let _ = writeln!(out, "%TF.FilePolarity,Positive*%");
+    let _ = writeln!(out, "%FSLAX46Y46*%");
+    let _ = writeln!(out, "%MOMM*%");
+    let _ = writeln!(out, "%LPD*%");
+    emit_aperture_defs(&mut out, &apertures);
+    for pad in &pads {
+        let ch = match pad.shape {
+            PadShape::Circle => 'C',
+            PadShape::Rect => 'R',
+            PadShape::Oval => 'O',
+        };
+        let d = apertures[&aperture_key(ch, pad.width_mm, pad.height_mm)];
+        let _ = writeln!(out, "D{d}*");
+        let _ = writeln!(out, "X{}Y{}D03*", gerber_coord(pad.x_mm), gerber_coord(pad.y_mm));
+    }
+    let _ = writeln!(out, "M02*");
+    out
+}
+
 fn emit_silkscreen_gerber(assembly: &PcbAssembly, bottom: bool) -> String {
     let side = if bottom { "Bot" } else { "Top" };
     let mut out = String::new();
@@ -636,6 +680,8 @@ pub struct PcbManufacturingBundle {
     pub gerber_b_mask: String,
     pub gerber_f_silk: String,
     pub gerber_b_silk: String,
+    pub gerber_f_paste: String,
+    pub gerber_b_paste: String,
     pub gerber_edge_cuts: String,
     pub excellon_drl: String,
     pub bom_csv: String,
@@ -664,6 +710,8 @@ pub fn export_manufacturing_bundle(
     let gerber_b_mask = emit_soldermask_gerber(assembly, true);
     let gerber_f_silk = emit_silkscreen_gerber(assembly, false);
     let gerber_b_silk = emit_silkscreen_gerber(assembly, true);
+    let gerber_f_paste = emit_paste_gerber(assembly, false);
+    let gerber_b_paste = emit_paste_gerber(assembly, true);
     let gerber_edge_cuts = emit_edge_cuts_gerber(&assembly.board);
     let excellon_drl = emit_excellon_drill(assembly);
     let bom_csv = export_bom_csv(&assembly.footprints);
@@ -679,6 +727,8 @@ pub fn export_manufacturing_bundle(
         gerber_b_mask.as_str(),
         gerber_f_silk.as_str(),
         gerber_b_silk.as_str(),
+        gerber_f_paste.as_str(),
+        gerber_b_paste.as_str(),
         gerber_edge_cuts.as_str(),
         excellon_drl.as_str(),
         bom_csv.as_str(),
@@ -707,6 +757,8 @@ pub fn export_manufacturing_bundle(
         gerber_b_mask,
         gerber_f_silk,
         gerber_b_silk,
+        gerber_f_paste,
+        gerber_b_paste,
         gerber_edge_cuts,
         excellon_drl,
         bom_csv,
@@ -747,4 +799,64 @@ pub fn validate_excellon_drl(drl: &str) -> Result<(), String> {
         return Err("Excellon file missing M30 terminator".into());
     }
     Ok(())
+}
+
+/// Pack a complete Protel/JLCPCB-named Gerber + Excellon + BOM + CPL + Signoff `.zip` archive.
+pub fn export_jlcpcb_zip(bundle: &PcbManufacturingBundle) -> Vec<u8> {
+    let base: String = bundle
+        .board_name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    let prefix = if base.is_empty() { "ep_board".to_string() } else { base };
+
+    let f_gtl = format!("{prefix}.GTL");
+    let f_gbl = format!("{prefix}.GBL");
+    let f_g1 = format!("{prefix}.G1");
+    let f_g2 = format!("{prefix}.G2");
+    let f_gts = format!("{prefix}.GTS");
+    let f_gbs = format!("{prefix}.GBS");
+    let f_gto = format!("{prefix}.GTO");
+    let f_gbo = format!("{prefix}.GBO");
+    let f_gtp = format!("{prefix}.GTP");
+    let f_gbp = format!("{prefix}.GBP");
+    let f_gko = format!("{prefix}.GKO");
+    let f_drl = format!("{prefix}-PTH.DRL");
+    let f_bom = format!("{prefix}-BOM.csv");
+    let f_cpl = format!("{prefix}-CPL.csv");
+
+    let signoff_txt = format!(
+        "Electrophysics Lab v9.0 PCB Manufacturing Signoff\nBoard: {}\nLayers: {}\nSignoff: {}\nDRC Violations: {}\nBundle SHA-256: {}\n",
+        bundle.board_name,
+        bundle.layer_count,
+        if bundle.signoff_pass { "PASS" } else { "FAIL" },
+        bundle.drc.violations.len(),
+        bundle.bundle_sha256
+    );
+
+    let mut files: Vec<(&str, &[u8])> = vec![
+        (&f_gtl, bundle.gerber_f_cu.as_bytes()),
+        (&f_gbl, bundle.gerber_b_cu.as_bytes()),
+    ];
+    if let Some(ref g1) = bundle.gerber_in1_cu {
+        files.push((&f_g1, g1.as_bytes()));
+    }
+    if let Some(ref g2) = bundle.gerber_in2_cu {
+        files.push((&f_g2, g2.as_bytes()));
+    }
+    files.extend_from_slice(&[
+        (&f_gts, bundle.gerber_f_mask.as_bytes()),
+        (&f_gbs, bundle.gerber_b_mask.as_bytes()),
+        (&f_gto, bundle.gerber_f_silk.as_bytes()),
+        (&f_gbo, bundle.gerber_b_silk.as_bytes()),
+        (&f_gtp, bundle.gerber_f_paste.as_bytes()),
+        (&f_gbp, bundle.gerber_b_paste.as_bytes()),
+        (&f_gko, bundle.gerber_edge_cuts.as_bytes()),
+        (&f_drl, bundle.excellon_drl.as_bytes()),
+        (&f_bom, bundle.bom_csv.as_bytes()),
+        (&f_cpl, bundle.cpl_csv.as_bytes()),
+        ("DRC-SIGNOFF.txt", signoff_txt.as_bytes()),
+    ]);
+
+    build_stored_zip(&files)
 }
