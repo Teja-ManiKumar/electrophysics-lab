@@ -296,7 +296,7 @@ pub fn dispatch_silicon_tapeout(
         );
     }
 
-    let (mut lib, top_cell, golden) = match cell_kind {
+    let (lib, top_cell, golden) = match cell_kind {
         "sky130_inv1" => {
             let mut lib = LayoutLibrary::new("EP_SKY130A_LIB");
             let mut cell = build_sky130_inv1(w_n_nm, w_p_nm, l_nm);
