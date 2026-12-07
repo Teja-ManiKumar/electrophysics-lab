@@ -265,6 +265,72 @@ export function buildComponentMesh(
     );
     stripe.position.set(0, 0.11, 0.132);
     bodyHolder.add(cyl, topVent, stripe);
+  } else if (comp.kind === 'diode' || comp.kind === 'zener') {
+    const isZener = comp.kind === 'zener';
+    const body = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.068, 0.068, 0.36, 14),
+      new THREE.MeshStandardMaterial({ color: isZener ? 0x1e293b : 0xd97706, roughness: 0.25, metalness: 0.1 })
+    );
+    body.rotation.x = Math.PI / 2;
+    const band = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.072, 0.072, 0.06, 14),
+      new THREE.MeshStandardMaterial({ color: isZener ? 0xe2e8f0 : 0x111827, roughness: 0.3 })
+    );
+    band.rotation.x = Math.PI / 2;
+    band.position.z = 0.11;
+    bodyHolder.add(body, band);
+  } else if (comp.kind === 'bjt_npn' || comp.kind === 'bjt_pnp') {
+    // Authentic TO-92 D-shaped plastic package + 3rd center lead
+    const to92 = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.14, 0.14, 0.26, 14, 1, false, 0, Math.PI * 1.45),
+      new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.45 })
+    );
+    to92.position.y = 0.08;
+    const centerLead = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.28, 8), MAT.matteSteel);
+    centerLead.position.set(0, -0.14, 0);
+    bodyHolder.add(to92, centerLead);
+  } else if (comp.kind === 'opamp' || comp.kind === 'timer555') {
+    // DIP-8 IC body with pin-1 semicircular notch + 8 metallic legs
+    const ic = new THREE.Mesh(
+      new THREE.BoxGeometry(0.36, 0.16, 0.56),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.42 })
+    );
+    ic.position.y = 0.02;
+    const notch = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.05, 0.05, 0.17, 10),
+      new THREE.MeshStandardMaterial({ color: 0x334155 })
+    );
+    notch.position.set(0, 0.02, -0.27);
+    bodyHolder.add(ic, notch);
+    for (let i = 0; i < 4; i++) {
+      for (const sx of [-0.19, 0.19]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.22, 0.04), MAT.matteSteel);
+        leg.position.set(sx, -0.10, -0.20 + i * 0.133);
+        bodyHolder.add(leg);
+      }
+    }
+  } else if (comp.kind === 'reg_7805') {
+    // TO-220 voltage regulator with brushed aluminum heatsink tab
+    const plastic = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.34, 0.18), new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.45 }));
+    plastic.position.y = 0.12;
+    const tab = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.28, 0.05), MAT.matteSteel);
+    tab.position.set(0, 0.38, -0.06);
+    bodyHolder.add(plastic, tab);
+  } else if (comp.kind === 'potentiometer') {
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.20, 0.38), new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.4 }));
+    const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.24, 16), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35 }));
+    knob.position.y = 0.20;
+    bodyHolder.add(base, knob);
+  } else if (comp.kind === 'seven_seg') {
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.22, 0.76), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4 }));
+    const face = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.02, 0.64), new THREE.MeshStandardMaterial({ color: 0x090d16, emissive: lit ? 0xef4444 : 0x3f1010, emissiveIntensity: lit ? 1.2 : 0.25 }));
+    face.position.y = 0.115;
+    bodyHolder.add(housing, face);
+  } else if (comp.kind === 'oled_i2c') {
+    const pcb = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.06, 0.68), new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.4 }));
+    const screen = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.05, 0.48), new THREE.MeshStandardMaterial({ color: 0x020617, emissive: 0x0ea5e9, emissiveIntensity: 0.35, roughness: 0.12 }));
+    screen.position.y = 0.05;
+    bodyHolder.add(pcb, screen);
   } else {
     // Tactile push button with metallic collar
     const housing = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.32), MAT.pcbBlack);

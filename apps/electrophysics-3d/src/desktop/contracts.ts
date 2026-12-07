@@ -307,6 +307,18 @@ export type LivePayload =
       kind: 'avrSessionReset';
     }
   | {
+      kind: 'spiceAnalyze';
+      mode?: 'op' | 'dcSweep' | 'acBode';
+      spiceSource: string;
+      sweepSource?: string;
+      probeNode?: string;
+      startV?: number;
+      stopV?: number;
+      points?: number;
+      fStartHz?: number;
+      fStopHz?: number;
+    }
+  | {
       kind: 'pcbAnalyze';
       board: Record<string, unknown>;
       tempC?: number;

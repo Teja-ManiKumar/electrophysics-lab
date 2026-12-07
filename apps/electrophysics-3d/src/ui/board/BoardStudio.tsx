@@ -8,6 +8,7 @@ import { EnvironmentControls, type EnvStimulusState } from './EnvironmentControl
 import { BoardComponentGallery, type BoardPartKind } from './BoardComponentGallery.js';
 import { BoardArduinoPanel } from './BoardArduinoPanel.js';
 import { PcbEditorPanel } from './PcbEditorPanel.js';
+import { SpiceAnalogPanel } from './SpiceAnalogPanel.js';
 import {
   attachLogicStream,
   publishLogicEvents,
@@ -642,7 +643,7 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
           ['parts', 'Parts'],
           ['code', 'Code & MCU'],
           ['sensors', 'Sensors'],
-          ['netlist', 'Netlist'],
+          ['netlist', 'SPICE / Net'],
         ] as const).map(([tid, label]) => (
           <button
             key={tid}
@@ -802,13 +803,23 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
           <select
             data-testid="wp101-part-kind"
             value={partKind}
-            onChange={(e) => setPartKind(e.target.value as 'resistor' | 'led' | 'capacitor' | 'button')}
+            onChange={(e) => setPartKind(e.target.value as BoardPartKind)}
             style={{ ...inputStyle, flex: 1 }}
           >
             <option value="resistor">Resistor (Ω)</option>
             <option value="led">LED (1.8 V)</option>
             <option value="capacitor">Capacitor</option>
             <option value="button">Push Button</option>
+            <option value="diode">1N4148 Diode</option>
+            <option value="zener">1N4733A Zener (5.1V)</option>
+            <option value="bjt_npn">2N2222 NPN BJT</option>
+            <option value="bjt_pnp">2N2907 PNP BJT</option>
+            <option value="opamp">LM358 Op-Amp (DIP-8)</option>
+            <option value="timer555">NE555 Timer (DIP-8)</option>
+            <option value="reg_7805">LM7805 Regulator (TO-220)</option>
+            <option value="potentiometer">Potentiometer 10k</option>
+            <option value="seven_seg">7-Segment LED</option>
+            <option value="oled_i2c">SSD1306 I2C OLED</option>
           </select>
           {partKind === 'resistor' && (
             <input
@@ -1028,6 +1039,7 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
       {/* Placed Components List */}
       {boardTab === 'netlist' && (
         <>
+          <SpiceAnalogPanel boardNetlist={netlist} supplyV={board.supplyV} />
 <div style={boxStyle}>
         <div style={hdrStyle}>PLACED COMPONENTS ({board.components.length}) &amp; JUMPERS ({board.jumpers.length})</div>
         {board.components.map((c) => {

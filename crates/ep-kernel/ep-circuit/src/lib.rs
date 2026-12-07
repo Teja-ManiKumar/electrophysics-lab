@@ -22,6 +22,7 @@ pub mod netlist;
 pub mod solver;
 pub mod devices;
 pub mod expr_device;
+pub mod analysis;
 pub mod spice_io;
 pub mod transient;
 #[cfg(test)]
@@ -47,6 +48,7 @@ pub use monte_carlo::{
 pub use mosfet::{mosfet_current, operating_point, MosfetParams, MosfetType, OperatingPoint};
 pub use devices::{bjt_terminal_currents, diode_current, BjtParams, BjtPolarity, DiodeParams, VcvsParams};
 pub use netlist::{Element, ElementKind, Netlist};
+pub use analysis::{run_spice_ac_bode, run_spice_dc_sweep, run_spice_op, AcBodePoint, AcBodeReport, DcSweepPoint, DcSweepReport};
 pub use spice_io::{export_spice, parse_spice, parse_spice_value, SpiceParseError};
 pub use expr_device::{
     CustomDeviceExpr, CustomDeviceStamp, Dual, CUSTOM_DEVICE_PROVENANCE,
