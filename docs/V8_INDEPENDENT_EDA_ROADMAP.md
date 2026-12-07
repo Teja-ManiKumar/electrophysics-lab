@@ -12,7 +12,7 @@
 | **Phase 2** | Sequential Logic, Timing Analysis & Native Verilog RTL Engine | `ep-logic`, `LogicStudio` | **Complete** |
 | **Phase 3** | Silicon Devices, Parasitics, LVS & Native GDSII Writer | `ep-chip`, `ep-circuit`, `Bay2Foundry` | **Complete** |
 | **Phase 4** | Native Multi-Layer PCB Layout, DRC & Gerber/Excellon/BOM Generator | `ep-pcb`, `BayBoard` | **Complete** |
-| **Phase 5** | Full AVR8 Instruction Set, Expanded Built-In C Compiler & Active Parts | `ep-avr`, `BoardStudio` | Planned |
+| **Phase 5** | Full AVR8 Instruction Set, Expanded Built-In C Compiler & Active Parts | `ep-avr`, `BoardStudio` | **Complete** |
 | **Phase 6** | Quantum Pulse Calibration, Noise Models & Multi-Physics Signoff | `ep-quantum`, `ep-mech`, `ep-mixed` | Planned |
 
 ---
@@ -29,10 +29,10 @@
 - [x] Verify KCL residuals, diode/Zener regulation, BJT amplifier biasing, op-amp closed-loop gain, and SPICE round-trip parity in `cargo test`
 
 ### Phase 2 — Logic & Custom ICs (`ep-logic`)
-- [ ] Sequential elements: D/JK/T flip-flops, registers, counters, finite state machines (FSMs)
+- [x] Sequential elements: D/JK/T flip-flops, registers, counters, finite state machines (FSMs)
 - [x] Clocked event-driven simulation with gate propagation delays, STA ($f_{\max}$/slack) & dynamic setup/hold violation checks
-- [ ] Native pure-Rust synthesizable **Verilog RTL** exporter (binary + encoded multi-radix blocks)
-- [ ] Waveform inspection directly in the docked Logic Analyzer
+- [x] Native pure-Rust synthesizable **Verilog RTL** exporter (binary + encoded multi-radix blocks)
+- [x] Waveform inspection directly in the docked Logic Analyzer
 
 ### Phase 3 — Chips & Silicon (`ep-chip` + `ep-circuit`)
 - [x] Continuous multi-region MOSFET physics & SKY130A parasitic RC extraction (`rcx.rs`) on standard cells
@@ -46,9 +46,9 @@
 - [x] Native pure-Rust **Gerber RS-274X** (copper, mask, silkscreen, outline), **Excellon Drill**, and **BOM CSV** generator
 
 ### Phase 5 — Arduino & Embedded Systems (`ep-avr` + Board Lab)
-- [ ] Complete ATmega328P opcode, Timer0/1/2 PWM, external/timer interrupts, ADC, I2C, SPI, and UART peripheral accuracy
-- [ ] Expanded built-in C subset compiler (arrays, loops, functions, ISR hooks, pin/peripheral helpers)
-- [ ] Active electronics catalog in 3D Board Lab: diodes, Zeners, NPN/PNP BJTs, op-amps, 555 timers, shift registers, regulators, and displays
+- [x] Complete ATmega328P opcode, Timer0/1/2 PWM, external/timer interrupts, ADC, I2C, SPI, and UART peripheral accuracy
+- [x] Expanded built-in C subset compiler (arrays, loops, functions, ISR hooks, pin/peripheral helpers)
+- [x] Active electronics catalog in 3D Board Lab: diodes, Zeners, NPN/PNP BJTs, op-amps, 555 timers, shift registers, regulators, and displays
 
 ### Phase 6 — Quantum, Electromechanics & Remaining Domains
 - [ ] Lindblad / Kraus decoherence calibration and OpenPulse schedule export

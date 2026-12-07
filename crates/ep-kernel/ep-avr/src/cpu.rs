@@ -282,6 +282,18 @@ impl Atmega328p {
         }
     }
 
+    /// Enable or disable hardware SPI MOSI->MISO loopback for self-test & shift-register verification.
+    pub fn set_spi_loopback(&mut self, enabled: bool) {
+        self.spi.loopback = enabled;
+    }
+
+    /// Register a virtual 7-bit I2C (TWI) slave device with preloaded response bytes for SLA+R.
+    pub fn register_twi_slave(&mut self, addr_7bit: u8, rx_bytes: &[u8]) {
+        let entry = self.twi.slave_rx.entry(addr_7bit & 0x7F).or_default();
+        entry.extend(rx_bytes.iter().copied());
+        self.twi.slave_tx.entry(addr_7bit & 0x7F).or_default();
+    }
+
     pub fn push_usart_rx(&mut self, byte: u8) {
         self.usart0.rx_queue.push_back(byte);
         self.data[UCSR0A] |= 1 << 7; // RXC0
@@ -391,6 +403,8 @@ impl Atmega328p {
             TIFR0 => self.data[TIFR0] &= !val,
             TIFR1 => self.data[TIFR1] &= !val,
             TIFR2 => self.data[TIFR2] &= !val,
+            EIFR => self.data[EIFR] &= !val,
+            PCIFR => self.data[PCIFR] &= !val,
             ADCSRA => {
                 // Bit 4 (ADIF) is write-1-to-clear
                 let prev_adif = self.data[ADCSRA] & (1 << 4);
@@ -416,20 +430,74 @@ impl Atmega328p {
                 self.data[SPDR] = val;
                 if (self.data[SPCR] & (1 << 6)) != 0 {
                     self.spi.last_tx.push(val);
+                    if self.spi.loopback && self.spi.rx_queue.is_empty() {
+                        self.spi.rx_queue.push_back(val);
+                    }
                     self.data[SPSR] &= !(1 << 7);
-                    self.spi.transfer_cycles_remaining = 32;
+                    self.spi.transfer_cycles_remaining =
+                        SpiState::transfer_cycles(self.data[SPCR], self.data[SPSR]);
                 }
             }
             TWCR => {
                 self.data[TWCR] = val;
-                if (val & (1 << 7)) != 0 && (val & (1 << 2)) != 0 {
-                    // Record data byte on non-START/STOP write
-                    if (val & ((1 << 5) | (1 << 4))) == 0 {
+                let twint = (val & (1 << 7)) != 0;
+                let twea = (val & (1 << 6)) != 0;
+                let twsta = (val & (1 << 5)) != 0;
+                let twsto = (val & (1 << 4)) != 0;
+                let twen = (val & (1 << 2)) != 0;
+                if twint && twen {
+                    if twsta {
+                        let status = if self.twi.active_addr.is_some() { 0x10 } else { 0x08 };
+                        self.twi.expecting_addr = true;
+                        self.twi.read_mode = false;
+                        self.data[TWSR] = status;
+                        self.data[TWCR] = (val & !(1 << 5) & !(1 << 4)) | (1 << 7);
+                    } else if twsto {
+                        self.twi.active_addr = None;
+                        self.twi.expecting_addr = false;
+                        self.twi.read_mode = false;
+                        self.data[TWSR] = 0xF8;
+                        self.data[TWCR] = val & !(1 << 4) & !(1 << 7);
+                    } else if !self.twi.slave_rx.is_empty() {
+                        if self.twi.expecting_addr {
+                            let raw = self.data[TWDR];
+                            let addr7 = raw >> 1;
+                            let is_read = (raw & 1) != 0;
+                            self.twi.expecting_addr = false;
+                            self.twi.tx_log.push(raw);
+                            if self.twi.slave_rx.contains_key(&addr7) {
+                                self.twi.active_addr = Some(addr7);
+                                self.twi.read_mode = is_read;
+                                self.data[TWSR] = if is_read { 0x40 } else { 0x18 };
+                            } else {
+                                self.twi.active_addr = None;
+                                self.data[TWSR] = if is_read { 0x48 } else { 0x20 };
+                            }
+                        } else if self.twi.read_mode {
+                            let byte = self
+                                .twi
+                                .active_addr
+                                .and_then(|a| self.twi.slave_rx.get_mut(&a))
+                                .and_then(|q| q.pop_front())
+                                .or_else(|| self.twi.rx_queue.pop_front())
+                                .unwrap_or(0xFF);
+                            self.data[TWDR] = byte;
+                            self.data[TWSR] = if twea { 0x50 } else { 0x58 };
+                        } else {
+                            let d = self.data[TWDR];
+                            self.twi.tx_log.push(d);
+                            if let Some(a) = self.twi.active_addr {
+                                self.twi.slave_tx.entry(a).or_default().push(d);
+                            }
+                            self.data[TWSR] = 0x28;
+                        }
+                        self.data[TWCR] = (val & !(1 << 5) & !(1 << 4)) | (1 << 7);
+                    } else {
+                        // Legacy direct TX mode (backwards-compatible with Sprint 2 oracle)
                         self.twi.tx_log.push(self.data[TWDR]);
+                        self.data[TWSR] = 0x28;
+                        self.data[TWCR] = (val & !(1 << 5) & !(1 << 4)) | (1 << 7);
                     }
-                    // Complete immediately with valid status and TWINT=1
-                    self.data[TWSR] = if (val & (1 << 5)) != 0 { 0x08 } else { 0x28 };
-                    self.data[TWCR] = (val & !(1 << 5) & !(1 << 4)) | (1 << 7);
                 }
             }
             _ => {
@@ -520,6 +588,45 @@ impl Atmega328p {
     }
 
     fn take_highest_priority_interrupt(&mut self) -> Option<u16> {
+        // External Interrupts (INT0, INT1): level mode (ISC == 0b00) triggers from live low pin; edge modes consume EIFR
+        let eimsk = self.data[EIMSK];
+        let eicra = self.data[EICRA];
+        let eifr = self.data[EIFR];
+        if (eimsk & 1) != 0 {
+            if (eicra & 0x03) == 0 {
+                if (self.pin_sync[2] & (1 << 2)) == 0 {
+                    return Some(VEC_INT0);
+                }
+            } else if (eifr & 1) != 0 {
+                self.data[EIFR] &= !1;
+                return Some(VEC_INT0);
+            }
+        }
+        if (eimsk & 2) != 0 {
+            if ((eicra >> 2) & 0x03) == 0 {
+                if (self.pin_sync[2] & (1 << 3)) == 0 {
+                    return Some(VEC_INT1);
+                }
+            } else if (eifr & 2) != 0 {
+                self.data[EIFR] &= !2;
+                return Some(VEC_INT1);
+            }
+        }
+        // Pin-Change Interrupts (PCINT0..2)
+        let pcicr = self.data[PCICR];
+        let pcifr = self.data[PCIFR];
+        if (pcicr & 1) != 0 && (pcifr & 1) != 0 {
+            self.data[PCIFR] &= !1;
+            return Some(VEC_PCINT0);
+        }
+        if (pcicr & 2) != 0 && (pcifr & 2) != 0 {
+            self.data[PCIFR] &= !2;
+            return Some(VEC_PCINT1);
+        }
+        if (pcicr & 4) != 0 && (pcifr & 4) != 0 {
+            self.data[PCIFR] &= !4;
+            return Some(VEC_PCINT2);
+        }
         // Timer2
         let t2m = self.data[TIMSK2];
         let t2f = self.data[TIFR2];
@@ -565,6 +672,11 @@ impl Atmega328p {
             self.data[TIFR0] &= !1;
             return Some(VEC_TIMER0_OVF);
         }
+        // SPI Serial Transfer Complete
+        if (self.data[SPCR] & (1 << 7)) != 0 && (self.data[SPSR] & (1 << 7)) != 0 {
+            self.data[SPSR] &= !(1 << 7);
+            return Some(VEC_SPI_STC);
+        }
         // USART0 RX
         if (self.data[UCSR0B] & (1 << 7)) != 0 && (self.data[UCSR0A] & (1 << 7)) != 0 {
             return Some(VEC_USART_RX);
@@ -574,12 +686,46 @@ impl Atmega328p {
             self.data[ADCSRA] &= !(1 << 4);
             return Some(VEC_ADC);
         }
+        // TWI (I2C) Interrupt
+        if (self.data[TWCR] & 1) != 0 && (self.data[TWCR] & (1 << 7)) != 0 {
+            return Some(VEC_TWI);
+        }
         None
     }
 
     fn advance_peripherals(&mut self, cycles: u64) {
         self.cycles = self.cycles.saturating_add(cycles);
+        let prev_pins = self.pin_sync;
         self.latch_pin_synchronizers();
+        let curr_pins = self.pin_sync;
+
+        // INT0 (PD2) & INT1 (PD3) sense control via EICRA (datasheet §13.2.3: level mode keeps EIFR cleared)
+        let eicra = self.data[EICRA];
+        for (idx, bit) in [(0u8, 2u8), (1u8, 3u8)] {
+            let isc = (eicra >> (idx * 2)) & 0x03;
+            if isc == 0b00 {
+                self.data[EIFR] &= !(1 << idx);
+                continue;
+            }
+            let prev = ((prev_pins[2] >> bit) & 1) != 0;
+            let curr = ((curr_pins[2] >> bit) & 1) != 0;
+            let edge_hit = match isc {
+                0b01 => prev != curr,
+                0b10 => prev && !curr,
+                0b11 => !prev && curr,
+                _ => false,
+            };
+            if edge_hit {
+                self.data[EIFR] |= 1 << idx;
+            }
+        }
+        // Pin-Change Interrupts PCINT0 (Port B), PCINT1 (Port C), PCINT2 (Port D)
+        for (port_idx, pcmsk_addr) in [(0usize, PCMSK0), (1usize, PCMSK1), (2usize, PCMSK2)] {
+            let changed = prev_pins[port_idx] ^ curr_pins[port_idx];
+            if (changed & self.data[pcmsk_addr]) != 0 {
+                self.data[PCIFR] |= 1 << port_idx;
+            }
+        }
         self.advance_timer0(cycles);
         self.advance_timer1(cycles);
         self.advance_timer2(cycles);
@@ -746,6 +892,14 @@ impl Atmega328p {
         let ocrb = self.data[OCR2B];
         for _ in 0..ticks {
             let next = tcnt.wrapping_add(1);
+            if wgm == 2 && tcnt == ocra {
+                self.data[TIFR2] |= 1 << 1;
+                if com_a == 1 {
+                    self.timer2.oc_a_out = !self.timer2.oc_a_out;
+                }
+                tcnt = 0;
+                continue;
+            }
             if next == ocra {
                 self.data[TIFR2] |= 1 << 1;
             }
@@ -761,9 +915,13 @@ impl Atmega328p {
         if wgm == 3 {
             if com_a == 2 {
                 self.timer2.oc_a_out = tcnt <= ocra;
+            } else if com_a == 3 {
+                self.timer2.oc_a_out = tcnt > ocra;
             }
             if com_b == 2 {
                 self.timer2.oc_b_out = tcnt <= ocrb;
+            } else if com_b == 3 {
+                self.timer2.oc_b_out = tcnt > ocrb;
             }
         }
         self.pwm.oc2a_level = self.timer2.oc_a_out;

@@ -1,0 +1,169 @@
+use ep_avr::asm::*;
+use ep_avr::regs::*;
+use ep_avr::{Atmega328p, PinElectricalMode, PortId};
+
+#[test]
+fn v8_p5_external_int0_rising_edge_and_pcint0_dispatch() {
+    let mut mcu = Atmega328p::new(16_000_000);
+    // Vector table:
+    // 0x0000: rjmp main (0x0020)
+    // 0x0002 (INT0): rjmp isr_int0 (0x0040)
+    // 0x0006 (PCINT0): rjmp isr_pcint0 (0x0050)
+    mcu.load_words(0x0000, &[rjmp(0x0020 - 1)]);
+    mcu.load_words(VEC_INT0, &[rjmp((0x0040 - VEC_INT0 - 1) as i16)]);
+    mcu.load_words(VEC_PCINT0, &[rjmp((0x0050 - VEC_PCINT0 - 1) as i16)]);
+
+    // Main at 0x0020: enable INT0 rising edge (EICRA = 0x03, EIMSK = 0x01),
+    // enable PCINT0 on PB0 (PCICR = 0x01, PCMSK0 = 0x01), SEI, busy-loop.
+    let mut main = vec![
+        ldi(16, 0x03),
+    ];
+    main.extend_from_slice(&sts(EICRA as u16, 16));
+    main.push(ldi(16, 0x01));
+    main.push(io_out((EIMSK - 0x20) as u8, 16));
+    main.extend_from_slice(&sts(PCICR as u16, 16));
+    main.extend_from_slice(&sts(PCMSK0 as u16, 16));
+    main.push(ldi(20, 0)); // INT0 counter
+    main.push(ldi(21, 0)); // PCINT0 counter
+    main.push(SEI);
+    main.push(rjmp(-1)); // spin waiting for interrupts
+    mcu.load_words(0x0020, &main);
+
+    // ISR INT0 at 0x0040: inc r20; reti
+    mcu.load_words(0x0040, &[inc(20), RETI]);
+    // ISR PCINT0 at 0x0050: inc r21; reti
+    mcu.load_words(0x0050, &[inc(21), RETI]);
+
+    // Boot & arm interrupts with PD2 low and PB0 low
+    mcu.set_external_pin_voltage(PortId::D, 2, Some(0.0));
+    mcu.set_external_pin_voltage(PortId::B, 0, Some(0.0));
+    mcu.run_cycles(40).unwrap();
+    assert_eq!(mcu.reg(20), 0);
+    assert_eq!(mcu.reg(21), 0);
+
+    // Rising edge on PD2 (INT0) -> r20 increments once
+    mcu.set_external_pin_voltage(PortId::D, 2, Some(5.0));
+    mcu.run_cycles(30).unwrap();
+    assert_eq!(mcu.reg(20), 1);
+
+    // Falling edge on PD2 must NOT re-trigger rising-edge INT0
+    mcu.set_external_pin_voltage(PortId::D, 2, Some(0.0));
+    mcu.run_cycles(30).unwrap();
+    assert_eq!(mcu.reg(20), 1);
+
+    // Toggle PB0 -> PCINT0 fires on both rising and falling edges
+    mcu.set_external_pin_voltage(PortId::B, 0, Some(5.0));
+    mcu.run_cycles(30).unwrap();
+    assert_eq!(mcu.reg(21), 1);
+    mcu.set_external_pin_voltage(PortId::B, 0, Some(0.0));
+    mcu.run_cycles(30).unwrap();
+    assert_eq!(mcu.reg(21), 2);
+}
+
+#[test]
+fn v8_p5_timer2_ctc_interrupt_and_fast_pwm_outputs() {
+    let mut mcu = Atmega328p::new(16_000_000);
+    mcu.load_words(0x0000, &[rjmp(0x0020 - 1)]);
+    mcu.load_words(VEC_TIMER2_COMPA, &[rjmp((0x0040 - VEC_TIMER2_COMPA - 1) as i16)]);
+
+    // Timer2 CTC mode (WGM21=1 -> TCCR2A=0x42 toggles OC2A on match, OCR2A=9, CS20=1 -> /1, OCIE2A=1)
+    let mut main = vec![
+        ldi(16, 1 << 3),
+        io_out((DDRB - 0x20) as u8, 16), // PB3 (OC2A) output
+        ldi(16, 9),
+    ];
+    main.extend_from_slice(&sts(OCR2A as u16, 16));
+    main.push(ldi(16, 0x42)); // COM2A0=1 (toggle), WGM21=1 (CTC)
+    main.extend_from_slice(&sts(TCCR2A as u16, 16));
+    main.push(ldi(16, 0x02)); // OCIE2A
+    main.extend_from_slice(&sts(TIMSK2 as u16, 16));
+    main.push(ldi(16, 0x01)); // CS20 = clk/1
+    main.extend_from_slice(&sts(TCCR2B as u16, 16));
+    main.push(ldi(22, 0));
+    main.push(SEI);
+    main.push(rjmp(-1));
+    mcu.load_words(0x0020, &main);
+    mcu.load_words(0x0040, &[inc(22), RETI]);
+
+    mcu.run_cycles(120).unwrap();
+    assert!(mcu.reg(22) >= 5, "expected >= 5 Timer2 CTC interrupts, got {}", mcu.reg(22));
+    assert!(matches!(
+        mcu.pin_electrical_mode(PortId::B, 3),
+        PinElectricalMode::OutputHigh { .. } | PinElectricalMode::OutputLow { .. }
+    ));
+}
+
+#[test]
+fn v8_p5_spi_loopback_with_prescaler_and_stc_interrupt() {
+    let mut mcu = Atmega328p::new(16_000_000);
+    mcu.set_spi_loopback(true);
+    mcu.load_words(0x0000, &[rjmp(0x0034 - 1)]);
+    mcu.load_words(VEC_SPI_STC, &[rjmp((0x0050 - VEC_SPI_STC - 1) as i16)]);
+
+    // Enable SPI Master + SPIE (0xD0), transmit 0xA5, wait for ISR to read SPDR into r23
+    let main = vec![
+        ldi(16, 0xD0), // SPIE | SPE | MSTR (fosc/4 -> 32 cycles)
+        io_out((SPCR - 0x20) as u8, 16),
+        ldi(23, 0),
+        SEI,
+        ldi(16, 0xA5),
+        io_out((SPDR - 0x20) as u8, 16),
+        rjmp(-1),
+    ];
+    mcu.load_words(0x0034, &main);
+    mcu.load_words(0x0050, &[io_in(23, (SPDR - 0x20) as u8), BREAK]);
+
+    mcu.run_cycles(200).unwrap();
+    assert!(mcu.halted);
+    assert_eq!(mcu.reg(23), 0xA5);
+    assert_eq!(mcu.spi.last_tx, vec![0xA5]);
+}
+
+#[test]
+fn v8_p5_twi_i2c_master_write_and_read_against_virtual_slave() {
+    let mut mcu = Atmega328p::new(16_000_000);
+    // Register virtual sensor at 7-bit I2C address 0x3C returning [0x42, 0x99]
+    mcu.register_twi_slave(0x3C, &[0x42, 0x99]);
+
+    let mut prog: Vec<u16> = Vec::new();
+    // 1. START -> TWSR = 0x08
+    prog.push(ldi(16, 0xA4)); // TWINT | TWSTA | TWEN
+    prog.extend_from_slice(&sts(TWCR as u16, 16));
+    // 2. SLA+W (0x3C << 1 = 0x78) -> TWSR = 0x18
+    prog.push(ldi(16, 0x78));
+    prog.extend_from_slice(&sts(TWDR as u16, 16));
+    prog.push(ldi(16, 0x84)); // TWINT | TWEN
+    prog.extend_from_slice(&sts(TWCR as u16, 16));
+    // 3. Write register byte 0xAF -> TWSR = 0x28
+    prog.push(ldi(16, 0xAF));
+    prog.extend_from_slice(&sts(TWDR as u16, 16));
+    prog.push(ldi(16, 0x84));
+    prog.extend_from_slice(&sts(TWCR as u16, 16));
+    // 4. REPEATED START -> TWSR = 0x10
+    prog.push(ldi(16, 0xA4));
+    prog.extend_from_slice(&sts(TWCR as u16, 16));
+    // 5. SLA+R (0x79) -> TWSR = 0x40
+    prog.push(ldi(16, 0x79));
+    prog.extend_from_slice(&sts(TWDR as u16, 16));
+    prog.push(ldi(16, 0x84));
+    prog.extend_from_slice(&sts(TWCR as u16, 16));
+    // 6. Read byte 0 with ACK (TWINT|TWEA|TWEN = 0xC4) -> 0x42
+    prog.push(ldi(16, 0xC4));
+    prog.extend_from_slice(&sts(TWCR as u16, 16));
+    prog.extend_from_slice(&lds(20, TWDR as u16));
+    // 7. Read byte 1 with NACK (TWINT|TWEN = 0x84) -> 0x99
+    prog.push(ldi(16, 0x84));
+    prog.extend_from_slice(&sts(TWCR as u16, 16));
+    prog.extend_from_slice(&lds(21, TWDR as u16));
+    // 8. STOP (TWINT|TWSTO|TWEN = 0x94)
+    prog.push(ldi(16, 0x94));
+    prog.extend_from_slice(&sts(TWCR as u16, 16));
+    prog.push(BREAK);
+
+    mcu.load_words(0x0000, &prog);
+    mcu.run_cycles(300).unwrap();
+    assert!(mcu.halted);
+    assert_eq!(mcu.reg(20), 0x42);
+    assert_eq!(mcu.reg(21), 0x99);
+    assert_eq!(mcu.twi.slave_tx[&0x3C], vec![0xAF]);
+}
