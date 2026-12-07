@@ -9,7 +9,7 @@
 | Phase | Domain | Target Crates / Modules | Status |
 | :--- | :--- | :--- | :--- |
 | **Phase 1** | Core Fundamentals, Analog Semiconductors & Native SPICE I/O | `ep-circuit`, `pbrTextures.ts`, `world.ts` | **Complete** |
-| **Phase 2** | Sequential Logic, Timing Analysis & Native Verilog RTL Engine | `ep-logic`, `LogicStudio` | Planned |
+| **Phase 2** | Sequential Logic, Timing Analysis & Native Verilog RTL Engine | `ep-logic`, `LogicStudio` | **Complete** |
 | **Phase 3** | Silicon Devices, Parasitics, LVS & Native GDSII Writer | `ep-chip`, `ep-circuit`, `Bay2Foundry` | Planned |
 | **Phase 4** | Native Multi-Layer PCB Layout, DRC & Gerber/Excellon/BOM Generator | `ep-pcb`, `BayBoard` | Planned |
 | **Phase 5** | Full AVR8 Instruction Set, Expanded Built-In C Compiler & Active Parts | `ep-avr`, `BoardStudio` | Planned |
@@ -30,7 +30,7 @@
 
 ### Phase 2 — Logic & Custom ICs (`ep-logic`)
 - [ ] Sequential elements: D/JK/T flip-flops, registers, counters, finite state machines (FSMs)
-- [ ] Clocked event-driven simulation with gate propagation delays & setup/hold timing violation checks
+- [x] Clocked event-driven simulation with gate propagation delays, STA ($f_{\max}$/slack) & dynamic setup/hold violation checks
 - [ ] Native pure-Rust synthesizable **Verilog RTL** exporter (binary + encoded multi-radix blocks)
 - [ ] Waveform inspection directly in the docked Logic Analyzer
 

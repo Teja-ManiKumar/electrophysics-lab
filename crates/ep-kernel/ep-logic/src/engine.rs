@@ -295,6 +295,39 @@ pub fn run_logic(diagram: &LogicDiagram, opts: RunOptions) -> Result<RunResult, 
                 let v = LogicValue::Digit(params.init.min(15) as u8);
                 emit_output!(st, block_id, "q", v, 0, 0);
             }
+            ComponentKind::DffRst
+            | ComponentKind::Jkff
+            | ComponentKind::Tff
+            | ComponentKind::Dlatch => {
+                let top = diagram.radix.max_digit();
+                let init_d = (params.init as u8).min(top);
+                st[i].state.dff_last_clk = LogicValue::Digit(0);
+                st[i].state.q = LogicValue::Digit(init_d);
+                emit_output!(st, block_id.clone(), "q", LogicValue::Digit(init_d), 0, 0);
+                emit_output!(st, block_id, "qn", LogicValue::Digit(top - init_d), 0, 0);
+            }
+            ComponentKind::Counter => {
+                let top = diagram.radix.max_digit();
+                let modulus = if params.modulus >= 2 {
+                    params.modulus.min(16) as u8
+                } else {
+                    diagram.radix.get() as u8
+                };
+                let init_d = (params.init as u8) % modulus;
+                let tc = if init_d == modulus - 1 { top } else { 0 };
+                st[i].state.dff_last_clk = LogicValue::Digit(0);
+                st[i].state.q = LogicValue::Digit(init_d);
+                emit_output!(st, block_id.clone(), "q", LogicValue::Digit(init_d), 0, 0);
+                emit_output!(st, block_id, "tc", LogicValue::Digit(tc), 0, 0);
+            }
+            ComponentKind::Fsm => {
+                let top = diagram.radix.max_digit();
+                let init_s = (params.init as u8).min(top);
+                st[i].state.dff_last_clk = LogicValue::Digit(0);
+                st[i].state.q = LogicValue::Digit(init_s);
+                emit_output!(st, block_id.clone(), "state", LogicValue::Digit(init_s), 0, 0);
+                emit_output!(st, block_id, "out", LogicValue::Digit(0), 0, 0);
+            }
             ComponentKind::Clock => {
                 // Square wave 0 ↔ (radix−1): toggles at t = half and
                 // t = half + (period − half), repeating; scheduled up to

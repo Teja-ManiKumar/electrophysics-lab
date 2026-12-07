@@ -33,7 +33,9 @@ pub mod engine;
 pub mod packager;
 pub mod queue;
 pub mod radix;
+pub mod timing;
 pub mod truth_table;
+pub mod verilog_io;
 pub mod value;
 
 #[cfg(test)]
@@ -52,7 +54,10 @@ pub use engine::{
 };
 pub use queue::{EventPayload, EventQueue};
 pub use radix::{radix_economy, radix_economy_log2, Radix, RadixConstants};
+pub use components::FsmTransition;
+pub use timing::{analyze_static_timing, check_dynamic_timing, DynamicTimingReport, StaticTimingReport, TimingPath, TimingViolation, TimingViolationKind};
 pub use truth_table::{truth_table, TruthRow, TruthTable};
+pub use verilog_io::{export_vcd, export_verilog, VerilogError};
 pub use value::LogicValue;
 
 #[cfg(test)]
