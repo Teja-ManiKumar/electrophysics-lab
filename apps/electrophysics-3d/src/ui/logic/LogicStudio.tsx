@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react
 import { store, flashToast, type LogicWorkspaceState } from '../../state/store.js';
 import { COMMAND_TYPES, historyManager } from '../../state/history.js';
 import { kernelClient } from '../../desktop/kernelClient.js';
+import { LogicHdlTimingPanel } from './LogicHdlTimingPanel.js';
 import {
   RADIX_CONFIGS,
   evaluateAluModel,
@@ -57,7 +58,7 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
   const snap = useSyncExternalStore(subscribeStore, getStore);
   const logic = snap.logic;
 
-  const [tab, setTab] = useState<'builder' | 'packager' | 'alu'>('builder');
+  const [tab, setTab] = useState<'builder' | 'packager' | 'alu' | 'hdl'>('builder');
   const [icIdInput, setIcIdInput] = useState('q4_and_macro');
   const [icLabelInput, setIcLabelInput] = useState('Q4 AND Macro');
   const [importText, setImportText] = useState('');
@@ -399,7 +400,8 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
             ['builder', 'Circuit & Truth Table'],
             ['packager', 'Custom 3D ICs'],
             ['alu', 'Hierarchical ALU'],
-          ] as Array<['builder' | 'packager' | 'alu', string]>
+            ['hdl', 'HDL / STA / VCD'],
+          ] as Array<['builder' | 'packager' | 'alu' | 'hdl', string]>
         ).map(([id, title]) => (
           <button
             key={id}
@@ -803,6 +805,7 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
           </div>
         </div>
       )}
+      {tab === 'hdl' && <LogicHdlTimingPanel />}
     </div>
   );
 }

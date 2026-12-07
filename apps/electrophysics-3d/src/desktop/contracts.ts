@@ -319,6 +319,23 @@ export type LivePayload =
       fStopHz?: number;
     }
   | {
+      kind: 'logicTimingHdl';
+      preset?: 'pipeline_sta' | 'tff_divider' | 'q4_mod4_counter' | 'q4_moore_fsm';
+      clockPeriodPs?: number;
+      gateDelayPs?: number;
+      tHoldPs?: number;
+      maxTicks?: number;
+    }
+  | {
+      kind: 'siliconTapeout';
+      cellKind?: 'sky130_inv1' | 'sky130_nand2' | 'sky130_nor2' | 'sky130_buf2';
+      wNNm?: number;
+      wPNm?: number;
+      lNm?: number;
+      injectDrcDefect?: boolean;
+      injectLvsMismatch?: boolean;
+    }
+  | {
       kind: 'pcbAnalyze';
       board: Record<string, unknown>;
       tempC?: number;

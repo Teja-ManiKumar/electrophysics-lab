@@ -45,6 +45,8 @@ mod live_v6;
 mod live_avr_session;
 #[path = "live_spice.rs"]
 mod live_spice;
+#[path = "live_logic_silicon.rs"]
+mod live_logic_silicon;
 #[path = "live_v6_phase2.rs"]
 mod live_v6_phase2;
 
@@ -402,6 +404,32 @@ pub enum LivePayload {
         f_start_hz: f64,
         #[serde(rename = "fStopHz", default = "live_spice::default_ac_stop")]
         f_stop_hz: f64,
+    },
+    LogicTimingHdl {
+        #[serde(default = "live_logic_silicon::default_logic_preset")]
+        preset: String,
+        #[serde(rename = "clockPeriodPs", default = "live_logic_silicon::default_clock_period_ps")]
+        clock_period_ps: u64,
+        #[serde(rename = "gateDelayPs", default = "live_logic_silicon::default_gate_delay_ps")]
+        gate_delay_ps: u64,
+        #[serde(rename = "tHoldPs", default = "live_logic_silicon::default_t_hold_ps")]
+        t_hold_ps: u64,
+        #[serde(rename = "maxTicks", default = "live_logic_silicon::default_max_ticks")]
+        max_ticks: u64,
+    },
+    SiliconTapeout {
+        #[serde(rename = "cellKind", default = "live_logic_silicon::default_silicon_cell")]
+        cell_kind: String,
+        #[serde(rename = "wNNm", default = "live_logic_silicon::default_w_n_nm")]
+        w_n_nm: i32,
+        #[serde(rename = "wPNm", default = "live_logic_silicon::default_w_p_nm")]
+        w_p_nm: i32,
+        #[serde(rename = "lNm", default = "live_logic_silicon::default_l_nm")]
+        l_nm: i32,
+        #[serde(rename = "injectDrcDefect", default)]
+        inject_drc_defect: bool,
+        #[serde(rename = "injectLvsMismatch", default)]
+        inject_lvs_mismatch: bool,
     },
     PcbAnalyze {
         board: ep_pcb::PcbBoard,
@@ -1215,6 +1243,38 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             *points,
             *f_start_hz,
             *f_stop_hz,
+        ),
+        LivePayload::LogicTimingHdl {
+            preset,
+            clock_period_ps,
+            gate_delay_ps,
+            t_hold_ps,
+            max_ticks,
+        } => live_logic_silicon::dispatch_logic_timing_hdl(
+            req,
+            backend,
+            preset,
+            *clock_period_ps,
+            *gate_delay_ps,
+            *t_hold_ps,
+            *max_ticks,
+        ),
+        LivePayload::SiliconTapeout {
+            cell_kind,
+            w_n_nm,
+            w_p_nm,
+            l_nm,
+            inject_drc_defect,
+            inject_lvs_mismatch,
+        } => live_logic_silicon::dispatch_silicon_tapeout(
+            req,
+            backend,
+            cell_kind,
+            *w_n_nm,
+            *w_p_nm,
+            *l_nm,
+            *inject_drc_defect,
+            *inject_lvs_mismatch,
         ),
         LivePayload::PcbAnalyze {
             board,

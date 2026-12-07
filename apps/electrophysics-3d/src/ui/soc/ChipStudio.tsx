@@ -3,10 +3,11 @@ import { worldRef } from '../../worldRef.js';
 import { kernelClient } from '../../desktop/kernelClient.js';
 import { physicsClient } from '../../physics/physicsClient.js';
 import { store, flashToast } from '../../state/store.js';
+import { SiliconTapeoutPanel } from './SiliconTapeoutPanel.js';
 // @ts-expect-error Vite alias @chip resolves to packages/chip-engine/src
 import * as chipEngine from '@chip/index.mjs';
 
-type StudioTab = 'cpu' | 'gpu' | 'tpu' | 'noc';
+type StudioTab = 'cpu' | 'gpu' | 'tpu' | 'noc' | 'tapeout';
 
 const panelBox: React.CSSProperties = {
   background: 'rgba(14, 21, 31, 0.88)',
@@ -381,6 +382,7 @@ export const ChipStudio = React.memo(function ChipStudio(): React.ReactElement {
         <button data-testid="chip-tab-gpu" style={smallBtn(tab === 'gpu', '#4ee1a0')} onClick={() => setTab('gpu')}>SIMT GPU</button>
         <button data-testid="chip-tab-tpu" style={smallBtn(tab === 'tpu', '#b08cff')} onClick={() => setTab('tpu')}>Systolic TPU</button>
         <button data-testid="chip-tab-noc" style={smallBtn(tab === 'noc', '#ffbe55')} onClick={() => setTab('noc')}>NoC &amp; DVFS</button>
+        <button data-testid="chip-tab-tapeout" style={smallBtn(tab === 'tapeout', '#38bdf8')} onClick={() => setTab('tapeout')}>SKY130A Tape-Out</button>
       </div>
 
       {refusal && (
@@ -557,6 +559,7 @@ export const ChipStudio = React.memo(function ChipStudio(): React.ReactElement {
           )}
         </div>
       )}
+      {tab === 'tapeout' && <SiliconTapeoutPanel />}
     </div>
   );
 });
