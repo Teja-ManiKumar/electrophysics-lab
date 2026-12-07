@@ -45,6 +45,12 @@ pub enum ComponentKind {
     CmpN,
     Mux2,
     Dff,
+    DffRst,
+    Jkff,
+    Tff,
+    Dlatch,
+    Counter,
+    Fsm,
     Q4ThreshDet,
     Q4Inv,
     Q4Mux4,
@@ -74,6 +80,12 @@ impl ComponentKind {
             "logic.CMPN" => Self::CmpN,
             "logic.MUX2" => Self::Mux2,
             "logic.DFF" => Self::Dff,
+            "logic.DFF_RST" => Self::DffRst,
+            "logic.JKFF" => Self::Jkff,
+            "logic.TFF" => Self::Tff,
+            "logic.DLATCH" => Self::Dlatch,
+            "logic.COUNTER" => Self::Counter,
+            "logic.FSM" => Self::Fsm,
             "kernel.q4_thresh_det" => Self::Q4ThreshDet,
             "kernel.q4_inv" => Self::Q4Inv,
             "kernel.q4_mux4" => Self::Q4Mux4,
@@ -103,6 +115,12 @@ impl ComponentKind {
             Self::CmpN => "logic.CMPN",
             Self::Mux2 => "logic.MUX2",
             Self::Dff => "logic.DFF",
+            Self::DffRst => "logic.DFF_RST",
+            Self::Jkff => "logic.JKFF",
+            Self::Tff => "logic.TFF",
+            Self::Dlatch => "logic.DLATCH",
+            Self::Counter => "logic.COUNTER",
+            Self::Fsm => "logic.FSM",
             Self::Q4ThreshDet => "kernel.q4_thresh_det",
             Self::Q4Inv => "kernel.q4_inv",
             Self::Q4Mux4 => "kernel.q4_mux4",
@@ -123,6 +141,12 @@ impl ComponentKind {
             Self::CmpN => &PORT_CMPN,
             Self::Mux2 => &PORT_MUX2,
             Self::Dff => &PORT_DFF,
+            Self::DffRst => &PORT_DFF_RST,
+            Self::Jkff => &PORT_JKFF,
+            Self::Tff => &PORT_TFF,
+            Self::Dlatch => &PORT_DLATCH,
+            Self::Counter => &PORT_COUNTER,
+            Self::Fsm => &PORT_FSM,
             Self::Q4Mux4 => &PORT_Q4MUX4,
             Self::Q4HalfAdder | Self::TernaryHalfAdder => &PORT_A_B_SUM_CARRY,
         }
@@ -139,8 +163,49 @@ impl ComponentKind {
             Self::CmpN => &["a", "b"],
             Self::Mux2 => &["sel", "a", "b"],
             Self::Dff => &["d", "clk"],
+            Self::DffRst => &["d", "clk", "rst", "en"],
+            Self::Jkff => &["j", "k", "clk", "rst"],
+            Self::Tff => &["t", "clk", "rst"],
+            Self::Dlatch => &["d", "en"],
+            Self::Counter => &["clk", "rst", "en"],
+            Self::Fsm => &["clk", "rst", "in"],
             Self::Q4Mux4 => &["sel", "d0", "d1", "d2", "d3"],
             Self::Q4HalfAdder | Self::TernaryHalfAdder => &["a", "b"],
+        }
+    }
+
+    /// True for all state-holding sequential primitives (edge-triggered FFs, latch, counter, FSM).
+    pub fn is_sequential(self) -> bool {
+        matches!(
+            self,
+            Self::Dff
+                | Self::DffRst
+                | Self::Jkff
+                | Self::Tff
+                | Self::Dlatch
+                | Self::Counter
+                | Self::Fsm
+        )
+    }
+
+    /// True for rising-edge clocked sequential elements subject to setup/hold timing.
+    pub fn is_edge_clocked(self) -> bool {
+        matches!(
+            self,
+            Self::Dff | Self::DffRst | Self::Jkff | Self::Tff | Self::Counter | Self::Fsm
+        )
+    }
+
+    /// Synchronous data/control input pins checked for setup/hold timing against `clk`.
+    pub fn data_input_ports(self) -> &'static [&'static str] {
+        match self {
+            Self::Dff => &["d"],
+            Self::DffRst => &["d", "en"],
+            Self::Jkff => &["j", "k"],
+            Self::Tff => &["t"],
+            Self::Counter => &["en"],
+            Self::Fsm => &["in"],
+            _ => &[],
         }
     }
 }
@@ -264,6 +329,49 @@ const PORT_DFF: [PortDef; 3] = [
         dir: PortDir::Out,
     },
 ];
+const PORT_DFF_RST: [PortDef; 6] = [
+    PortDef { id: "d", dir: PortDir::In },
+    PortDef { id: "clk", dir: PortDir::In },
+    PortDef { id: "rst", dir: PortDir::In },
+    PortDef { id: "en", dir: PortDir::In },
+    PortDef { id: "q", dir: PortDir::Out },
+    PortDef { id: "qn", dir: PortDir::Out },
+];
+const PORT_JKFF: [PortDef; 6] = [
+    PortDef { id: "j", dir: PortDir::In },
+    PortDef { id: "k", dir: PortDir::In },
+    PortDef { id: "clk", dir: PortDir::In },
+    PortDef { id: "rst", dir: PortDir::In },
+    PortDef { id: "q", dir: PortDir::Out },
+    PortDef { id: "qn", dir: PortDir::Out },
+];
+const PORT_TFF: [PortDef; 5] = [
+    PortDef { id: "t", dir: PortDir::In },
+    PortDef { id: "clk", dir: PortDir::In },
+    PortDef { id: "rst", dir: PortDir::In },
+    PortDef { id: "q", dir: PortDir::Out },
+    PortDef { id: "qn", dir: PortDir::Out },
+];
+const PORT_DLATCH: [PortDef; 4] = [
+    PortDef { id: "d", dir: PortDir::In },
+    PortDef { id: "en", dir: PortDir::In },
+    PortDef { id: "q", dir: PortDir::Out },
+    PortDef { id: "qn", dir: PortDir::Out },
+];
+const PORT_COUNTER: [PortDef; 5] = [
+    PortDef { id: "clk", dir: PortDir::In },
+    PortDef { id: "rst", dir: PortDir::In },
+    PortDef { id: "en", dir: PortDir::In },
+    PortDef { id: "q", dir: PortDir::Out },
+    PortDef { id: "tc", dir: PortDir::Out },
+];
+const PORT_FSM: [PortDef; 5] = [
+    PortDef { id: "clk", dir: PortDir::In },
+    PortDef { id: "rst", dir: PortDir::In },
+    PortDef { id: "in", dir: PortDir::In },
+    PortDef { id: "state", dir: PortDir::Out },
+    PortDef { id: "out", dir: PortDir::Out },
+];
 const PORT_Q4MUX4: [PortDef; 6] = [
     PortDef {
         id: "sel",
@@ -309,6 +417,23 @@ const PORT_A_B_SUM_CARRY: [PortDef; 4] = [
     },
 ];
 
+/// One state transition rule for a programmable `ComponentKind::Fsm` block.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FsmTransition {
+    pub state: u8,
+    pub input: u8,
+    pub next_state: u8,
+    pub output: u8,
+}
+
+fn default_t_setup() -> u64 {
+    5
+}
+
+fn default_t_hold() -> u64 {
+    2
+}
+
 /// Block parameters with Phase 0 defaults (`addBlock` applies component
 /// defaults, then user overrides — mirrored here).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -334,6 +459,18 @@ pub struct BlockParams {
     /// PROBE label (default: block id).
     #[serde(default)]
     pub name: Option<String>,
+    /// Sequential setup time requirement in ticks/ps (default 5).
+    #[serde(default = "default_t_setup")]
+    pub t_setup: u64,
+    /// Sequential hold time requirement in ticks/ps (default 2).
+    #[serde(default = "default_t_hold")]
+    pub t_hold: u64,
+    /// Counter modulus (0 = diagram radix; 2..=16 for custom modulo-N counters).
+    #[serde(default)]
+    pub modulus: u32,
+    /// Programmable state transition table for `ComponentKind::Fsm`.
+    #[serde(default)]
+    pub fsm_table: Vec<FsmTransition>,
 }
 
 impl Default for BlockParams {
@@ -346,6 +483,10 @@ impl Default for BlockParams {
             period: 100,
             duty: 0.5,
             name: None,
+            t_setup: default_t_setup(),
+            t_hold: default_t_hold(),
+            modulus: 0,
+            fsm_table: Vec::new(),
         }
     }
 }
@@ -368,7 +509,7 @@ impl BlockParams {
     /// Output delay for `port` — the oracle rule:
     /// `def.delay ? def.delay(...) : (port === 'q' && params.tco !== undefined ? tco : delay ?? 10)`.
     pub fn output_delay(&self, port: &str) -> u64 {
-        if port == "q" {
+        if matches!(port, "q" | "qn" | "tc" | "state") {
             self.tco
         } else {
             self.delay
@@ -382,7 +523,7 @@ impl BlockParams {
 pub(crate) fn eval(
     kind: ComponentKind,
     radix: crate::radix::Radix,
-    _params: &BlockParams,
+    params: &BlockParams,
     state: &mut BlockState,
     inputs: &std::collections::HashMap<&'static str, LogicValue>,
     changed: Option<&'static str>,
@@ -494,6 +635,177 @@ pub(crate) fn eval(
             }
             Vec::new()
         }
+        K::DffRst => {
+            let top = radix.max_digit();
+            let rst_high = matches!(inputs.get("rst"), Some(Digit(v)) if *v > 0);
+            if changed == Some("clk") {
+                let clk = inputs.get("clk").copied().unwrap_or(Z);
+                let rising = state.dff_last_clk == Digit(0) && clk == Digit(top);
+                state.dff_last_clk = clk;
+                if rst_high {
+                    state.q = Digit(0);
+                    return vec![("q", Digit(0)), ("qn", Digit(top))];
+                }
+                if rising {
+                    let en_high = matches!(inputs.get("en"), Some(Digit(v)) if *v > 0);
+                    if en_high {
+                        let d = inputs.get("d").copied().unwrap_or(Z);
+                        state.q = d;
+                        let qn = d.digit().map(|v| Digit(top - v)).unwrap_or(Z);
+                        return vec![("q", d), ("qn", qn)];
+                    }
+                }
+                return Vec::new();
+            }
+            if rst_high {
+                state.q = Digit(0);
+                return vec![("q", Digit(0)), ("qn", Digit(top))];
+            }
+            Vec::new()
+        }
+        K::Jkff => {
+            let top = radix.max_digit();
+            let rst_high = matches!(inputs.get("rst"), Some(Digit(v)) if *v > 0);
+            if changed == Some("clk") {
+                let clk = inputs.get("clk").copied().unwrap_or(Z);
+                let rising = state.dff_last_clk == Digit(0) && clk == Digit(top);
+                state.dff_last_clk = clk;
+                if rst_high {
+                    state.q = Digit(0);
+                    return vec![("q", Digit(0)), ("qn", Digit(top))];
+                }
+                if rising {
+                    let cur = state.q.digit().unwrap_or(0);
+                    let next = match (
+                        inputs.get("j").copied().and_then(|v| v.digit()),
+                        inputs.get("k").copied().and_then(|v| v.digit()),
+                    ) {
+                        (Some(0), Some(0)) => Digit(cur),
+                        (Some(0), Some(_)) => Digit(0),
+                        (Some(_), Some(0)) => Digit(top),
+                        (Some(_), Some(_)) => Digit(top - cur),
+                        _ => Z,
+                    };
+                    state.q = next;
+                    let qn = next.digit().map(|v| Digit(top - v)).unwrap_or(Z);
+                    return vec![("q", next), ("qn", qn)];
+                }
+                return Vec::new();
+            }
+            if rst_high {
+                state.q = Digit(0);
+                return vec![("q", Digit(0)), ("qn", Digit(top))];
+            }
+            Vec::new()
+        }
+        K::Tff => {
+            let top = radix.max_digit();
+            let rst_high = matches!(inputs.get("rst"), Some(Digit(v)) if *v > 0);
+            if changed == Some("clk") {
+                let clk = inputs.get("clk").copied().unwrap_or(Z);
+                let rising = state.dff_last_clk == Digit(0) && clk == Digit(top);
+                state.dff_last_clk = clk;
+                if rst_high {
+                    state.q = Digit(0);
+                    return vec![("q", Digit(0)), ("qn", Digit(top))];
+                }
+                if rising {
+                    let cur = state.q.digit().unwrap_or(0);
+                    let next = match inputs.get("t").copied().and_then(|v| v.digit()) {
+                        Some(0) => Digit(cur),
+                        Some(_) => Digit(top - cur),
+                        None => Z,
+                    };
+                    state.q = next;
+                    let qn = next.digit().map(|v| Digit(top - v)).unwrap_or(Z);
+                    return vec![("q", next), ("qn", qn)];
+                }
+                return Vec::new();
+            }
+            if rst_high {
+                state.q = Digit(0);
+                return vec![("q", Digit(0)), ("qn", Digit(top))];
+            }
+            Vec::new()
+        }
+        K::Dlatch => {
+            let top = radix.max_digit();
+            if matches!(inputs.get("en"), Some(Digit(v)) if *v > 0) {
+                let d = inputs.get("d").copied().unwrap_or(Z);
+                state.q = d;
+                let qn = d.digit().map(|v| Digit(top - v)).unwrap_or(Z);
+                return vec![("q", d), ("qn", qn)];
+            }
+            Vec::new()
+        }
+        K::Counter => {
+            let top = radix.max_digit();
+            let modulus = if params.modulus >= 2 {
+                params.modulus.min(16) as u8
+            } else {
+                radix.get() as u8
+            };
+            let rst_high = matches!(inputs.get("rst"), Some(Digit(v)) if *v > 0);
+            if changed == Some("clk") {
+                let clk = inputs.get("clk").copied().unwrap_or(Z);
+                let rising = state.dff_last_clk == Digit(0) && clk == Digit(top);
+                state.dff_last_clk = clk;
+                if rst_high {
+                    state.q = Digit(0);
+                    return vec![("q", Digit(0)), ("tc", Digit(0))];
+                }
+                if rising && matches!(inputs.get("en"), Some(Digit(v)) if *v > 0) {
+                    let cur = state.q.digit().unwrap_or(0);
+                    let next = (cur + 1) % modulus;
+                    let tc = if next == modulus - 1 { top } else { 0 };
+                    state.q = Digit(next);
+                    return vec![("q", Digit(next)), ("tc", Digit(tc))];
+                }
+                return Vec::new();
+            }
+            if rst_high {
+                state.q = Digit(0);
+                return vec![("q", Digit(0)), ("tc", Digit(0))];
+            }
+            Vec::new()
+        }
+        K::Fsm => {
+            let top = radix.max_digit();
+            let rst_high = matches!(inputs.get("rst"), Some(Digit(v)) if *v > 0);
+            let init_state = (params.init as u8).min(top);
+            if changed == Some("clk") {
+                let clk = inputs.get("clk").copied().unwrap_or(Z);
+                let rising = state.dff_last_clk == Digit(0) && clk == Digit(top);
+                state.dff_last_clk = clk;
+                if rst_high {
+                    state.q = Digit(init_state);
+                    return vec![("state", Digit(init_state)), ("out", Digit(0))];
+                }
+                if rising {
+                    let cur = state.q.digit().unwrap_or(init_state);
+                    let Some(inp) = inputs.get("in").copied().and_then(|v| v.digit()) else {
+                        return vec![("state", Z), ("out", Z)];
+                    };
+                    if let Some(tr) = params
+                        .fsm_table
+                        .iter()
+                        .find(|t| t.state == cur && t.input == inp)
+                    {
+                        let ns = tr.next_state.min(top);
+                        let ov = tr.output.min(top);
+                        state.q = Digit(ns);
+                        return vec![("state", Digit(ns)), ("out", Digit(ov))];
+                    }
+                    return vec![("state", Digit(cur)), ("out", Digit(0))];
+                }
+                return Vec::new();
+            }
+            if rst_high {
+                state.q = Digit(init_state);
+                return vec![("state", Digit(init_state)), ("out", Digit(0))];
+            }
+            Vec::new()
+        }
         K::Q4ThreshDet => {
             // Verified cell: maps an analogue input to the nearest Q4 digit.
             // At the logic level a valid Q4 level re-partitions to itself
@@ -531,6 +843,8 @@ pub(crate) fn eval(
 pub struct BlockState {
     /// DFF: previous clock value (init 0 — oracle `ctx.state.lastClk = 0`).
     pub dff_last_clk: LogicValue,
+    /// Stored state digit for v8.0 sequential blocks (DffRst, Jkff, Tff, Dlatch, Counter, Fsm).
+    pub q: LogicValue,
 }
 
 #[cfg(test)]
@@ -692,6 +1006,7 @@ mod tests {
     fn dff_samples_only_on_the_rising_edge_of_the_clk_event() {
         let mut st = BlockState {
             dff_last_clk: Digit(0),
+            ..Default::default()
         };
         let mut ins = inputs(&[("d", 1), ("clk", 1)]);
         // clk event (changed = clk): rising 0 → 3(Q4)… at R=2: 0 → 1.
