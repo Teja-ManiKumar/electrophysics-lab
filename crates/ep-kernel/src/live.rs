@@ -412,6 +412,8 @@ pub enum LivePayload {
     LogicTimingHdl {
         #[serde(default = "live_logic_silicon::default_logic_preset")]
         preset: String,
+        #[serde(rename = "verilogSource", default)]
+        verilog_source: Option<String>,
         #[serde(rename = "clockPeriodPs", default = "live_logic_silicon::default_clock_period_ps")]
         clock_period_ps: u64,
         #[serde(rename = "gateDelayPs", default = "live_logic_silicon::default_gate_delay_ps")]
@@ -1254,6 +1256,7 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
         ),
         LivePayload::LogicTimingHdl {
             preset,
+            verilog_source,
             clock_period_ps,
             gate_delay_ps,
             t_hold_ps,
@@ -1262,6 +1265,7 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             req,
             backend,
             preset,
+            verilog_source.as_deref(),
             *clock_period_ps,
             *gate_delay_ps,
             *t_hold_ps,
