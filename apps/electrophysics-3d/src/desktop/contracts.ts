@@ -308,7 +308,7 @@ export type LivePayload =
     }
   | {
       kind: 'spiceAnalyze';
-      mode?: 'op' | 'dcSweep' | 'acBode';
+      mode?: 'op' | 'dcSweep' | 'acBode' | 'tran';
       spiceSource: string;
       sweepSource?: string;
       probeNode?: string;
@@ -317,6 +317,8 @@ export type LivePayload =
       points?: number;
       fStartHz?: number;
       fStopHz?: number;
+      tStopS?: number;
+      dtS?: number;
     }
   | {
       kind: 'logicTimingHdl';

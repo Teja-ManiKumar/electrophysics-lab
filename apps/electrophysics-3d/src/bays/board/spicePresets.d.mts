@@ -1,13 +1,15 @@
 export interface SpicePreset {
   id: string;
   label: string;
-  defaultMode: 'op' | 'dcSweep' | 'acBode';
+  defaultMode: 'op' | 'dcSweep' | 'acBode' | 'tran';
   sweepSource: string;
   probeNode: string;
   startV: number;
   stopV: number;
   fStartHz: number;
   fStopHz: number;
+  tStopS?: number;
+  dtS?: number;
   spice: string;
 }
 

@@ -1,6 +1,6 @@
 /**
- * v9.0 Track 3 — Verified SPICE Analog Presets & Breadboard-to-SPICE Exporter.
- * Shared identically between SpiceAnalogPanel.tsx and Node WASM tests.
+ * v10.0 Track 1 — Verified SPICE Analog Presets (OP, DC Sweep, Linearized AC Bode, Nonlinear .TRAN, .SUBCKT)
+ * & Breadboard-to-SPICE Exporter. Shared identically between SpiceAnalogPanel.tsx and Node WASM tests.
  */
 
 export const SPICE_ANALOG_PRESETS = Object.freeze([
@@ -14,6 +14,8 @@ export const SPICE_ANALOG_PRESETS = Object.freeze([
     stopV: 12,
     fStartHz: 10,
     fStopHz: 100000,
+    tStopS: 0.003,
+    dtS: 0.000015,
     spice: `* 5.1V Zener Shunt Voltage Regulator
 V1 in 0 DC 10
 R1 in out 1k
@@ -31,6 +33,8 @@ D1 0 out 1N4733A
     stopV: 5,
     fStartHz: 10,
     fStopHz: 100000,
+    tStopS: 0.003,
+    dtS: 0.000015,
     spice: `* 2N2222 NPN Common-Emitter Switch / Inverter
 VCC vcc 0 DC 5
 RC vcc out 1k
@@ -49,6 +53,8 @@ Q1 out base 0 2N2222
     stopV: 2,
     fStartHz: 10,
     fStopHz: 100000,
+    tStopS: 0.003,
+    dtS: 0.000015,
     spice: `* LM358 Inverting Amplifier (Av = -R2/R1 = -2.0)
 V1 in 0 DC 1
 R1 in inv 10k
@@ -66,6 +72,8 @@ E1 out 0 0 inv 100000 VMIN=-12 VMAX=12 ROUT=75
     stopV: 5,
     fStartHz: 10,
     fStopHz: 100000,
+    tStopS: 0.005,
+    dtS: 0.000025,
     spice: `* 1st-Order RC Low-Pass Filter (fc = 1 / 2pi*R*C = 1000 Hz)
 V1 in 0 AC 1
 R1 in out 1k
@@ -82,11 +90,77 @@ C1 out 0 159.155n
     stopV: 5,
     fStartHz: 100,
     fStopHz: 100000,
+    tStopS: 0.002,
+    dtS: 0.00001,
     spice: `* Series RLC Resonant Band-Pass Filter (f0 = 5.03 kHz)
 V1 in 0 AC 1
 L1 in n1 10m
 C1 n1 out 100n
 R1 out 0 100
+.end`,
+  },
+  {
+    id: 'half_wave_rect',
+    label: 'Half-Wave 1N4148 Rectifier + Filter (.TRAN)',
+    defaultMode: 'tran',
+    sweepSource: 'V1',
+    probeNode: 'out',
+    startV: 0,
+    stopV: 10,
+    fStartHz: 10,
+    fStopHz: 100000,
+    tStopS: 0.003,
+    dtS: 0.000015,
+    spice: `* Nonlinear Half-Wave Diode Rectifier (10Vpk 1kHz -> 1N4148 -> 10uF || 1k)
+V1 in 0 SIN(0 10 1k)
+D1 in out 1N4148
+R1 out 0 1k
+C1 out 0 10u
+.end`,
+  },
+  {
+    id: 'bjt_ce_ac',
+    label: 'Biased 2N2222 CE Amp (Linearized AC Bode)',
+    defaultMode: 'acBode',
+    sweepSource: 'VIN',
+    probeNode: 'out',
+    startV: 0,
+    stopV: 12,
+    fStartHz: 100,
+    fStopHz: 100000,
+    tStopS: 0.003,
+    dtS: 0.000015,
+    spice: `* DC-Biased 2N2222 Common-Emitter Amplifier (Small-Signal AC Gain > 20 dB)
+VCC vcc 0 DC 12
+R1 vcc base 47k
+R2 base 0 10k
+RC vcc out 2.2k
+RE emit 0 470
+CE emit 0 100u
+VIN in 0 AC 1
+CIN in base 10u
+Q1 out base emit 2N2222
+.end`,
+  },
+  {
+    id: 'subckt_rdiv',
+    label: 'Hierarchical .SUBCKT Divider (DC OP)',
+    defaultMode: 'op',
+    sweepSource: 'V1',
+    probeNode: 'mid',
+    startV: 0,
+    stopV: 10,
+    fStartHz: 10,
+    fStopHz: 100000,
+    tStopS: 0.003,
+    dtS: 0.000015,
+    spice: `* Hierarchical Subcircuit Voltage Divider (.SUBCKT -> X1)
+.subckt rdiv in out gnd
+R1 in out 1k
+R2 out gnd 1k
+.ends
+V1 vdd 0 DC 10
+X1 vdd mid 0 rdiv
 .end`,
   },
 ]);
