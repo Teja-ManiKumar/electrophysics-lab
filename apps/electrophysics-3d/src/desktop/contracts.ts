@@ -322,7 +322,8 @@ export type LivePayload =
     }
   | {
       kind: 'logicTimingHdl';
-      preset?: 'pipeline_sta' | 'tff_divider' | 'q4_mod4_counter' | 'q4_moore_fsm';
+      preset?: 'pipeline_sta' | 'tff_divider' | 'q4_mod4_counter' | 'q4_moore_fsm' | 'custom_verilog';
+      verilogSource?: string;
       clockPeriodPs?: number;
       gateDelayPs?: number;
       tHoldPs?: number;

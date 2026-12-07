@@ -36,6 +36,7 @@ pub mod radix;
 pub mod timing;
 pub mod truth_table;
 pub mod verilog_io;
+pub mod verilog_synth;
 pub mod value;
 
 #[cfg(test)]
@@ -58,6 +59,7 @@ pub use components::FsmTransition;
 pub use timing::{analyze_static_timing, check_dynamic_timing, DynamicTimingReport, StaticTimingReport, TimingPath, TimingViolation, TimingViolationKind};
 pub use truth_table::{truth_table, TruthRow, TruthTable};
 pub use verilog_io::{export_vcd, export_verilog, VerilogError};
+pub use verilog_synth::{synthesize_verilog, SynthSummary, SynthesizedRtl, VerilogSynthError, VerilogSynthOptions};
 pub use value::LogicValue;
 
 #[cfg(test)]

@@ -9,7 +9,8 @@ use ep_chip::{
 };
 use ep_logic::components::{BlockParams, ComponentKind, FsmTransition};
 use ep_logic::{
-    analyze_static_timing, check_dynamic_timing, export_vcd, export_verilog, run_logic, Block,
+    analyze_static_timing, check_dynamic_timing, export_vcd, export_verilog, run_logic,
+    synthesize_verilog, Block, SynthSummary, VerilogSynthOptions,
     LogicDiagram, PortRef, Radix, RunOptions, Wire,
 };
 
@@ -74,6 +75,7 @@ pub fn dispatch_logic_timing_hdl(
     req: &LiveRequest,
     backend: &str,
     preset: &str,
+    verilog_source: Option<&str>,
     clock_period_ps: u64,
     gate_delay_ps: u64,
     t_hold_ps: u64,
@@ -97,7 +99,36 @@ pub fn dispatch_logic_timing_hdl(
     }
     let ticks = max_ticks.clamp(100, 4000);
 
-    let (module_name, diag): (&str, LogicDiagram) = match preset {
+    let mut synth_summary: Option<SynthSummary> = None;
+    let custom_rtl = verilog_source.map(str::trim).filter(|s| !s.is_empty());
+
+    let (module_name, diag): (String, LogicDiagram) = if let Some(rtl_src) = custom_rtl {
+        match synthesize_verilog(
+            rtl_src,
+            VerilogSynthOptions {
+                clock_period_ps,
+                gate_delay_ps,
+                t_setup_ps: 10,
+                t_hold_ps,
+                tco_ps: 10,
+                ..Default::default()
+            },
+        ) {
+            Ok(rtl) => {
+                synth_summary = Some(rtl.summary);
+                (rtl.module_name, rtl.diagram)
+            }
+            Err(err) => {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    err.to_string(),
+                    ProvenanceBadge::SimulatedArchitecturalModel,
+                );
+            }
+        }
+    } else {
+        let (m, d): (&str, LogicDiagram) = match preset {
         "pipeline_sta" => (
             "ep_sync_pipeline",
             LogicDiagram {
@@ -210,10 +241,12 @@ pub fn dispatch_logic_timing_hdl(
             return LiveResponse::refused(
                 req,
                 backend,
-                format!("unsupported logicTimingHdl preset '{other}' (expected pipeline_sta|tff_divider|q4_mod4_counter|q4_moore_fsm)"),
+                format!("unsupported logicTimingHdl preset '{other}' (expected pipeline_sta|tff_divider|q4_mod4_counter|q4_moore_fsm|custom_verilog)"),
                 ProvenanceBadge::SimulatedArchitecturalModel,
             );
         }
+        };
+        (m.to_string(), d)
     };
 
     let run = match run_logic(&diag, RunOptions { max_events: 50_000, max_ticks: ticks }) {
@@ -230,7 +263,7 @@ pub fn dispatch_logic_timing_hdl(
 
     let sta = analyze_static_timing(&diag, Some(clock_period_ps));
     let dynamic_timing = check_dynamic_timing(&diag, &run);
-    let verilog = match export_verilog(&diag, module_name) {
+    let verilog = match export_verilog(&diag, &module_name) {
         Ok(v) => v,
         Err(err) => {
             return LiveResponse::refused(
@@ -241,7 +274,7 @@ pub fn dispatch_logic_timing_hdl(
             );
         }
     };
-    let vcd = export_vcd(&diag, &run, module_name);
+    let vcd = export_vcd(&diag, &run, &module_name);
 
     let probes: Vec<serde_json::Value> = run
         .probes
@@ -272,6 +305,7 @@ pub fn dispatch_logic_timing_hdl(
             "dynamicTiming": dynamic_timing,
             "verilog": verilog,
             "vcd": vcd,
+            "synthSummary": synth_summary,
         }),
     )
 }
