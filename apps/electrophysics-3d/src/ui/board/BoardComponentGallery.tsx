@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { JUMPER_COLORS } from '../../bays/board/schematicSync.js';
+import { ACTIVE_PARTS_CATALOG, type ActivePartKind } from '../../bays/board/activePartsCatalog.mjs';
 
-export type BoardPartKind = 'resistor' | 'led' | 'capacitor' | 'button';
+export type BoardPartKind = 'resistor' | 'led' | 'capacitor' | 'button' | ActivePartKind;
 
 interface Props {
   partKind: BoardPartKind;
@@ -92,6 +93,38 @@ const CATALOG: Array<{
       </svg>
     ),
   },
+  ...ACTIVE_PARTS_CATALOG.map((part) => ({
+    id: part.id as BoardPartKind,
+    name: part.name,
+    spec: part.spec,
+    tags: part.tags,
+    svg:
+      part.category === 'semiconductor' ? (
+        <svg width="42" height="22" viewBox="0 0 42 22">
+          <line x1="3" y1="11" x2="14" y2="11" stroke="#94a3b8" strokeWidth="1.8" />
+          <line x1="28" y1="11" x2="39" y2="11" stroke="#94a3b8" strokeWidth="1.8" />
+          <polygon points="14,5 26,11 14,17" fill="#38bdf8" stroke="#bae6fd" strokeWidth="1" />
+          <line x1="27" y1="5" x2="27" y2="17" stroke="#f59e0b" strokeWidth="2" />
+        </svg>
+      ) : part.category === 'display' ? (
+        <svg width="42" height="22" viewBox="0 0 42 22">
+          <rect x="7" y="3" width="28" height="16" rx="2" fill="#0f172a" stroke="#38bdf8" strokeWidth="1.2" />
+          <rect x="11" y="6" width="20" height="10" rx="1" fill="#022c22" stroke="#34d399" strokeWidth="1" />
+          <text x="21" y="14" textAnchor="middle" fill="#6ee7b7" fontSize="7" fontFamily="monospace">88</text>
+        </svg>
+      ) : (
+        <svg width="42" height="22" viewBox="0 0 42 22">
+          <rect x="10" y="4" width="22" height="14" rx="2" fill="#1e293b" stroke="#94a3b8" strokeWidth="1.2" />
+          <circle cx="14" cy="8" r="1.4" fill="#cbd5e1" />
+          <line x1="13" y1="1" x2="13" y2="4" stroke="#cbd5e1" strokeWidth="1.5" />
+          <line x1="19" y1="1" x2="19" y2="4" stroke="#cbd5e1" strokeWidth="1.5" />
+          <line x1="25" y1="1" x2="25" y2="4" stroke="#cbd5e1" strokeWidth="1.5" />
+          <line x1="13" y1="18" x2="13" y2="21" stroke="#cbd5e1" strokeWidth="1.5" />
+          <line x1="19" y1="18" x2="19" y2="21" stroke="#cbd5e1" strokeWidth="1.5" />
+          <line x1="25" y1="18" x2="25" y2="21" stroke="#cbd5e1" strokeWidth="1.5" />
+        </svg>
+      ),
+  })),
 ];
 
 export function BoardComponentGallery(props: Props): React.ReactElement {

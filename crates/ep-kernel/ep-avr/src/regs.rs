@@ -17,6 +17,16 @@ pub const PIND: usize = 0x29;
 pub const DDRD: usize = 0x2A;
 pub const PORTD: usize = 0x2B;
 
+// External & Pin-Change Interrupts
+pub const PCIFR: usize = 0x3B;
+pub const EIFR: usize = 0x3C;
+pub const EIMSK: usize = 0x3D;
+pub const PCICR: usize = 0x68;
+pub const EICRA: usize = 0x69;
+pub const PCMSK0: usize = 0x6B;
+pub const PCMSK1: usize = 0x6C;
+pub const PCMSK2: usize = 0x6D;
+
 // Timer Interrupt Flags
 pub const TIFR0: usize = 0x35;
 pub const TIFR1: usize = 0x36;
@@ -101,6 +111,11 @@ pub const MCUSR_EXTRF: u8 = 1 << 1;
 pub const MCUSR_BORF: u8 = 1 << 2;
 
 // ATmega328P Interrupt Vector Word Addresses
+pub const VEC_INT0: u16 = 0x0002;
+pub const VEC_INT1: u16 = 0x0004;
+pub const VEC_PCINT0: u16 = 0x0006;
+pub const VEC_PCINT1: u16 = 0x0008;
+pub const VEC_PCINT2: u16 = 0x000A;
 pub const VEC_TIMER2_COMPA: u16 = 0x000E;
 pub const VEC_TIMER2_COMPB: u16 = 0x0010;
 pub const VEC_TIMER2_OVF: u16 = 0x0012;
@@ -111,4 +126,6 @@ pub const VEC_TIMER0_COMPA: u16 = 0x001C;
 pub const VEC_TIMER0_COMPB: u16 = 0x001E;
 pub const VEC_TIMER0_OVF: u16 = 0x0020;
 pub const VEC_USART_RX: u16 = 0x0024;
+pub const VEC_SPI_STC: u16 = 0x0022;
 pub const VEC_ADC: u16 = 0x002A;
+pub const VEC_TWI: u16 = 0x0030;

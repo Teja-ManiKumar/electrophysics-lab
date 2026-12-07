@@ -111,3 +111,63 @@ pub fn brbc(sreg_bit: u8, offset_words: i8) -> u16 {
 
 pub fn breq(offset_words: i8) -> u16 { brbs(1, offset_words) }
 pub fn brne(offset_words: i8) -> u16 { brbc(1, offset_words) }
+
+// v8.0 Phase 5 — Extended AVR8 Encoders
+pub const IJMP: u16 = 0x9409;
+pub const ICALL: u16 = 0x9509;
+
+pub fn movw(d_even: u8, r_even: u8) -> u16 {
+    debug_assert!(d_even < 32 && r_even < 32 && d_even % 2 == 0 && r_even % 2 == 0);
+    0x0100 | (((d_even as u16) >> 1) << 4) | ((r_even as u16) >> 1)
+}
+
+pub fn com(d: u8) -> u16 { 0x9400 | (((d as u16) & 0x1F) << 4) }
+pub fn neg(d: u8) -> u16 { 0x9401 | (((d as u16) & 0x1F) << 4) }
+pub fn swap(d: u8) -> u16 { 0x9402 | (((d as u16) & 0x1F) << 4) }
+pub fn asr(d: u8) -> u16 { 0x9405 | (((d as u16) & 0x1F) << 4) }
+pub fn lsr(d: u8) -> u16 { 0x9406 | (((d as u16) & 0x1F) << 4) }
+pub fn ror(d: u8) -> u16 { 0x9407 | (((d as u16) & 0x1F) << 4) }
+pub fn lsl(d: u8) -> u16 { add(d, d) }
+pub fn rol(d: u8) -> u16 { adc(d, d) }
+
+pub fn ld_z(d: u8) -> u16 { 0x8000 | (((d as u16) & 0x1F) << 4) }
+pub fn st_z(r: u8) -> u16 { 0x8200 | (((r as u16) & 0x1F) << 4) }
+pub fn ld_z_inc(d: u8) -> u16 { 0x9001 | (((d as u16) & 0x1F) << 4) }
+pub fn st_z_inc(r: u8) -> u16 { 0x9201 | (((r as u16) & 0x1F) << 4) }
+pub fn ld_x_inc(d: u8) -> u16 { 0x900D | (((d as u16) & 0x1F) << 4) }
+pub fn st_x_inc(r: u8) -> u16 { 0x920D | (((r as u16) & 0x1F) << 4) }
+
+pub fn sbic(io_addr: u8, bit: u8) -> u16 {
+    debug_assert!(io_addr < 32 && bit < 8);
+    0x9900 | ((io_addr as u16) << 3) | (bit as u16)
+}
+
+pub fn sbis(io_addr: u8, bit: u8) -> u16 {
+    debug_assert!(io_addr < 32 && bit < 8);
+    0x9B00 | ((io_addr as u16) << 3) | (bit as u16)
+}
+
+pub fn sbrc(r: u8, bit: u8) -> u16 {
+    debug_assert!(r < 32 && bit < 8);
+    0xFC00 | (((r as u16) & 0x1F) << 4) | (bit as u16)
+}
+
+pub fn sbrs(r: u8, bit: u8) -> u16 {
+    debug_assert!(r < 32 && bit < 8);
+    0xFE00 | (((r as u16) & 0x1F) << 4) | (bit as u16)
+}
+
+pub fn brlo(offset_words: i8) -> u16 { brbs(0, offset_words) }
+pub fn brsh(offset_words: i8) -> u16 { brbc(0, offset_words) }
+pub fn brlt(offset_words: i8) -> u16 { brbs(4, offset_words) }
+pub fn brge(offset_words: i8) -> u16 { brbc(4, offset_words) }
+
+pub fn jmp(word_addr: u32) -> [u16; 2] {
+    let hi = (((word_addr >> 17) & 0x1F) << 4) | ((word_addr >> 16) & 0x01);
+    [0x940C | (hi as u16), (word_addr & 0xFFFF) as u16]
+}
+
+pub fn call(word_addr: u32) -> [u16; 2] {
+    let hi = (((word_addr >> 17) & 0x1F) << 4) | ((word_addr >> 16) & 0x01);
+    [0x940E | (hi as u16), (word_addr & 0xFFFF) as u16]
+}

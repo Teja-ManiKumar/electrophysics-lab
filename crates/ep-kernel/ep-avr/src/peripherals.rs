@@ -2,7 +2,7 @@
 //! 10-bit SAR ADC (with 14 pF sample-and-hold RC settling physics), USART0, SPI, TWI, and BOD.
 
 use serde::{Deserialize, Serialize};
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 /// ATmega328P pin drive state exposed to `ep-mixed` / analog Board Lab nets.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -205,12 +205,40 @@ pub struct SpiState {
     pub last_tx: Vec<u8>,
     pub rx_queue: VecDeque<u8>,
     pub transfer_cycles_remaining: u64,
+    /// When enabled, MOSI loops directly into MISO if `rx_queue` is empty.
+    pub loopback: bool,
+}
+
+impl SpiState {
+    /// ATmega328P SPI 8-bit shift duration in CPU cycles from `SPCR[1:0]` & `SPSR[SPI2X]`.
+    pub fn transfer_cycles(spcr: u8, spsr: u8) -> u64 {
+        let spr = spcr & 0x03;
+        let spi2x = (spsr & 0x01) != 0;
+        let sck_div = match (spr, spi2x) {
+            (0, false) => 4,
+            (0, true) => 2,
+            (1, false) => 16,
+            (1, true) => 8,
+            (2, false) => 64,
+            (2, true) => 32,
+            (3, false) => 128,
+            (3, true) => 64,
+            _ => 4,
+        };
+        8 * sck_div
+    }
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct TwiState {
     pub tx_log: Vec<u8>,
     pub rx_queue: VecDeque<u8>,
+    /// Virtual 7-bit I2C slave devices (addr -> canned RX bytes & recorded TX log).
+    pub slave_rx: BTreeMap<u8, VecDeque<u8>>,
+    pub slave_tx: BTreeMap<u8, Vec<u8>>,
+    pub active_addr: Option<u8>,
+    pub expecting_addr: bool,
+    pub read_mode: bool,
 }
 
 /// Snapshot of Timer0/1/2 PWM output pin overrides for a single cycle.
