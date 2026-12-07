@@ -12,6 +12,8 @@ pub mod pdn_thermal;
 pub mod footprints;
 pub mod manufacturing;
 pub mod pours;
+pub mod router;
+pub mod zip_writer;
 pub mod stackup;
 
 pub use breadboard::{BreadboardNetParasitics, BreadboardProfile};
@@ -25,6 +27,8 @@ pub use parasitics::{
 };
 pub use pdn_thermal::{evaluate_trace_pdn_thermal, TraceThermalReport};
 pub use footprints::{place_footprint, AbsolutePad, FootprintPackage, LocalPad, PadKind, PadShape, PlacedFootprint, SilkLine};
-pub use manufacturing::{export_bom_csv, export_cpl_csv, export_manufacturing_bundle, run_assembly_drc, validate_excellon_drl, validate_gerber_rs274x, AssemblyDrcKind, AssemblyDrcReport, AssemblyDrcViolation, PcbAssembly, PcbManufacturingBundle};
+pub use manufacturing::{export_bom_csv, export_cpl_csv, export_jlcpcb_zip, export_manufacturing_bundle, run_assembly_drc, validate_excellon_drl, validate_gerber_rs274x, AssemblyDrcKind, AssemblyDrcReport, AssemblyDrcViolation, PcbAssembly, PcbManufacturingBundle};
+pub use router::{compute_ratsnest, route_octilinear_45, stitch_ground_vias, NetClass, RatsnestAirwire};
+pub use zip_writer::{build_stored_zip, crc32_ieee, encode_base64};
 pub use pours::{evaluate_copper_pour, AntiPadVoid, CopperPour, PourAnalysis, ThermalReliefSpec};
 pub use stackup::{CopperLayer, PcbBoard, PcbStackup, TraceSegment, Via};

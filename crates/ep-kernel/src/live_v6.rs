@@ -629,3 +629,114 @@ pub fn dispatch_packager_compile(
         }),
     )
 }
+
+pub fn default_route_prefix() -> String {
+    "T_ROUTE".to_string()
+}
+
+pub fn default_route_width() -> f64 {
+    0.20
+}
+
+pub fn dispatch_pcb_manufacture(
+    req: &LiveRequest,
+    backend: &str,
+    assembly: &ep_pcb::PcbAssembly,
+    rules: Option<&ep_pcb::DrcRules>,
+    include_zip_base64: bool,
+) -> LiveResponse {
+    if let Err(err) = assembly.board.stackup.validate() {
+        let mut resp = LiveResponse::ok(
+            req,
+            backend,
+            ProvenanceBadge::SimulatedPhysicsModel,
+            "ep-pcb/v9-manufacturing",
+            None,
+            serde_json::Value::Null,
+        );
+        resp.admitted = false;
+        resp.reason = Some(err);
+        return resp;
+    }
+
+    let default_rules = ep_pcb::DrcRules::default();
+    let active_rules = rules.unwrap_or(&default_rules);
+    let bundle = ep_pcb::export_manufacturing_bundle(assembly, active_rules);
+    let ratsnest = ep_pcb::compute_ratsnest(assembly);
+    let zip_bytes = ep_pcb::export_jlcpcb_zip(&bundle);
+    let zip_byte_len = zip_bytes.len();
+    let zip_base64 = include_zip_base64.then(|| ep_pcb::encode_base64(&zip_bytes));
+
+    LiveResponse::ok(
+        req,
+        backend,
+        ProvenanceBadge::SimulatedPhysicsModel,
+        "ep-pcb/v9-manufacturing",
+        None,
+        serde_json::json!({
+            "bundle": bundle,
+            "ratsnest": ratsnest,
+            "unroutedCount": ratsnest.len(),
+            "zipBytes": zip_byte_len,
+            "zipBase64": zip_base64,
+        }),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn dispatch_pcb_route45(
+    req: &LiveRequest,
+    backend: &str,
+    id_prefix: &str,
+    net: &str,
+    layer: ep_pcb::CopperLayer,
+    width_mm: f64,
+    is_power_net: bool,
+    max_voltage_v: f64,
+    x1_mm: f64,
+    y1_mm: f64,
+    x2_mm: f64,
+    y2_mm: f64,
+    horiz_first: bool,
+) -> LiveResponse {
+    if !width_mm.is_finite() || width_mm <= 0.0 {
+        let mut resp = LiveResponse::ok(
+            req,
+            backend,
+            ProvenanceBadge::SimulatedPhysicsModel,
+            "ep-pcb/v9-router",
+            None,
+            serde_json::Value::Null,
+        );
+        resp.admitted = false;
+        resp.reason = Some("widthMm must be finite and > 0".into());
+        return resp;
+    }
+
+    let segments = ep_pcb::route_octilinear_45(
+        id_prefix,
+        net,
+        layer,
+        width_mm,
+        is_power_net,
+        max_voltage_v,
+        x1_mm,
+        y1_mm,
+        x2_mm,
+        y2_mm,
+        horiz_first,
+    );
+    let total_length_mm: f64 = segments.iter().map(|s| s.length_mm()).sum();
+
+    LiveResponse::ok(
+        req,
+        backend,
+        ProvenanceBadge::SimulatedPhysicsModel,
+        "ep-pcb/v9-router",
+        None,
+        serde_json::json!({
+            "segments": segments,
+            "totalLengthMm": total_length_mm,
+        }),
+    )
+}

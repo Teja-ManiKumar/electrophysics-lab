@@ -49,6 +49,12 @@ pub enum FootprintPackage {
     AxialTht,
     PinHeader1xN(usize),
     Tqfp32,
+    UsbCReceptacle,
+    Sot223,
+    To220,
+    Qfn24,
+    Dip16,
+    MountingHoleM3,
 }
 
 impl FootprintPackage {
@@ -63,11 +69,17 @@ impl FootprintPackage {
             Self::AxialTht => "R_Axial_DIN0207_L6.3mm_P10.16mm".into(),
             Self::PinHeader1xN(n) => format!("PinHeader_1x{n:02}_P2.54mm_Vertical"),
             Self::Tqfp32 => "TQFP-32_7x7mm_P0.8mm".into(),
+            Self::UsbCReceptacle => "USB_C_Receptacle_16P".into(),
+            Self::Sot223 => "SOT-223-3_TabPin2".into(),
+            Self::To220 => "TO-220-3_Vertical".into(),
+            Self::Qfn24 => "QFN-24-1EP_4x4mm_P0.5mm".into(),
+            Self::Dip16 => "DIP-16_W7.62mm".into(),
+            Self::MountingHoleM3 => "MountingHole_3.2mm_M3_Pad".into(),
         }
     }
 
     pub fn is_through_hole(self) -> bool {
-        matches!(self, Self::Dip8 | Self::AxialTht | Self::PinHeader1xN(_))
+        matches!(self, Self::Dip8 | Self::Dip16 | Self::AxialTht | Self::PinHeader1xN(_) | Self::To220 | Self::MountingHoleM3)
     }
 
     pub fn mount_type(self) -> &'static str {
@@ -260,6 +272,92 @@ fn build_package_geometry(pkg: FootprintPackage) -> (Vec<LocalPad>, Vec<SilkLine
             }
             (pads, rect_silk(3.55, 3.55), 10.20, 10.20)
         }
+        FootprintPackage::UsbCReceptacle => {
+            let mut pads = Vec::with_capacity(16);
+            // 12 signal/power SMD pins on 0.50 mm pitch + 4 THT shield tabs
+            let signals = ["GND1", "VBUS1", "SBU2", "CC1", "DN2", "DP1", "DN1", "DP2", "CC2", "SBU1", "VBUS2", "GND2"];
+            for (i, pin) in signals.iter().enumerate() {
+                let x = -2.75 + (i as f64) * 0.50;
+                pads.push(LocalPad { pin: (*pin).into(), kind: PadKind::Smd, shape: PadShape::Rect, x_mm: x, y_mm: 3.10, width_mm: 0.30, height_mm: 1.15, drill_mm: 0.0 });
+            }
+            for (idx, (sx, sy)) in [(-4.32, 2.30), (4.32, 2.30), (-4.32, -1.50), (4.32, -1.50)].into_iter().enumerate() {
+                pads.push(LocalPad { pin: format!("SH{}", idx + 1), kind: PadKind::ThroughHole, shape: PadShape::Oval, x_mm: sx, y_mm: sy, width_mm: 1.40, height_mm: 2.10, drill_mm: 0.85 });
+            }
+            (pads, rect_silk(4.50, 3.65), 9.60, 8.20)
+        }
+        FootprintPackage::Sot223 => (
+            vec![
+                LocalPad { pin: "1".into(), kind: PadKind::Smd, shape: PadShape::Rect, x_mm: -2.30, y_mm: -3.15, width_mm: 1.10, height_mm: 1.80, drill_mm: 0.0 },
+                LocalPad { pin: "2".into(), kind: PadKind::Smd, shape: PadShape::Rect, x_mm: 0.0, y_mm: -3.15, width_mm: 1.10, height_mm: 1.80, drill_mm: 0.0 },
+                LocalPad { pin: "3".into(), kind: PadKind::Smd, shape: PadShape::Rect, x_mm: 2.30, y_mm: -3.15, width_mm: 1.10, height_mm: 1.80, drill_mm: 0.0 },
+                LocalPad { pin: "4".into(), kind: PadKind::Smd, shape: PadShape::Rect, x_mm: 0.0, y_mm: 3.15, width_mm: 3.40, height_mm: 1.80, drill_mm: 0.0 },
+            ],
+            rect_silk(3.35, 1.85),
+            7.20,
+            8.60,
+        ),
+        FootprintPackage::To220 => (
+            vec![
+                LocalPad { pin: "1".into(), kind: PadKind::ThroughHole, shape: PadShape::Rect, x_mm: -2.54, y_mm: 0.0, width_mm: 1.80, height_mm: 1.80, drill_mm: 1.00 },
+                LocalPad { pin: "2".into(), kind: PadKind::ThroughHole, shape: PadShape::Circle, x_mm: 0.0, y_mm: 0.0, width_mm: 1.80, height_mm: 1.80, drill_mm: 1.00 },
+                LocalPad { pin: "3".into(), kind: PadKind::ThroughHole, shape: PadShape::Circle, x_mm: 2.54, y_mm: 0.0, width_mm: 1.80, height_mm: 1.80, drill_mm: 1.00 },
+            ],
+            rect_silk(5.10, 2.30),
+            10.80,
+            5.20,
+        ),
+        FootprintPackage::Qfn24 => {
+            let mut pads = Vec::with_capacity(25);
+            let pitch = 0.50;
+            let span = 2.5 * pitch;
+            let offset = 1.95;
+            for i in 0..6 {
+                let y = span - (i as f64) * pitch;
+                pads.push(LocalPad { pin: (i + 1).to_string(), kind: PadKind::Smd, shape: PadShape::Rect, x_mm: -offset, y_mm: y, width_mm: 0.80, height_mm: 0.28, drill_mm: 0.0 });
+            }
+            for i in 0..6 {
+                let x = -span + (i as f64) * pitch;
+                pads.push(LocalPad { pin: (i + 7).to_string(), kind: PadKind::Smd, shape: PadShape::Rect, x_mm: x, y_mm: -offset, width_mm: 0.28, height_mm: 0.80, drill_mm: 0.0 });
+            }
+            for i in 0..6 {
+                let y = -span + (i as f64) * pitch;
+                pads.push(LocalPad { pin: (i + 13).to_string(), kind: PadKind::Smd, shape: PadShape::Rect, x_mm: offset, y_mm: y, width_mm: 0.80, height_mm: 0.28, drill_mm: 0.0 });
+            }
+            for i in 0..6 {
+                let x = span - (i as f64) * pitch;
+                pads.push(LocalPad { pin: (i + 19).to_string(), kind: PadKind::Smd, shape: PadShape::Rect, x_mm: x, y_mm: offset, width_mm: 0.28, height_mm: 0.80, drill_mm: 0.0 });
+            }
+            pads.push(LocalPad { pin: "EP".into(), kind: PadKind::Smd, shape: PadShape::Rect, x_mm: 0.0, y_mm: 0.0, width_mm: 2.45, height_mm: 2.45, drill_mm: 0.0 });
+            (pads, rect_silk(2.05, 2.05), 5.20, 5.20)
+        }
+        FootprintPackage::Dip16 => {
+            let mut pads = Vec::with_capacity(16);
+            for i in 0..8 {
+                let y = 8.89 - (i as f64) * 2.54;
+                let shape = if i == 0 { PadShape::Rect } else { PadShape::Circle };
+                pads.push(LocalPad { pin: (i + 1).to_string(), kind: PadKind::ThroughHole, shape, x_mm: -3.81, y_mm: y, width_mm: 1.60, height_mm: 1.60, drill_mm: 0.80 });
+            }
+            for i in 0..8 {
+                let y = -8.89 + (i as f64) * 2.54;
+                pads.push(LocalPad { pin: (i + 9).to_string(), kind: PadKind::ThroughHole, shape: PadShape::Circle, x_mm: 3.81, y_mm: y, width_mm: 1.60, height_mm: 1.60, drill_mm: 0.80 });
+            }
+            (pads, rect_silk(3.00, 10.00), 9.72, 20.40)
+        }
+        FootprintPackage::MountingHoleM3 => (
+            vec![LocalPad {
+                pin: "1".into(),
+                kind: PadKind::ThroughHole,
+                shape: PadShape::Circle,
+                x_mm: 0.0,
+                y_mm: 0.0,
+                width_mm: 5.80,
+                height_mm: 5.80,
+                drill_mm: 3.20,
+            }],
+            rect_silk(3.10, 3.10),
+            6.40,
+            6.40,
+        ),
     }
 }
 
