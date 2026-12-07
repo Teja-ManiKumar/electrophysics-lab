@@ -285,6 +285,28 @@ export type LivePayload =
       adcChannels?: Array<{ channel: number; voltageV: number; sourceImpedanceOhm?: number }>;
     }
   | {
+      kind: 'avrSessionStart';
+      intelHex: string;
+      boardProfile?: 'uno_r3' | 'nano' | 'pro_mini_3v3';
+      vCcV?: number;
+      bodLevel?: 'disabled' | '1.8' | '2.7' | '4.3';
+      spiLoopback?: boolean;
+      twiSlaves?: Record<number, number[]>;
+    }
+  | {
+      kind: 'avrSessionStep';
+      cycles?: number;
+      singleStep?: boolean;
+      serialRx?: string | null;
+      digitalInputs?: Record<string, boolean | null>;
+      adcChannels?: Array<{ channel: number; voltageV: number; sourceImpedanceOhm?: number }>;
+      vCcV?: number;
+      breakpoints?: number[];
+    }
+  | {
+      kind: 'avrSessionReset';
+    }
+  | {
       kind: 'pcbAnalyze';
       board: Record<string, unknown>;
       tempC?: number;

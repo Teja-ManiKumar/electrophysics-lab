@@ -36,6 +36,8 @@ export class BayBoard {
   private overlayGroup = new THREE.Group();
   private interactionGroup = new THREE.Group();
   private pcbCadGroup = new THREE.Group();
+  private unoLed13Mat: THREE.MeshStandardMaterial;
+  private unoPwmLedMat: THREE.MeshStandardMaterial;
   private snapPoints: SnapPoint[] = [];
   private hoverRing: THREE.Mesh;
   private anchorRing: THREE.Mesh;
@@ -55,6 +57,25 @@ export class BayBoard {
     this.pcbBase = buildPcbBase();
     this.pcbBase.visible = false;
     this.arduinoDock = buildArduinoUnoDock();
+    this.unoLed13Mat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.05,
+      roughness: 0.25,
+    });
+    this.unoPwmLedMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.05,
+      roughness: 0.25,
+    });
+    const led13 = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 0.09), this.unoLed13Mat);
+    led13.position.set(0.55, 0.34, -0.35);
+    led13.name = 'uno-led-d13-builtin';
+    const ledPwm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 0.09), this.unoPwmLedMat);
+    ledPwm.position.set(0.55, 0.34, -0.18);
+    ledPwm.name = 'uno-led-d6-pwm';
+    this.arduinoDock.add(led13, ledPwm);
     this.dynamicGroup.name = 'board-dynamic-parts';
     this.group.add(this.breadboardBase);
     this.group.add(this.pcbBase);
@@ -99,6 +120,13 @@ export class BayBoard {
       window.addEventListener('ep:pcb-layout-sync', (ev: Event) => {
         const detail = (ev as CustomEvent<{ assembly?: PcbAssembly; violations?: Array<{ xMm: number; yMm: number }> }>).detail;
         if (detail?.assembly) this.syncPcbAssembly(detail.assembly, detail.violations ?? []);
+      });
+      window.addEventListener('ep:arduino-pin-state', (ev: Event) => {
+        const detail = (ev as CustomEvent<{ pb5High?: boolean; pwmD6?: number }>).detail;
+        if (!detail) return;
+        this.unoLed13Mat.emissiveIntensity = detail.pb5High ? 2.4 : 0.05;
+        const duty = typeof detail.pwmD6 === 'number' ? Math.max(0, Math.min(1, detail.pwmD6)) : 0;
+        this.unoPwmLedMat.emissiveIntensity = 0.05 + duty * 2.2;
       });
     }
   }
