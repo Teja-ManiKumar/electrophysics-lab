@@ -41,6 +41,8 @@ use std::sync::OnceLock;
 
 #[path = "live_v6.rs"]
 mod live_v6;
+#[path = "live_avr_session.rs"]
+mod live_avr_session;
 #[path = "live_v6_phase2.rs"]
 mod live_v6_phase2;
 
@@ -348,6 +350,37 @@ pub enum LivePayload {
         #[serde(rename = "adcChannels", default)]
         adc_channels: Vec<live_v6::AvrAdcChannelInput>,
     },
+    AvrSessionStart {
+        #[serde(rename = "intelHex")]
+        intel_hex: String,
+        #[serde(rename = "boardProfile", default = "live_avr_session::default_board_profile")]
+        board_profile: String,
+        #[serde(rename = "vCcV", default)]
+        v_cc_v: Option<f64>,
+        #[serde(rename = "bodLevel", default = "live_v6::default_bod_level")]
+        bod_level: String,
+        #[serde(rename = "spiLoopback", default)]
+        spi_loopback: bool,
+        #[serde(rename = "twiSlaves", default)]
+        twi_slaves: BTreeMap<u8, Vec<u8>>,
+    },
+    AvrSessionStep {
+        #[serde(default = "live_avr_session::default_session_step_cycles")]
+        cycles: u64,
+        #[serde(rename = "singleStep", default)]
+        single_step: bool,
+        #[serde(rename = "serialRx", default)]
+        serial_rx: Option<String>,
+        #[serde(rename = "digitalInputs", default)]
+        digital_inputs: BTreeMap<String, Option<bool>>,
+        #[serde(rename = "adcChannels", default)]
+        adc_channels: Vec<live_v6::AvrAdcChannelInput>,
+        #[serde(rename = "vCcV", default)]
+        v_cc_v: Option<f64>,
+        #[serde(default)]
+        breakpoints: Vec<u16>,
+    },
+    AvrSessionReset,
     PcbAnalyze {
         board: ep_pcb::PcbBoard,
         #[serde(rename = "tempC", default = "live_v6::default_temp_25c")]
@@ -1101,6 +1134,43 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             bod_level,
             adc_channels,
         ),
+        LivePayload::AvrSessionStart {
+            intel_hex,
+            board_profile,
+            v_cc_v,
+            bod_level,
+            spi_loopback,
+            twi_slaves,
+        } => live_avr_session::dispatch_avr_session_start(
+            req,
+            backend,
+            intel_hex,
+            board_profile,
+            *v_cc_v,
+            bod_level,
+            *spi_loopback,
+            twi_slaves,
+        ),
+        LivePayload::AvrSessionStep {
+            cycles,
+            single_step,
+            serial_rx,
+            digital_inputs,
+            adc_channels,
+            v_cc_v,
+            breakpoints,
+        } => live_avr_session::dispatch_avr_session_step(
+            req,
+            backend,
+            *cycles,
+            *single_step,
+            serial_rx.as_deref(),
+            digital_inputs,
+            adc_channels,
+            *v_cc_v,
+            breakpoints,
+        ),
+        LivePayload::AvrSessionReset => live_avr_session::dispatch_avr_session_reset(req, backend),
         LivePayload::PcbAnalyze {
             board,
             temp_c,
