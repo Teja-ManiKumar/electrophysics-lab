@@ -1,14 +1,30 @@
 import React, { useEffect, useState } from 'react';
 import { kernelClient } from '../../desktop/kernelClient.js';
 import { flashToast } from '../../state/store.js';
+import { VERILOG_RTL_PRESETS, type VerilogRtlPreset } from '../../bays/logic/verilogPresets.mjs';
 
-type LogicPresetId = 'pipeline_sta' | 'tff_divider' | 'q4_mod4_counter' | 'q4_moore_fsm';
+type LogicPresetId =
+  | 'pipeline_sta'
+  | 'tff_divider'
+  | 'q4_mod4_counter'
+  | 'q4_moore_fsm'
+  | 'custom_verilog';
 
 interface ProbeWave {
   id: string;
   label: string;
   times: number[];
   values: Array<number | string | { Digit?: number }>;
+}
+
+interface SynthSummary {
+  moduleName: string;
+  inputCount: number;
+  outputCount: number;
+  gateCount: number;
+  dffCount: number;
+  blockCount: number;
+  wireCount: number;
 }
 
 interface HdlTimingReport {
@@ -40,6 +56,7 @@ interface HdlTimingReport {
   };
   verilog: string;
   vcd: string;
+  synthSummary?: SynthSummary | null;
 }
 
 function digitOf(v: number | string | { Digit?: number }): number {
@@ -50,7 +67,10 @@ function digitOf(v: number | string | { Digit?: number }): number {
 }
 
 export function LogicHdlTimingPanel(): React.ReactElement {
+  const defaultRtl: VerilogRtlPreset = VERILOG_RTL_PRESETS[0];
   const [preset, setPreset] = useState<LogicPresetId>('pipeline_sta');
+  const [rtlTemplateId, setRtlTemplateId] = useState<string>(defaultRtl.id);
+  const [verilogSource, setVerilogSource] = useState<string>(defaultRtl.source);
   const [clockPeriodPs, setClockPeriodPs] = useState<number>(120);
   const [gateDelayPs, setGateDelayPs] = useState<number>(25);
   const [tHoldPs, setTHoldPs] = useState<number>(5);
@@ -63,7 +83,8 @@ export function LogicHdlTimingPanel(): React.ReactElement {
     p: LogicPresetId = preset,
     clkPs: number = clockPeriodPs,
     dlyPs: number = gateDelayPs,
-    holdPs: number = tHoldPs
+    holdPs: number = tHoldPs,
+    rtlSrc: string = verilogSource
   ) => {
     setBusy(true);
     setErr(null);
@@ -72,10 +93,11 @@ export function LogicHdlTimingPanel(): React.ReactElement {
       const resp = await kernelClient.dispatch('logic', {
         kind: 'logicTimingHdl',
         preset: p,
+        verilogSource: p === 'custom_verilog' ? rtlSrc : undefined,
         clockPeriodPs: clkPs,
         gateDelayPs: dlyPs,
         tHoldPs: holdPs,
-        maxTicks: Math.max(450, clkPs * 4),
+        maxTicks: Math.max(450, clkPs * 5),
       });
       if (!resp.admitted || !resp.data) {
         setErr(resp.reason ?? 'Logic STA/HDL simulation refused');
@@ -93,6 +115,17 @@ export function LogicHdlTimingPanel(): React.ReactElement {
     void runTimingHdl();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const loadRtlTemplate = (id: string) => {
+    const tpl = VERILOG_RTL_PRESETS.find((t) => t.id === id);
+    if (!tpl) return;
+    setRtlTemplateId(tpl.id);
+    setVerilogSource(tpl.source);
+    setClockPeriodPs(tpl.clockPeriodPs);
+    setGateDelayPs(tpl.gateDelayPs);
+    setTHoldPs(tpl.tHoldPs);
+    void runTimingHdl('custom_verilog', tpl.clockPeriodPs, tpl.gateDelayPs, tpl.tHoldPs, tpl.source);
+  };
 
   const downloadFile = (content: string, filename: string) => {
     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
@@ -118,14 +151,23 @@ export function LogicHdlTimingPanel(): React.ReactElement {
           onChange={(e) => {
             const next = e.target.value as LogicPresetId;
             setPreset(next);
-            void runTimingHdl(next);
+            if (next === 'custom_verilog') {
+              const tpl = VERILOG_RTL_PRESETS.find((t) => t.id === rtlTemplateId) ?? defaultRtl;
+              setClockPeriodPs(tpl.clockPeriodPs);
+              setGateDelayPs(tpl.gateDelayPs);
+              setTHoldPs(tpl.tHoldPs);
+              void runTimingHdl('custom_verilog', tpl.clockPeriodPs, tpl.gateDelayPs, tpl.tHoldPs, verilogSource);
+            } else {
+              void runTimingHdl(next);
+            }
           }}
           style={{ flex: 1, background: '#141820', color: '#eceff4', border: '1px solid #3a4250', borderRadius: 6, padding: '4px 6px', fontSize: 11 }}
         >
-          <option value="pipeline_sta">Sync Pipeline (TFF → NOT×2 → DFF)</option>
-          <option value="tff_divider">T-FF Clock Divider (÷2)</option>
+          <option value="pipeline_sta">Sync Pipeline (TFF &rarr; NOTx2 &rarr; DFF)</option>
+          <option value="tff_divider">T-FF Clock Divider (/2)</option>
           <option value="q4_mod4_counter">Quaternary Q4 Mod-4 Counter</option>
           <option value="q4_moore_fsm">Quaternary Q4 Moore FSM</option>
+          <option value="custom_verilog">Custom Verilog-2005 RTL (Synthesize)</option>
         </select>
         <button
           data-testid="logic-hdl-run-btn"
@@ -133,9 +175,50 @@ export function LogicHdlTimingPanel(): React.ReactElement {
           onClick={() => void runTimingHdl()}
           style={{ background: '#d8a03a', color: '#14171c', border: '1px solid #d8a03a', borderRadius: 6, padding: '4px 10px', fontWeight: 700, fontSize: 11, cursor: 'pointer' }}
         >
-          {busy ? 'Analyzing...' : 'Run STA + HDL'}
+          {busy ? 'Synthesizing...' : preset === 'custom_verilog' ? 'Synth + STA' : 'Run STA + HDL'}
         </button>
       </div>
+
+      {/* Interactive Verilog-2005 RTL Editor (v10.0 Track 2) */}
+      {preset === 'custom_verilog' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 5, background: '#0b1018', border: '1px solid #2b4c6f', borderRadius: 6, padding: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+            <span style={{ fontSize: 10, fontWeight: 700, color: '#93c5fd', letterSpacing: '0.04em' }}>
+              VERILOG-2005 RTL SYNTHESIS (ep-logic)
+            </span>
+            <select
+              data-testid="logic-rtl-template-select"
+              value={rtlTemplateId}
+              onChange={(e) => loadRtlTemplate(e.target.value)}
+              style={{ background: '#141820', color: '#cbd5e1', border: '1px solid #334155', borderRadius: 4, fontSize: 10, padding: '2px 4px' }}
+            >
+              {VERILOG_RTL_PRESETS.map((t) => (
+                <option key={t.id} value={t.id}>{t.label}</option>
+              ))}
+            </select>
+          </div>
+          <textarea
+            data-testid="logic-rtl-editor"
+            rows={8}
+            value={verilogSource}
+            onChange={(e) => setVerilogSource(e.target.value)}
+            spellCheck={false}
+            style={{
+              width: '100%',
+              boxSizing: 'border-box',
+              background: '#060a10',
+              color: '#e2e8f0',
+              border: '1px solid #2b3544',
+              borderRadius: 5,
+              padding: 6,
+              fontFamily: 'monospace',
+              fontSize: 10,
+              lineHeight: 1.4,
+              resize: 'vertical',
+            }}
+          />
+        </div>
+      )}
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, fontSize: 10.5, color: '#9fb0c4' }}>
         <label>
@@ -204,8 +287,13 @@ export function LogicHdlTimingPanel(): React.ReactElement {
               </span>
             </div>
             <div style={{ color: '#cbd5e1' }}>
-              CritPath={report.sta.criticalPathPs}ps ({report.sta.criticalPathBlocks.join('→') || 'comb'}) · SetupSlack={report.sta.setupSlackPs ?? 0}ps · HoldSlack={report.sta.holdSlackPs ?? 0}ps
+              CritPath={report.sta.criticalPathPs}ps ({report.sta.criticalPathBlocks.join('->') || 'comb'}) · SetupSlack={report.sta.setupSlackPs ?? 0}ps · HoldSlack={report.sta.holdSlackPs ?? 0}ps
             </div>
+            {report.synthSummary && (
+              <div data-testid="logic-synth-summary" style={{ color: '#7dd3fc' }}>
+                RTL Synth ({report.synthSummary.moduleName}): {report.synthSummary.gateCount} gates · {report.synthSummary.dffCount} DFFs · {report.synthSummary.inputCount} in / {report.synthSummary.outputCount} out
+              </div>
+            )}
             {report.dynamicTiming.violations.length > 0 && (
               <div style={{ color: '#fca5a5' }}>
                 {report.dynamicTiming.violations[0].kind} violation @ {report.dynamicTiming.violations[0].blockId}.{report.dynamicTiming.violations[0].portId} (t={report.dynamicTiming.violations[0].clkTimePs}ps, slack={report.dynamicTiming.violations[0].slackPs}ps)
@@ -213,11 +301,11 @@ export function LogicHdlTimingPanel(): React.ReactElement {
             )}
           </div>
 
-          {/* Sub-tabs: Waveforms / Verilog-2005 / VCD */}
+          {/* Sub-tabs: Waveforms / Gate-Level Verilog-2005 / VCD */}
           <div style={{ display: 'flex', gap: 4 }}>
             {([
               ['wave', 'Waveforms'],
-              ['verilog', 'Verilog-2005 (.v)'],
+              ['verilog', 'Gate-Level (.v)'],
               ['vcd', 'IEEE VCD (.vcd)'],
             ] as const).map(([id, label]) => (
               <button
