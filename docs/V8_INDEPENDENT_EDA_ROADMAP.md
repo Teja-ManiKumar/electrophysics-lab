@@ -10,7 +10,7 @@
 | :--- | :--- | :--- | :--- |
 | **Phase 1** | Core Fundamentals, Analog Semiconductors & Native SPICE I/O | `ep-circuit`, `pbrTextures.ts`, `world.ts` | **Complete** |
 | **Phase 2** | Sequential Logic, Timing Analysis & Native Verilog RTL Engine | `ep-logic`, `LogicStudio` | **Complete** |
-| **Phase 3** | Silicon Devices, Parasitics, LVS & Native GDSII Writer | `ep-chip`, `ep-circuit`, `Bay2Foundry` | Planned |
+| **Phase 3** | Silicon Devices, Parasitics, LVS & Native GDSII Writer | `ep-chip`, `ep-circuit`, `Bay2Foundry` | **Complete** |
 | **Phase 4** | Native Multi-Layer PCB Layout, DRC & Gerber/Excellon/BOM Generator | `ep-pcb`, `BayBoard` | Planned |
 | **Phase 5** | Full AVR8 Instruction Set, Expanded Built-In C Compiler & Active Parts | `ep-avr`, `BoardStudio` | Planned |
 | **Phase 6** | Quantum Pulse Calibration, Noise Models & Multi-Physics Signoff | `ep-quantum`, `ep-mech`, `ep-mixed` | Planned |
@@ -35,10 +35,10 @@
 - [ ] Waveform inspection directly in the docked Logic Analyzer
 
 ### Phase 3 — Chips & Silicon (`ep-chip` + `ep-circuit`)
-- [ ] Continuous multi-region MOSFET physics & parasitic RC extraction on standard cells
-- [ ] Native Layout-vs-Schematic (**LVS**) netlist isomorphism check
-- [ ] Native pure-Rust **GDSII** binary stream writer for custom cells and hierarchical macro blocks
-- [ ] One-click `.spice` + `.gds` fabrication bundle export from Silicon CAD
+- [x] Continuous multi-region MOSFET physics & SKY130A parasitic RC extraction (`rcx.rs`) on standard cells
+- [x] Native Layout-vs-Schematic (**LVS**) netlist isomorphism check (`lvs.rs`)
+- [x] Native pure-Rust **GDSII v6.0** binary stream writer & round-trip parser (`gdsii.rs`) for custom cells and hierarchical `SREF` macros
+- [x] One-click `.spice` + `.gds` SHA-256 fabrication bundle export from Silicon CAD (`BundleExporter.tsx` + `siliconTapeout.mjs`)
 
 ### Phase 4 — PCB & Hardware (`ep-pcb` + Board Lab)
 - [ ] Real parametric component footprints (THT & SMD) with multi-layer trace routing & vias

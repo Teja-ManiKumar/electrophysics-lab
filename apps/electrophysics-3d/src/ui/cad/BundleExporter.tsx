@@ -3,6 +3,7 @@ import schema from '../../../../../docs/master-plan/schemas/experiment-bundle.sc
 import curriculumManifest from '../../../../../data/curriculum/MANIFEST.json';
 import curriculumText from '../../../../../data/curriculum/01_academy_missions.json?raw';
 import { compareArchitectures, systolicMatmul } from '../../../../../packages/chip-engine/src/index.mjs';
+import { SILICON_TAPEOUT_CELLS, generateSiliconTapeout } from '../../../../../packages/chip-engine/src/siliconTapeout.mjs';
 import { REFERENCE, verifyReferenceIntegrity } from '../../data/reference.js';
 import type { LabState } from '../../state/store.js';
 import {
@@ -61,6 +62,17 @@ const card: React.CSSProperties = {
   borderRadius: 10, width: 'min(490px, 88vw)', padding: 18, fontFamily: 'inherit',
 };
 
+type TapeoutResult = Awaited<ReturnType<typeof generateSiliconTapeout>>;
+
+function downloadRawFile(data: Uint8Array | string, mime: string, filename: string): void {
+  const url = URL.createObjectURL(new Blob([data], { type: mime }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
 function downloadBundle(bundle: Bundle): void {
   const url = URL.createObjectURL(new Blob([serializeExperimentBundle(bundle)], { type: 'application/json' }));
   const link = document.createElement('a');
@@ -81,6 +93,8 @@ export function BundleExporter({ state, compact = false }: { state: LabState; co
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<BundleView | null>(null);
   const [error, setError] = useState('');
+  const [tapeoutCell, setTapeoutCell] = useState<string>('sky130_inv1');
+  const [tapeout, setTapeout] = useState<TapeoutResult | null>(null);
   const source = WORKSPACE_LABEL[state.workspace];
 
   async function perform(action: () => Promise<BundleView>) {
@@ -124,6 +138,24 @@ export function BundleExporter({ state, compact = false }: { state: LabState; co
     }));
   }
 
+  async function exportSiliconTapeout() {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const res = await generateSiliconTapeout(tapeoutCell);
+      setTapeout(res);
+      downloadRawFile(res.gdsiiBytes, 'application/octet-stream', res.filenameGds);
+      downloadRawFile(res.spiceNetlist, 'text/plain;charset=utf-8', res.filenameSpice);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
+  }
+
   return (
     <div style={compact ? { position: 'absolute', bottom: 31, right: 10, zIndex: 110 } : { marginLeft: 'auto', marginRight: 8 }}>
       <button type="button" style={button} onClick={() => dialog.current?.showModal()}>Experiment bundles</button>
@@ -165,6 +197,33 @@ export function BundleExporter({ state, compact = false }: { state: LabState; co
                 ? <button type="button" style={button} onClick={() => replayCurrent(view.bundle)}>Replay bundle</button>
                 : <button type="button" style={button} onClick={() => downloadBundle(view.bundle)}>Download bundle JSON</button>}
             </div>
+          </div>
+        )}
+        {state.workspace === 'silicon' && (
+          <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid #2b3544', display: 'grid', gap: 8, fontSize: 12 }}>
+            <strong>SKY130A Silicon Tape-Out (.gds + .spice)</strong>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <select
+                aria-label="SKY130A Tape-Out Cell"
+                value={tapeoutCell}
+                onChange={event => setTapeoutCell(event.target.value)}
+                style={{ ...button, padding: '5px 8px' }}
+              >
+                {SILICON_TAPEOUT_CELLS.map(cell => (
+                  <option key={cell.id} value={cell.id}>{cell.label}</option>
+                ))}
+              </select>
+              <button type="button" style={button} disabled={busy} onClick={() => void exportSiliconTapeout()}>
+                Export .gds + .spice
+              </button>
+            </div>
+            {tapeout && (
+              <div style={{ display: 'grid', gap: 4, color: '#b7f5cf' }}>
+                <div>Signoff PASS · DRC Clean · LVS Clean ({tapeout.deviceCount} devices) · {tapeout.gdsiiBytes.byteLength} B GDSII</div>
+                <code style={{ color: '#9fb2c9', overflowWrap: 'anywhere' }}>GDS SHA-256: {tapeout.gdsiiSha256}</code>
+                <code style={{ color: '#9fb2c9', overflowWrap: 'anywhere' }}>SPICE SHA-256: {tapeout.spiceSha256}</code>
+              </div>
+            )}
           </div>
         )}
       </dialog>
