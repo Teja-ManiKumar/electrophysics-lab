@@ -294,6 +294,26 @@ export type LivePayload =
       breadboardMode?: boolean;
     }
   | {
+      kind: 'pcbManufacture';
+      assembly: Record<string, unknown>;
+      rules?: Record<string, unknown>;
+      includeZipBase64?: boolean;
+    }
+  | {
+      kind: 'pcbRoute45';
+      idPrefix?: string;
+      net: string;
+      layer: 'FCu' | 'In1Cu' | 'In2Cu' | 'BCu';
+      widthMm?: number;
+      isPowerNet?: boolean;
+      maxVoltageV?: number;
+      x1Mm: number;
+      y1Mm: number;
+      x2Mm: number;
+      y2Mm: number;
+      horizFirst?: boolean;
+    }
+  | {
       kind: 'packagerCompile';
       name?: string;
       radix?: 'binary' | 'ternary' | 'q4';

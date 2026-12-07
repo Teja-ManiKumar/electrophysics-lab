@@ -1,0 +1,126 @@
+export type CopperLayerId = 'FCu' | 'In1Cu' | 'In2Cu' | 'BCu';
+
+export interface LocalPad {
+  pin: string;
+  kind: 'Smd' | 'ThroughHole';
+  shape: 'Circle' | 'Rect' | 'Oval';
+  x_mm: number;
+  y_mm: number;
+  width_mm: number;
+  height_mm: number;
+  drill_mm: number;
+}
+
+export interface SilkLine {
+  x1_mm: number;
+  y1_mm: number;
+  x2_mm: number;
+  y2_mm: number;
+}
+
+export interface PlacedFootprint {
+  refdes: string;
+  value: string;
+  mpn: string;
+  package: string;
+  x_mm: number;
+  y_mm: number;
+  rotation_deg: number;
+  bottom_side: boolean;
+  courtyard_w_mm: number;
+  courtyard_h_mm: number;
+  local_pads: LocalPad[];
+  local_silk: SilkLine[];
+  pin_nets: Record<string, string>;
+}
+
+export interface AbsolutePad extends LocalPad {
+  refdes: string;
+  net: string;
+  bottom_side: boolean;
+}
+
+export interface TraceSegment {
+  id: string;
+  net: string;
+  layer: CopperLayerId;
+  x1_mm: number;
+  y1_mm: number;
+  x2_mm: number;
+  y2_mm: number;
+  width_mm: number;
+  is_power_net: boolean;
+  max_voltage_v: number;
+}
+
+export interface PcbVia {
+  id: string;
+  net: string;
+  x_mm: number;
+  y_mm: number;
+  drill_mm: number;
+  pad_diameter_mm: number;
+}
+
+export interface CopperPour {
+  id: string;
+  net: string;
+  layer: CopperLayerId;
+  x0_mm: number;
+  y0_mm: number;
+  x1_mm: number;
+  y1_mm: number;
+  clearance_mm: number;
+  thermal_spoke_width_mm: number;
+  thermal_gap_mm: number;
+  solid_connect: boolean;
+}
+
+export interface PcbAssembly {
+  board: {
+    name: string;
+    width_mm: number;
+    height_mm: number;
+    stackup: Record<string, unknown> & { layer_count: number; name: string };
+    segments: TraceSegment[];
+    vias: PcbVia[];
+  };
+  footprints: PlacedFootprint[];
+  pours: CopperPour[];
+}
+
+export declare const PCB_NET_CLASSES: readonly {
+  id: string;
+  label: string;
+  widthMm: number;
+  clearanceMm: number;
+  viaDiamMm: number;
+  viaDrillMm: number;
+  isPower: boolean;
+}[];
+
+export declare const PCB_PACKAGE_CATALOG: readonly {
+  id: string;
+  label: string;
+  defaultVal: string;
+  defaultMpn: string;
+  prefix: string;
+}[];
+
+export declare function createPlacedFootprint(args: {
+  refdes: string;
+  value: string;
+  mpn: string;
+  pkg: string;
+  xMm: number;
+  yMm: number;
+  rotationDeg?: number;
+  bottomSide?: boolean;
+  pinNets?: Record<string, string>;
+}): PlacedFootprint;
+
+export declare function getAbsolutePads(fp: PlacedFootprint): AbsolutePad[];
+export declare function makeStackup(layerCount?: number): Record<string, unknown> & { layer_count: number; name: string };
+export declare function makeGroundPour(id: string, net: string, layer: CopperLayerId, widthMm: number, heightMm: number, insetMm?: number): CopperPour;
+export declare function createUsbMcu4LayerPreset(): PcbAssembly;
+export declare function buildPcbFromSchematicNetlist(netlist: unknown, boardName?: string): PcbAssembly;
