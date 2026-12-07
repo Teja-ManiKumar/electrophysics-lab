@@ -740,3 +740,103 @@ pub fn dispatch_pcb_route45(
         }),
     )
 }
+pub fn default_kicad_mode() -> String { "export".to_string() }
+pub fn default_kicad_board_name() -> String { "imported_kicad_pcb".to_string() }
+
+pub fn dispatch_pcb_kicad_roundtrip(
+    req: &LiveRequest,
+    backend: &str,
+    mode: &str,
+    assembly: Option<&ep_pcb::PcbAssembly>,
+    kicad_pcb: Option<&str>,
+    board_name: &str,
+) -> LiveResponse {
+    match mode {
+        "export" => {
+            let Some(asm) = assembly else {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    "pcbKicadRoundtrip mode='export' requires assembly".into(),
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                );
+            };
+            let sexp = ep_pcb::export_kicad_pcb_assembly(asm);
+            LiveResponse::ok(
+                req,
+                backend,
+                ProvenanceBadge::SimulatedPhysicsModel,
+                "ep-pcb/v10-kicad-export",
+                None,
+                serde_json::json!({
+                    "mode": "export",
+                    "kicadPcb": sexp,
+                    "footprintCount": asm.footprints.len(),
+                    "segmentCount": asm.board.segments.len(),
+                    "viaCount": asm.board.vias.len(),
+                    "pourCount": asm.pours.len(),
+                }),
+            )
+        }
+        "import" => {
+            let Some(src) = kicad_pcb.map(str::trim).filter(|s| !s.is_empty()) else {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    "pcbKicadRoundtrip mode='import' requires non-empty kicadPcb".into(),
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                );
+            };
+            match ep_pcb::parse_kicad_pcb_assembly(src, board_name) {
+                Ok(asm) => {
+                    let ratsnest = ep_pcb::compute_ratsnest(&asm);
+                    let drc = ep_pcb::run_assembly_drc(&asm, &ep_pcb::DrcRules::default());
+                    LiveResponse::ok(
+                        req,
+                        backend,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                        "ep-pcb/v10-kicad-import",
+                        None,
+                        serde_json::json!({
+                            "mode": "import",
+                            "assembly": asm,
+                            "ratsnest": ratsnest,
+                            "drc": drc,
+                        }),
+                    )
+                }
+                Err(err) => LiveResponse::refused(
+                    req,
+                    backend,
+                    err,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        other => LiveResponse::refused(
+            req,
+            backend,
+            format!("unsupported pcbKicadRoundtrip mode '{other}' (expected export|import)"),
+            ProvenanceBadge::SimulatedPhysicsModel,
+        ),
+    }
+}
+
+pub fn dispatch_schematic_erc(
+    req: &LiveRequest,
+    backend: &str,
+    components: &[ep_pcb::SchematicComponent],
+    supply_v: f64,
+) -> LiveResponse {
+    let report = ep_pcb::run_schematic_erc(components, supply_v);
+    LiveResponse::ok(
+        req,
+        backend,
+        ProvenanceBadge::SimulatedPhysicsModel,
+        "ep-pcb/v10-schematic-erc",
+        None,
+        serde_json::json!({
+            "erc": report,
+        }),
+    )
+}

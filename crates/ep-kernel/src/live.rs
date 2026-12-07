@@ -457,6 +457,21 @@ pub enum LivePayload {
         #[serde(rename = "includeZipBase64", default)]
         include_zip_base64: bool,
     },
+    PcbKicadRoundtrip {
+        #[serde(default = "live_v6::default_kicad_mode")]
+        mode: String,
+        #[serde(default)]
+        assembly: Option<ep_pcb::PcbAssembly>,
+        #[serde(rename = "kicadPcb", default)]
+        kicad_pcb: Option<String>,
+        #[serde(rename = "boardName", default = "live_v6::default_kicad_board_name")]
+        board_name: String,
+    },
+    SchematicErc {
+        components: Vec<ep_pcb::SchematicComponent>,
+        #[serde(rename = "supplyV", default = "live_v6::default_vdd_5v")]
+        supply_v: f64,
+    },
     PcbRoute45 {
         #[serde(rename = "idPrefix", default = "live_v6::default_route_prefix")]
         id_prefix: String,
@@ -1315,6 +1330,28 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             assembly,
             rules.as_ref(),
             *include_zip_base64,
+        ),
+        LivePayload::PcbKicadRoundtrip {
+            mode,
+            assembly,
+            kicad_pcb,
+            board_name,
+        } => live_v6::dispatch_pcb_kicad_roundtrip(
+            req,
+            backend,
+            mode,
+            assembly.as_ref(),
+            kicad_pcb.as_deref(),
+            board_name,
+        ),
+        LivePayload::SchematicErc {
+            components,
+            supply_v,
+        } => live_v6::dispatch_schematic_erc(
+            req,
+            backend,
+            components,
+            *supply_v,
         ),
         LivePayload::PcbRoute45 {
             id_prefix,
