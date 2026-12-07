@@ -155,7 +155,7 @@ enum AcCard {
     R(usize, usize, f64),
     C(usize, usize, f64),
     L(usize, usize, f64),
-    V(String, usize, usize, f64),
+    V(usize, usize, f64),
     E(usize, usize, usize, usize, f64),
 }
 
@@ -240,7 +240,7 @@ pub fn run_spice_ac_bode(
                 let n1 = intern(toks[1]);
                 let n2 = intern(toks[2]);
                 let ac_mag = if toks[0].eq_ignore_ascii_case(input_source) { 1.0 } else { 0.0 };
-                cards.push(AcCard::V(toks[0].to_string(), n1, n2, ac_mag));
+                cards.push(AcCard::V(n1, n2, ac_mag));
             }
             'E' if toks.len() >= 6 => {
                 let op = intern(toks[1]);
@@ -318,7 +318,7 @@ pub fn run_spice_ac_bode(
                     }
                     a[r][r] = a[r][r].sub(C64::new(0.0, omega * l));
                 }
-                AcCard::V(_, n1, n2, ac_mag) => {
+                AcCard::V(n1, n2, ac_mag) => {
                     let r = aux_row;
                     aux_row += 1;
                     if n1 > 0 {
