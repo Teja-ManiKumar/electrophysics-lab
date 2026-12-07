@@ -43,6 +43,8 @@ use std::sync::OnceLock;
 mod live_v6;
 #[path = "live_avr_session.rs"]
 mod live_avr_session;
+#[path = "live_spice.rs"]
+mod live_spice;
 #[path = "live_v6_phase2.rs"]
 mod live_v6_phase2;
 
@@ -381,6 +383,26 @@ pub enum LivePayload {
         breakpoints: Vec<u16>,
     },
     AvrSessionReset,
+    SpiceAnalyze {
+        #[serde(default = "live_spice::default_spice_mode")]
+        mode: String,
+        #[serde(rename = "spiceSource")]
+        spice_source: String,
+        #[serde(rename = "sweepSource", default = "live_spice::default_sweep_source")]
+        sweep_source: String,
+        #[serde(rename = "probeNode", default = "live_spice::default_probe_node")]
+        probe_node: String,
+        #[serde(rename = "startV", default = "live_spice::default_sweep_start")]
+        start_v: f64,
+        #[serde(rename = "stopV", default = "live_spice::default_sweep_stop")]
+        stop_v: f64,
+        #[serde(default = "live_spice::default_sweep_points")]
+        points: usize,
+        #[serde(rename = "fStartHz", default = "live_spice::default_ac_start")]
+        f_start_hz: f64,
+        #[serde(rename = "fStopHz", default = "live_spice::default_ac_stop")]
+        f_stop_hz: f64,
+    },
     PcbAnalyze {
         board: ep_pcb::PcbBoard,
         #[serde(rename = "tempC", default = "live_v6::default_temp_25c")]
@@ -1171,6 +1193,29 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             breakpoints,
         ),
         LivePayload::AvrSessionReset => live_avr_session::dispatch_avr_session_reset(req, backend),
+        LivePayload::SpiceAnalyze {
+            mode,
+            spice_source,
+            sweep_source,
+            probe_node,
+            start_v,
+            stop_v,
+            points,
+            f_start_hz,
+            f_stop_hz,
+        } => live_spice::dispatch_spice_analyze(
+            req,
+            backend,
+            mode,
+            spice_source,
+            sweep_source,
+            probe_node,
+            *start_v,
+            *stop_v,
+            *points,
+            *f_start_hz,
+            *f_stop_hz,
+        ),
         LivePayload::PcbAnalyze {
             board,
             temp_c,
