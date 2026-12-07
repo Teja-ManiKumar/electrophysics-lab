@@ -9,6 +9,7 @@ description = "Phase 1A mixed-signal co-simulation backplane: u64 picosecond sch
 ep-core = { path = "../ep-core" }
 ep-circuit = { path = "../ep-circuit" }
 ep-logic = { path = "../ep-logic" }
+ep-mech = { path = "../ep-mech" }
 ep-thermal = { path = "../ep-thermal" }
 serde = { workspace = true }
 serde_json = { workspace = true }

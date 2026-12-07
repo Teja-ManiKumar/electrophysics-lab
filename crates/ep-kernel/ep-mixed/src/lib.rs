@@ -9,6 +9,7 @@
 
 pub mod adc_bridge;
 pub mod dac_bridge;
+pub mod multiphysics;
 pub mod scheduler;
 pub mod soa_guard;
 
@@ -18,4 +19,5 @@ pub use scheduler::{
     waveform_sha256_hex, DigitalGate, GateKind, MixedError, MixedEvent, MixedEventQueue,
     MixedRunSummary, MixedScheduler, WaveformSample,
 };
+pub use multiphysics::{run_coupled_multiphysics, MultiphysicsConfig, MultiphysicsSample, MultiphysicsSignoffReport};
 pub use soa_guard::{SoaGuard, SoaPinLimits, SoaViolation, SoaViolationKind};
