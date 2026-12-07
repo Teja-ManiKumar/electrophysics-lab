@@ -108,7 +108,164 @@ fn parse_kv_params(tokens: &[&str]) -> HashMap<String, f64> {
 }
 
 /// Parse a SPICE3 `.cir` netlist into an `ep_circuit::Netlist`.
+/// Expand `.subckt <name> <ports...> ... .ends` definitions and `X<inst> ... <name>` calls.
+pub fn expand_subcircuits(source: &str) -> Result<String, SpiceParseError> {
+    struct SubcktDef {
+        ports: Vec<String>,
+        body: Vec<String>,
+    }
+
+    let mut defs: HashMap<String, SubcktDef> = HashMap::new();
+    let mut top_lines: Vec<String> = Vec::new();
+    let mut cur_name: Option<String> = None;
+    let mut cur_ports: Vec<String> = Vec::new();
+    let mut cur_body: Vec<String> = Vec::new();
+
+    for (idx, raw) in source.lines().enumerate() {
+        let trimmed = raw.split(';').next().unwrap_or("").trim();
+        let lower = trimmed.to_ascii_lowercase();
+        if lower.starts_with(".subckt ") {
+            let toks: Vec<&str> = trimmed.split_whitespace().collect();
+            if toks.len() < 3 {
+                return Err(SpiceParseError {
+                    line: idx + 1,
+                    message: ".subckt requires a name and at least one port".into(),
+                });
+            }
+            cur_name = Some(toks[1].to_ascii_lowercase());
+            cur_ports = toks[2..].iter().map(|s| s.to_string()).collect();
+            cur_body.clear();
+        } else if lower.starts_with(".ends") {
+            if let Some(name) = cur_name.take() {
+                defs.insert(
+                    name,
+                    SubcktDef {
+                        ports: cur_ports.clone(),
+                        body: cur_body.clone(),
+                    },
+                );
+                cur_ports.clear();
+                cur_body.clear();
+            }
+        } else if cur_name.is_some() {
+            cur_body.push(raw.to_string());
+        } else {
+            top_lines.push(raw.to_string());
+        }
+    }
+
+    if defs.is_empty() {
+        return Ok(source.to_string());
+    }
+
+    fn expand_lines(
+        lines: &[String],
+        defs: &HashMap<String, SubcktDef>,
+        prefix: &str,
+        depth: usize,
+        out: &mut Vec<String>,
+    ) -> Result<(), SpiceParseError> {
+        if depth > 16 {
+            return Err(SpiceParseError {
+                line: 0,
+                message: "subcircuit nesting depth exceeded limit (16)".into(),
+            });
+        }
+        for (idx, raw) in lines.iter().enumerate() {
+            let trimmed = raw.split(';').next().unwrap_or("").trim();
+            if trimmed.is_empty() || trimmed.starts_with('*') || trimmed.starts_with('.') {
+                out.push(raw.clone());
+                continue;
+            }
+            let toks: Vec<&str> = trimmed.split_whitespace().collect();
+            let first = toks[0].as_bytes()[0].to_ascii_uppercase() as char;
+            if first == 'X' {
+                if toks.len() < 3 {
+                    return Err(SpiceParseError {
+                        line: idx + 1,
+                        message: format!("malformed X subcircuit call: '{trimmed}'"),
+                    });
+                }
+                let inst = if prefix.is_empty() {
+                    toks[0].to_string()
+                } else {
+                    format!("{prefix}_{}", toks[0])
+                };
+                let sub_name = toks[toks.len() - 1].to_ascii_lowercase();
+                let call_nodes = &toks[1..toks.len() - 1];
+                let def = defs.get(&sub_name).ok_or_else(|| SpiceParseError {
+                    line: idx + 1,
+                    message: format!("unknown subcircuit '{sub_name}'"),
+                })?;
+                if call_nodes.len() != def.ports.len() {
+                    return Err(SpiceParseError {
+                        line: idx + 1,
+                        message: format!(
+                            "subcircuit '{sub_name}' expects {} ports, got {}",
+                            def.ports.len(),
+                            call_nodes.len()
+                        ),
+                    });
+                }
+                let mut port_map: HashMap<String, String> = HashMap::new();
+                for (p, n) in def.ports.iter().zip(call_nodes.iter()) {
+                    port_map.insert(p.to_ascii_lowercase(), (*n).to_string());
+                }
+                let map_node = |n: &str| -> String {
+                    if n == "0" || n.eq_ignore_ascii_case("gnd") {
+                        "0".to_string()
+                    } else if let Some(mapped) = port_map.get(&n.to_ascii_lowercase()) {
+                        mapped.clone()
+                    } else {
+                        format!("{inst}__{n}")
+                    }
+                };
+                let mut instantiated: Vec<String> = Vec::with_capacity(def.body.len());
+                for bline in &def.body {
+                    let bt = bline.split(';').next().unwrap_or("").trim();
+                    if bt.is_empty() || bt.starts_with('*') || bt.starts_with('.') {
+                        instantiated.push(bline.clone());
+                        continue;
+                    }
+                    let btoks: Vec<&str> = bt.split_whitespace().collect();
+                    let kind = btoks[0].as_bytes()[0].to_ascii_uppercase() as char;
+                    let node_count = match kind {
+                        'R' | 'C' | 'L' | 'V' | 'I' | 'D' => 2,
+                        'Q' => 3,
+                        'M' | 'E' => 4,
+                        'X' => btoks.len().saturating_sub(2),
+                        _ => 0,
+                    };
+                    if node_count == 0 || btoks.len() < 1 + node_count {
+                        instantiated.push(bline.clone());
+                        continue;
+                    }
+                    let mut rebuilt: Vec<String> = Vec::with_capacity(btoks.len());
+                    rebuilt.push(format!("{kind}{inst}_{}", &btoks[0][1..]));
+                    for n in &btoks[1..1 + node_count] {
+                        rebuilt.push(map_node(n));
+                    }
+                    for rest in &btoks[1 + node_count..] {
+                        rebuilt.push((*rest).to_string());
+                    }
+                    instantiated.push(rebuilt.join(" "));
+                }
+                expand_lines(&instantiated, defs, &inst, depth + 1, out)?;
+            } else {
+                out.push(raw.clone());
+            }
+        }
+        Ok(())
+    }
+
+    let mut expanded = Vec::new();
+    expand_lines(&top_lines, &defs, "", 0, &mut expanded)?;
+    Ok(expanded.join("\n"))
+}
+
 pub fn parse_spice(source: &str) -> Result<Netlist, SpiceParseError> {
+    let expanded = expand_subcircuits(source)?;
+    let source = expanded.as_str();
     let mut models: HashMap<String, ParsedModel> = HashMap::new();
     let mut cards: Vec<(usize, Vec<String>)> = Vec::new();
 
