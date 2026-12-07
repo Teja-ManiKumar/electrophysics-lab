@@ -13,7 +13,7 @@
 | **Phase 3** | Silicon Devices, Parasitics, LVS & Native GDSII Writer | `ep-chip`, `ep-circuit`, `Bay2Foundry` | **Complete** |
 | **Phase 4** | Native Multi-Layer PCB Layout, DRC & Gerber/Excellon/BOM Generator | `ep-pcb`, `BayBoard` | **Complete** |
 | **Phase 5** | Full AVR8 Instruction Set, Expanded Built-In C Compiler & Active Parts | `ep-avr`, `BoardStudio` | **Complete** |
-| **Phase 6** | Quantum Pulse Calibration, Noise Models & Multi-Physics Signoff | `ep-quantum`, `ep-mech`, `ep-mixed` | Planned |
+| **Phase 6** | Quantum Pulse Calibration, Noise Models & Multi-Physics Signoff | `ep-quantum`, `ep-mech`, `ep-mixed` | **Complete** |
 
 ---
 
@@ -51,5 +51,5 @@
 - [x] Active electronics catalog in 3D Board Lab: diodes, Zeners, NPN/PNP BJTs, op-amps, 555 timers, shift registers, regulators, and displays
 
 ### Phase 6 — Quantum, Electromechanics & Remaining Domains
-- [ ] Lindblad / Kraus decoherence calibration and OpenPulse schedule export
-- [ ] Coupled electro-thermal-mechanical transient co-simulation across all workspaces
+- [x] Lindblad / Kraus decoherence calibration and OpenPulse schedule export
+- [x] Coupled electro-thermal-mechanical transient co-simulation across all workspaces
