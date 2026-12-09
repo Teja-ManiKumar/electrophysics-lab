@@ -8,6 +8,7 @@ import { EnvironmentControls, type EnvStimulusState } from './EnvironmentControl
 import { BoardComponentGallery, type BoardPartKind } from './BoardComponentGallery.js';
 import { BoardArduinoPanel } from './BoardArduinoPanel.js';
 import { PcbEditorPanel } from './PcbEditorPanel.js';
+import { SchematicCapturePanel } from './SchematicCapturePanel.js';
 import { SpiceAnalogPanel } from './SpiceAnalogPanel.js';
 import {
   attachLogicStream,
@@ -588,53 +589,40 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
       {/* v9.0 Track 1: Interactive 2D/3D PCB Studio (wired to WASM ep-pcb) */}
       {board.viewMode === 'pcb' && <PcbEditorPanel schematicNetlist={netlist} />}
 
-      {/* 2D Schematic SVG View (rendered over the exact same canonical netlist) */}
+      {/* v10.0 Track 3: Interactive 2D Schematic Capture + Live WASM ERC */}
       {board.viewMode === 'schematic' && (
-        <svg
-          data-testid="wp101-schematic-svg"
-          viewBox="0 0 360 140"
-          style={{ width: '100%', height: 140, background: '#0a111d', borderRadius: 6, border: '1px solid #263448', marginBottom: 8 }}
-        >
-          <line x1={18} y1={22} x2={342} y2={22} stroke="#ef4444" strokeWidth={2} />
-          <text x={20} y={15} fill="#fca5a5" fontSize={9.5} fontFamily="monospace">
-            VDD ({board.supplyV.toFixed(1)} V)
-          </text>
-          <line x1={18} y1={122} x2={342} y2={122} stroke="#64748b" strokeWidth={2} />
-          <text x={20} y={135} fill="#94a3b8" fontSize={9.5} fontFamily="monospace">GND (0.0 V)</text>
-          {netlist.components.map((c, idx) => {
-            const x = 44 + (idx % 5) * 66;
-            const br = branches[c.id];
-            const isSel = selectedCompId === c.id;
-            const col = isSel ? '#facc15' : c.kind === 'led' ? (br?.lit ? '#22c55e' : '#64748b') : '#38bdf8';
-            return (
-              <g
-                key={c.id}
-                data-testid={`schematic-comp-${c.id}`}
-                style={{ cursor: 'pointer' }}
-                onClick={() => {
-                  const nextId = isSel ? null : c.id;
-                  setSelectedCompId(nextId);
-                  if (nextId && c.netA && c.netA !== 'nc') setBoard({ probeNet: c.netA }, false);
-                  window.dispatchEvent(new CustomEvent('ep:board-cross-probe', { detail: { componentId: nextId } }));
-                  if (nextId) flashToast(`Cross-probed ${c.label} (${c.netA} → ${c.netB})`);
-                }}
-              >
-                <line x1={x} y1={22} x2={x} y2={48} stroke={isSel ? '#facc15' : '#475569'} strokeWidth={isSel ? 1.8 : 1.3} />
-                <rect x={x - 22} y={48} width={44} height={34} rx={4} fill={isSel ? '#262417' : '#162235'} stroke={col} strokeWidth={isSel ? 2.2 : 1.5} />
-                <text x={x} y={63} textAnchor="middle" fill="#f8fafc" fontSize={9} fontFamily="monospace">
-                  {c.label}
-                </text>
-                <text x={x} y={76} textAnchor="middle" fill="#93c5fd" fontSize={8} fontFamily="monospace">
-                  {(br?.currentMa ?? 0).toFixed(2)}mA
-                </text>
-                <line x1={x} y1={82} x2={x} y2={122} stroke="#475569" strokeWidth={1.3} />
-                <text x={x} y={96} textAnchor="middle" fill="#cbd5e1" fontSize={7.5} fontFamily="monospace">
-                  {c.netA}→{c.netB}
-                </text>
-              </g>
-            );
-          })}
-        </svg>
+        <SchematicCapturePanel
+          supplyV={board.supplyV}
+          components={netlist.components}
+          branches={branches}
+          selectedCompId={selectedCompId}
+          onSelectComponent={(nextId, c) => {
+            setSelectedCompId(nextId);
+            if (nextId && c.netA && c.netA !== 'nc') setBoard({ probeNet: c.netA }, false);
+            window.dispatchEvent(new CustomEvent('ep:board-cross-probe', { detail: { componentId: nextId } }));
+            if (nextId) flashToast(`Cross-probed ${c.label} (${c.netA} -> ${c.netB})`);
+          }}
+          onAddPart={(kind) => {
+            const idx = board.components.length + 1;
+            const col = 10 + ((idx * 2) % 16);
+            const prefix = kind === 'led' ? 'D' : kind === 'capacitor' ? 'C' : 'R';
+            const nextComp = {
+              id: `${prefix.toLowerCase()}${idx}_${Date.now() % 1000}`,
+              kind,
+              label: `${prefix}${idx}`,
+              valueOhm: kind === 'resistor' ? 1000 : undefined,
+              pinA: 'top+',
+              pinB: `E${col}`,
+              rotationDeg: 0,
+            };
+            setBoard({ components: [...board.components, nextComp] });
+            flashToast(`Placed ${nextComp.label} on schematic`);
+          }}
+          onWireHoles={(fromHole, toHole) => {
+            const id = `sw${board.jumpers.length + 1}_${Date.now() % 1000}`;
+            setBoard({ jumpers: [...board.jumpers, { id, from: fromHole, to: toHole, color: '#38bdf8' }] });
+          }}
+        />
       )}
 
       {/* v7.0 Clean 4-Tab Sidebar Navigation */}
