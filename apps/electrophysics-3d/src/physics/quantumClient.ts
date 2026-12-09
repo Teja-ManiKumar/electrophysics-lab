@@ -11,6 +11,7 @@ export interface BlochState {
 }
 
 export interface BreakthroughBundle {
+  sha256?: string;
   format: string;
   kind: string;
   badge: string;

@@ -83,7 +83,7 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
 
   const netlist = useMemo(() => buildCanonicalBoardNetlist(board), [board]);
   const branches = useMemo(
-    () => deriveBranchTelemetry(netlist, nodeVoltages),
+    () => deriveBranchTelemetry(netlist, nodeVoltages) as Record<string, { label: string; currentMa: number; lit?: boolean; [k: string]: any }>,
     [netlist, nodeVoltages],
   );
   const [interact3d, setInteract3d] = useState<BoardInteractionState>(() => boardToolBridge.get());
@@ -102,8 +102,8 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
       iRailMa: totalMa,
       tempC: estTempC,
       fault: Boolean(netlist.powerRailShort || solveError),
-      probeNet: board.probeNet,
-      probeV: Number(nodeVoltages[board.probeNet] ?? 0),
+      probeNet: board.probeNet ?? board.selectedProbeNet,
+      probeV: Number(nodeVoltages[board.probeNet ?? board.selectedProbeNet] ?? 0),
     });
   }, [state.workspace, board.supplyV, branches, netlist.powerRailShort, solveError]);
 

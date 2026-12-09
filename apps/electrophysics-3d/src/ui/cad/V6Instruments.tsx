@@ -202,7 +202,7 @@ export function V6Instruments({
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <Badge text="REFUSED (FAIL-CLOSED)" tone="err" />
           <span style={{ color: '#fca5a5', fontFamily: 'monospace', fontSize: 11.5 }}>
-            {resp.refusalReason ?? 'Request refused by kernel admission gate.'}
+            {resp.reason ?? 'Request refused by kernel admission gate.'}
           </span>
         </div>
       </div>

@@ -29,8 +29,8 @@ export function AdmissionBanner({ compact = false }: { compact?: boolean }): Rea
   const refusal = useSyncExternalStore(subscribe, getSnapshot);
   const count = getRefusalCount();
   if (!refusal) return null; // no refusal published — the banner renders nothing
-  const shortReason =
-    refusal.reason.split('—')[0]?.trim() ?? refusal.reason; // reason minus the citation suffix
+  const reasonText = refusal.reason ?? '';
+  const shortReason = reasonText.split('\u2014')[0]?.trim() ?? reasonText; // reason minus the citation suffix
   if (compact) {
     return (
       <span

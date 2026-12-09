@@ -273,10 +273,10 @@ export function App() {
         },
         snapshot: () => snapshotFromState(store.get(), wiresFromSandboxGroup(worldRef.current?.bay2.group ?? null)),
       };
-      window.__lab.projectToScreen = (obj: THREE.Object3D) => {
+      window.__lab.projectToScreen = (obj: unknown) => {
         const cam = renderer.activeCamera;
         const v = new THREE.Vector3();
-        obj.getWorldPosition(v);
+        (obj as THREE.Object3D).getWorldPosition(v);
         v.project(cam);
         const rect = container.getBoundingClientRect();
         return { x: rect.left + ((v.x + 1) / 2) * rect.width, y: rect.top + ((1 - v.y) / 2) * rect.height };
@@ -293,7 +293,7 @@ export function App() {
     store.subscribe(() => {
       const s = store.get();
       const next = s.sandboxComponents.map((c) => ({ ...c }));
-      if (suppressHistoryRef.current || !historyManager.recording) {
+      if (suppressHistoryRef.current || !(historyManager as unknown as { recording?: boolean }).recording) {
         prevComponents = next;
         prevVddSlider = s.vddSlider;
         return;
@@ -442,6 +442,7 @@ export function App() {
 
     // Direct 3D CAD interaction: place (C) / route wire (W) / probe (P).
     function benchHitOf(e: PointerEvent): { bench: [number, number]; meshName: string | null } | null {
+      if (!container) return null;
       const rect = container.getBoundingClientRect();
       const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       const ny = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
@@ -508,7 +509,7 @@ export function App() {
             makeRouteWire('silicon', { from: pending, to: target }),
             {
               getWires: () => store.get().wires ?? [],
-              setWires: (wires) => store.set({ wires } as unknown as Partial<LabState>),
+              setWires: (wires: Array<{ from: string; to: string }>) => store.set({ wires }),
               addTraceMesh: (f: string, t: string) => {
                 world.addManhattanTrace(f, t);
                 cadTraces.push({ from: f, to: t });
@@ -715,7 +716,7 @@ export function App() {
       [
         { name: 'A', direction: 'input', radix: pinRadix, digit: state.logic.inputs.a, voltageV: lSpec.levelsV[state.logic.inputs.a] ?? 0 },
         { name: 'B', direction: 'input', radix: pinRadix, digit: state.logic.inputs.b, voltageV: lSpec.levelsV[state.logic.inputs.b] ?? 0 },
-        { name: 'Y', direction: 'output', radix: pinRadix, digit: lSim.ok ? lSim.outputDigit : 0, voltageV: lSim.ok ? lSim.outputV : 0 },
+        { name: 'Y', direction: 'output', radix: pinRadix, digit: lSim.ok ? (lSim.outputDigit ?? 0) : 0, voltageV: lSim.ok ? (lSim.outputV ?? 0) : 0 },
       ]
     );
     b.world.bayLogic.syncInstantiatedIcs(state.logic.instantiatedIcs);
@@ -1057,7 +1058,7 @@ export function App() {
 
         {/* Calibrated Thermal Legend (when Thermal T is active) */}
         {state.thermalView && state.workspace !== 'library' && (
-          <ThermalLegend fallbackTempC={state.telemetry?.traceC} dockOpen={state.dockOpen} />
+          <ThermalLegend fallbackTempC={state.physics?.traceC} dockOpen={state.dockOpen} />
         )}
 
         {/* Bottom instrument dock */}

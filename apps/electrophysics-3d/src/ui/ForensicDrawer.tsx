@@ -149,7 +149,7 @@ export function ForensicDrawer(): React.ReactElement | null {
   }, [slowMoPlaying]);
 
   if (!forensic) return null;
-  const report = forensic.report as ForensicReport;
+  const report = forensic.report as unknown as ForensicReport;
   const replay = forensic.replay as Array<PhysicsSnapshot>;
   const fix = forensic.fix as ProposedFix | null;
   const scrub = state.replayIndex;

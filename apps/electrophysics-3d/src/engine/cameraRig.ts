@@ -42,7 +42,7 @@ export class CameraRig {
     const k = e.key.toLowerCase();
     if (['w', 'a', 's', 'd', 'q', 'e'].includes(k)) this.keys.add(k);
   };
-  private keyUp = (e: KeyboardEvent): void => this.keys.delete(e.key.toLowerCase());
+  private keyUp = (e: KeyboardEvent): void => { this.keys.delete(e.key.toLowerCase()); };
 
   constructor(public cameraSource: RigCameraSource, private dom: HTMLElement) {
     dom.addEventListener('pointerdown', (e) => {

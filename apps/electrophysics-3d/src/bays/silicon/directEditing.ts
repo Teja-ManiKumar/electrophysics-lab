@@ -261,7 +261,7 @@ function runCompile(): void {
     const pure = checkAdmission(request);
     if (!outcome.admitted || !pure.admitted) {
       const reason = (!outcome.admitted && 'reason' in outcome ? outcome.reason : null)
-        ?? (!pure.admitted ? pure.reason : null)
+        ?? (!pure.admitted && 'reason' in pure ? pure.reason : null)
         ?? 'admission refused';
       ctl.refusalCount += 1;
       ctl.lastRefusal = { reason };

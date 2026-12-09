@@ -173,6 +173,7 @@ class PhysicsClient {
           this.lastFixRetest = msg.retest ?? null;
           for (const fn of this.fixAppliedFns) fn(msg.applied ?? {}, this.lastFixRetest);
         } else if (msg.type === 'slowMoState') {
+          this._slowMoPlaying = Boolean(msg.playing);
           store.set({ replayIndex: msg.index ?? (msg.playing ? 0 : null) });
         } else if (msg.type === 'netlistLoaded') {
           for (const fn of this.netlistFns) fn({ warnings: msg.warnings, nodeNames: msg.nodeNames });
@@ -312,6 +313,7 @@ class PhysicsClient {
 
   /** Play the recorded 100 ms ring as schema-honest `live: false` frames. */
   startSlowMo(): void {
+    this._slowMoPlaying = true;
     this.ensure().postMessage({ type: 'startSlowMo' });
   }
 
@@ -323,7 +325,14 @@ class PhysicsClient {
 
   /** Stop playback (frames hold on the failure instant). */
   stopSlowMo(): void {
+    this._slowMoPlaying = false;
     this.ensure().postMessage({ type: 'stopSlowMo' });
+  }
+
+  private _slowMoPlaying = false;
+
+  slowMoActive(): boolean {
+    return this._slowMoPlaying;
   }
 
   /** Recorded window (set on failure — the slow-motion replay source). */

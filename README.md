@@ -1,10 +1,21 @@
-# Electrophysics Lab — v5.0.0 Standalone Desktop & Web Workbench
+# Electrophysics Lab - v10.0.0 Standalone Desktop & Web EDA Workbench
 
 **Simulation Evidence != Physical Validation.** Electrophysics Lab is a standalone 3D computing, electronics, silicon, SoC, embedded board, and quantum simulation workbench powered by a unified Rust/WASM kernel (`ep-kernel`) with **zero external runtime dependencies** (Law 8). Every numerical claim carries explicit model provenance, SHA-256 vault integrity, and fail-closed physical honesty boundaries (`Level-1 INSUFFICIENT_MODEL_DATA` / `Level-2 UNQUALIFIED_NO_GO` until independently measured hardware evidence is supplied).
 
 [Master Plan Index](docs/master-plan/00_INDEX.md) · [57/57 Acceptance Ledger](docs/master-plan/05_ACCEPTANCE_LEDGER.md) · [Desktop Build Guide](docs/planning/DESKTOP_BUILD.md) · [Reference Library (9/9 SHA-256)](data/reference-library/) · [96-Phase Roadmap](ROADMAP.md) · [Verification Status](docs/VERIFICATION_STATUS.md) · [Actions](https://github.com/Teja-ManiKumar/electrophysics-lab/actions)
 
-## v5.0.0 Release Highlights (57/57 Work Packages VERIFIED)
+## v10.0.0 Release Highlights (Tracks 1-3 + Full CI & Strict TS Parity)
+
+All `v8.0`, `v9.0`, and `v10.0` independent EDA tracks are merged on `main` with strict TypeScript (`tsc --noEmit`), Rust 1.100 Clippy (`-D warnings`), and 1,356 Node.js verification tests green:
+
+| Track / Subsystem | v10.0.0 Capabilities | Kernel & Verification Surface |
+| --- | --- | --- |
+| **Track 1 - SPICE Signoff & Analog Lab** | Pure-Rust `.SUBCKT` expansion, nonlinear `.TRAN` rectifier/transient time-domain oscilloscope plotter (`tStop`/`dt`), DC sweep, and DC-linearized AC Bode analysis (Zener, 2N2222 BJT, LM358 Op-Amp, RC/RLC) | `ep-circuit`, `SpiceAnalogPanel.tsx`, `tests/v10-t1-*.test.mjs` |
+| **Track 2 - Verilog-2005 RTL Synthesis** | Synthesizable Verilog-2005 parser & gate/DFF elaborator, interactive RTL editor with 4 templates, static timing analysis (STA), setup/hold verification, and VCD waveform export | `ep-logic`, `LogicHdlTimingPanel.tsx`, `tests/v10-t2-*.test.mjs` |
+| **Track 3 - 2D Schematic Capture, ERC & KiCad Round-Trip** | Freeform drag-and-wire 2D schematic canvas with orthogonal Manhattan routing, live WASM Electrical Rules Check (`schematicErc`), 2L/4L PCB CAD with 45-degree routing, JLCPCB `.zip` export, and bidirectional KiCad 7/8 `.kicad_pcb` S-expression export/import | `ep-pcb`, `SchematicCapturePanel.tsx`, `PcbEditorPanel.tsx`, `tests/v10-t3-*.test.mjs` |
+| **Arduino IDE & Silicon Tape-Out (`v9.0`)** | Persistent ATmega328P AVR session with Arduino C compiler, Serial Monitor/Plotter, SSD1306 I2C OLED, 20-pin GPIO/6-PWM/74HC595, plus SKY130A GDSII v6.0 binary stream, DRC, LVS, and RCX signoff | `ep-avr`, `ep-chip`, `BoardStudio.tsx`, `SiliconTapeoutPanel.tsx` |
+
+## v5.0.0 Baseline Highlights (57/57 Work Packages VERIFIED)
 
 All **57 master-plan work packages across Phases 01–10** are `VERIFIED` on `main` (see [05_ACCEPTANCE_LEDGER.md](docs/master-plan/05_ACCEPTANCE_LEDGER.md)):
 
@@ -30,6 +41,7 @@ cargo test --workspace --locked
 # 3. Build WASM kernel & launch the interactive 3D workbench (Vite)
 cd apps/electrophysics-3d
 npm ci
+npx tsc --noEmit
 npm run build:wasm
 npm run dev
 

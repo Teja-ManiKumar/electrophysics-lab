@@ -1,3 +1,4 @@
+import type { BreakthroughBundle } from '../physics/quantumClient.js';
 // Minimal dependency-free external store (used with React useSyncExternalStore).
 export type BayId = 0 | 1 | 2 | 3 | 4 | 5;
 export type Bay1Mode = 'fridge' | 'mzi' | 'tweezer';
@@ -18,7 +19,7 @@ export interface PhysicsHud {
 }
 
 export interface ForensicState {
-  report: Record<string, unknown> & {
+  report: {
     failure: { type: string; severity: string; value: number; threshold: number; node: string | null; governingEquation: string; note: string };
     peaks: Record<string, number | null>;
     oscilloscope: Array<Record<string, number | undefined>>;
@@ -38,7 +39,7 @@ export interface QuantumExperiment {
   k: number;
   total: number;
   history: Array<{ k: number; error: number }>;
-  bundle: Record<string, unknown> | null;
+  bundle: BreakthroughBundle | null;
   finalError: number | null;
 }
 
@@ -125,6 +126,7 @@ export interface BoardWorkspaceState {
   components: BoardComponentRecord[];
   jumpers: BoardJumperRecord[];
   selectedProbeNet: string;
+  probeNet?: string;
   undoStack: string[];
   redoStack: string[];
 }
@@ -182,6 +184,7 @@ export interface LabState {
   soc: SocExec;
   sandboxOpen: boolean;
   sandboxComponents: SandboxComponent[];
+  wires?: Array<{ from: string; to: string }>;
   sandboxLoaded: boolean;
   activeBay: BayId;
   inspectorOpen: boolean;

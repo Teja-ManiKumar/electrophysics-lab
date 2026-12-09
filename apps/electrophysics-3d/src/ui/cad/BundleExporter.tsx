@@ -65,7 +65,8 @@ const card: React.CSSProperties = {
 type TapeoutResult = Awaited<ReturnType<typeof generateSiliconTapeout>>;
 
 function downloadRawFile(data: Uint8Array | string, mime: string, filename: string): void {
-  const url = URL.createObjectURL(new Blob([data], { type: mime }));
+  const part: BlobPart = typeof data === 'string' ? data : new Uint8Array(data);
+  const url = URL.createObjectURL(new Blob([part], { type: mime }));
   const link = document.createElement('a');
   link.href = url;
   link.download = filename;

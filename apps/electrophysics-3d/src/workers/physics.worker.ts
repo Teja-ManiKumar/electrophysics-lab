@@ -135,9 +135,9 @@ function effectiveVdd(): number {
 }
 
 function updateNetlist(): void {
-  nl.elements.find((e) => e.label === 'VDD')!.V = effectiveVdd();
-  nl.elements.find((e) => e.label === 'GATE_Q4')!.V = params.gateLevel;
-  nl.elements.find((e) => e.label === 'GATE_BIN')!.V = binClock;
+  nl.elements.find((e: { label?: string }) => e.label === 'VDD')!.V = effectiveVdd();
+  nl.elements.find((e: { label?: string }) => e.label === 'GATE_Q4')!.V = params.gateLevel;
+  nl.elements.find((e: { label?: string }) => e.label === 'GATE_BIN')!.V = binClock;
   nl.resistor('RLOAD_Q4').R = params.loadR;
   nl.resistor('RLOAD_BIN').R = params.loadR;
   const rail = nl.resistor('RAIL_VDD')!;
@@ -185,7 +185,7 @@ interface Snapshot {
   tempMaxC: number;
   nodes: Record<string, number>;
   currents: Record<string, number>;
-  temps: Record<string, number>;
+  temps: Record<string, number | Record<string, number>>;
 }
 
 // ------------------------------------------------------------- sandbox ----
@@ -218,15 +218,15 @@ function solveSandbox(dt: number): { snapshot: Snapshot; events: ReturnType<type
   const pcbC = pcbGrid.maxT - 273.15;
   let vgsMax = 0;
   let vgsMaxNode: string | null = null;
-  for (const [k, v] of Object.entries(sol.devicePower)) {
+  for (const [k, v] of Object.entries(sol.devicePower as Record<string, number>)) {
     if (k.endsWith('.vgs') && Math.abs(v) > Math.abs(vgsMax)) {
       vgsMax = v;
       vgsMaxNode = k.slice(0, -4);
     }
   }
-  const iMax = Math.max(0, ...Object.values(sol.deviceCurrents).map((v) => Math.abs(v)));
+  const iMax = Math.max(0, ...Object.values(sol.deviceCurrents as Record<string, number>).map((v) => Math.abs(v)));
   const nodes: Record<string, number> = {};
-  sandbox.nodeNames.forEach((n, idx) => {
+  sandbox.nodeNames.forEach((n: string, idx: number) => {
     nodes[n] = sol.nodeVoltages[idx];
   });
   const snapshot: Snapshot = {
@@ -262,7 +262,7 @@ function solveSandbox(dt: number): { snapshot: Snapshot; events: ReturnType<type
 }
 
 function labelOfTrace(sb: NonNullable<typeof sandbox>, id: string): string {
-  const trace = sb.netlist.elements.find((e) => e.kind === 'R' && e.label?.startsWith('TRACE'));
+  const trace = sb.netlist.elements.find((e: { kind?: string; label?: string }) => e.kind === 'R' && e.label?.startsWith('TRACE'));
   return trace?.label ?? '';
 }
 
@@ -609,7 +609,7 @@ self.onmessage = (e: MessageEvent) => {
   } else if (msg.type === 'applyFix') {
     // Physics-valid fix: reset the fault chain, apply the patch, re-run clean
     // through the 1 s post-fix re-test window (240 ticks @ 240 Hz).
-    const patch: Partial<WorkerParams> = msg.patch ?? {};
+    const patch: Partial<WorkerParams> & { drivePowerMaxW?: number; convectionScale?: number } = msg.patch ?? {};
     if (patch.vddMaxV !== undefined) params.vddMaxV = patch.vddMaxV;
     if (patch.traceWidthFactor !== undefined) params.traceWidthFactor = patch.traceWidthFactor;
     if (patch.drivePowerMaxW !== undefined) params.drivePowerW = Math.min(params.drivePowerW, patch.drivePowerMaxW);

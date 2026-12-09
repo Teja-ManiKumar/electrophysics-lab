@@ -108,7 +108,6 @@ dependencies = [
 name = "ep-hil"
 version = "0.1.0"
 dependencies = [
- "ep-core",
  "serde",
  "serde_json",
  "sha2",

@@ -4,7 +4,6 @@ import { kernelClient } from '../../desktop/kernelClient.js';
 import { physicsClient } from '../../physics/physicsClient.js';
 import { store, flashToast } from '../../state/store.js';
 import { SiliconTapeoutPanel } from './SiliconTapeoutPanel.js';
-// @ts-expect-error Vite alias @chip resolves to packages/chip-engine/src
 import * as chipEngine from '@chip/index.mjs';
 
 type StudioTab = 'cpu' | 'gpu' | 'tpu' | 'noc' | 'tapeout';

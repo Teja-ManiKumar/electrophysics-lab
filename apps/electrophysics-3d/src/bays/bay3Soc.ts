@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { MAT } from './materials.js';
 import { createBeveledSlab } from './cadGeometry.js';
 import { REFERENCE } from '../data/reference.js';
-import { createLiveRunner, packetRouteFor, type SocLiveRunner, type SocLiveEvent } from './soc/liveExec.js';
+import { createLiveRunner, packetRouteFor } from './soc/liveExec.js';
+type SocLiveRunner = ReturnType<typeof createLiveRunner>;
+type SocLiveEvent = Record<string, any>;
 import type { CellOperatingPoint, TileTelemetry } from './soc/tileDrilldown.js';
 import {
   DEFAULT_PACKAGE_VIEW_MODE,

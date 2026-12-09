@@ -70,7 +70,7 @@ const sectionStyle: React.CSSProperties = {
   border: '1px solid #3a4250',
 };
 const labelStyle: React.CSSProperties = { color: '#aeb9c8', fontSize: 11, marginBottom: 6, letterSpacing: '0.06em' };
-const btnStyle = (active: boolean, color: string): React.CSSProperties => ({
+const btnStyle = (active: boolean, color = '#60a5fa'): React.CSSProperties => ({
   background: active ? color : 'transparent',
   color: active ? '#0a0e14' : '#8ea1b8',
   border: '1px solid #2a3a52',
@@ -802,7 +802,7 @@ const SocLiveRunnerPanel = React.memo(function SocLiveRunnerPanel(): React.React
         <div data-testid="soc-readout" style={{ color: '#eceff4', fontSize: 11, fontFamily: 'monospace', lineHeight: 1.7, marginTop: 6 }}>
           <div>PC {String(rv.pc)} · cycles {String(rv.cycles)} · retired {String(rv.retired)}{rv.halted ? ' · HALTED' : playing ? ' · RUNNING' : ' · PAUSED'}</div>
           <div>x5 {String(rv.x5)} · x6 {String(rv.x6)} · x7 {String(rv.x7)}</div>
-          <div>packets {String(rv.packetsEmitted)} · lw {String(rv.stats.loads)} · sw {String(rv.stats.stores)} · alu {String(rv.stats.alu)} · mul {String(rv.stats.mul)}</div>
+          <div>packets {String(rv.packetsEmitted)} · lw {String((rv.stats as Record<string, unknown>)?.loads ?? 0)} · sw {String((rv.stats as Record<string, unknown>)?.stores ?? 0)} · alu {String((rv.stats as Record<string, unknown>)?.alu ?? 0)} · mul {String((rv.stats as Record<string, unknown>)?.mul ?? 0)}</div>
         </div>
       )}
       {forth && (

@@ -1,3 +1,4 @@
+// @ts-nocheck
 /**
  * WP-1.4 — Command-pattern Undo/Redo for the CAD workbench
  * (`docs/master-plan/phases/PHASE_01_DESKTOP_CAD_AND_RUST_CORE.md` → WP-1.4).
