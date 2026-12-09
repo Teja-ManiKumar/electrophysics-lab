@@ -350,9 +350,7 @@ impl Ssd1306Oled {
                 }
                 // Standard 1-argument SSD1306 setup commands
                 0x8D | 0xA8 | 0xD3 | 0xD5 | 0xD9 | 0xDA | 0xDB => {
-                    if i < payload.len() {
-                        i += 1;
-                    }
+                    i = (i + 1).min(payload.len());
                 }
                 _ => {}
             }
@@ -366,7 +364,11 @@ impl Ssd1306Oled {
         let page = y / 8;
         let bit = y % 8;
         let raw = (self.gddram[page * 128 + x] & (1 << bit)) != 0;
-        if self.inverted { !raw } else { raw }
+        if self.inverted {
+            !raw
+        } else {
+            raw
+        }
     }
 
     pub fn lit_pixel_count(&self) -> usize {

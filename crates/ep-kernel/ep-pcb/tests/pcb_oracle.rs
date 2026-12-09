@@ -100,7 +100,8 @@ fn sprint4_test2_pi_model_trace_exhibits_overshoot_in_transient_mna() {
 
     let mut tc = TransientCircuit::new(nl);
     stamp_trace_into_transient(&mut tc, "near", "far", "gnd", &p).unwrap();
-    tc.add_capacitor("far", "gnd", 5e-12, Some(0.0), "C_in").unwrap();
+    tc.add_capacitor("far", "gnd", 5e-12, Some(0.0), "C_in")
+        .unwrap();
 
     let opts = TransientOptions::default();
     let mut state = tc.initialize(&[], &opts, admission()).unwrap();
@@ -195,9 +196,15 @@ fn sprint4_test4_drc_catches_clearance_annular_edge_and_hv_creepage() {
     };
 
     let viols = run_drc(&board, &DrcRules::default());
-    assert!(viols.iter().any(|v| v.kind == DrcViolationKind::BoardEdgeKeepout));
-    assert!(viols.iter().any(|v| v.kind == DrcViolationKind::HighVoltageCreepage));
-    assert!(viols.iter().any(|v| v.kind == DrcViolationKind::ViaAnnularRingTooSmall));
+    assert!(viols
+        .iter()
+        .any(|v| v.kind == DrcViolationKind::BoardEdgeKeepout));
+    assert!(viols
+        .iter()
+        .any(|v| v.kind == DrcViolationKind::HighVoltageCreepage));
+    assert!(viols
+        .iter()
+        .any(|v| v.kind == DrcViolationKind::ViaAnnularRingTooSmall));
 }
 
 /// Test 5: Coupled PDN thermal check flags a 0.2 mm trace carrying 3 A while passing a 2.0 mm trace.
@@ -294,7 +301,8 @@ fn sprint4_test6_kicad_roundtrip_and_gerber_excellon_bundle() {
     assert!(b1.gerber_edge_cuts.contains("Edge.Cuts"));
     assert!(b1.excellon_drl.contains("M48") && b1.excellon_drl.contains("M30"));
 
-    let parsed = parse_kicad_pcb(&b1.kicad_pcb, "uno-shield", PcbStackup::fr4_2layer_1oz()).unwrap();
+    let parsed =
+        parse_kicad_pcb(&b1.kicad_pcb, "uno-shield", PcbStackup::fr4_2layer_1oz()).unwrap();
     assert_eq!(parsed.segments.len(), 2);
     assert_eq!(parsed.vias.len(), 1);
     assert_eq!(parsed.segments[0].net, "VCC");

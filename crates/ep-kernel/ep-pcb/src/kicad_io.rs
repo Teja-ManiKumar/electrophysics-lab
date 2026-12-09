@@ -1,5 +1,8 @@
 //! Bidirectional `.kicad_pcb` S-expression exporter/parser + RS-274X Gerber & Excellon drill output.
 
+use crate::footprints::{place_footprint, FootprintPackage, PadKind, PadShape, PlacedFootprint};
+use crate::manufacturing::PcbAssembly;
+use crate::pours::CopperPour;
 use crate::stackup::{CopperLayer, PcbBoard, PcbStackup, TraceSegment, Via};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -30,7 +33,10 @@ pub fn export_kicad_pcb(board: &PcbBoard) -> String {
     }
 
     let mut out = String::new();
-    let _ = writeln!(out, "(kicad_pcb (version 20240108) (generator \"electrophysics-lab\")");
+    let _ = writeln!(
+        out,
+        "(kicad_pcb (version 20240108) (generator \"electrophysics-lab\")"
+    );
     let _ = writeln!(
         out,
         "  (general (thickness {:.3}) (board_size {:.3} {:.3}))",
@@ -167,7 +173,11 @@ fn mm_to_gerber_coord(mm: f64) -> i64 {
 
 fn export_copper_gerber(board: &PcbBoard, layer: CopperLayer) -> String {
     let mut out = String::new();
-    let _ = writeln!(out, "G04 Electrophysics Lab RS-274X {}*", layer.kicad_name());
+    let _ = writeln!(
+        out,
+        "G04 Electrophysics Lab RS-274X {}*",
+        layer.kicad_name()
+    );
     let _ = writeln!(out, "%MOMM*%");
     let _ = writeln!(out, "%FSLAX46Y46*%");
     let _ = writeln!(out, "%LPD*%");
@@ -333,5 +343,356 @@ fn extract_single_usize(line: &str, key: &str) -> Option<usize> {
 fn extract_quoted(line: &str, key: &str) -> Option<String> {
     let start = line.find(key)? + key.len();
     let end = line[start..].find(')')?;
-    Some(line[start..start + end].trim().trim_matches('"').to_string())
+    Some(
+        line[start..start + end]
+            .trim()
+            .trim_matches('"')
+            .to_string(),
+    )
+}
+fn parse_footprint_package(name: &str) -> FootprintPackage {
+    let lower = name.to_ascii_lowercase();
+    if lower.contains("0603") {
+        FootprintPackage::Smd0603
+    } else if lower.contains("0805") {
+        FootprintPackage::Smd0805
+    } else if lower.contains("1206") {
+        FootprintPackage::Smd1206
+    } else if lower.contains("sot-223") || lower.contains("sot223") {
+        FootprintPackage::Sot223
+    } else if lower.contains("sot-23") || lower.contains("sot23") {
+        FootprintPackage::Sot23
+    } else if lower.contains("soic-8") || lower.contains("soic8") {
+        FootprintPackage::Soic8
+    } else if lower.contains("dip-16") || lower.contains("dip16") {
+        FootprintPackage::Dip16
+    } else if lower.contains("dip-8") || lower.contains("dip8") {
+        FootprintPackage::Dip8
+    } else if lower.contains("axial") {
+        FootprintPackage::AxialTht
+    } else if lower.contains("tqfp-32") || lower.contains("tqfp32") {
+        FootprintPackage::Tqfp32
+    } else if lower.contains("usb_c") || lower.contains("usbcreceptacle") {
+        FootprintPackage::UsbCReceptacle
+    } else if lower.contains("to-220") || lower.contains("to220") {
+        FootprintPackage::To220
+    } else if lower.contains("qfn-24") || lower.contains("qfn24") {
+        FootprintPackage::Qfn24
+    } else if lower.contains("mountinghole") {
+        FootprintPackage::MountingHoleM3
+    } else if let Some(idx) = lower.find("1x") {
+        let digits: String = lower[idx + 2..]
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+        let n = digits.parse::<usize>().unwrap_or(4).clamp(1, 20);
+        FootprintPackage::PinHeader1xN(n)
+    } else {
+        FootprintPackage::Smd0805
+    }
+}
+
+/// Export a complete `PcbAssembly` (2L/4L stackup, footprints, pads, pours, traces, vias)
+/// to canonical KiCad 7/8 `.kicad_pcb` S-expression format.
+pub fn export_kicad_pcb_assembly(assembly: &PcbAssembly) -> String {
+    let board = &assembly.board;
+    let mut nets: BTreeMap<String, usize> = BTreeMap::new();
+    nets.insert(String::new(), 0);
+    for seg in &board.segments {
+        let next_id = nets.len();
+        nets.entry(seg.net.clone()).or_insert(next_id);
+    }
+    for v in &board.vias {
+        let next_id = nets.len();
+        nets.entry(v.net.clone()).or_insert(next_id);
+    }
+    for fp in &assembly.footprints {
+        for net in fp.pin_nets.values() {
+            let next_id = nets.len();
+            nets.entry(net.clone()).or_insert(next_id);
+        }
+    }
+    for pour in &assembly.pours {
+        let next_id = nets.len();
+        nets.entry(pour.net.clone()).or_insert(next_id);
+    }
+
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "(kicad_pcb (version 20240108) (generator \"electrophysics-lab\")"
+    );
+    let _ = writeln!(
+        out,
+        "  (general (thickness {:.3}) (board_size {:.3} {:.3}) (layers {}))",
+        board.stackup.board_thickness_mm,
+        board.width_mm,
+        board.height_mm,
+        board.stackup.layer_count
+    );
+    let _ = writeln!(out, "  (layers");
+    let _ = writeln!(out, "    (0 \"F.Cu\" signal)");
+    if board.stackup.layer_count >= 4 {
+        let _ = writeln!(out, "    (1 \"In1.Cu\" power)");
+        let _ = writeln!(out, "    (2 \"In2.Cu\" signal)");
+    }
+    let _ = writeln!(out, "    (31 \"B.Cu\" signal)");
+    let _ = writeln!(out, "    (44 \"Edge.Cuts\" user)");
+    let _ = writeln!(out, "  )");
+
+    for (name, id) in &nets {
+        let _ = writeln!(out, "  (net {id} \"{name}\")");
+    }
+
+    let (w, h) = (board.width_mm, board.height_mm);
+    let _ = writeln!(
+        out,
+        "  (gr_rect (start 0.000 0.000) (end {w:.3} {h:.3}) (layer \"Edge.Cuts\") (width 0.150))"
+    );
+
+    for fp in &assembly.footprints {
+        let layer = if fp.bottom_side { "B.Cu" } else { "F.Cu" };
+        let pkg = fp.package.canonical_name();
+        let _ = writeln!(out, "  (footprint \"ep:{pkg}\" (layer \"{layer}\")");
+        let _ = writeln!(
+            out,
+            "    (at {:.4} {:.4} {:.2})",
+            fp.x_mm, fp.y_mm, fp.rotation_deg
+        );
+        let _ = writeln!(out, "    (property \"Reference\" \"{}\")", fp.refdes);
+        let _ = writeln!(out, "    (property \"Value\" \"{}\")", fp.value);
+        let _ = writeln!(out, "    (property \"MPN\" \"{}\")", fp.mpn);
+        for pad in &fp.local_pads {
+            let kind_s = match pad.kind {
+                PadKind::Smd => "smd",
+                PadKind::ThroughHole => "thru_hole",
+            };
+            let shape_s = match pad.shape {
+                PadShape::Rect => "rect",
+                PadShape::Circle => "circle",
+                PadShape::Oval => "oval",
+            };
+            let net_name = fp.pin_nets.get(&pad.pin).map(String::as_str).unwrap_or("");
+            let net_id = nets.get(net_name).copied().unwrap_or(0);
+            let drill_clause = if pad.kind == PadKind::ThroughHole && pad.drill_mm > 0.0 {
+                format!(" (drill {:.4})", pad.drill_mm)
+            } else {
+                String::new()
+            };
+            let layers_clause = if pad.kind == PadKind::ThroughHole {
+                "(layers \"*.Cu\" \"*.Mask\")"
+            } else if fp.bottom_side {
+                "(layers \"B.Cu\" \"B.Paste\" \"B.Mask\")"
+            } else {
+                "(layers \"F.Cu\" \"F.Paste\" \"F.Mask\")"
+            };
+            let _ =
+                writeln!(
+                out,
+                "    (pad \"{}\" {} {} (at {:.4} {:.4}) (size {:.4} {:.4}){} {} (net {} \"{}\"))",
+                pad.pin, kind_s, shape_s, pad.x_mm, pad.y_mm, pad.width_mm, pad.height_mm,
+                drill_clause, layers_clause, net_id, net_name
+            );
+        }
+        let _ = writeln!(out, "  )");
+    }
+
+    for seg in &board.segments {
+        let net_id = nets.get(&seg.net).copied().unwrap_or(0);
+        let _ = writeln!(
+            out,
+            "  (segment (start {:.4} {:.4}) (end {:.4} {:.4}) (width {:.4}) (layer \"{}\") (net {}) (tstamp \"{}\"))",
+            seg.x1_mm, seg.y1_mm, seg.x2_mm, seg.y2_mm, seg.width_mm, seg.layer.kicad_name(), net_id, seg.id
+        );
+    }
+
+    for v in &board.vias {
+        let net_id = nets.get(&v.net).copied().unwrap_or(0);
+        let _ = writeln!(
+            out,
+            "  (via (at {:.4} {:.4}) (size {:.4}) (drill {:.4}) (layers \"F.Cu\" \"B.Cu\") (net {}) (tstamp \"{}\"))",
+            v.x_mm, v.y_mm, v.pad_diameter_mm, v.drill_mm, net_id, v.id
+        );
+    }
+
+    for pour in &assembly.pours {
+        let net_id = nets.get(&pour.net).copied().unwrap_or(0);
+        let _ = writeln!(
+            out,
+            "  (zone (net {}) (net_name \"{}\") (layer \"{}\") (tstamp \"{}\") (clearance {:.3}) (polygon (pts (xy {:.3} {:.3}) (xy {:.3} {:.3}) (xy {:.3} {:.3}) (xy {:.3} {:.3}))))",
+            net_id, pour.net, pour.layer.kicad_name(), pour.id, pour.clearance_mm,
+            pour.x0_mm, pour.y0_mm, pour.x1_mm, pour.y0_mm, pour.x1_mm, pour.y1_mm, pour.x0_mm, pour.y1_mm
+        );
+    }
+
+    out.push_str(")\n");
+    out
+}
+
+/// Parse a KiCad 7/8 `.kicad_pcb` S-expression (with footprints, pads, zones, segments & vias)
+/// back into a canonical `PcbAssembly`.
+pub fn parse_kicad_pcb_assembly(input: &str, name: &str) -> Result<PcbAssembly, String> {
+    if !input.contains("(kicad_pcb") {
+        return Err("missing (kicad_pcb root expression".to_string());
+    }
+    let is_4layer = input.contains("\"In1.Cu\"")
+        || input.contains("\"In2.Cu\"")
+        || input.contains("(layers 4)");
+    let stackup = if is_4layer {
+        PcbStackup::fr4_4layer_1oz()
+    } else {
+        PcbStackup::fr4_2layer_1oz()
+    };
+    let board = parse_kicad_pcb(input, name, stackup)?;
+
+    let mut footprints: Vec<PlacedFootprint> = Vec::new();
+    let mut pours: Vec<CopperPour> = Vec::new();
+
+    struct FpAcc {
+        pkg_str: String,
+        bottom: bool,
+        x: f64,
+        y: f64,
+        rot: f64,
+        refdes: String,
+        value: String,
+        mpn: String,
+        pin_nets: Vec<(String, String)>,
+    }
+
+    let mut cur_fp: Option<FpAcc> = None;
+
+    for raw_line in input.lines() {
+        let line = raw_line.trim();
+        if line.starts_with("(footprint ") {
+            let pkg_str = extract_quoted(line, "(footprint ").unwrap_or_else(|| "R_0805".into());
+            let bottom = extract_quoted(line, "(layer ")
+                .map(|l| l == "B.Cu")
+                .unwrap_or(false);
+            cur_fp = Some(FpAcc {
+                pkg_str,
+                bottom,
+                x: 0.0,
+                y: 0.0,
+                rot: 0.0,
+                refdes: format!("U{}", footprints.len() + 1),
+                value: String::new(),
+                mpn: String::new(),
+                pin_nets: Vec::new(),
+            });
+        } else if let Some(ref mut fp) = cur_fp {
+            if line == ")" {
+                let done = cur_fp.take().unwrap();
+                let pkg = parse_footprint_package(&done.pkg_str);
+                let pairs: Vec<(&str, &str)> = done
+                    .pin_nets
+                    .iter()
+                    .map(|(p, n)| (p.as_str(), n.as_str()))
+                    .collect();
+                footprints.push(place_footprint(
+                    done.refdes,
+                    done.value,
+                    done.mpn,
+                    pkg,
+                    done.x,
+                    done.y,
+                    done.rot,
+                    done.bottom,
+                    &pairs,
+                ));
+            } else if line.starts_with("(at ") {
+                let inner = line.trim_start_matches("(at ").trim_end_matches(')');
+                let nums: Vec<f64> = inner
+                    .split_whitespace()
+                    .filter_map(|s| s.parse::<f64>().ok())
+                    .collect();
+                if nums.len() >= 2 {
+                    fp.x = nums[0];
+                    fp.y = nums[1];
+                }
+                if nums.len() >= 3 {
+                    fp.rot = nums[2];
+                }
+            } else if line.starts_with("(property \"Reference\"") {
+                if let Some(v) = extract_second_quoted(line) {
+                    fp.refdes = v;
+                }
+            } else if line.starts_with("(property \"Value\"") {
+                if let Some(v) = extract_second_quoted(line) {
+                    fp.value = v;
+                }
+            } else if line.starts_with("(property \"MPN\"") {
+                if let Some(v) = extract_second_quoted(line) {
+                    fp.mpn = v;
+                }
+            } else if line.starts_with("(pad ") {
+                let pin = line
+                    .strip_prefix("(pad \"")
+                    .and_then(|r| r.split('"').next())
+                    .unwrap_or("1")
+                    .to_string();
+                if let Some(net_pos) = line.find("(net ") {
+                    let net_slice = &line[net_pos + 5..];
+                    if let Some(q1) = net_slice.find('"') {
+                        if let Some(q2) = net_slice[q1 + 1..].find('"') {
+                            let net_name = net_slice[q1 + 1..q1 + 1 + q2].to_string();
+                            if !net_name.is_empty() {
+                                fp.pin_nets.push((pin, net_name));
+                            }
+                        }
+                    }
+                }
+            }
+        } else if line.starts_with("(zone ") {
+            let net = extract_quoted(line, "(net_name ").unwrap_or_else(|| "GND".into());
+            let layer_s = extract_quoted(line, "(layer ").unwrap_or_else(|| "B.Cu".into());
+            let layer = CopperLayer::from_kicad_name(&layer_s).unwrap_or(CopperLayer::BCu);
+            let id = extract_quoted(line, "(tstamp ")
+                .unwrap_or_else(|| format!("pour_{}", pours.len() + 1));
+            let clearance = extract_single_f64(line, "(clearance ").unwrap_or(0.25);
+            let mut xs = Vec::new();
+            let mut ys = Vec::new();
+            let mut rest = line;
+            while let Some(pos) = rest.find("(xy ") {
+                if let Some((x, y)) = extract_pair(&rest[pos..], "(xy ") {
+                    xs.push(x);
+                    ys.push(y);
+                }
+                rest = &rest[pos + 4..];
+            }
+            if !xs.is_empty() {
+                let x0 = xs.iter().copied().fold(f64::INFINITY, f64::min);
+                let x1 = xs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                let y0 = ys.iter().copied().fold(f64::INFINITY, f64::min);
+                let y1 = ys.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                pours.push(CopperPour {
+                    id,
+                    net,
+                    layer,
+                    x0_mm: x0,
+                    y0_mm: y0,
+                    x1_mm: x1,
+                    y1_mm: y1,
+                    clearance_mm: clearance,
+                    thermal_spoke_width_mm: 0.30,
+                    thermal_gap_mm: 0.25,
+                    solid_connect: false,
+                });
+            }
+        }
+    }
+
+    Ok(PcbAssembly {
+        board,
+        footprints,
+        pours,
+    })
+}
+
+fn extract_second_quoted(line: &str) -> Option<String> {
+    let mut parts = line.split('"');
+    let _ = parts.next()?;
+    let _ = parts.next()?;
+    let _ = parts.next()?;
+    Some(parts.next()?.to_string())
 }

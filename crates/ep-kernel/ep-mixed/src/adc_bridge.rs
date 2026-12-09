@@ -122,12 +122,7 @@ impl AdcPinState {
     }
 
     /// Secant root fraction `u in (0, 1]` if `(v_prev, v_curr)` crosses an active threshold.
-    pub fn crossing_fraction(
-        &self,
-        v_prev_rel: f64,
-        v_curr_rel: f64,
-        span_v: f64,
-    ) -> Option<f64> {
+    pub fn crossing_fraction(&self, v_prev_rel: f64, v_curr_rel: f64, span_v: f64) -> Option<f64> {
         let (up, down) = self.active_thresholds(span_v);
         let dv = v_curr_rel - v_prev_rel;
         if dv.abs() < 1e-12 {
@@ -222,17 +217,26 @@ mod tests {
     #[test]
     fn schmitt_holds_state_across_slow_ramp_inside_hysteresis_band() {
         let mut adc = AdcPinState::new(AdcPinConfig::cmos_binary("in", 2, 1, 0));
-        assert_eq!(adc.sample(0, 0.0, 5.0, 0.0, true), Some(MixedLogicLevel::Digit(0)));
+        assert_eq!(
+            adc.sample(0, 0.0, 5.0, 0.0, true),
+            Some(MixedLogicLevel::Digit(0))
+        );
         assert_eq!(adc.sample(100_000, 2.5, 5.0, 0.0, false), None);
         assert_eq!(adc.level, MixedLogicLevel::Digit(0));
-        assert_eq!(adc.sample(200_000, 3.6, 5.0, 0.0, false), Some(MixedLogicLevel::Digit(1)));
+        assert_eq!(
+            adc.sample(200_000, 3.6, 5.0, 0.0, false),
+            Some(MixedLogicLevel::Digit(1))
+        );
     }
 
     #[test]
     fn opt_in_metastable_dwell_flags_forbidden_band() {
         let cfg = AdcPinConfig::cmos_binary("in", 2, 1, 0).with_metastable_dwell(50_000);
         let mut adc = AdcPinState::new(cfg);
-        assert_eq!(adc.sample(0, 0.0, 5.0, 0.0, true), Some(MixedLogicLevel::Digit(0)));
+        assert_eq!(
+            adc.sample(0, 0.0, 5.0, 0.0, true),
+            Some(MixedLogicLevel::Digit(0))
+        );
         assert_eq!(adc.sample(10_000, 2.5, 5.0, 0.0, false), None);
         assert_eq!(
             adc.sample(65_000, 2.5, 5.0, 0.0, false),

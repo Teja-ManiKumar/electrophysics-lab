@@ -121,7 +121,12 @@ impl DigitalGate {
         let r = self.radix.levels();
         let max_d = r - 1;
         let get = |idx: usize| -> Option<u8> {
-            match self.inputs.get(idx).copied().unwrap_or(MixedLogicLevel::HighZ) {
+            match self
+                .inputs
+                .get(idx)
+                .copied()
+                .unwrap_or(MixedLogicLevel::HighZ)
+            {
                 MixedLogicLevel::Digit(d) => Some(d.min(max_d)),
                 MixedLogicLevel::HighZ | MixedLogicLevel::MetastableX => None,
             }
@@ -233,7 +238,11 @@ pub struct MixedScheduler {
 }
 
 impl MixedScheduler {
-    pub fn new(circuit: TransientCircuit, opts: TransientOptions, soa_limits: SoaPinLimits) -> Self {
+    pub fn new(
+        circuit: TransientCircuit,
+        opts: TransientOptions,
+        soa_limits: SoaPinLimits,
+    ) -> Self {
         Self {
             circuit,
             opts,
@@ -394,7 +403,8 @@ impl MixedScheduler {
             .dac_index
             .get(dac_id)
             .ok_or_else(|| MixedError::UnknownId(dac_id.to_string()))?;
-        self.queue.push(time_ps, MixedEvent::SetDac { dac_idx: d, level });
+        self.queue
+            .push(time_ps, MixedEvent::SetDac { dac_idx: d, level });
         Ok(())
     }
 
@@ -540,8 +550,11 @@ impl MixedScheduler {
                 let vdd = TransientCircuit::node_voltage(&cand_state, c.vdd_node);
                 let vss = TransientCircuit::node_voltage(&cand_state, c.vss_node);
                 if let Some(new_lvl) = self.adc_pins[a_idx].sample(final_ps, vp, vdd, vss, false) {
-                    self.adc_transitions
-                        .push((final_ps, self.adc_pins[a_idx].config.id.clone(), new_lvl));
+                    self.adc_transitions.push((
+                        final_ps,
+                        self.adc_pins[a_idx].config.id.clone(),
+                        new_lvl,
+                    ));
                     for tgt in self.adc_fanout[a_idx].clone() {
                         self.enqueue_target(final_ps, tgt, new_lvl);
                     }
@@ -653,7 +666,8 @@ impl MixedScheduler {
                 );
             }
             FanoutTarget::Dac { dac_idx } => {
-                self.queue.push(time_ps, MixedEvent::SetDac { dac_idx, level });
+                self.queue
+                    .push(time_ps, MixedEvent::SetDac { dac_idx, level });
             }
         }
     }
@@ -694,7 +708,8 @@ impl MixedScheduler {
                     continue;
                 }
                 if self.dac_pins[i].config.pin_node == self.dac_pins[j].config.pin_node {
-                    let da = (self.dac_pins[i].target_alpha() - self.dac_pins[j].target_alpha()).abs();
+                    let da =
+                        (self.dac_pins[i].target_alpha() - self.dac_pins[j].target_alpha()).abs();
                     if da > 0.05 {
                         self.soa
                             .observe_contention(time_ps, &self.dac_pins[i].config.id, da);

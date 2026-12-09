@@ -35,9 +35,9 @@ pub mod queue;
 pub mod radix;
 pub mod timing;
 pub mod truth_table;
+pub mod value;
 pub mod verilog_io;
 pub mod verilog_synth;
-pub mod value;
 
 #[cfg(test)]
 mod tests;
@@ -49,18 +49,23 @@ pub use characterize::{
     OperatingCorner, OutDir, TimingLibrary, TransNetlist, TransientConfig, INV_W_N_UM, INV_W_P_UM,
     L_UM,
 };
+pub use components::FsmTransition;
 pub use engine::{
     run_logic, Block, CallbackTag, EventRecord, InputTag, LogicDiagram, PortRef, ProbeRecord,
     RunError, RunOptions, RunResult, RunStats, Wire,
 };
 pub use queue::{EventPayload, EventQueue};
 pub use radix::{radix_economy, radix_economy_log2, Radix, RadixConstants};
-pub use components::FsmTransition;
-pub use timing::{analyze_static_timing, check_dynamic_timing, DynamicTimingReport, StaticTimingReport, TimingPath, TimingViolation, TimingViolationKind};
+pub use timing::{
+    analyze_static_timing, check_dynamic_timing, DynamicTimingReport, StaticTimingReport,
+    TimingPath, TimingViolation, TimingViolationKind,
+};
 pub use truth_table::{truth_table, TruthRow, TruthTable};
-pub use verilog_io::{export_vcd, export_verilog, VerilogError};
-pub use verilog_synth::{synthesize_verilog, SynthSummary, SynthesizedRtl, VerilogSynthError, VerilogSynthOptions};
 pub use value::LogicValue;
+pub use verilog_io::{export_vcd, export_verilog, VerilogError};
+pub use verilog_synth::{
+    synthesize_verilog, SynthSummary, SynthesizedRtl, VerilogSynthError, VerilogSynthOptions,
+};
 
 #[cfg(test)]
 mod sanity {

@@ -15,9 +15,7 @@ fn v8_p5_external_int0_rising_edge_and_pcint0_dispatch() {
 
     // Main at 0x0020: enable INT0 rising edge (EICRA = 0x03, EIMSK = 0x01),
     // enable PCINT0 on PB0 (PCICR = 0x01, PCMSK0 = 0x01), SEI, busy-loop.
-    let mut main = vec![
-        ldi(16, 0x03),
-    ];
+    let mut main = vec![ldi(16, 0x03)];
     main.extend_from_slice(&sts(EICRA as u16, 16));
     main.push(ldi(16, 0x01));
     main.push(io_out((EIMSK - 0x20) as u8, 16));
@@ -64,7 +62,10 @@ fn v8_p5_external_int0_rising_edge_and_pcint0_dispatch() {
 fn v8_p5_timer2_ctc_interrupt_and_fast_pwm_outputs() {
     let mut mcu = Atmega328p::new(16_000_000);
     mcu.load_words(0x0000, &[rjmp(0x0020 - 1)]);
-    mcu.load_words(VEC_TIMER2_COMPA, &[rjmp((0x0040 - VEC_TIMER2_COMPA - 1) as i16)]);
+    mcu.load_words(
+        VEC_TIMER2_COMPA,
+        &[rjmp((0x0040 - VEC_TIMER2_COMPA - 1) as i16)],
+    );
 
     // Timer2 CTC mode (WGM21=1 -> TCCR2A=0x42 toggles OC2A on match, OCR2A=9, CS20=1 -> /1, OCIE2A=1)
     let mut main = vec![
@@ -86,7 +87,11 @@ fn v8_p5_timer2_ctc_interrupt_and_fast_pwm_outputs() {
     mcu.load_words(0x0040, &[inc(22), RETI]);
 
     mcu.run_cycles(120).unwrap();
-    assert!(mcu.reg(22) >= 5, "expected >= 5 Timer2 CTC interrupts, got {}", mcu.reg(22));
+    assert!(
+        mcu.reg(22) >= 5,
+        "expected >= 5 Timer2 CTC interrupts, got {}",
+        mcu.reg(22)
+    );
     assert!(matches!(
         mcu.pin_electrical_mode(PortId::B, 3),
         PinElectricalMode::OutputHigh { .. } | PinElectricalMode::OutputLow { .. }

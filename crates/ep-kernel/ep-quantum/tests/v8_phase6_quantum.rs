@@ -8,7 +8,11 @@ use std::f64::consts::PI;
 fn v8_p6_kraus_calibration_enforces_cptp_and_readout_mitigation() {
     // 1. Physical T1=100 us, T2=150 us over 25 ns gate -> exact CPTP completeness
     let cal = calibrate_kraus_channel(100.0, 150.0, 25.0, 0.98, 0.96).unwrap();
-    assert!(cal.completeness_error < 1e-14, "completeness_error = {}", cal.completeness_error);
+    assert!(
+        cal.completeness_error < 1e-14,
+        "completeness_error = {}",
+        cal.completeness_error
+    );
     assert!(cal.t_phi_us.unwrap() > 590.0 && cal.t_phi_us.unwrap() < 610.0); // 1/150 - 1/200 = 1/600
 
     // 2. Apply Kraus channel to |+><+| over 100 us (100000 ns) -> P1 decays by e^-1, coherence by e^(-100/150)
@@ -40,12 +44,25 @@ fn v8_p6_kraus_calibration_enforces_cptp_and_readout_mitigation() {
 #[test]
 fn v8_p6_drag_rabi_calibration_and_openpulse_qasm3_export() {
     let x_cal = calibrate_drag_rabi_pulse("x", PI, 25.0, 5.0, -280.0, 100.0, 150.0).unwrap();
-    assert!(x_cal.state_fidelity > 0.998, "X DRAG fidelity too low: {}", x_cal.state_fidelity);
-    assert!(x_cal.achieved_p1 > 0.998, "X DRAG P(|1>) too low: {}", x_cal.achieved_p1);
+    assert!(
+        x_cal.state_fidelity > 0.998,
+        "X DRAG fidelity too low: {}",
+        x_cal.state_fidelity
+    );
+    assert!(
+        x_cal.achieved_p1 > 0.998,
+        "X DRAG P(|1>) too low: {}",
+        x_cal.achieved_p1
+    );
     assert!((x_cal.final_trace - 1.0).abs() < 1e-9);
 
-    let sx_cal = calibrate_drag_rabi_pulse("sx", 0.5 * PI, 25.0, 5.0, -280.0, 100.0, 150.0).unwrap();
-    assert!(sx_cal.state_fidelity > 0.998, "SX DRAG fidelity too low: {}", sx_cal.state_fidelity);
+    let sx_cal =
+        calibrate_drag_rabi_pulse("sx", 0.5 * PI, 25.0, 5.0, -280.0, 100.0, 150.0).unwrap();
+    assert!(
+        sx_cal.state_fidelity > 0.998,
+        "SX DRAG fidelity too low: {}",
+        sx_cal.state_fidelity
+    );
     assert!((sx_cal.achieved_p1 - 0.5).abs() < 0.01);
 
     let (kraus, sched) = build_verified_transmon_calibration_schedule().unwrap();

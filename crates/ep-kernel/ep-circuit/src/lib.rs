@@ -12,22 +12,26 @@
 //! BSIM profiles are refused fail-closed. Parity oracle:
 //! `packages/physics-engine/src/mna.mjs`.
 
+pub mod analysis;
 pub mod bsim;
 pub mod bsim_tables;
 #[cfg(test)]
 mod bsim_tests;
+pub mod devices;
+pub mod expr_device;
 pub mod monte_carlo;
 pub mod mosfet;
 pub mod netlist;
 pub mod solver;
-pub mod devices;
-pub mod expr_device;
-pub mod analysis;
 pub mod spice_io;
-pub mod transient;
 #[cfg(test)]
 mod tests;
+pub mod transient;
 
+pub use analysis::{
+    run_spice_ac_bode, run_spice_dc_sweep, run_spice_op, run_spice_tran, AcBodePoint, AcBodeReport,
+    DcSweepPoint, DcSweepReport, TranPoint, TranReport,
+};
 pub use bsim::{
     capacitance_matrix, corner_table as bsim_corner_table, gate_capacitances,
     mosfet_current as bsim_mosfet_current,
@@ -40,27 +44,28 @@ pub use bsim::{
     DevicePerturbation, MosfetModel, OperatingCondition, PassiveToleranceClass, ProcessCorner,
     Region, SoaTelemetry, SupplyRippleClass,
 };
+pub use devices::{
+    bjt_terminal_currents, diode_current, BjtParams, BjtPolarity, DiodeParams, VcvsParams,
+};
+pub use expr_device::{CustomDeviceExpr, CustomDeviceStamp, Dual, CUSTOM_DEVICE_PROVENANCE};
 pub use monte_carlo::{
     inv_normal_cdf, run_monte_carlo, run_monte_carlo_range, CornerSweepMode, FailureBreakdown,
     HistogramBin, MetricSummary, MonteCarloConfig, MonteCarloDeviceFamily, MonteCarloError,
     MonteCarloResult, TrialOutcome,
 };
 pub use mosfet::{mosfet_current, operating_point, MosfetParams, MosfetType, OperatingPoint};
-pub use devices::{bjt_terminal_currents, diode_current, BjtParams, BjtPolarity, DiodeParams, VcvsParams};
 pub use netlist::{Element, ElementKind, Netlist};
-pub use analysis::{run_spice_ac_bode, run_spice_dc_sweep, run_spice_op, run_spice_tran, AcBodePoint, AcBodeReport, DcSweepPoint, DcSweepReport, TranPoint, TranReport};
-pub use spice_io::{expand_subcircuits, export_spice, parse_spice, parse_spice_value, SpiceParseError};
-pub use expr_device::{
-    CustomDeviceExpr, CustomDeviceStamp, Dual, CUSTOM_DEVICE_PROVENANCE,
+pub use solver::{
+    kcl_max_residual, solve_dc, solve_dc_default, BsimDeviceTelemetry, SolveError, SolveOptions,
+    SolveResult,
+};
+pub use spice_io::{
+    expand_subcircuits, export_spice, parse_spice, parse_spice_value, SpiceParseError,
 };
 pub use transient::{
     clamp_diode_current, Capacitor, ClampDiode, Inductor, IntegrationMethod, RailNortonStamp,
     ThermalNode, TransientCircuit, TransientError, TransientOptions, TransientState,
     TransientStepReport,
-};
-pub use solver::{
-    kcl_max_residual, solve_dc, solve_dc_default, BsimDeviceTelemetry, SolveError, SolveOptions,
-    SolveResult,
 };
 
 use ep_core::admission::AdmissionController;

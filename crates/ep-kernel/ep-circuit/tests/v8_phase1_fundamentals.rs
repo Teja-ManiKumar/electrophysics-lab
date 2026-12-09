@@ -14,7 +14,10 @@ fn v8_p1_shockley_diode_forward_drop_and_kcl() {
     let res = solve_dc_default(&nl).expect("diode circuit must solve");
     assert!(res.converged);
     let vf = res.node_voltages[nl.node_index("anode").unwrap()];
-    assert!(vf > 0.55 && vf < 0.78, "1N4148 forward voltage expected ~0.66V, got {vf}");
+    assert!(
+        vf > 0.55 && vf < 0.78,
+        "1N4148 forward voltage expected ~0.66V, got {vf}"
+    );
     let id = res.device_currents["D1"];
     assert!((id - (5.0 - vf) / 1000.0).abs() < 1e-6);
     assert!(kcl_max_residual(&nl, &res) < 1e-8);
@@ -32,7 +35,10 @@ fn v8_p1_zener_5v1_shunt_regulator() {
     let res = solve_dc_default(&nl).expect("zener regulator must solve");
     assert!(res.converged);
     let vreg = res.node_voltages[nl.node_index("vreg").unwrap()];
-    assert!(vreg > 4.95 && vreg < 5.35, "Zener regulated output expected ~5.1V, got {vreg}");
+    assert!(
+        vreg > 4.95 && vreg < 5.35,
+        "Zener regulated output expected ~5.1V, got {vreg}"
+    );
     assert!(kcl_max_residual(&nl, &res) < 1e-8);
 }
 
@@ -55,7 +61,10 @@ fn v8_p1_npn_2n2222_common_emitter_bias_and_beta() {
     assert!((ic + ib + ie).abs() < 1e-12);
     // Forward-active beta ~ 200 (slightly elevated by Early factor 1 + Vce/VAF)
     let beta_eff = ic / ib;
-    assert!(beta_eff > 180.0 && beta_eff < 240.0, "effective beta got {beta_eff}");
+    assert!(
+        beta_eff > 180.0 && beta_eff < 240.0,
+        "effective beta got {beta_eff}"
+    );
     assert!(kcl_max_residual(&nl, &res) < 1e-8);
 }
 
@@ -66,24 +75,42 @@ fn v8_p1_opamp_inverting_amplifier_and_rail_clipping() {
     nl.add_v_source("vin", "gnd", 2.0, "Vin");
     nl.add_resistor("vin", "vminus", 10_000.0, "Rin");
     nl.add_resistor("vminus", "vout", 20_000.0, "Rf");
-    nl.add_opamp("U1", "gnd", "vminus", "vout", VcvsParams::opamp_general(1.0e5, -12.0, 12.0));
+    nl.add_opamp(
+        "U1",
+        "gnd",
+        "vminus",
+        "vout",
+        VcvsParams::opamp_general(1.0e5, -12.0, 12.0),
+    );
 
     let res = solve_dc_default(&nl).expect("op-amp inverting amp must solve");
     assert!(res.converged);
     let vout = res.node_voltages[nl.node_index("vout").unwrap()];
-    assert!((vout - (-4.0)).abs() < 2e-3, "expected Vout = -4.0V, got {vout}");
+    assert!(
+        (vout - (-4.0)).abs() < 2e-3,
+        "expected Vout = -4.0V, got {vout}"
+    );
 
     // Overdrive Vin = 10V -> ideal -20V should saturate smoothly at -12V rail
     let mut nl_sat = Netlist::new(&["gnd", "vin", "vminus", "vout"]);
     nl_sat.add_v_source("vin", "gnd", 10.0, "Vin");
     nl_sat.add_resistor("vin", "vminus", 10_000.0, "Rin");
     nl_sat.add_resistor("vminus", "vout", 20_000.0, "Rf");
-    nl_sat.add_opamp("U1", "gnd", "vminus", "vout", VcvsParams::opamp_general(1.0e5, -12.0, 12.0));
+    nl_sat.add_opamp(
+        "U1",
+        "gnd",
+        "vminus",
+        "vout",
+        VcvsParams::opamp_general(1.0e5, -12.0, 12.0),
+    );
 
     let res_sat = solve_dc_default(&nl_sat).expect("saturated op-amp must converge");
     assert!(res_sat.converged);
     let vout_sat = res_sat.node_voltages[nl_sat.node_index("vout").unwrap()];
-    assert!(vout_sat < -11.8 && vout_sat >= -12.05, "expected rail clamp near -12V, got {vout_sat}");
+    assert!(
+        (-12.05..-11.8).contains(&vout_sat),
+        "expected rail clamp near -12V, got {vout_sat}"
+    );
 }
 
 #[test]
@@ -92,7 +119,13 @@ fn v8_p1_pure_rust_spice_export_parse_roundtrip() {
     nl.add_v_source("vcc", "gnd", 5.0, "V1");
     nl.add_resistor("vcc", "mid", 1_000.0, "R1");
     nl.add_diode("mid", "gnd", DiodeParams::signal_1n4148(), "D1");
-    nl.add_opamp("E1", "mid", "out", "out", VcvsParams::opamp_general(1.0e5, 0.0, 5.0));
+    nl.add_opamp(
+        "E1",
+        "mid",
+        "out",
+        "out",
+        VcvsParams::opamp_general(1.0e5, 0.0, 5.0),
+    );
 
     let res1 = solve_dc_default(&nl).unwrap();
     assert!(res1.converged);
@@ -107,6 +140,12 @@ fn v8_p1_pure_rust_spice_export_parse_roundtrip() {
     let v_mid_1 = res1.node_voltages[nl.node_index("mid").unwrap()];
     let v_mid_2 = res2.node_voltages[parsed.node_index("mid").unwrap()];
     let v_out_2 = res2.node_voltages[parsed.node_index("out").unwrap()];
-    assert!((v_mid_1 - v_mid_2).abs() < 1e-5, "roundtrip mismatch: {v_mid_1} vs {v_mid_2}");
-    assert!((v_mid_2 - v_out_2).abs() < 1e-3, "unity buffer output should track mid: {v_mid_2} vs {v_out_2}");
+    assert!(
+        (v_mid_1 - v_mid_2).abs() < 1e-5,
+        "roundtrip mismatch: {v_mid_1} vs {v_mid_2}"
+    );
+    assert!(
+        (v_mid_2 - v_out_2).abs() < 1e-3,
+        "unity buffer output should track mid: {v_mid_2} vs {v_out_2}"
+    );
 }

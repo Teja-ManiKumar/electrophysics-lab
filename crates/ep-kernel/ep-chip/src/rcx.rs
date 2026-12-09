@@ -90,7 +90,11 @@ pub fn extract_rcx(extracted: &ExtractedNetlist) -> RcxReport {
             c_wire_af += c_area * area_um2 + c_fringe * perim_um;
         }
 
-        let (licon, mcon, via1) = extracted.net_vias.get(net_name).copied().unwrap_or((0, 0, 0));
+        let (licon, mcon, via1) = extracted
+            .net_vias
+            .get(net_name)
+            .copied()
+            .unwrap_or((0, 0, 0));
         // Parallel cuts reduce effective resistance; series transitions add
         if licon > 0 {
             r_ohm += R_LICON_OHM / (licon as f64);
@@ -177,17 +181,16 @@ pub fn export_extracted_spice(
         );
     }
 
-    let _ = writeln!(out, "* Extracted Parasitic R & C Elements (to VSS reference)");
+    let _ = writeln!(
+        out,
+        "* Extracted Parasitic R & C Elements (to VSS reference)"
+    );
     for (idx, (net, p)) in rcx.nets.iter().enumerate() {
         if matches!(net.as_str(), "VSS" | "GND") {
             continue;
         }
         if p.total_cap_ff > 1e-6 {
-            let _ = writeln!(
-                out,
-                "C_par_{idx} {net} VSS {:.4e}",
-                p.total_cap_ff * 1e-15
-            );
+            let _ = writeln!(out, "C_par_{idx} {net} VSS {:.4e}", p.total_cap_ff * 1e-15);
         }
         if p.resistance_ohm > 1e-3 && net != "VDD" {
             let _ = writeln!(

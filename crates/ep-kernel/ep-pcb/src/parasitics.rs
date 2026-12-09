@@ -55,12 +55,7 @@ pub fn copper_resistivity(temp_c: f64) -> f64 {
     RHO_CU_20C * (1.0 + ALPHA_CU_PER_K * (temp_c - 20.0)).max(0.1)
 }
 
-pub fn trace_dc_resistance_ohm(
-    length_m: f64,
-    width_m: f64,
-    thickness_m: f64,
-    temp_c: f64,
-) -> f64 {
+pub fn trace_dc_resistance_ohm(length_m: f64, width_m: f64, thickness_m: f64, temp_c: f64) -> f64 {
     let rho = copper_resistivity(temp_c);
     rho * length_m / (width_m * thickness_m).max(1e-18)
 }
@@ -242,16 +237,38 @@ pub fn stamp_trace_into_transient(
 ) -> Result<(), TransientError> {
     match p.stamp_model {
         StampModel::LumpedCap => {
-            tc.netlist
-                .add_resistor(near_node, far_node, p.r_dc_ohm.max(1e-4), &format!("R_{}", p.segment_id));
+            tc.netlist.add_resistor(
+                near_node,
+                far_node,
+                p.r_dc_ohm.max(1e-4),
+                &format!("R_{}", p.segment_id),
+            );
             if p.c_total_f > 0.0 {
-                tc.add_capacitor(far_node, gnd_node, p.c_total_f, Some(0.0), &format!("C_{}", p.segment_id))?;
+                tc.add_capacitor(
+                    far_node,
+                    gnd_node,
+                    p.c_total_f,
+                    Some(0.0),
+                    &format!("C_{}", p.segment_id),
+                )?;
             }
         }
         StampModel::PiTransmissionLine | StampModel::PowerRlGrid => {
             let c_half = (0.5 * p.c_total_f).max(1e-15);
-            tc.add_capacitor(near_node, gnd_node, c_half, Some(0.0), &format!("C1_{}", p.segment_id))?;
-            tc.add_capacitor(far_node, gnd_node, c_half, Some(0.0), &format!("C2_{}", p.segment_id))?;
+            tc.add_capacitor(
+                near_node,
+                gnd_node,
+                c_half,
+                Some(0.0),
+                &format!("C1_{}", p.segment_id),
+            )?;
+            tc.add_capacitor(
+                far_node,
+                gnd_node,
+                c_half,
+                Some(0.0),
+                &format!("C2_{}", p.segment_id),
+            )?;
             tc.add_inductor(
                 near_node,
                 far_node,

@@ -330,47 +330,140 @@ const PORT_DFF: [PortDef; 3] = [
     },
 ];
 const PORT_DFF_RST: [PortDef; 6] = [
-    PortDef { id: "d", dir: PortDir::In },
-    PortDef { id: "clk", dir: PortDir::In },
-    PortDef { id: "rst", dir: PortDir::In },
-    PortDef { id: "en", dir: PortDir::In },
-    PortDef { id: "q", dir: PortDir::Out },
-    PortDef { id: "qn", dir: PortDir::Out },
+    PortDef {
+        id: "d",
+        dir: PortDir::In,
+    },
+    PortDef {
+        id: "clk",
+        dir: PortDir::In,
+    },
+    PortDef {
+        id: "rst",
+        dir: PortDir::In,
+    },
+    PortDef {
+        id: "en",
+        dir: PortDir::In,
+    },
+    PortDef {
+        id: "q",
+        dir: PortDir::Out,
+    },
+    PortDef {
+        id: "qn",
+        dir: PortDir::Out,
+    },
 ];
 const PORT_JKFF: [PortDef; 6] = [
-    PortDef { id: "j", dir: PortDir::In },
-    PortDef { id: "k", dir: PortDir::In },
-    PortDef { id: "clk", dir: PortDir::In },
-    PortDef { id: "rst", dir: PortDir::In },
-    PortDef { id: "q", dir: PortDir::Out },
-    PortDef { id: "qn", dir: PortDir::Out },
+    PortDef {
+        id: "j",
+        dir: PortDir::In,
+    },
+    PortDef {
+        id: "k",
+        dir: PortDir::In,
+    },
+    PortDef {
+        id: "clk",
+        dir: PortDir::In,
+    },
+    PortDef {
+        id: "rst",
+        dir: PortDir::In,
+    },
+    PortDef {
+        id: "q",
+        dir: PortDir::Out,
+    },
+    PortDef {
+        id: "qn",
+        dir: PortDir::Out,
+    },
 ];
 const PORT_TFF: [PortDef; 5] = [
-    PortDef { id: "t", dir: PortDir::In },
-    PortDef { id: "clk", dir: PortDir::In },
-    PortDef { id: "rst", dir: PortDir::In },
-    PortDef { id: "q", dir: PortDir::Out },
-    PortDef { id: "qn", dir: PortDir::Out },
+    PortDef {
+        id: "t",
+        dir: PortDir::In,
+    },
+    PortDef {
+        id: "clk",
+        dir: PortDir::In,
+    },
+    PortDef {
+        id: "rst",
+        dir: PortDir::In,
+    },
+    PortDef {
+        id: "q",
+        dir: PortDir::Out,
+    },
+    PortDef {
+        id: "qn",
+        dir: PortDir::Out,
+    },
 ];
 const PORT_DLATCH: [PortDef; 4] = [
-    PortDef { id: "d", dir: PortDir::In },
-    PortDef { id: "en", dir: PortDir::In },
-    PortDef { id: "q", dir: PortDir::Out },
-    PortDef { id: "qn", dir: PortDir::Out },
+    PortDef {
+        id: "d",
+        dir: PortDir::In,
+    },
+    PortDef {
+        id: "en",
+        dir: PortDir::In,
+    },
+    PortDef {
+        id: "q",
+        dir: PortDir::Out,
+    },
+    PortDef {
+        id: "qn",
+        dir: PortDir::Out,
+    },
 ];
 const PORT_COUNTER: [PortDef; 5] = [
-    PortDef { id: "clk", dir: PortDir::In },
-    PortDef { id: "rst", dir: PortDir::In },
-    PortDef { id: "en", dir: PortDir::In },
-    PortDef { id: "q", dir: PortDir::Out },
-    PortDef { id: "tc", dir: PortDir::Out },
+    PortDef {
+        id: "clk",
+        dir: PortDir::In,
+    },
+    PortDef {
+        id: "rst",
+        dir: PortDir::In,
+    },
+    PortDef {
+        id: "en",
+        dir: PortDir::In,
+    },
+    PortDef {
+        id: "q",
+        dir: PortDir::Out,
+    },
+    PortDef {
+        id: "tc",
+        dir: PortDir::Out,
+    },
 ];
 const PORT_FSM: [PortDef; 5] = [
-    PortDef { id: "clk", dir: PortDir::In },
-    PortDef { id: "rst", dir: PortDir::In },
-    PortDef { id: "in", dir: PortDir::In },
-    PortDef { id: "state", dir: PortDir::Out },
-    PortDef { id: "out", dir: PortDir::Out },
+    PortDef {
+        id: "clk",
+        dir: PortDir::In,
+    },
+    PortDef {
+        id: "rst",
+        dir: PortDir::In,
+    },
+    PortDef {
+        id: "in",
+        dir: PortDir::In,
+    },
+    PortDef {
+        id: "state",
+        dir: PortDir::Out,
+    },
+    PortDef {
+        id: "out",
+        dir: PortDir::Out,
+    },
 ];
 const PORT_Q4MUX4: [PortDef; 6] = [
     PortDef {

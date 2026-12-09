@@ -86,7 +86,10 @@ pub fn parse_trace_csv(csv_text: &str) -> Result<(Vec<TraceSample>, String), Str
             if samples.is_empty() {
                 continue;
             }
-            return Err(format!("line {}: non-numeric timestamp '{a}'", line_idx + 1));
+            return Err(format!(
+                "line {}: non-numeric timestamp '{a}'",
+                line_idx + 1
+            ));
         };
         let v = b
             .parse::<f64>()
@@ -103,7 +106,10 @@ pub fn parse_trace_csv(csv_text: &str) -> Result<(Vec<TraceSample>, String), Str
             }
         }
         prev_t = Some(t);
-        samples.push(TraceSample { time_s: t, value: v });
+        samples.push(TraceSample {
+            time_s: t,
+            value: v,
+        });
     }
 
     if samples.len() < 10 {
@@ -127,8 +133,10 @@ pub fn compute_bayesian_discrepancy(
     if measured.len() != simulated.len() || measured.len() < 10 {
         return Err("measured and simulated vectors must have equal length >= 10".to_string());
     }
-    if !prior_bias_sigma.is_finite() || prior_bias_sigma <= 0.0
-        || !sensor_sigma.is_finite() || sensor_sigma <= 0.0
+    if !prior_bias_sigma.is_finite()
+        || prior_bias_sigma <= 0.0
+        || !sensor_sigma.is_finite()
+        || sensor_sigma <= 0.0
     {
         return Err("prior_bias_sigma and sensor_sigma must be > 0".to_string());
     }
@@ -203,13 +211,22 @@ pub fn evaluate_hil_calibration(
         || model_lc.contains("simulated")
         || model_lc.contains("mock")
     {
-        reasons.push("QUARANTINE_SYNTHETIC_SOURCE: synthetic/simulated captures cannot qualify hardware".to_string());
+        reasons.push(
+            "QUARANTINE_SYNTHETIC_SOURCE: synthetic/simulated captures cannot qualify hardware"
+                .to_string(),
+        );
     }
     if provenance.instrument_model.trim().is_empty() || provenance.serial_number.trim().is_empty() {
-        reasons.push("QUARANTINE_MISSING_INSTRUMENT_ID: instrument model and serial number are required".to_string());
+        reasons.push(
+            "QUARANTINE_MISSING_INSTRUMENT_ID: instrument model and serial number are required"
+                .to_string(),
+        );
     }
     if provenance.calibration_cert_id.trim().is_empty() {
-        reasons.push("QUARANTINE_UNCALIBRATED_INSTRUMENT: missing instrument calibration certificate ID".to_string());
+        reasons.push(
+            "QUARANTINE_UNCALIBRATED_INSTRUMENT: missing instrument calibration certificate ID"
+                .to_string(),
+        );
     }
     if provenance
         .reviewer_id
@@ -217,10 +234,14 @@ pub fn evaluate_hil_calibration(
         .map(|s| s.trim().is_empty())
         .unwrap_or(true)
     {
-        reasons.push("QUARANTINE_NO_REVIEWER_SIGNOFF: independent human reviewer ID is required".to_string());
+        reasons.push(
+            "QUARANTINE_NO_REVIEWER_SIGNOFF: independent human reviewer ID is required".to_string(),
+        );
     }
     if provenance.device_id.trim().is_empty() {
-        reasons.push("QUARANTINE_MISSING_DEVICE_ID: physical holdout device ID is required".to_string());
+        reasons.push(
+            "QUARANTINE_MISSING_DEVICE_ID: physical holdout device ID is required".to_string(),
+        );
     }
 
     // Gate 2: Strict device-level train/holdout separation (Phase 50 rule)

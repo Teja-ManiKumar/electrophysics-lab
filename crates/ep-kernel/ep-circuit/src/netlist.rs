@@ -166,7 +166,14 @@ impl Netlist {
     }
 
     /// Convenience: single-ended op-amp (`in+`, `in-`, `out`, referenced to ground).
-    pub fn add_opamp(&mut self, label: &str, in_p: &str, in_n: &str, out: &str, params: VcvsParams) {
+    pub fn add_opamp(
+        &mut self,
+        label: &str,
+        in_p: &str,
+        in_n: &str,
+        out: &str,
+        params: VcvsParams,
+    ) {
         let gnd = self.node_names[0].clone();
         self.add_vcvs(label, out, &gnd, in_p, in_n, params);
     }

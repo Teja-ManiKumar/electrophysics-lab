@@ -16,7 +16,11 @@ pub struct SpiceParseError {
 
 impl std::fmt::Display for SpiceParseError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "SPICE parse error on line {}: {}", self.line, self.message)
+        write!(
+            f,
+            "SPICE parse error on line {}: {}",
+            self.line, self.message
+        )
     }
 }
 
@@ -297,11 +301,21 @@ pub fn parse_spice(source: &str) -> Result<Netlist, SpiceParseError> {
             match kind_tok.as_str() {
                 "D" => {
                     let mut d = DiodeParams::default();
-                    if let Some(&v) = kv.get("IS") { d.is_a = v; }
-                    if let Some(&v) = kv.get("N") { d.n = v; }
-                    if let Some(&v) = kv.get("RS") { d.rs_ohm = v; }
-                    if let Some(&v) = kv.get("BV") { d.bv_v = v; }
-                    if let Some(&v) = kv.get("IBV") { d.ibv_a = v; }
+                    if let Some(&v) = kv.get("IS") {
+                        d.is_a = v;
+                    }
+                    if let Some(&v) = kv.get("N") {
+                        d.n = v;
+                    }
+                    if let Some(&v) = kv.get("RS") {
+                        d.rs_ohm = v;
+                    }
+                    if let Some(&v) = kv.get("BV") {
+                        d.bv_v = v;
+                    }
+                    if let Some(&v) = kv.get("IBV") {
+                        d.ibv_a = v;
+                    }
                     models.insert(name, ParsedModel::Diode(d));
                 }
                 "NPN" | "PNP" => {
@@ -310,11 +324,23 @@ pub fn parse_spice(source: &str) -> Result<Netlist, SpiceParseError> {
                     } else {
                         BjtParams::pnp_2n2907()
                     };
-                    b.polarity = if kind_tok == "NPN" { BjtPolarity::Npn } else { BjtPolarity::Pnp };
-                    if let Some(&v) = kv.get("IS") { b.is_a = v; }
-                    if let Some(&v) = kv.get("BF") { b.bf = v; }
-                    if let Some(&v) = kv.get("BR") { b.br = v; }
-                    if let Some(&v) = kv.get("VAF") { b.vaf_v = v; }
+                    b.polarity = if kind_tok == "NPN" {
+                        BjtPolarity::Npn
+                    } else {
+                        BjtPolarity::Pnp
+                    };
+                    if let Some(&v) = kv.get("IS") {
+                        b.is_a = v;
+                    }
+                    if let Some(&v) = kv.get("BF") {
+                        b.bf = v;
+                    }
+                    if let Some(&v) = kv.get("BR") {
+                        b.br = v;
+                    }
+                    if let Some(&v) = kv.get("VAF") {
+                        b.vaf_v = v;
+                    }
                     models.insert(name, ParsedModel::Bjt(b));
                 }
                 "NMOS" | "PMOS" => {
@@ -323,10 +349,20 @@ pub fn parse_spice(source: &str) -> Result<Netlist, SpiceParseError> {
                     } else {
                         MosfetParams::square_law(MosfetType::P, 0.7, 1.0e-4, 0.02)
                     };
-                    m.mosfet_type = if kind_tok == "NMOS" { MosfetType::N } else { MosfetType::P };
-                    if let Some(&v) = kv.get("VTO") { m.vth = v.abs(); }
-                    if let Some(&v) = kv.get("KP") { m.kp = v; }
-                    if let Some(&v) = kv.get("LAMBDA") { m.lambda = v; }
+                    m.mosfet_type = if kind_tok == "NMOS" {
+                        MosfetType::N
+                    } else {
+                        MosfetType::P
+                    };
+                    if let Some(&v) = kv.get("VTO") {
+                        m.vth = v.abs();
+                    }
+                    if let Some(&v) = kv.get("KP") {
+                        m.kp = v;
+                    }
+                    if let Some(&v) = kv.get("LAMBDA") {
+                        m.lambda = v;
+                    }
                     models.insert(name, ParsedModel::Mosfet(m));
                 }
                 _ => {}
@@ -351,36 +387,65 @@ pub fn parse_spice(source: &str) -> Result<Netlist, SpiceParseError> {
         match kind_ch {
             'R' => {
                 if toks.len() < 4 {
-                    return Err(SpiceParseError { line: line_no, message: "R card requires 2 nodes and resistance".into() });
+                    return Err(SpiceParseError {
+                        line: line_no,
+                        message: "R card requires 2 nodes and resistance".into(),
+                    });
                 }
                 let a = node_ref(&mut nl, &toks[1]);
                 let b = node_ref(&mut nl, &toks[2]);
-                let r = parse_spice_value(&toks[3]).map_err(|m| SpiceParseError { line: line_no, message: m })?;
+                let r = parse_spice_value(&toks[3]).map_err(|m| SpiceParseError {
+                    line: line_no,
+                    message: m,
+                })?;
                 nl.add_resistor(&a, &b, r, label);
             }
             'V' => {
                 if toks.len() < 4 {
-                    return Err(SpiceParseError { line: line_no, message: "V card requires 2 nodes and voltage".into() });
+                    return Err(SpiceParseError {
+                        line: line_no,
+                        message: "V card requires 2 nodes and voltage".into(),
+                    });
                 }
                 let a = node_ref(&mut nl, &toks[1]);
                 let b = node_ref(&mut nl, &toks[2]);
-                let val_tok = if toks[3].eq_ignore_ascii_case("dc") && toks.len() >= 5 { &toks[4] } else { &toks[3] };
-                let v = parse_spice_value(val_tok).map_err(|m| SpiceParseError { line: line_no, message: m })?;
+                let val_tok = if toks[3].eq_ignore_ascii_case("dc") && toks.len() >= 5 {
+                    &toks[4]
+                } else {
+                    &toks[3]
+                };
+                let v = parse_spice_value(val_tok).map_err(|m| SpiceParseError {
+                    line: line_no,
+                    message: m,
+                })?;
                 nl.add_v_source(&a, &b, v, label);
             }
             'I' => {
                 if toks.len() < 4 {
-                    return Err(SpiceParseError { line: line_no, message: "I card requires 2 nodes and current".into() });
+                    return Err(SpiceParseError {
+                        line: line_no,
+                        message: "I card requires 2 nodes and current".into(),
+                    });
                 }
                 let a = node_ref(&mut nl, &toks[1]);
                 let b = node_ref(&mut nl, &toks[2]);
-                let val_tok = if toks[3].eq_ignore_ascii_case("dc") && toks.len() >= 5 { &toks[4] } else { &toks[3] };
-                let i = parse_spice_value(val_tok).map_err(|m| SpiceParseError { line: line_no, message: m })?;
+                let val_tok = if toks[3].eq_ignore_ascii_case("dc") && toks.len() >= 5 {
+                    &toks[4]
+                } else {
+                    &toks[3]
+                };
+                let i = parse_spice_value(val_tok).map_err(|m| SpiceParseError {
+                    line: line_no,
+                    message: m,
+                })?;
                 nl.add_i_source(&a, &b, i, label);
             }
             'D' => {
                 if toks.len() < 4 {
-                    return Err(SpiceParseError { line: line_no, message: "D card requires anode, cathode, model".into() });
+                    return Err(SpiceParseError {
+                        line: line_no,
+                        message: "D card requires anode, cathode, model".into(),
+                    });
                 }
                 let a = node_ref(&mut nl, &toks[1]);
                 let c = node_ref(&mut nl, &toks[2]);
@@ -396,7 +461,10 @@ pub fn parse_spice(source: &str) -> Result<Netlist, SpiceParseError> {
             'Q' => {
                 // SPICE Q card order: Qname nc nb ne model
                 if toks.len() < 5 {
-                    return Err(SpiceParseError { line: line_no, message: "Q card requires nc nb ne model".into() });
+                    return Err(SpiceParseError {
+                        line: line_no,
+                        message: "Q card requires nc nb ne model".into(),
+                    });
                 }
                 let nc = node_ref(&mut nl, &toks[1]);
                 let nb = node_ref(&mut nl, &toks[2]);
@@ -412,7 +480,10 @@ pub fn parse_spice(source: &str) -> Result<Netlist, SpiceParseError> {
             'M' => {
                 // SPICE M card order: Mname nd ng ns nb model [W=...] [L=...]
                 if toks.len() < 6 {
-                    return Err(SpiceParseError { line: line_no, message: "M card requires nd ng ns nb model".into() });
+                    return Err(SpiceParseError {
+                        line: line_no,
+                        message: "M card requires nd ng ns nb model".into(),
+                    });
                 }
                 let nd = node_ref(&mut nl, &toks[1]);
                 let ng = node_ref(&mut nl, &toks[2]);
@@ -420,30 +491,46 @@ pub fn parse_spice(source: &str) -> Result<Netlist, SpiceParseError> {
                 let mname = toks[5].to_ascii_uppercase();
                 let mut params = match models.get(&mname) {
                     Some(ParsedModel::Mosfet(m)) => m.clone(),
-                    _ if mname.contains("PMOS") => MosfetParams::square_law(MosfetType::P, 0.7, 1.0e-4, 0.02),
+                    _ if mname.contains("PMOS") => {
+                        MosfetParams::square_law(MosfetType::P, 0.7, 1.0e-4, 0.02)
+                    }
                     _ => MosfetParams::square_law(MosfetType::N, 0.7, 2.0e-4, 0.02),
                 };
                 let rest: Vec<&str> = toks[6..].iter().map(String::as_str).collect();
                 let kv = parse_kv_params(&rest);
-                if let Some(&w) = kv.get("W") { params.w_um = w * 1e6; }
-                if let Some(&l) = kv.get("L") { params.l_um = l * 1e6; }
+                if let Some(&w) = kv.get("W") {
+                    params.w_um = w * 1e6;
+                }
+                if let Some(&l) = kv.get("L") {
+                    params.l_um = l * 1e6;
+                }
                 nl.add_mosfet(label, &ng, &nd, &ns, params);
             }
             'E' => {
                 // SPICE E card: Ename out+ out- in+ in- gain [VMIN=...] [VMAX=...] [ROUT=...]
                 if toks.len() < 6 {
-                    return Err(SpiceParseError { line: line_no, message: "E card requires out+ out- in+ in- gain".into() });
+                    return Err(SpiceParseError {
+                        line: line_no,
+                        message: "E card requires out+ out- in+ in- gain".into(),
+                    });
                 }
                 let op = node_ref(&mut nl, &toks[1]);
                 let on = node_ref(&mut nl, &toks[2]);
                 let ip = node_ref(&mut nl, &toks[3]);
                 let in_ = node_ref(&mut nl, &toks[4]);
-                let gain = parse_spice_value(&toks[5]).map_err(|m| SpiceParseError { line: line_no, message: m })?;
+                let gain = parse_spice_value(&toks[5]).map_err(|m| SpiceParseError {
+                    line: line_no,
+                    message: m,
+                })?;
                 let mut params = VcvsParams::linear(gain);
                 let rest: Vec<&str> = toks[6..].iter().map(String::as_str).collect();
                 let kv = parse_kv_params(&rest);
-                if let Some(&v) = kv.get("RIN") { params.r_in_ohm = v; }
-                if let Some(&v) = kv.get("ROUT") { params.r_out_ohm = v; }
+                if let Some(&v) = kv.get("RIN") {
+                    params.r_in_ohm = v;
+                }
+                if let Some(&v) = kv.get("ROUT") {
+                    params.r_out_ohm = v;
+                }
                 if let (Some(&lo), Some(&hi)) = (kv.get("VMIN"), kv.get("VMAX")) {
                     params.v_rail_min = Some(lo);
                     params.v_rail_max = Some(hi);
@@ -465,40 +552,107 @@ pub fn parse_spice(source: &str) -> Result<Netlist, SpiceParseError> {
 /// Export an `ep_circuit::Netlist` to a self-contained SPICE3 `.cir` netlist string.
 pub fn export_spice(netlist: &Netlist, title: &str) -> String {
     let mut out = String::new();
-    let _ = writeln!(out, "* {} (generated natively by Electrophysics Lab ep-circuit)", title);
+    let _ = writeln!(
+        out,
+        "* {} (generated natively by Electrophysics Lab ep-circuit)",
+        title
+    );
 
     let node_str = |idx: usize| -> &str {
-        if idx == 0 { "0" } else { &netlist.node_names[idx] }
+        if idx == 0 {
+            "0"
+        } else {
+            &netlist.node_names[idx]
+        }
     };
 
     let mut models = Vec::<String>::new();
     for (idx, e) in netlist.elements.iter().enumerate() {
         match e.kind {
             ElementKind::Resistor => {
-                let lbl = if e.label.starts_with(['R', 'r']) { e.label.clone() } else { format!("R{}", e.label) };
-                let _ = writeln!(out, "{} {} {} {:.6e}", lbl, node_str(e.nodes[0]), node_str(e.nodes[1]), e.r);
+                let lbl = if e.label.starts_with(['R', 'r']) {
+                    e.label.clone()
+                } else {
+                    format!("R{}", e.label)
+                };
+                let _ = writeln!(
+                    out,
+                    "{} {} {} {:.6e}",
+                    lbl,
+                    node_str(e.nodes[0]),
+                    node_str(e.nodes[1]),
+                    e.r
+                );
             }
             ElementKind::VSource => {
-                let lbl = if e.label.starts_with(['V', 'v']) { e.label.clone() } else { format!("V{}", e.label) };
-                let _ = writeln!(out, "{} {} {} DC {:.6e}", lbl, node_str(e.nodes[0]), node_str(e.nodes[1]), e.v);
+                let lbl = if e.label.starts_with(['V', 'v']) {
+                    e.label.clone()
+                } else {
+                    format!("V{}", e.label)
+                };
+                let _ = writeln!(
+                    out,
+                    "{} {} {} DC {:.6e}",
+                    lbl,
+                    node_str(e.nodes[0]),
+                    node_str(e.nodes[1]),
+                    e.v
+                );
             }
             ElementKind::ISource => {
-                let lbl = if e.label.starts_with(['I', 'i']) { e.label.clone() } else { format!("I{}", e.label) };
-                let _ = writeln!(out, "{} {} {} DC {:.6e}", lbl, node_str(e.nodes[0]), node_str(e.nodes[1]), e.i);
+                let lbl = if e.label.starts_with(['I', 'i']) {
+                    e.label.clone()
+                } else {
+                    format!("I{}", e.label)
+                };
+                let _ = writeln!(
+                    out,
+                    "{} {} {} DC {:.6e}",
+                    lbl,
+                    node_str(e.nodes[0]),
+                    node_str(e.nodes[1]),
+                    e.i
+                );
             }
             ElementKind::Diode => {
                 let d = e.diode.unwrap_or_default();
-                let lbl = if e.label.starts_with(['D', 'd']) { e.label.clone() } else { format!("D{}", e.label) };
+                let lbl = if e.label.starts_with(['D', 'd']) {
+                    e.label.clone()
+                } else {
+                    format!("D{}", e.label)
+                };
                 let mname = format!("DMOD_{}", idx);
-                let _ = writeln!(out, "{} {} {} {}", lbl, node_str(e.nodes[0]), node_str(e.nodes[1]), mname);
-                let bv_part = if d.bv_v.is_finite() { format!(" BV={:.4} IBV={:.4e}", d.bv_v, d.ibv_a) } else { String::new() };
-                models.push(format!(".model {} D(IS={:.4e} N={:.4} RS={:.4}{})", mname, d.is_a, d.n, d.rs_ohm, bv_part));
+                let _ = writeln!(
+                    out,
+                    "{} {} {} {}",
+                    lbl,
+                    node_str(e.nodes[0]),
+                    node_str(e.nodes[1]),
+                    mname
+                );
+                let bv_part = if d.bv_v.is_finite() {
+                    format!(" BV={:.4} IBV={:.4e}", d.bv_v, d.ibv_a)
+                } else {
+                    String::new()
+                };
+                models.push(format!(
+                    ".model {} D(IS={:.4e} N={:.4} RS={:.4}{})",
+                    mname, d.is_a, d.n, d.rs_ohm, bv_part
+                ));
             }
             ElementKind::Bjt => {
                 let b = e.bjt.unwrap_or_default();
-                let lbl = if e.label.starts_with(['Q', 'q']) { e.label.clone() } else { format!("Q{}", e.label) };
+                let lbl = if e.label.starts_with(['Q', 'q']) {
+                    e.label.clone()
+                } else {
+                    format!("Q{}", e.label)
+                };
                 let mname = format!("QMOD_{}", idx);
-                let kind = if b.polarity == BjtPolarity::Npn { "NPN" } else { "PNP" };
+                let kind = if b.polarity == BjtPolarity::Npn {
+                    "NPN"
+                } else {
+                    "PNP"
+                };
                 // Netlist stores [b, c, e]; SPICE Q card expects nc nb ne
                 let _ = writeln!(
                     out,
@@ -509,7 +663,11 @@ pub fn export_spice(netlist: &Netlist, title: &str) -> String {
                     node_str(e.nodes[2]),
                     mname
                 );
-                let vaf = if b.vaf_v.is_finite() { format!(" VAF={:.4}", b.vaf_v) } else { String::new() };
+                let vaf = if b.vaf_v.is_finite() {
+                    format!(" VAF={:.4}", b.vaf_v)
+                } else {
+                    String::new()
+                };
                 models.push(format!(
                     ".model {} {}(IS={:.4e} BF={:.4} BR={:.4}{})",
                     mname, kind, b.is_a, b.bf, b.br, vaf
@@ -517,9 +675,17 @@ pub fn export_spice(netlist: &Netlist, title: &str) -> String {
             }
             ElementKind::Mosfet => {
                 let q = e.mosfet.as_ref().unwrap();
-                let lbl = if e.label.starts_with(['M', 'm']) { e.label.clone() } else { format!("M{}", e.label) };
+                let lbl = if e.label.starts_with(['M', 'm']) {
+                    e.label.clone()
+                } else {
+                    format!("M{}", e.label)
+                };
                 let mname = format!("MMOD_{}", idx);
-                let kind = if q.mosfet_type == MosfetType::N { "NMOS" } else { "PMOS" };
+                let kind = if q.mosfet_type == MosfetType::N {
+                    "NMOS"
+                } else {
+                    "PMOS"
+                };
                 // Netlist stores [g, d, s]; SPICE M card expects nd ng ns nb
                 let _ = writeln!(
                     out,
@@ -540,7 +706,11 @@ pub fn export_spice(netlist: &Netlist, title: &str) -> String {
             }
             ElementKind::Vcvs => {
                 let amp = e.vcvs.unwrap_or_default();
-                let lbl = if e.label.starts_with(['E', 'e']) { e.label.clone() } else { format!("E{}", e.label) };
+                let lbl = if e.label.starts_with(['E', 'e']) {
+                    e.label.clone()
+                } else {
+                    format!("E{}", e.label)
+                };
                 let mut rails = String::new();
                 if let (Some(lo), Some(hi)) = (amp.v_rail_min, amp.v_rail_max) {
                     let _ = write!(rails, " VMIN={:.4} VMAX={:.4}", lo, hi);

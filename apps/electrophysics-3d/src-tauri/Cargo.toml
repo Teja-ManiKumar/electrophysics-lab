@@ -2,7 +2,7 @@
 
 [package]
 name = "electrophysics-lab"
-version = "7.0.1"
+version = "9.0.1"
 description = "Electrophysics Lab — industrial CAD/EDA engineering workbench (digital twin)"
 edition = "2021"
 

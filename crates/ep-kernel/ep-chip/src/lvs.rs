@@ -121,19 +121,31 @@ pub fn extract_layout_netlist(cell: &LayoutCell) -> ExtractedNetlist {
         match lr.layer {
             Sky130Layer::Poly => {
                 poly_indices.push(shapes.len());
-                shapes.push(ConductiveShape { layer: lr.layer, rect: lr.rect });
+                shapes.push(ConductiveShape {
+                    layer: lr.layer,
+                    rect: lr.rect,
+                });
             }
             Sky130Layer::Li1 => {
                 li1_indices.push(shapes.len());
-                shapes.push(ConductiveShape { layer: lr.layer, rect: lr.rect });
+                shapes.push(ConductiveShape {
+                    layer: lr.layer,
+                    rect: lr.rect,
+                });
             }
             Sky130Layer::Met1 => {
                 met1_indices.push(shapes.len());
-                shapes.push(ConductiveShape { layer: lr.layer, rect: lr.rect });
+                shapes.push(ConductiveShape {
+                    layer: lr.layer,
+                    rect: lr.rect,
+                });
             }
             Sky130Layer::Met2 => {
                 met2_indices.push(shapes.len());
-                shapes.push(ConductiveShape { layer: lr.layer, rect: lr.rect });
+                shapes.push(ConductiveShape {
+                    layer: lr.layer,
+                    rect: lr.rect,
+                });
             }
             _ => {}
         }
@@ -151,7 +163,10 @@ pub fn extract_layout_netlist(cell: &LayoutCell) -> ExtractedNetlist {
         }
         if cuts.is_empty() {
             diff_seg_indices.push(shapes.len());
-            shapes.push(ConductiveShape { layer: Sky130Layer::Diff, rect: *d });
+            shapes.push(ConductiveShape {
+                layer: Sky130Layer::Diff,
+                rect: *d,
+            });
             continue;
         }
 
@@ -164,7 +179,10 @@ pub fn extract_layout_netlist(cell: &LayoutCell) -> ExtractedNetlist {
                 let r = RectNm::new(cursor_x, d.y0, inter.x0, d.y1);
                 let idx = shapes.len();
                 diff_seg_indices.push(idx);
-                shapes.push(ConductiveShape { layer: Sky130Layer::Diff, rect: r });
+                shapes.push(ConductiveShape {
+                    layer: Sky130Layer::Diff,
+                    rect: r,
+                });
                 segs.push((r, idx));
             }
             cursor_x = cursor_x.max(inter.x1);
@@ -173,7 +191,10 @@ pub fn extract_layout_netlist(cell: &LayoutCell) -> ExtractedNetlist {
             let r = RectNm::new(cursor_x, d.y0, d.x1, d.y1);
             let idx = shapes.len();
             diff_seg_indices.push(idx);
-            shapes.push(ConductiveShape { layer: Sky130Layer::Diff, rect: r });
+            shapes.push(ConductiveShape {
+                layer: Sky130Layer::Diff,
+                rect: r,
+            });
             segs.push((r, idx));
         }
 
@@ -201,10 +222,19 @@ pub fn extract_layout_netlist(cell: &LayoutCell) -> ExtractedNetlist {
     // 3. Build connectivity via Union-Find: same-layer touching shapes + vertical cuts
     let mut uf = UnionFind::new(shapes.len());
 
-    for group in [&poly_indices, &diff_seg_indices, &li1_indices, &met1_indices, &met2_indices] {
+    for group in [
+        &poly_indices,
+        &diff_seg_indices,
+        &li1_indices,
+        &met1_indices,
+        &met2_indices,
+    ] {
         for i in 0..group.len() {
             for j in (i + 1)..group.len() {
-                if shapes[group[i]].rect.touches_or_overlaps(shapes[group[j]].rect) {
+                if shapes[group[i]]
+                    .rect
+                    .touches_or_overlaps(shapes[group[j]].rect)
+                {
                     uf.union(group[i], group[j]);
                 }
             }
@@ -328,7 +358,11 @@ pub fn extract_layout_netlist(cell: &LayoutCell) -> ExtractedNetlist {
 
     let mut devices = Vec::with_capacity(raw_mos.len());
     for (i, m) in raw_mos.into_iter().enumerate() {
-        let prefix = if m.channel == MosChannelType::Nmos { "MN" } else { "MP" };
+        let prefix = if m.channel == MosChannelType::Nmos {
+            "MN"
+        } else {
+            "MP"
+        };
         devices.push(LvsDevice {
             name: format!("{prefix}{i}"),
             channel: m.channel,
@@ -417,7 +451,9 @@ pub fn run_lvs(
         if ext_net_set.contains(port.as_str()) {
             fixed_map.insert(port.clone(), port.clone());
         } else {
-            mismatches.push(format!("schematic port '{port}' missing from extracted layout nets"));
+            mismatches.push(format!(
+                "schematic port '{port}' missing from extracted layout nets"
+            ));
         }
     }
 
@@ -460,9 +496,15 @@ pub fn run_lvs(
     ) -> bool {
         let mut used = vec![false; ext_devs.len()];
         for sd in sch_devs {
-            let Some(mg) = map.get(&sd.gate) else { return false };
-            let Some(ms) = map.get(&sd.src) else { return false };
-            let Some(md) = map.get(&sd.drn) else { return false };
+            let Some(mg) = map.get(&sd.gate) else {
+                return false;
+            };
+            let Some(ms) = map.get(&sd.src) else {
+                return false;
+            };
+            let Some(md) = map.get(&sd.drn) else {
+                return false;
+            };
             let mut found = false;
             for (ei, ed) in ext_devs.iter().enumerate() {
                 if used[ei] || ed.channel != sd.channel {
@@ -475,7 +517,8 @@ pub fn run_lvs(
                 if !sd_match {
                     continue;
                 }
-                if size_matches(sd.w_nm, ed.w_nm, tol_pct) && size_matches(sd.l_nm, ed.l_nm, tol_pct)
+                if size_matches(sd.w_nm, ed.w_nm, tol_pct)
+                    && size_matches(sd.l_nm, ed.l_nm, tol_pct)
                 {
                     used[ei] = true;
                     found = true;
@@ -489,6 +532,7 @@ pub fn run_lvs(
         true
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn search_internal(
         idx: usize,
         sch_int: &[String],
@@ -508,8 +552,16 @@ pub fn run_lvs(
             }
             ext_used[j] = true;
             map.insert(sch_int[idx].clone(), ext_int[j].clone());
-            if search_internal(idx + 1, sch_int, ext_int, ext_used, map, sch_devs, ext_devs, tol_pct)
-            {
+            if search_internal(
+                idx + 1,
+                sch_int,
+                ext_int,
+                ext_used,
+                map,
+                sch_devs,
+                ext_devs,
+                tol_pct,
+            ) {
                 return true;
             }
             map.remove(&sch_int[idx]);
@@ -579,7 +631,13 @@ pub fn schematic_inv1(w_n_nm: i32, w_p_nm: i32, l_nm: i32) -> LvsSchematic {
 pub fn schematic_nand2(w_n_nm: i32, w_p_nm: i32, l_nm: i32) -> LvsSchematic {
     LvsSchematic {
         cell_name: "sky130_nand2".into(),
-        ports: vec!["VDD".into(), "VSS".into(), "A".into(), "B".into(), "Y".into()],
+        ports: vec![
+            "VDD".into(),
+            "VSS".into(),
+            "A".into(),
+            "B".into(),
+            "Y".into(),
+        ],
         devices: vec![
             LvsDevice {
                 name: "MN_A".into(),
@@ -625,7 +683,13 @@ pub fn schematic_nand2(w_n_nm: i32, w_p_nm: i32, l_nm: i32) -> LvsSchematic {
 pub fn schematic_nor2(w_n_nm: i32, w_p_nm: i32, l_nm: i32) -> LvsSchematic {
     LvsSchematic {
         cell_name: "sky130_nor2".into(),
-        ports: vec!["VDD".into(), "VSS".into(), "A".into(), "B".into(), "Y".into()],
+        ports: vec![
+            "VDD".into(),
+            "VSS".into(),
+            "A".into(),
+            "B".into(),
+            "Y".into(),
+        ],
         devices: vec![
             LvsDevice {
                 name: "MN_A".into(),

@@ -36,16 +36,16 @@ pub fn build_stored_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
 
         // Local File Header (30 bytes + filename + data)
         out.extend_from_slice(&0x0403_4B50u32.to_le_bytes()); // signature
-        out.extend_from_slice(&20u16.to_le_bytes());          // version needed (2.0)
-        out.extend_from_slice(&0u16.to_le_bytes());           // general purpose bit flag
-        out.extend_from_slice(&0u16.to_le_bytes());           // compression method 0 (Stored)
+        out.extend_from_slice(&20u16.to_le_bytes()); // version needed (2.0)
+        out.extend_from_slice(&0u16.to_le_bytes()); // general purpose bit flag
+        out.extend_from_slice(&0u16.to_le_bytes()); // compression method 0 (Stored)
         out.extend_from_slice(&dos_time.to_le_bytes());
         out.extend_from_slice(&dos_date.to_le_bytes());
         out.extend_from_slice(&crc.to_le_bytes());
-        out.extend_from_slice(&size.to_le_bytes());          // compressed size
-        out.extend_from_slice(&size.to_le_bytes());          // uncompressed size
+        out.extend_from_slice(&size.to_le_bytes()); // compressed size
+        out.extend_from_slice(&size.to_le_bytes()); // uncompressed size
         out.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
-        out.extend_from_slice(&0u16.to_le_bytes());           // extra field length
+        out.extend_from_slice(&0u16.to_le_bytes()); // extra field length
         out.extend_from_slice(name_bytes);
         out.extend_from_slice(data);
     }
@@ -59,21 +59,21 @@ pub fn build_stored_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
 
         // Central Directory File Header (46 bytes + filename)
         central_dir.extend_from_slice(&0x0201_4B50u32.to_le_bytes());
-        central_dir.extend_from_slice(&20u16.to_le_bytes());          // version made by
-        central_dir.extend_from_slice(&20u16.to_le_bytes());          // version needed
-        central_dir.extend_from_slice(&0u16.to_le_bytes());           // flags
-        central_dir.extend_from_slice(&0u16.to_le_bytes());           // method 0
+        central_dir.extend_from_slice(&20u16.to_le_bytes()); // version made by
+        central_dir.extend_from_slice(&20u16.to_le_bytes()); // version needed
+        central_dir.extend_from_slice(&0u16.to_le_bytes()); // flags
+        central_dir.extend_from_slice(&0u16.to_le_bytes()); // method 0
         central_dir.extend_from_slice(&dos_time.to_le_bytes());
         central_dir.extend_from_slice(&dos_date.to_le_bytes());
         central_dir.extend_from_slice(&crc.to_le_bytes());
         central_dir.extend_from_slice(&size.to_le_bytes());
         central_dir.extend_from_slice(&size.to_le_bytes());
         central_dir.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
-        central_dir.extend_from_slice(&0u16.to_le_bytes());           // extra len
-        central_dir.extend_from_slice(&0u16.to_le_bytes());           // comment len
-        central_dir.extend_from_slice(&0u16.to_le_bytes());           // disk number start
-        central_dir.extend_from_slice(&0u16.to_le_bytes());           // internal attrs
-        central_dir.extend_from_slice(&0u32.to_le_bytes());           // external attrs
+        central_dir.extend_from_slice(&0u16.to_le_bytes()); // extra len
+        central_dir.extend_from_slice(&0u16.to_le_bytes()); // comment len
+        central_dir.extend_from_slice(&0u16.to_le_bytes()); // disk number start
+        central_dir.extend_from_slice(&0u16.to_le_bytes()); // internal attrs
+        central_dir.extend_from_slice(&0u32.to_le_bytes()); // external attrs
         central_dir.extend_from_slice(&local_offset.to_le_bytes());
         central_dir.extend_from_slice(name_bytes);
     }
@@ -106,8 +106,16 @@ pub fn encode_base64(bytes: &[u8]) -> String {
         let triple = (b0 << 16) | (b1 << 8) | b2;
         out.push(TABLE[((triple >> 18) & 0x3F) as usize] as char);
         out.push(TABLE[((triple >> 12) & 0x3F) as usize] as char);
-        out.push(if chunk.len() > 1 { TABLE[((triple >> 6) & 0x3F) as usize] as char } else { '=' });
-        out.push(if chunk.len() > 2 { TABLE[(triple & 0x3F) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 1 {
+            TABLE[((triple >> 6) & 0x3F) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(triple & 0x3F) as usize] as char
+        } else {
+            '='
+        });
     }
     out
 }

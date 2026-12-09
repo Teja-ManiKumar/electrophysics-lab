@@ -3,8 +3,7 @@
 use crate::hex_loader::{parse_intel_hex, FlashImage, HexError, FLASH_WORDS};
 use crate::peripherals::{
     gpio_r_on_ohm, AdcState, AnalogChannelInput, BodLevel, BodResetEvent, PinElectricalMode,
-    PwmOverrides, SpiState, Timer16State, Timer8State, TwiState, UsartState,
-    ATMEGA328P_PULLUP_OHM,
+    PwmOverrides, SpiState, Timer16State, Timer8State, TwiState, UsartState, ATMEGA328P_PULLUP_OHM,
 };
 use crate::regs::*;
 use serde::{Deserialize, Serialize};
@@ -36,7 +35,10 @@ impl std::fmt::Display for AvrError {
         match self {
             AvrError::Hex(e) => write!(f, "hex error: {e}"),
             AvrError::IllegalOpcode { pc, opcode } => {
-                write!(f, "illegal/unsupported AVR opcode 0x{opcode:04X} at PC=0x{pc:04X}")
+                write!(
+                    f,
+                    "illegal/unsupported AVR opcode 0x{opcode:04X} at PC=0x{pc:04X}"
+                )
             }
             AvrError::FlashOutOfBounds { pc } => {
                 write!(f, "AVR PC 0x{pc:04X} out of 32 KB flash range")
@@ -354,7 +356,10 @@ impl Atmega328p {
         for b in 0..8u8 {
             let mask = 1u8 << b;
             let bit_hi = if (self.data[ddr_a] & mask) != 0 {
-                matches!(self.pin_electrical_mode(port, b), PinElectricalMode::OutputHigh { .. })
+                matches!(
+                    self.pin_electrical_mode(port, b),
+                    PinElectricalMode::OutputHigh { .. }
+                )
             } else {
                 (self.pin_sync[p_idx] & mask) != 0
             };
@@ -419,8 +424,13 @@ impl Atmega328p {
                 self.data[UDR0] = val;
                 if (self.data[UCSR0B] & (1 << 3)) != 0 {
                     self.usart0.tx_log.push(val);
-                    let ubrr = (((self.data[UBRR0H] as u64) & 0x0F) << 8) | (self.data[UBRR0L] as u64);
-                    let mult = if (self.data[UCSR0A] & (1 << 1)) != 0 { 8 } else { 16 };
+                    let ubrr =
+                        (((self.data[UBRR0H] as u64) & 0x0F) << 8) | (self.data[UBRR0L] as u64);
+                    let mult = if (self.data[UCSR0A] & (1 << 1)) != 0 {
+                        8
+                    } else {
+                        16
+                    };
                     self.usart0.tx_cycles_remaining = 10 * mult * (ubrr + 1);
                     self.data[UCSR0A] &= !(1 << 5); // clear UDRE0 while shifting
                     self.data[UCSR0A] &= !(1 << 6); // clear TXC0
@@ -447,7 +457,11 @@ impl Atmega328p {
                 let twen = (val & (1 << 2)) != 0;
                 if twint && twen {
                     if twsta {
-                        let status = if self.twi.active_addr.is_some() { 0x10 } else { 0x08 };
+                        let status = if self.twi.active_addr.is_some() {
+                            0x10
+                        } else {
+                            0x08
+                        };
                         self.twi.expecting_addr = true;
                         self.twi.read_mode = false;
                         self.data[TWSR] = status;
@@ -1072,7 +1086,11 @@ impl Atmega328p {
                 // LPM R0, Z
                 let z = self.read_pair(30) as usize;
                 let w = self.flash.get(z >> 1).copied().unwrap_or(0xFFFF);
-                self.data[0] = if (z & 1) == 0 { (w & 0xFF) as u8 } else { (w >> 8) as u8 };
+                self.data[0] = if (z & 1) == 0 {
+                    (w & 0xFF) as u8
+                } else {
+                    (w >> 8) as u8
+                };
                 return Ok(3);
             }
             _ => {}
@@ -1106,7 +1124,8 @@ impl Atmega328p {
         if (op & 0xFF00) == 0x0200 {
             let d = 16 + (((op >> 4) & 0x0F) as usize);
             let r = 16 + ((op & 0x0F) as usize);
-            let prod = ((self.data[d] as i8) as i16).wrapping_mul((self.data[r] as i8) as i16) as u16;
+            let prod =
+                ((self.data[d] as i8) as i16).wrapping_mul((self.data[r] as i8) as i16) as u16;
             self.write_pair(0, prod);
             self.set_flag(SREG_C, (prod & 0x8000) != 0);
             self.set_flag(SREG_Z, prod == 0);
@@ -1310,7 +1329,11 @@ impl Atmega328p {
             let k = ((op & 0x00C0) >> 2) | (op & 0x000F);
             let a = self.read_pair(lo);
             let is_add = (op & 0xFF00) == 0x9600;
-            let res = if is_add { a.wrapping_add(k) } else { a.wrapping_sub(k) };
+            let res = if is_add {
+                a.wrapping_add(k)
+            } else {
+                a.wrapping_sub(k)
+            };
             self.write_pair(lo, res);
             let c = if is_add {
                 (res & 0x8000) == 0 && (a & 0x8000) != 0
@@ -1485,7 +1508,11 @@ impl Atmega328p {
             0x9004 | 0x9005 => {
                 let z = self.read_pair(30);
                 let w = self.flash.get((z as usize) >> 1).copied().unwrap_or(0xFFFF);
-                self.data[d5] = if (z & 1) == 0 { (w & 0xFF) as u8 } else { (w >> 8) as u8 };
+                self.data[d5] = if (z & 1) == 0 {
+                    (w & 0xFF) as u8
+                } else {
+                    (w >> 8) as u8
+                };
                 if (op & 1) != 0 {
                     self.write_pair(30, z.wrapping_add(1));
                 }

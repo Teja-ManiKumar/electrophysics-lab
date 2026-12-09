@@ -55,11 +55,16 @@ impl AluPhysicalReceipt {
         if !self.netgen_lvs_unique_exact_pins {
             blockers.push("Netgen root-level terminal LVS not uniquely matched".to_string());
         }
-        if !self.magic_pex_extresist_on || self.pex_extracted_resistors == 0 || self.pex_extracted_caps == 0 {
-            blockers.push("Full R+C Magic PEX (ext2spice extresist on) missing or C-only".to_string());
+        if !self.magic_pex_extresist_on
+            || self.pex_extracted_resistors == 0
+            || self.pex_extracted_caps == 0
+        {
+            blockers
+                .push("Full R+C Magic PEX (ext2spice extresist on) missing or C-only".to_string());
         }
         if !self.sky130_mc_mm_switch_active {
-            blockers.push("SKY130 MC_MM_SWITCH statistical mismatch expressions inactive".to_string());
+            blockers
+                .push("SKY130 MC_MM_SWITCH statistical mismatch expressions inactive".to_string());
         }
         if !is_valid_sha256(self.gds_sha256.as_deref()) {
             blockers.push("GDSII SHA-256 receipt missing or malformed".to_string());

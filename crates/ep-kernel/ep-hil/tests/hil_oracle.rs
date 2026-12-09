@@ -65,14 +65,17 @@ fn phase2c_test3_holdout_device_overlap_fails_closed() {
 
     let p = evaluate_hil_calibration(&csv, &sim, &overlap, 0.2, 0.05);
     assert_eq!(p.tier, EvidenceTier::QuarantinedNoGo);
-    assert!(p.quarantine_reasons.iter().any(|r| r.contains("HOLDOUT_DEVICE_OVERLAP")));
+    assert!(p
+        .quarantine_reasons
+        .iter()
+        .any(|r| r.contains("HOLDOUT_DEVICE_OVERLAP")));
 }
 
 #[test]
 fn phase2c_test4_authenticated_disjoint_holdout_upgrades_to_tier4() {
     let offsets = [
-        0.008, 0.011, 0.009, 0.012, 0.010, 0.007, 0.013, 0.009, 0.010, 0.011,
-        0.008, 0.012, 0.009, 0.010, 0.011, 0.008, 0.010, 0.012, 0.009, 0.011,
+        0.008, 0.011, 0.009, 0.012, 0.010, 0.007, 0.013, 0.009, 0.010, 0.011, 0.008, 0.012, 0.009,
+        0.010, 0.011, 0.008, 0.010, 0.012, 0.009, 0.011,
     ];
     let (csv, sim) = sample_csv(&offsets);
     let prov = valid_provenance();
@@ -84,7 +87,11 @@ fn phase2c_test4_authenticated_disjoint_holdout_upgrades_to_tier4() {
     assert_eq!(p.raw_csv_sha256.len(), 64);
     assert_eq!(p.passport_sha256.len(), 64);
     let disc = p.discrepancy.unwrap();
-    assert!(disc.predictive_95_bound < 0.03, "got {:.4}", disc.predictive_95_bound);
+    assert!(
+        disc.predictive_95_bound < 0.03,
+        "got {:.4}",
+        disc.predictive_95_bound
+    );
 }
 
 #[test]

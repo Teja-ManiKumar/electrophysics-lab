@@ -39,11 +39,7 @@ pub struct DynamicTimingReport {
 /// Replay a simulated `RunResult::events` stream and verify setup & hold margins
 /// on every rising clock edge of every clocked sequential element.
 pub fn check_dynamic_timing(diagram: &LogicDiagram, result: &RunResult) -> DynamicTimingReport {
-    let blocks: HashMap<&str, &Block> = diagram
-        .blocks
-        .iter()
-        .map(|b| (b.id.as_str(), b))
-        .collect();
+    let blocks: HashMap<&str, &Block> = diagram.blocks.iter().map(|b| (b.id.as_str(), b)).collect();
     let max_digit = diagram.radix.max_digit();
 
     let mut last_clk: HashMap<String, LogicValue> = HashMap::new();
@@ -90,7 +86,9 @@ pub fn check_dynamic_timing(diagram: &LogicDiagram, result: &RunResult) -> Dynam
                 rising_edges_checked += 1;
                 let t_setup = blk.params.t_setup;
                 for &dport in blk.kind.data_input_ports() {
-                    if let Some(&t_data) = last_data_change.get(&(block_id.clone(), dport.to_string())) {
+                    if let Some(&t_data) =
+                        last_data_change.get(&(block_id.clone(), dport.to_string()))
+                    {
                         if t_data <= *time {
                             let actual = *time - t_data;
                             if actual < t_setup {
@@ -181,11 +179,7 @@ pub fn analyze_static_timing(
             .map(|b| b.params.period.max(2))
     });
 
-    let blocks: HashMap<&str, &Block> = diagram
-        .blocks
-        .iter()
-        .map(|b| (b.id.as_str(), b))
-        .collect();
+    let blocks: HashMap<&str, &Block> = diagram.blocks.iter().map(|b| (b.id.as_str(), b)).collect();
 
     let mut fanout: HashMap<&str, Vec<(&str, &str)>> = HashMap::new();
     for w in &diagram.wires {
@@ -327,8 +321,8 @@ pub fn analyze_static_timing(
         (None, None)
     };
 
-    let timing_met =
-        setup_slack_ps.map(|s| s >= 0).unwrap_or(true) && hold_slack_ps.map(|s| s >= 0).unwrap_or(true);
+    let timing_met = setup_slack_ps.map(|s| s >= 0).unwrap_or(true)
+        && hold_slack_ps.map(|s| s >= 0).unwrap_or(true);
 
     StaticTimingReport {
         clock_period_ps,

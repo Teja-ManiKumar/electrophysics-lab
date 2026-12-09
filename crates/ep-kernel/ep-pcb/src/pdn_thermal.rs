@@ -36,7 +36,11 @@ pub fn evaluate_trace_pdn_thermal(
     let area_mils2: f64 = (width_mils * thick_mils).max(1e-6);
 
     // IPC-2221 / IPC-2152 thermal constant (external = 0.048, internal = 0.024)
-    let k: f64 = if seg.layer.is_external() { 0.048 } else { 0.024 };
+    let k: f64 = if seg.layer.is_external() {
+        0.048
+    } else {
+        0.024
+    };
     let delta_t_c: f64 = if i_abs > 0.0 {
         (i_abs / (k * area_mils2.powf(0.725))).powf(1.0 / 0.44)
     } else {
@@ -45,7 +49,8 @@ pub fn evaluate_trace_pdn_thermal(
     let steady_temp_c = t_amb_c + delta_t_c;
 
     // Self-consistent hot resistance at steady_temp_c
-    let r_hot_ohm = trace_dc_resistance_ohm(seg.length_m(), seg.width_mm * 1e-3, thick_m, steady_temp_c);
+    let r_hot_ohm =
+        trace_dc_resistance_ohm(seg.length_m(), seg.width_mm * 1e-3, thick_m, steady_temp_c);
     let ir_drop_v = i_abs * r_hot_ohm;
     let power_w = i_abs * i_abs * r_hot_ohm;
 
@@ -64,7 +69,8 @@ pub fn evaluate_trace_pdn_thermal(
     )?;
 
     let exceeds_tg_warning = steady_temp_c > stackup.tg_c;
-    let thermal_delamination_fail = steady_temp_c >= thresholds.fr4_delamination_c || exceeds_tg_warning;
+    let thermal_delamination_fail =
+        steady_temp_c >= thresholds.fr4_delamination_c || exceeds_tg_warning;
 
     let mut failure_codes = Vec::new();
     if exceeds_tg_warning {

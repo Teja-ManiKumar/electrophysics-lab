@@ -13,7 +13,11 @@ X1 vdd mid 0 rdiv
 .end
 "#;
     let op = run_spice_op(cir).expect("subckt OP failed");
-    assert!((op["mid"] - 5.0).abs() < 1e-3, "expected 5.0V, got {}", op["mid"]);
+    assert!(
+        (op["mid"] - 5.0).abs() < 1e-3,
+        "expected 5.0V, got {}",
+        op["mid"]
+    );
 }
 
 #[test]
@@ -27,8 +31,16 @@ C1 out 0 10u
 .end
 "#;
     let tran = run_spice_tran(cir, "out", 3e-3, 1.5e-5).expect("TRAN failed");
-    assert!(tran.v_max > 8.5 && tran.v_max < 9.6, "expected peak ~9.2V, got {}", tran.v_max);
-    assert!(tran.v_min >= -0.05, "rectifier output should not go negative, got {}", tran.v_min);
+    assert!(
+        tran.v_max > 8.5 && tran.v_max < 9.6,
+        "expected peak ~9.2V, got {}",
+        tran.v_max
+    );
+    assert!(
+        tran.v_min >= -0.05,
+        "rectifier output should not go negative, got {}",
+        tran.v_min
+    );
 }
 
 #[test]
@@ -46,7 +58,11 @@ CIN in base 10u
 Q1 out base emit 2N2222
 .end
 "#;
-    let bode = run_spice_ac_bode(cir, "VIN", "out", 100.0, 100_000.0, 41).expect("BJT AC Bode failed");
+    let bode =
+        run_spice_ac_bode(cir, "VIN", "out", 100.0, 100_000.0, 41).expect("BJT AC Bode failed");
     let midband = bode.points[bode.points.len() / 2].mag_db;
-    assert!(midband > 20.0, "expected midband BJT voltage gain > 20 dB, got {midband:.2} dB");
+    assert!(
+        midband > 20.0,
+        "expected midband BJT voltage gain > 20 dB, got {midband:.2} dB"
+    );
 }

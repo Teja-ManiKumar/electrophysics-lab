@@ -64,7 +64,11 @@ impl AvrSession {
         }
     }
 
-    fn build_snapshot(&mut self, serial_tx_delta: String, breakpoint_hit: Option<u16>) -> serde_json::Value {
+    fn build_snapshot(
+        &mut self,
+        serial_tx_delta: String,
+        breakpoint_hit: Option<u16>,
+    ) -> serde_json::Value {
         let pins = extract_board_pins(&self.mcu);
         let pwm = extract_pwm_duties(&self.mcu);
         let adc_last = ((self.mcu.data[ADCH] as u16) << 8) | (self.mcu.data[ADCL] as u16);

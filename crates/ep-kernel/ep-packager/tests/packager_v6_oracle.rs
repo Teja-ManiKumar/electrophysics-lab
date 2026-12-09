@@ -91,8 +91,12 @@ fn sprint3_test3_dip_vs_qfn_bondwire_ground_bounce() {
     .unwrap();
 
     // 8 simultaneous outputs switching 30 pF each with 1 ns edge
-    let bounce_dip = dip.simulate_sso_ground_bounce_v(8, 5.0, 30e-12, 1_000.0).unwrap();
-    let bounce_qfn = qfn.simulate_sso_ground_bounce_v(8, 5.0, 30e-12, 1_000.0).unwrap();
+    let bounce_dip = dip
+        .simulate_sso_ground_bounce_v(8, 5.0, 30e-12, 1_000.0)
+        .unwrap();
+    let bounce_qfn = qfn
+        .simulate_sso_ground_bounce_v(8, 5.0, 30e-12, 1_000.0)
+        .unwrap();
 
     assert!(
         bounce_dip > 0.30,

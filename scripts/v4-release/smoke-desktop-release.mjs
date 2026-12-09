@@ -95,7 +95,7 @@ async function smoke(app, exe) {
     assert.equal(ping.echo, 'wp65-release');
     const version = await invoke('version');
     assert.equal(version.os, 'windows');
-    assert.equal(version.appVersion, '5.0.0');
+    assert.equal(version.appVersion, '9.0.1');
     assert.equal(version.kernelAttached, true);
     const admission = await invoke('admission_status');
     assert.equal(admission.admitted, true);

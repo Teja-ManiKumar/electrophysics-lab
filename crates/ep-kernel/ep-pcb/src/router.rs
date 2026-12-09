@@ -98,22 +98,28 @@ pub fn compute_ratsnest(assembly: &PcbAssembly) -> Vec<RatsnestAirwire> {
             if pad.net.is_empty() || pad.net.starts_with("UNCONNECTED_") {
                 continue;
             }
-            nodes_by_net.entry(pad.net.clone()).or_default().push(NetNode {
-                id: pad.id(),
-                x_mm: pad.x_mm,
-                y_mm: pad.y_mm,
-            });
+            nodes_by_net
+                .entry(pad.net.clone())
+                .or_default()
+                .push(NetNode {
+                    id: pad.id(),
+                    x_mm: pad.x_mm,
+                    y_mm: pad.y_mm,
+                });
         }
     }
     for via in &assembly.board.vias {
         if via.net.is_empty() {
             continue;
         }
-        nodes_by_net.entry(via.net.clone()).or_default().push(NetNode {
-            id: via.id.clone(),
-            x_mm: via.x_mm,
-            y_mm: via.y_mm,
-        });
+        nodes_by_net
+            .entry(via.net.clone())
+            .or_default()
+            .push(NetNode {
+                id: via.id.clone(),
+                x_mm: via.x_mm,
+                y_mm: via.y_mm,
+            });
     }
     for seg in &assembly.board.segments {
         if seg.net.is_empty() {
@@ -145,7 +151,9 @@ pub fn compute_ratsnest(assembly: &PcbAssembly) -> Vec<RatsnestAirwire> {
         // Coincident terminals (within 50 um) belong to the same electrical island
         for i in 0..n {
             for j in (i + 1)..n {
-                if (nodes[i].x_mm - nodes[j].x_mm).hypot(nodes[i].y_mm - nodes[j].y_mm) <= SNAP_TOL_MM {
+                if (nodes[i].x_mm - nodes[j].x_mm).hypot(nodes[i].y_mm - nodes[j].y_mm)
+                    <= SNAP_TOL_MM
+                {
                     union_sets(&mut parent, i, j);
                 }
             }
@@ -156,10 +164,14 @@ pub fn compute_ratsnest(assembly: &PcbAssembly) -> Vec<RatsnestAirwire> {
             let mut idx_a = None;
             let mut idx_b = None;
             for (i, nd) in nodes.iter().enumerate() {
-                if idx_a.is_none() && (nd.x_mm - seg.x1_mm).hypot(nd.y_mm - seg.y1_mm) <= SNAP_TOL_MM {
+                if idx_a.is_none()
+                    && (nd.x_mm - seg.x1_mm).hypot(nd.y_mm - seg.y1_mm) <= SNAP_TOL_MM
+                {
                     idx_a = Some(i);
                 }
-                if idx_b.is_none() && (nd.x_mm - seg.x2_mm).hypot(nd.y_mm - seg.y2_mm) <= SNAP_TOL_MM {
+                if idx_b.is_none()
+                    && (nd.x_mm - seg.x2_mm).hypot(nd.y_mm - seg.y2_mm) <= SNAP_TOL_MM
+                {
                     idx_b = Some(i);
                 }
             }

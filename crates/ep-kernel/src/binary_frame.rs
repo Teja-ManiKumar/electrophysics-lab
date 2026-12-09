@@ -220,9 +220,24 @@ pub fn dispatch_mixed_binary(req_json: &str) -> Result<Vec<u8>, String> {
             let mut adc = AdcPinConfig::cmos_binary("adc_fb", rc_out, vdd, gnd);
             adc.c_in_f = 0.0;
             s.add_adc_pin(adc).map_err(|e| e.to_string())?;
-            s.add_gate(DigitalGate::new("inv1", GateKind::Not, RadixProfile::Binary, 5_000));
-            s.add_gate(DigitalGate::new("inv2", GateKind::Not, RadixProfile::Binary, 5_000));
-            s.add_gate(DigitalGate::new("inv3", GateKind::Not, RadixProfile::Binary, 5_000));
+            s.add_gate(DigitalGate::new(
+                "inv1",
+                GateKind::Not,
+                RadixProfile::Binary,
+                5_000,
+            ));
+            s.add_gate(DigitalGate::new(
+                "inv2",
+                GateKind::Not,
+                RadixProfile::Binary,
+                5_000,
+            ));
+            s.add_gate(DigitalGate::new(
+                "inv3",
+                GateKind::Not,
+                RadixProfile::Binary,
+                5_000,
+            ));
             s.connect_adc_to_gate("adc_fb", "inv1", 0)
                 .map_err(|e| e.to_string())?;
             s.connect_gate_to_gate("inv1", "inv2", 0)

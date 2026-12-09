@@ -62,8 +62,10 @@ impl DcMotorParams {
         if !self.inertia_kg_m2.is_finite() || self.inertia_kg_m2 <= 0.0 {
             return Err("motor inertia_kg_m2 must be > 0".to_string());
         }
-        if !self.k_t_nm_per_a.is_finite() || self.k_t_nm_per_a <= 0.0
-            || !self.k_e_vs_per_rad.is_finite() || self.k_e_vs_per_rad <= 0.0
+        if !self.k_t_nm_per_a.is_finite()
+            || self.k_t_nm_per_a <= 0.0
+            || !self.k_e_vs_per_rad.is_finite()
+            || self.k_e_vs_per_rad <= 0.0
         {
             return Err("motor K_t and K_e must be > 0".to_string());
         }

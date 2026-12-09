@@ -21,28 +21,66 @@ use ep_pcb::{
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
-pub fn default_mixed_preset() -> String { "ring_oscillator".to_string() }
-pub fn default_mixed_end_ps() -> u64 { 500_000 }
-pub fn default_vdd_5v() -> f64 { 5.0 }
-pub fn default_r_1k() -> f64 { 1_000.0 }
-pub fn default_c_100pf() -> f64 { 100e-12 }
-pub fn default_pin_max_a() -> f64 { 0.040 }
+pub fn default_mixed_preset() -> String {
+    "ring_oscillator".to_string()
+}
+pub fn default_mixed_end_ps() -> u64 {
+    500_000
+}
+pub fn default_vdd_5v() -> f64 {
+    5.0
+}
+pub fn default_r_1k() -> f64 {
+    1_000.0
+}
+pub fn default_c_100pf() -> f64 {
+    100e-12
+}
+pub fn default_pin_max_a() -> f64 {
+    0.040
+}
 
-pub fn default_avr_preset() -> String { "usart_hello".to_string() }
-pub fn default_avr_cycles() -> u64 { 5_000 }
-pub fn default_bod_level() -> String { "4.3".to_string() }
+pub fn default_avr_preset() -> String {
+    "usart_hello".to_string()
+}
+pub fn default_avr_cycles() -> u64 {
+    5_000
+}
+pub fn default_bod_level() -> String {
+    "4.3".to_string()
+}
 
-pub fn default_temp_25c() -> f64 { 25.0 }
-pub fn default_rise_1ns() -> f64 { 1.0 }
+pub fn default_temp_25c() -> f64 {
+    25.0
+}
+pub fn default_rise_1ns() -> f64 {
+    1.0
+}
 
-pub fn default_pkg_name() -> String { "custom-ic".to_string() }
-pub fn default_pkg_radix() -> String { "binary".to_string() }
-pub fn default_pkg_footprint() -> String { "qfn32".to_string() }
-pub fn default_vdd_1v8() -> f64 { 1.8 }
-pub fn default_ron_200() -> f64 { 200.0 }
-pub fn default_cint_20ff() -> f64 { 20e-15 }
-pub fn default_leakage_1uw() -> f64 { 1e-6 }
-pub fn default_sso_outputs() -> usize { 4 }
+pub fn default_pkg_name() -> String {
+    "custom-ic".to_string()
+}
+pub fn default_pkg_radix() -> String {
+    "binary".to_string()
+}
+pub fn default_pkg_footprint() -> String {
+    "qfn32".to_string()
+}
+pub fn default_vdd_1v8() -> f64 {
+    1.8
+}
+pub fn default_ron_200() -> f64 {
+    200.0
+}
+pub fn default_cint_20ff() -> f64 {
+    20e-15
+}
+pub fn default_leakage_1uw() -> f64 {
+    1e-6
+}
+pub fn default_sso_outputs() -> usize {
+    4
+}
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -85,10 +123,14 @@ pub fn dispatch_mixed_signal_run(
             ProvenanceBadge::SimulatedPhysicsModel,
         );
     }
-    if !vdd_v.is_finite() || !(0.5..=24.0).contains(&vdd_v)
-        || !r_ohm.is_finite() || r_ohm <= 0.0
-        || !c_f.is_finite() || c_f <= 0.0
-        || !max_pin_current_a.is_finite() || max_pin_current_a <= 0.0
+    if !vdd_v.is_finite()
+        || !(0.5..=24.0).contains(&vdd_v)
+        || !r_ohm.is_finite()
+        || r_ohm <= 0.0
+        || !c_f.is_finite()
+        || c_f <= 0.0
+        || !max_pin_current_a.is_finite()
+        || max_pin_current_a <= 0.0
     {
         return LiveResponse::refused(
             req,
@@ -122,17 +164,42 @@ pub fn dispatch_mixed_signal_run(
             let mut dac = DacPinConfig::cmos_5v("dac_ring", rc_in, vdd, gnd);
             dac.c_pin_f = 0.0;
             dac.tau_rise_ps = 400;
-            sched.add_dac_pin(dac, MixedLogicLevel::Digit(1)).map_err(|e| e.to_string())?;
+            sched
+                .add_dac_pin(dac, MixedLogicLevel::Digit(1))
+                .map_err(|e| e.to_string())?;
             let mut adc = AdcPinConfig::cmos_binary("adc_fb", rc_out, vdd, gnd);
             adc.c_in_f = 0.0;
             sched.add_adc_pin(adc).map_err(|e| e.to_string())?;
-            sched.add_gate(DigitalGate::new("inv1", GateKind::Not, RadixProfile::Binary, 5_000));
-            sched.add_gate(DigitalGate::new("inv2", GateKind::Not, RadixProfile::Binary, 5_000));
-            sched.add_gate(DigitalGate::new("inv3", GateKind::Not, RadixProfile::Binary, 5_000));
-            sched.connect_adc_to_gate("adc_fb", "inv1", 0).map_err(|e| e.to_string())?;
-            sched.connect_gate_to_gate("inv1", "inv2", 0).map_err(|e| e.to_string())?;
-            sched.connect_gate_to_gate("inv2", "inv3", 0).map_err(|e| e.to_string())?;
-            sched.connect_gate_to_dac("inv3", "dac_ring").map_err(|e| e.to_string())?;
+            sched.add_gate(DigitalGate::new(
+                "inv1",
+                GateKind::Not,
+                RadixProfile::Binary,
+                5_000,
+            ));
+            sched.add_gate(DigitalGate::new(
+                "inv2",
+                GateKind::Not,
+                RadixProfile::Binary,
+                5_000,
+            ));
+            sched.add_gate(DigitalGate::new(
+                "inv3",
+                GateKind::Not,
+                RadixProfile::Binary,
+                5_000,
+            ));
+            sched
+                .connect_adc_to_gate("adc_fb", "inv1", 0)
+                .map_err(|e| e.to_string())?;
+            sched
+                .connect_gate_to_gate("inv1", "inv2", 0)
+                .map_err(|e| e.to_string())?;
+            sched
+                .connect_gate_to_gate("inv2", "inv3", 0)
+                .map_err(|e| e.to_string())?;
+            sched
+                .connect_gate_to_dac("inv3", "dac_ring")
+                .map_err(|e| e.to_string())?;
             sched.initialize().map_err(|e| e.to_string())?;
             Ok(sched)
         })(),
@@ -147,10 +214,16 @@ pub fn dispatch_mixed_signal_run(
             );
             let mut sched = MixedScheduler::new(tc, TransientOptions::default(), soa_limits);
             sched
-                .add_dac_pin(DacPinConfig::cmos_5v("pin_hi", bus, vdd, gnd), MixedLogicLevel::Digit(1))
+                .add_dac_pin(
+                    DacPinConfig::cmos_5v("pin_hi", bus, vdd, gnd),
+                    MixedLogicLevel::Digit(1),
+                )
                 .map_err(|e| e.to_string())?;
             sched
-                .add_dac_pin(DacPinConfig::cmos_5v("pin_lo", bus, vdd, gnd), MixedLogicLevel::Digit(0))
+                .add_dac_pin(
+                    DacPinConfig::cmos_5v("pin_lo", bus, vdd, gnd),
+                    MixedLogicLevel::Digit(0),
+                )
                 .map_err(|e| e.to_string())?;
             sched.initialize().map_err(|e| e.to_string())?;
             Ok(sched)
@@ -170,7 +243,9 @@ pub fn dispatch_mixed_signal_run(
             let mut dac = DacPinConfig::cmos_5v("q4_dac", q4_net, vdd, gnd);
             dac.radix = RadixProfile::QuaternaryQ4;
             dac.tau_rise_ps = 500;
-            sched.add_dac_pin(dac, MixedLogicLevel::Digit(0)).map_err(|e| e.to_string())?;
+            sched
+                .add_dac_pin(dac, MixedLogicLevel::Digit(0))
+                .map_err(|e| e.to_string())?;
             sched
                 .add_adc_pin(AdcPinConfig::multi_radix(
                     "q4_adc",
@@ -182,9 +257,15 @@ pub fn dispatch_mixed_signal_run(
                 .map_err(|e| e.to_string())?;
             sched.initialize().map_err(|e| e.to_string())?;
             let step = (end_ps / 4).max(1_000);
-            sched.schedule_dac_level(step, "q4_dac", MixedLogicLevel::Digit(1)).map_err(|e| e.to_string())?;
-            sched.schedule_dac_level(2 * step, "q4_dac", MixedLogicLevel::Digit(2)).map_err(|e| e.to_string())?;
-            sched.schedule_dac_level(3 * step, "q4_dac", MixedLogicLevel::Digit(3)).map_err(|e| e.to_string())?;
+            sched
+                .schedule_dac_level(step, "q4_dac", MixedLogicLevel::Digit(1))
+                .map_err(|e| e.to_string())?;
+            sched
+                .schedule_dac_level(2 * step, "q4_dac", MixedLogicLevel::Digit(2))
+                .map_err(|e| e.to_string())?;
+            sched
+                .schedule_dac_level(3 * step, "q4_dac", MixedLogicLevel::Digit(3))
+                .map_err(|e| e.to_string())?;
             Ok(sched)
         })(),
         "inductive_flyback" => (|| {
@@ -201,7 +282,10 @@ pub fn dispatch_mixed_signal_run(
             let mut sched = MixedScheduler::new(tc, TransientOptions::default(), soa_limits);
             sched.max_analog_step_ps = 500;
             sched
-                .add_dac_pin(DacPinConfig::cmos_5v("coil_drv", pin, vdd, gnd), MixedLogicLevel::Digit(0))
+                .add_dac_pin(
+                    DacPinConfig::cmos_5v("coil_drv", pin, vdd, gnd),
+                    MixedLogicLevel::Digit(0),
+                )
                 .map_err(|e| e.to_string())?;
             sched.initialize().map_err(|e| e.to_string())?;
             sched
@@ -529,10 +613,14 @@ pub fn dispatch_packager_compile(
     sso_switching_outputs: usize,
     alu_receipts: &[AluPhysicalReceipt],
 ) -> LiveResponse {
-    if !v_dd_v.is_finite() || !(0.4..=6.0).contains(&v_dd_v)
-        || !r_on_tt_25c_ohm.is_finite() || r_on_tt_25c_ohm <= 0.5
-        || !c_int_f.is_finite() || c_int_f <= 0.0
-        || !leakage_w.is_finite() || leakage_w < 0.0
+    if !v_dd_v.is_finite()
+        || !(0.4..=6.0).contains(&v_dd_v)
+        || !r_on_tt_25c_ohm.is_finite()
+        || r_on_tt_25c_ohm <= 0.5
+        || !c_int_f.is_finite()
+        || c_int_f <= 0.0
+        || !leakage_w.is_finite()
+        || leakage_w < 0.0
     {
         return LiveResponse::refused(
             req,
@@ -574,7 +662,15 @@ pub fn dispatch_packager_compile(
         }
     };
 
-    let pin = IbisPinModel::cmos_io(1, "Q0", PinRole::Output, v_dd_v, r_on_tt_25c_ohm, r_on_tt_25c_ohm, 4e-12);
+    let pin = IbisPinModel::cmos_io(
+        1,
+        "Q0",
+        PinRole::Output,
+        v_dd_v,
+        r_on_tt_25c_ohm,
+        r_on_tt_25c_ohm,
+        4e-12,
+    );
     let bundle = match EpicBundle::compile_multicorner(
         name,
         radix,
@@ -587,7 +683,12 @@ pub fn dispatch_packager_compile(
     ) {
         Ok(b) => b,
         Err(err) => {
-            return LiveResponse::refused(req, backend, err, ProvenanceBadge::SimulatedPhysicsModel);
+            return LiveResponse::refused(
+                req,
+                backend,
+                err,
+                ProvenanceBadge::SimulatedPhysicsModel,
+            );
         }
     };
 
@@ -603,7 +704,12 @@ pub fn dispatch_packager_compile(
     ) {
         Ok(v) => v,
         Err(err) => {
-            return LiveResponse::refused(req, backend, err, ProvenanceBadge::SimulatedPhysicsModel);
+            return LiveResponse::refused(
+                req,
+                backend,
+                err,
+                ProvenanceBadge::SimulatedPhysicsModel,
+            );
         }
     };
 
@@ -737,6 +843,107 @@ pub fn dispatch_pcb_route45(
         serde_json::json!({
             "segments": segments,
             "totalLengthMm": total_length_mm,
+        }),
+    )
+}
+pub fn default_kicad_mode() -> String {
+    "export".to_string()
+}
+pub fn default_kicad_board_name() -> String {
+    "imported_kicad_pcb".to_string()
+}
+
+pub fn dispatch_pcb_kicad_roundtrip(
+    req: &LiveRequest,
+    backend: &str,
+    mode: &str,
+    assembly: Option<&ep_pcb::PcbAssembly>,
+    kicad_pcb: Option<&str>,
+    board_name: &str,
+) -> LiveResponse {
+    match mode {
+        "export" => {
+            let Some(asm) = assembly else {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    "pcbKicadRoundtrip mode='export' requires assembly".into(),
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                );
+            };
+            let sexp = ep_pcb::export_kicad_pcb_assembly(asm);
+            LiveResponse::ok(
+                req,
+                backend,
+                ProvenanceBadge::SimulatedPhysicsModel,
+                "ep-pcb/v10-kicad-export",
+                None,
+                serde_json::json!({
+                    "mode": "export",
+                    "kicadPcb": sexp,
+                    "footprintCount": asm.footprints.len(),
+                    "segmentCount": asm.board.segments.len(),
+                    "viaCount": asm.board.vias.len(),
+                    "pourCount": asm.pours.len(),
+                }),
+            )
+        }
+        "import" => {
+            let Some(src) = kicad_pcb.map(str::trim).filter(|s| !s.is_empty()) else {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    "pcbKicadRoundtrip mode='import' requires non-empty kicadPcb".into(),
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                );
+            };
+            match ep_pcb::parse_kicad_pcb_assembly(src, board_name) {
+                Ok(asm) => {
+                    let ratsnest = ep_pcb::compute_ratsnest(&asm);
+                    let drc = ep_pcb::run_assembly_drc(&asm, &ep_pcb::DrcRules::default());
+                    LiveResponse::ok(
+                        req,
+                        backend,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                        "ep-pcb/v10-kicad-import",
+                        None,
+                        serde_json::json!({
+                            "mode": "import",
+                            "assembly": asm,
+                            "ratsnest": ratsnest,
+                            "drc": drc,
+                        }),
+                    )
+                }
+                Err(err) => {
+                    LiveResponse::refused(req, backend, err, ProvenanceBadge::SimulatedPhysicsModel)
+                }
+            }
+        }
+        other => LiveResponse::refused(
+            req,
+            backend,
+            format!("unsupported pcbKicadRoundtrip mode '{other}' (expected export|import)"),
+            ProvenanceBadge::SimulatedPhysicsModel,
+        ),
+    }
+}
+
+pub fn dispatch_schematic_erc(
+    req: &LiveRequest,
+    backend: &str,
+    components: &[ep_pcb::SchematicComponent],
+    supply_v: f64,
+) -> LiveResponse {
+    let report = ep_pcb::run_schematic_erc(components, supply_v);
+    LiveResponse::ok(
+        req,
+        backend,
+        ProvenanceBadge::SimulatedPhysicsModel,
+        "ep-pcb/v10-schematic-erc",
+        None,
+        serde_json::json!({
+            "erc": report,
         }),
     )
 }

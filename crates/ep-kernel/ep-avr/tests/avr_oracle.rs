@@ -15,18 +15,18 @@ use ep_mixed::{DacPinConfig, MixedLogicLevel, MixedScheduler, SoaPinLimits};
 fn sprint2_test1_alu_mul_stack_and_exact_cycle_counts() {
     let mut mcu = Atmega328p::default();
     let prog = vec![
-        ldi(16, 12),        // 1 cyc
-        ldi(17, 11),        // 1 cyc
-        mul(16, 17),        // 2 cyc -> R1:R0 = 132 (0x0084)
-        ldi(24, 0xFE),      // 1 cyc
-        ldi(25, 0x00),      // 1 cyc
-        adiw(24, 5),        // 2 cyc -> R25:R24 = 0x0103
-        rcall(2),           // 3 cyc -> calls sub at word 9
-        BREAK,              // 1 cyc
-        NOP,                // filler
+        ldi(16, 12),   // 1 cyc
+        ldi(17, 11),   // 1 cyc
+        mul(16, 17),   // 2 cyc -> R1:R0 = 132 (0x0084)
+        ldi(24, 0xFE), // 1 cyc
+        ldi(25, 0x00), // 1 cyc
+        adiw(24, 5),   // 2 cyc -> R25:R24 = 0x0103
+        rcall(2),      // 3 cyc -> calls sub at word 9
+        BREAK,         // 1 cyc
+        NOP,           // filler
         // subroutine at word 9:
-        inc(16),            // 1 cyc -> R16 = 13
-        RET,                // 4 cyc
+        inc(16), // 1 cyc -> R16 = 13
+        RET,     // 4 cyc
     ];
     mcu.load_words(0, &prog);
     mcu.run_cycles(100).unwrap();
@@ -45,11 +45,11 @@ fn sprint2_test1_alu_mul_stack_and_exact_cycle_counts() {
 #[test]
 fn sprint2_test2_intel_hex_checksum_and_gpio_toggle_pullup() {
     let prog = vec![
-        ldi(16, 1 << 5),            // PB5 (Arduino D13 LED)
+        ldi(16, 1 << 5), // PB5 (Arduino D13 LED)
         io_out((DDRB - 0x20) as u8, 16),
         io_out((PORTB - 0x20) as u8, 16), // PB5 HIGH
         io_out((PINB - 0x20) as u8, 16),  // Write 1 to PINB5 toggles PB5 -> LOW!
-        ldi(17, 1 << 0),            // PB0 input with pull-up enabled
+        ldi(17, 1 << 0),                  // PB0 input with pull-up enabled
         io_out((PORTB - 0x20) as u8, 17),
         BREAK,
     ];
@@ -234,11 +234,11 @@ fn sprint2_test6_atmega328p_pwm_drives_analog_rc_filter_via_ep_mixed() {
     let prog = vec![
         ldi(16, 1 << 6),
         io_out((DDRD - 0x20) as u8, 16),
-        ldi(16, 127),                     // 50% duty (128/256)
+        ldi(16, 127), // 50% duty (128/256)
         io_out((OCR0A - 0x20) as u8, 16),
-        ldi(16, 0x83),                    // Fast PWM non-inverting on OC0A (PD6)
+        ldi(16, 0x83), // Fast PWM non-inverting on OC0A (PD6)
         io_out((TCCR0A - 0x20) as u8, 16),
-        ldi(16, 0x01),                    // prescaler = 1 -> 62.5 kHz PWM (16 us period)
+        ldi(16, 0x01), // prescaler = 1 -> 62.5 kHz PWM (16 us period)
         io_out((TCCR0B - 0x20) as u8, 16),
         rjmp(-1),
     ];

@@ -16,7 +16,10 @@ D1 0 out 1N4733A
     let v_at_0 = sweep.points.first().unwrap().probe_v;
     let v_at_12 = sweep.points.last().unwrap().probe_v;
     assert!(v_at_0.abs() < 0.05);
-    assert!((v_at_12 - 5.1).abs() < 0.35, "expected Zener clamp ~5.1V, got {v_at_12}");
+    assert!(
+        (v_at_12 - 5.1).abs() < 0.35,
+        "expected Zener clamp ~5.1V, got {v_at_12}"
+    );
 }
 
 #[test]
@@ -31,5 +34,8 @@ C1 out 0 159.155n
     let bode = run_spice_ac_bode(cir, "V1", "out", 10.0, 100_000.0, 61).unwrap();
     assert!((bode.dc_gain_db - 0.0).abs() < 0.05);
     let fc = bode.f3db_hz.expect("expected -3dB cutoff frequency");
-    assert!((fc - 1000.0).abs() < 35.0, "expected f_c ~1000 Hz, got {fc}");
+    assert!(
+        (fc - 1000.0).abs() < 35.0,
+        "expected f_c ~1000 Hz, got {fc}"
+    );
 }

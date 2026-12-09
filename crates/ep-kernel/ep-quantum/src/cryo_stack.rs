@@ -105,9 +105,12 @@ impl CryoDriveLineConfig {
             return Err("cryo drive line requires active_lines >= 1 and >= 1 stage".to_string());
         }
         for s in &self.stages {
-            if !s.temp_k.is_finite() || s.temp_k <= 0.0
-                || !s.attenuation_db.is_finite() || s.attenuation_db < 0.0
-                || !s.cooling_capacity_w.is_finite() || s.cooling_capacity_w <= 0.0
+            if !s.temp_k.is_finite()
+                || s.temp_k <= 0.0
+                || !s.attenuation_db.is_finite()
+                || s.attenuation_db < 0.0
+                || !s.cooling_capacity_w.is_finite()
+                || s.cooling_capacity_w <= 0.0
             {
                 return Err(format!("invalid cryogenic stage parameters for {}", s.name));
             }
@@ -249,8 +252,10 @@ pub fn evaluate_dispersive_decoherence(
     p: &DispersiveReadoutParams,
     n_photons_mxc: f64,
 ) -> Result<DispersiveDecoherenceReport, String> {
-    if p.kappa_hz <= 0.0 || p.detuning_delta_hz.abs() <= 0.0
-        || p.t1_intrinsic_us <= 0.0 || p.t2_intrinsic_us <= 0.0
+    if p.kappa_hz <= 0.0
+        || p.detuning_delta_hz.abs() <= 0.0
+        || p.t1_intrinsic_us <= 0.0
+        || p.t2_intrinsic_us <= 0.0
     {
         return Err("non-physical dispersive readout parameters".to_string());
     }
@@ -272,7 +277,8 @@ pub fn evaluate_dispersive_decoherence(
     let gamma_phi_thermal =
         (kappa * n_photons_mxc.max(0.0) * two_chi * two_chi) / (kappa * kappa + two_chi * two_chi);
     let gamma_2_int = 1e6 / p.t2_intrinsic_us;
-    let gamma_2_eff = (gamma_2_int + 0.5 * gamma_purcell + gamma_phi_thermal).max(0.5 * gamma_1_eff);
+    let gamma_2_eff =
+        (gamma_2_int + 0.5 * gamma_purcell + gamma_phi_thermal).max(0.5 * gamma_1_eff);
     let t2_effective_us = 1e6 / gamma_2_eff;
 
     Ok(DispersiveDecoherenceReport {

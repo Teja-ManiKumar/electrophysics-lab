@@ -26,15 +26,32 @@ fn build_ring_oscillator() -> MixedScheduler {
     let mut dac_cfg = DacPinConfig::cmos_5v("dac_ring", rc_in, vdd, gnd);
     dac_cfg.c_pin_f = 0.0;
     dac_cfg.tau_rise_ps = 400;
-    sched.add_dac_pin(dac_cfg, MixedLogicLevel::Digit(1)).unwrap();
+    sched
+        .add_dac_pin(dac_cfg, MixedLogicLevel::Digit(1))
+        .unwrap();
 
     let mut adc_cfg = AdcPinConfig::cmos_binary("adc_fb", rc_out, vdd, gnd);
     adc_cfg.c_in_f = 0.0;
     sched.add_adc_pin(adc_cfg).unwrap();
 
-    sched.add_gate(DigitalGate::new("inv1", GateKind::Not, RadixProfile::Binary, 5_000));
-    sched.add_gate(DigitalGate::new("inv2", GateKind::Not, RadixProfile::Binary, 5_000));
-    sched.add_gate(DigitalGate::new("inv3", GateKind::Not, RadixProfile::Binary, 5_000));
+    sched.add_gate(DigitalGate::new(
+        "inv1",
+        GateKind::Not,
+        RadixProfile::Binary,
+        5_000,
+    ));
+    sched.add_gate(DigitalGate::new(
+        "inv2",
+        GateKind::Not,
+        RadixProfile::Binary,
+        5_000,
+    ));
+    sched.add_gate(DigitalGate::new(
+        "inv3",
+        GateKind::Not,
+        RadixProfile::Binary,
+        5_000,
+    ));
 
     sched.connect_adc_to_gate("adc_fb", "inv1", 0).unwrap();
     sched.connect_gate_to_gate("inv1", "inv2", 0).unwrap();
@@ -49,7 +66,10 @@ fn build_ring_oscillator() -> MixedScheduler {
 fn sprint1_test1_cmos_ring_oscillator_rc_period_within_1pct() {
     let mut sched = build_ring_oscillator();
     let summary = sched.run_until(1_200_000).unwrap();
-    assert!(summary.threshold_rollbacks > 0, "secant threshold rollback should engage");
+    assert!(
+        summary.threshold_rollbacks > 0,
+        "secant threshold rollback should engage"
+    );
 
     let rising_edges: Vec<u64> = sched
         .adc_transitions
@@ -109,9 +129,18 @@ fn sprint1_test2_bus_contention_settles_at_2v5_100ma_and_trips_soa() {
     let i_hi = last.dac_currents_a[0];
     let i_lo = last.dac_currents_a[1];
 
-    assert!((v_bus - 2.50).abs() < 1e-3, "expected 2.50 V, got {v_bus:.6} V");
-    assert!((i_hi - 0.100).abs() < 5e-4, "expected +100 mA, got {i_hi:.6} A");
-    assert!((i_lo + 0.100).abs() < 5e-4, "expected -100 mA, got {i_lo:.6} A");
+    assert!(
+        (v_bus - 2.50).abs() < 1e-3,
+        "expected 2.50 V, got {v_bus:.6} V"
+    );
+    assert!(
+        (i_hi - 0.100).abs() < 5e-4,
+        "expected +100 mA, got {i_hi:.6} A"
+    );
+    assert!(
+        (i_lo + 0.100).abs() < 5e-4,
+        "expected -100 mA, got {i_lo:.6} A"
+    );
 
     assert!(
         summary
@@ -175,12 +204,19 @@ fn sprint1_test4_q4_multiradix_and_esd_inductive_kickback() {
         ))
         .unwrap();
     sched.initialize().unwrap();
-    sched.schedule_dac_level(10_000, "q4_dac", MixedLogicLevel::Digit(1)).unwrap();
-    sched.schedule_dac_level(30_000, "q4_dac", MixedLogicLevel::Digit(2)).unwrap();
-    sched.schedule_dac_level(50_000, "q4_dac", MixedLogicLevel::Digit(3)).unwrap();
+    sched
+        .schedule_dac_level(10_000, "q4_dac", MixedLogicLevel::Digit(1))
+        .unwrap();
+    sched
+        .schedule_dac_level(30_000, "q4_dac", MixedLogicLevel::Digit(2))
+        .unwrap();
+    sched
+        .schedule_dac_level(50_000, "q4_dac", MixedLogicLevel::Digit(3))
+        .unwrap();
     sched.run_until(70_000).unwrap();
 
-    let seen_levels: Vec<MixedLogicLevel> = sched.adc_transitions.iter().map(|(_, _, l)| *l).collect();
+    let seen_levels: Vec<MixedLogicLevel> =
+        sched.adc_transitions.iter().map(|(_, _, l)| *l).collect();
     assert!(seen_levels.contains(&MixedLogicLevel::Digit(1)));
     assert!(seen_levels.contains(&MixedLogicLevel::Digit(2)));
     assert!(seen_levels.contains(&MixedLogicLevel::Digit(3)));

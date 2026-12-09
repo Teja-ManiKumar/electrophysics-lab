@@ -214,10 +214,18 @@ fn segments_intersect(a1: (f64, f64), a2: (f64, f64), b1: (f64, f64), b2: (f64, 
     {
         return true;
     }
-    if o1.abs() < 1e-12 && on_segment(a1, a2, b1) { return true; }
-    if o2.abs() < 1e-12 && on_segment(a1, a2, b2) { return true; }
-    if o3.abs() < 1e-12 && on_segment(b1, b2, a1) { return true; }
-    if o4.abs() < 1e-12 && on_segment(b1, b2, a2) { return true; }
+    if o1.abs() < 1e-12 && on_segment(a1, a2, b1) {
+        return true;
+    }
+    if o2.abs() < 1e-12 && on_segment(a1, a2, b2) {
+        return true;
+    }
+    if o3.abs() < 1e-12 && on_segment(b1, b2, a1) {
+        return true;
+    }
+    if o4.abs() < 1e-12 && on_segment(b1, b2, a2) {
+        return true;
+    }
     false
 }
 

@@ -499,18 +499,17 @@ pub fn run_drc(cell: &LayoutCell) -> DrcReport {
                     });
                 }
             }
-            Sky130Layer::Via1 => {
+            Sky130Layer::Via1
                 if !met1s.iter().any(|m| m.contains(r.rect))
-                    || !met2s.iter().any(|m| m.contains(r.rect))
-                {
-                    violations.push(DrcViolation {
-                        rule: "Via1.enclosure".into(),
-                        layer: Sky130Layer::Via1,
-                        actual_nm: 0,
-                        required_nm: 1,
-                        detail: format!("Via1 {:?} is not enclosed by both Met1 and Met2", r.rect),
-                    });
-                }
+                    || !met2s.iter().any(|m| m.contains(r.rect)) =>
+            {
+                violations.push(DrcViolation {
+                    rule: "Via1.enclosure".into(),
+                    layer: Sky130Layer::Via1,
+                    actual_nm: 0,
+                    required_nm: 1,
+                    detail: format!("Via1 {:?} is not enclosed by both Met1 and Met2", r.rect),
+                });
             }
             _ => {}
         }
@@ -556,13 +555,25 @@ pub fn build_sky130_inv1(w_n_nm: i32, w_p_nm: i32, l_nm: i32) -> LayoutCell {
     let gcx = gx0 + l / 2;
     let gcy = y_n1 + gap / 2;
     c.add_rect(Sky130Layer::Poly, gx0, y_n0 - 160, gx1, y_p1 + 160);
-    c.add_rect(Sky130Layer::Poly, gcx - 115, gcy - 110, gcx + 115, gcy + 110);
+    c.add_rect(
+        Sky130Layer::Poly,
+        gcx - 115,
+        gcy - 110,
+        gcx + 115,
+        gcy + 110,
+    );
 
     // Gate A contacts & pin (Licon -> Li1 -> Mcon -> Met1)
     c.add_rect(Sky130Layer::Licon, gcx - 85, gcy - 85, gcx + 85, gcy + 85);
     c.add_rect(Sky130Layer::Li1, gcx - 120, gcy - 105, gcx + 120, gcy + 105);
     c.add_rect(Sky130Layer::Mcon, gcx - 85, gcy - 85, gcx + 85, gcy + 85);
-    c.add_rect(Sky130Layer::Met1, gcx - 120, gcy - 105, gcx + 120, gcy + 105);
+    c.add_rect(
+        Sky130Layer::Met1,
+        gcx - 120,
+        gcy - 105,
+        gcx + 120,
+        gcy + 105,
+    );
     c.add_label(Sky130Layer::Met1Label, gcx, gcy, "A");
 
     // Left Source connections: NMOS -> VSS rail, PMOS -> VDD rail
@@ -578,7 +589,13 @@ pub fn build_sky130_inv1(w_n_nm: i32, w_p_nm: i32, l_nm: i32) -> LayoutCell {
 
     c.add_rect(Sky130Layer::Licon, scx - 85, p_cy - 85, scx + 85, p_cy + 85);
     c.add_rect(Sky130Layer::Li1, sx0, y_p0, sx1, y_vdd1);
-    c.add_rect(Sky130Layer::Mcon, scx - 85, y_vdd0 + 35, scx + 85, y_vdd0 + 205);
+    c.add_rect(
+        Sky130Layer::Mcon,
+        scx - 85,
+        y_vdd0 + 35,
+        scx + 85,
+        y_vdd0 + 205,
+    );
 
     // Right Drain connection: NMOS drain + PMOS drain -> Y output pin
     let dx0 = 940 + l;
@@ -595,7 +612,12 @@ pub fn build_sky130_inv1(w_n_nm: i32, w_p_nm: i32, l_nm: i32) -> LayoutCell {
     c.add_rect(Sky130Layer::Met1, 0, 0, cell_w, 240);
     c.add_label(Sky130Layer::Met1Label, cell_w / 2, 120, "VSS");
     c.add_rect(Sky130Layer::Met1, 0, y_vdd0, cell_w, y_vdd1);
-    c.add_label(Sky130Layer::Met1Label, cell_w / 2, (y_vdd0 + y_vdd1) / 2, "VDD");
+    c.add_label(
+        Sky130Layer::Met1Label,
+        cell_w / 2,
+        (y_vdd0 + y_vdd1) / 2,
+        "VDD",
+    );
 
     c
 }
@@ -634,11 +656,29 @@ pub fn build_sky130_nand2(w_n_nm: i32, w_p_nm: i32, l_nm: i32) -> LayoutCell {
     for (gx0, gx1, pin) in [(ga0, ga1, "A"), (gb0, gb1, "B")] {
         let cx = gx0 + l / 2;
         c.add_rect(Sky130Layer::Poly, gx0, y_n0 - 160, gx1, y_p1 + 160);
-        c.add_rect(Sky130Layer::Poly, cx - 115, y_gcy - 105, cx + 115, y_gcy + 105);
+        c.add_rect(
+            Sky130Layer::Poly,
+            cx - 115,
+            y_gcy - 105,
+            cx + 115,
+            y_gcy + 105,
+        );
         c.add_rect(Sky130Layer::Licon, cx - 85, y_gcy - 85, cx + 85, y_gcy + 85);
-        c.add_rect(Sky130Layer::Li1, cx - 115, y_gcy - 105, cx + 115, y_gcy + 105);
+        c.add_rect(
+            Sky130Layer::Li1,
+            cx - 115,
+            y_gcy - 105,
+            cx + 115,
+            y_gcy + 105,
+        );
         c.add_rect(Sky130Layer::Mcon, cx - 85, y_gcy - 85, cx + 85, y_gcy + 85);
-        c.add_rect(Sky130Layer::Met1, cx - 115, y_gcy - 105, cx + 115, y_gcy + 105);
+        c.add_rect(
+            Sky130Layer::Met1,
+            cx - 115,
+            y_gcy - 105,
+            cx + 115,
+            y_gcy + 105,
+        );
         c.add_label(Sky130Layer::Met1Label, cx, y_gcy, pin);
     }
 
@@ -660,7 +700,13 @@ pub fn build_sky130_nand2(w_n_nm: i32, w_p_nm: i32, l_nm: i32) -> LayoutCell {
 
     c.add_rect(Sky130Layer::Licon, rcx - 85, p_cy - 85, rcx + 85, p_cy + 85);
     c.add_rect(Sky130Layer::Li1, rx0, y_p0, rx1, y_vdd1);
-    c.add_rect(Sky130Layer::Mcon, rcx - 85, y_vdd0 + 35, rcx + 85, y_vdd0 + 205);
+    c.add_rect(
+        Sky130Layer::Mcon,
+        rcx - 85,
+        y_vdd0 + 35,
+        rcx + 85,
+        y_vdd0 + 205,
+    );
 
     // Output Y: connects center PMOS drain + right NMOS drain via horizontal Met1 bus
     let mcx = ga1 + mid_gap / 2;
@@ -671,12 +717,24 @@ pub fn build_sky130_nand2(w_n_nm: i32, w_p_nm: i32, l_nm: i32) -> LayoutCell {
     // Center PMOS drain down to Y Met1 bus
     c.add_rect(Sky130Layer::Licon, mcx - 85, p_cy - 85, mcx + 85, p_cy + 85);
     c.add_rect(Sky130Layer::Li1, mcx - 110, y_bus0, mcx + 110, y_p1);
-    c.add_rect(Sky130Layer::Mcon, mcx - 85, y_bus_cy - 85, mcx + 85, y_bus_cy + 85);
+    c.add_rect(
+        Sky130Layer::Mcon,
+        mcx - 85,
+        y_bus_cy - 85,
+        mcx + 85,
+        y_bus_cy + 85,
+    );
 
     // Right NMOS drain up to Y Met1 bus (leaves 200 nm Li1 clearance below y_p0)
     c.add_rect(Sky130Layer::Licon, rcx - 85, n_cy - 85, rcx + 85, n_cy + 85);
     c.add_rect(Sky130Layer::Li1, rx0, y_n0, rx1, y_bus1);
-    c.add_rect(Sky130Layer::Mcon, rcx - 85, y_bus_cy - 85, rcx + 85, y_bus_cy + 85);
+    c.add_rect(
+        Sky130Layer::Mcon,
+        rcx - 85,
+        y_bus_cy - 85,
+        rcx + 85,
+        y_bus_cy + 85,
+    );
 
     // Horizontal Y Met1 bus linking center PMOS drain and right NMOS drain
     c.add_rect(Sky130Layer::Met1, mcx - 110, y_bus0, rx1, y_bus1);
@@ -686,7 +744,12 @@ pub fn build_sky130_nand2(w_n_nm: i32, w_p_nm: i32, l_nm: i32) -> LayoutCell {
     c.add_rect(Sky130Layer::Met1, 0, 0, cell_w, 240);
     c.add_label(Sky130Layer::Met1Label, cell_w / 2, 120, "VSS");
     c.add_rect(Sky130Layer::Met1, 0, y_vdd0, cell_w, y_vdd1);
-    c.add_label(Sky130Layer::Met1Label, cell_w / 2, (y_vdd0 + y_vdd1) / 2, "VDD");
+    c.add_label(
+        Sky130Layer::Met1Label,
+        cell_w / 2,
+        (y_vdd0 + y_vdd1) / 2,
+        "VDD",
+    );
 
     c
 }
@@ -724,11 +787,29 @@ pub fn build_sky130_nor2(w_n_nm: i32, w_p_nm: i32, l_nm: i32) -> LayoutCell {
     for (gx0, gx1, pin) in [(ga0, ga1, "A"), (gb0, gb1, "B")] {
         let cx = gx0 + l / 2;
         c.add_rect(Sky130Layer::Poly, gx0, y_n0 - 160, gx1, y_p1 + 160);
-        c.add_rect(Sky130Layer::Poly, cx - 115, y_gcy - 105, cx + 115, y_gcy + 105);
+        c.add_rect(
+            Sky130Layer::Poly,
+            cx - 115,
+            y_gcy - 105,
+            cx + 115,
+            y_gcy + 105,
+        );
         c.add_rect(Sky130Layer::Licon, cx - 85, y_gcy - 85, cx + 85, y_gcy + 85);
-        c.add_rect(Sky130Layer::Li1, cx - 115, y_gcy - 105, cx + 115, y_gcy + 105);
+        c.add_rect(
+            Sky130Layer::Li1,
+            cx - 115,
+            y_gcy - 105,
+            cx + 115,
+            y_gcy + 105,
+        );
         c.add_rect(Sky130Layer::Mcon, cx - 85, y_gcy - 85, cx + 85, y_gcy + 85);
-        c.add_rect(Sky130Layer::Met1, cx - 115, y_gcy - 105, cx + 115, y_gcy + 105);
+        c.add_rect(
+            Sky130Layer::Met1,
+            cx - 115,
+            y_gcy - 105,
+            cx + 115,
+            y_gcy + 105,
+        );
         c.add_label(Sky130Layer::Met1Label, cx, y_gcy, pin);
     }
 
@@ -761,12 +842,24 @@ pub fn build_sky130_nor2(w_n_nm: i32, w_p_nm: i32, l_nm: i32) -> LayoutCell {
     // Center NMOS drain up to Y bus
     c.add_rect(Sky130Layer::Licon, mcx - 85, n_cy - 85, mcx + 85, n_cy + 85);
     c.add_rect(Sky130Layer::Li1, mcx - 110, y_n0, mcx + 110, y_bus1);
-    c.add_rect(Sky130Layer::Mcon, mcx - 85, y_bus_cy - 85, mcx + 85, y_bus_cy + 85);
+    c.add_rect(
+        Sky130Layer::Mcon,
+        mcx - 85,
+        y_bus_cy - 85,
+        mcx + 85,
+        y_bus_cy + 85,
+    );
 
     // Right PMOS drain down to Y bus (leaves 200 nm Li1 clearance above y_n1)
     c.add_rect(Sky130Layer::Licon, rcx - 85, p_cy - 85, rcx + 85, p_cy + 85);
     c.add_rect(Sky130Layer::Li1, rx0, y_bus0, rx1, y_p1);
-    c.add_rect(Sky130Layer::Mcon, rcx - 85, y_bus_cy - 85, rcx + 85, y_bus_cy + 85);
+    c.add_rect(
+        Sky130Layer::Mcon,
+        rcx - 85,
+        y_bus_cy - 85,
+        rcx + 85,
+        y_bus_cy + 85,
+    );
 
     c.add_rect(Sky130Layer::Met1, mcx - 110, y_bus0, rx1, y_bus1);
     c.add_label(Sky130Layer::Met1Label, (mcx + rcx) / 2, y_bus_cy, "Y");
@@ -774,7 +867,12 @@ pub fn build_sky130_nor2(w_n_nm: i32, w_p_nm: i32, l_nm: i32) -> LayoutCell {
     c.add_rect(Sky130Layer::Met1, 0, 0, cell_w, 240);
     c.add_label(Sky130Layer::Met1Label, cell_w / 2, 120, "VSS");
     c.add_rect(Sky130Layer::Met1, 0, y_vdd0, cell_w, y_vdd1);
-    c.add_label(Sky130Layer::Met1Label, cell_w / 2, (y_vdd0 + y_vdd1) / 2, "VDD");
+    c.add_label(
+        Sky130Layer::Met1Label,
+        cell_w / 2,
+        (y_vdd0 + y_vdd1) / 2,
+        "VDD",
+    );
 
     c
 }
@@ -796,9 +894,27 @@ pub fn build_sky130_buf2_library() -> LayoutLibrary {
     // Connect U0.Y (dcx = 1060 + l) to U1.A (cell_w + 680 + l/2) via Via1 + Met2
     let u0_y_x = 1060 + l;
     let u1_a_x = cell_w + 680 + l / 2;
-    top.add_rect(Sky130Layer::Via1, u0_y_x - 75, gcy - 75, u0_y_x + 75, gcy + 75);
-    top.add_rect(Sky130Layer::Via1, u1_a_x - 75, gcy - 75, u1_a_x + 75, gcy + 75);
-    top.add_rect(Sky130Layer::Met2, u0_y_x - 105, gcy - 105, u1_a_x + 105, gcy + 105);
+    top.add_rect(
+        Sky130Layer::Via1,
+        u0_y_x - 75,
+        gcy - 75,
+        u0_y_x + 75,
+        gcy + 75,
+    );
+    top.add_rect(
+        Sky130Layer::Via1,
+        u1_a_x - 75,
+        gcy - 75,
+        u1_a_x + 75,
+        gcy + 75,
+    );
+    top.add_rect(
+        Sky130Layer::Met2,
+        u0_y_x - 105,
+        gcy - 105,
+        u1_a_x + 105,
+        gcy + 105,
+    );
 
     // Top-level I/O labels
     top.add_label(Sky130Layer::Met1Label, 680 + l / 2, gcy, "A");

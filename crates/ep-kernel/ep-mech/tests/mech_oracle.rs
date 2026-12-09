@@ -26,9 +26,19 @@ fn phase2_mech_test1_implicit_midpoint_energy_conservation_exact() {
     let i = rep.final_state.current_a;
     let w = rep.final_state.omega_rad_s;
     let kvl_err = (12.0 - p.r_ohm * i - p.k_e_vs_per_rad * w).abs();
-    let tau_err = (p.k_t_nm_per_a * i - p.damping_nm_s_per_rad * w - p.fan_quad_k_nm_s2_per_rad2 * w * w - 0.005).abs();
-    assert!(kvl_err < 1e-3, "steady-state KVL residual too large: {kvl_err}");
-    assert!(tau_err < 1e-5, "steady-state torque residual too large: {tau_err}");
+    let tau_err = (p.k_t_nm_per_a * i
+        - p.damping_nm_s_per_rad * w
+        - p.fan_quad_k_nm_s2_per_rad2 * w * w
+        - 0.005)
+        .abs();
+    assert!(
+        kvl_err < 1e-3,
+        "steady-state KVL residual too large: {kvl_err}"
+    );
+    assert!(
+        tau_err < 1e-5,
+        "steady-state torque residual too large: {tau_err}"
+    );
 }
 
 #[test]
@@ -38,11 +48,22 @@ fn phase2_mech_test2_locked_rotor_stall_and_thermal_overtemp_honesty() {
     let rep = simulate_dc_motor(&p, 12.0, 0.0, 1e-3, 10_000, true).unwrap();
 
     // Peak stall current at t~0 (25C, R=4 Ohm) should approach 3.0 A before TCR self-limiting
-    assert!((rep.peak_current_a - 3.0).abs() < 0.05, "got {:.3} A", rep.peak_current_a);
+    assert!(
+        (rep.peak_current_a - 3.0).abs() < 0.05,
+        "got {:.3} A",
+        rep.peak_current_a
+    );
     assert_eq!(rep.final_state.omega_rad_s, 0.0);
-    assert!(rep.overtemp_fault, "locked rotor must trigger MECH_COIL_OVERTEMP");
-    assert!(rep.failure_codes.contains(&"MECH_COIL_OVERTEMP".to_string()));
-    assert!(rep.failure_codes.contains(&"MECH_ROTOR_STALLED".to_string()));
+    assert!(
+        rep.overtemp_fault,
+        "locked rotor must trigger MECH_COIL_OVERTEMP"
+    );
+    assert!(rep
+        .failure_codes
+        .contains(&"MECH_COIL_OVERTEMP".to_string()));
+    assert!(rep
+        .failure_codes
+        .contains(&"MECH_ROTOR_STALLED".to_string()));
     assert!(rep.physical_qualification.starts_with("UNQUALIFIED_NO_GO"));
 }
 
@@ -80,7 +101,10 @@ fn phase2_mech_test4_stepper_tracking_and_overload_step_loss() {
     for _ in 0..6 {
         overloaded.command_step(1, 0.80, 0.01).unwrap(); // > 0.45 Nm holding torque
     }
-    assert!(overloaded.stalled, "stepper must flag step loss when load exceeds holding torque");
+    assert!(
+        overloaded.stalled,
+        "stepper must flag step loss when load exceeds holding torque"
+    );
 }
 
 #[test]

@@ -1,3 +1,4 @@
+#![allow(clippy::should_implement_trait)]
 //! v8.0 Phase 6 — Lindblad / Kraus Decoherence Calibration, DRAG Pulse Solver &
 //! Pure-Rust OpenQASM 3.0 / OpenPulse Schedule Exporter (`#![forbid(unsafe_code)]`).
 
@@ -24,7 +25,10 @@ impl C2 {
     }
     #[inline]
     pub fn conj(self) -> Self {
-        Self { re: self.re, im: -self.im }
+        Self {
+            re: self.re,
+            im: -self.im,
+        }
     }
     #[inline]
     pub fn norm_sq(self) -> f64 {
@@ -36,11 +40,17 @@ impl C2 {
     }
     #[inline]
     pub fn add(self, o: Self) -> Self {
-        Self { re: self.re + o.re, im: self.im + o.im }
+        Self {
+            re: self.re + o.re,
+            im: self.im + o.im,
+        }
     }
     #[inline]
     pub fn sub(self, o: Self) -> Self {
-        Self { re: self.re - o.re, im: self.im - o.im }
+        Self {
+            re: self.re - o.re,
+            im: self.im - o.im,
+        }
     }
     #[inline]
     pub fn mul(self, o: Self) -> Self {
@@ -51,7 +61,10 @@ impl C2 {
     }
     #[inline]
     pub fn scale(self, s: f64) -> Self {
-        Self { re: self.re * s, im: self.im * s }
+        Self {
+            re: self.re * s,
+            im: self.im * s,
+        }
     }
 }
 
@@ -180,12 +193,7 @@ pub fn calibrate_kraus_channel(
         ],
     };
     let k1 = Mat2 {
-        m: [
-            C2::ZERO,
-            C2::new(gamma_amp.sqrt(), 0.0),
-            C2::ZERO,
-            C2::ZERO,
-        ],
+        m: [C2::ZERO, C2::new(gamma_amp.sqrt(), 0.0), C2::ZERO, C2::ZERO],
     };
 
     let p0 = Mat2::IDENTITY.scale((1.0 - prob_dephase).sqrt());
@@ -271,7 +279,14 @@ pub struct CalibratedDragPulse {
     pub final_trace: f64,
 }
 
-fn rk4_lindblad_rhs(rho: Mat2, omega_i_rad_ns: f64, omega_q_rad_ns: f64, detune_rad_ns: f64, gamma1_per_ns: f64, gamma_phi_per_ns: f64) -> Mat2 {
+fn rk4_lindblad_rhs(
+    rho: Mat2,
+    omega_i_rad_ns: f64,
+    omega_q_rad_ns: f64,
+    detune_rad_ns: f64,
+    gamma1_per_ns: f64,
+    gamma_phi_per_ns: f64,
+) -> Mat2 {
     // H = 0.5 * (Omega_I * X + Omega_Q * Y + Delta * Z)
     let h = Mat2 {
         m: [
@@ -381,16 +396,46 @@ pub fn calibrate_drag_rabi_pulse(
             let (wi1, wq1, d1) = sample_rates(t);
             let k1 = rk4_lindblad_rhs(rho, wi1, wq1, d1, gamma1_per_ns, gamma_phi_per_ns);
             let (wi2, wq2, d2) = sample_rates(t + 0.5 * dt);
-            let k2 = rk4_lindblad_rhs(rho.add(k1.scale(0.5 * dt)), wi2, wq2, d2, gamma1_per_ns, gamma_phi_per_ns);
-            let k3 = rk4_lindblad_rhs(rho.add(k2.scale(0.5 * dt)), wi2, wq2, d2, gamma1_per_ns, gamma_phi_per_ns);
+            let k2 = rk4_lindblad_rhs(
+                rho.add(k1.scale(0.5 * dt)),
+                wi2,
+                wq2,
+                d2,
+                gamma1_per_ns,
+                gamma_phi_per_ns,
+            );
+            let k3 = rk4_lindblad_rhs(
+                rho.add(k2.scale(0.5 * dt)),
+                wi2,
+                wq2,
+                d2,
+                gamma1_per_ns,
+                gamma_phi_per_ns,
+            );
             let (wi4, wq4, d4) = sample_rates(t + dt);
-            let k4 = rk4_lindblad_rhs(rho.add(k3.scale(dt)), wi4, wq4, d4, gamma1_per_ns, gamma_phi_per_ns);
-            let inc = k1.add(k2.scale(2.0)).add(k3.scale(2.0)).add(k4).scale(dt / 6.0);
+            let k4 = rk4_lindblad_rhs(
+                rho.add(k3.scale(dt)),
+                wi4,
+                wq4,
+                d4,
+                gamma1_per_ns,
+                gamma_phi_per_ns,
+            );
+            let inc = k1
+                .add(k2.scale(2.0))
+                .add(k3.scale(2.0))
+                .add(k4)
+                .scale(dt / 6.0);
             rho = rho.add(inc);
         }
         let r_psi0 = rho.m[0].mul(c0).add(rho.m[1].mul(c1));
         let r_psi1 = rho.m[2].mul(c0).add(rho.m[3].mul(c1));
-        let fidelity = c0.conj().mul(r_psi0).add(c1.conj().mul(r_psi1)).re.clamp(0.0, 1.0);
+        let fidelity = c0
+            .conj()
+            .mul(r_psi0)
+            .add(c1.conj().mul(r_psi1))
+            .re
+            .clamp(0.0, 1.0);
         (rho, fidelity)
     };
 
@@ -483,7 +528,8 @@ pub struct OpenPulseExport {
 
 /// Build a canonical calibrated transmon `X` + `SX` + `Acquire` schedule directly from
 /// the SHA-256-verified `04_quantum_hardware_modalities.json` defaults.
-pub fn build_verified_transmon_calibration_schedule() -> Result<(KrausCalibration, OpenPulseSchedule), String> {
+pub fn build_verified_transmon_calibration_schedule(
+) -> Result<(KrausCalibration, OpenPulseSchedule), String> {
     let params = ModalityParams::from_verified_embedded()
         .map_err(|e| format!("failed to load verified 04 JSON: {e:?}"))?;
     let t1 = params.transmon.t1_us_typical;
@@ -502,11 +548,29 @@ pub fn build_verified_transmon_calibration_schedule() -> Result<(KrausCalibratio
         drive_freq_ghz: 5.0,
         sample_dt_ns: 0.5,
         instructions: vec![
-            PulseInstruction::PlayDrag { qubit: 0, gate: "sx".into(), pulse: sx },
-            PulseInstruction::ShiftPhase { qubit: 0, angle_rad: 0.5 * PI },
-            PulseInstruction::PlayDrag { qubit: 0, gate: "x".into(), pulse: x },
-            PulseInstruction::Delay { qubit: 0, duration_ns: 10.0 },
-            PulseInstruction::Acquire { qubit: 0, cbit: 0, duration_ns: 400.0 },
+            PulseInstruction::PlayDrag {
+                qubit: 0,
+                gate: "sx".into(),
+                pulse: sx,
+            },
+            PulseInstruction::ShiftPhase {
+                qubit: 0,
+                angle_rad: 0.5 * PI,
+            },
+            PulseInstruction::PlayDrag {
+                qubit: 0,
+                gate: "x".into(),
+                pulse: x,
+            },
+            PulseInstruction::Delay {
+                qubit: 0,
+                duration_ns: 10.0,
+            },
+            PulseInstruction::Acquire {
+                qubit: 0,
+                cbit: 0,
+                duration_ns: 400.0,
+            },
         ],
     };
     Ok((kraus, sched))
@@ -569,14 +633,24 @@ pub fn export_openpulse_qasm3(schedule: &OpenPulseSchedule) -> OpenPulseExport {
                 total_dur += pulse.duration_ns;
             }
             PulseInstruction::ShiftPhase { qubit, angle_rad } => {
-                let _ = writeln!(out, "cal {{ shift_phase(d{qubit}_frame, {angle_rad:.6}); }}");
+                let _ = writeln!(
+                    out,
+                    "cal {{ shift_phase(d{qubit}_frame, {angle_rad:.6}); }}"
+                );
             }
             PulseInstruction::Delay { qubit, duration_ns } => {
                 let _ = writeln!(out, "delay[{duration_ns:.3}ns] ${qubit};");
                 total_dur += duration_ns;
             }
-            PulseInstruction::Acquire { qubit, cbit, duration_ns } => {
-                let _ = writeln!(out, "c[{cbit}] = measure ${qubit}; // acquire {duration_ns:.1}ns");
+            PulseInstruction::Acquire {
+                qubit,
+                cbit,
+                duration_ns,
+            } => {
+                let _ = writeln!(
+                    out,
+                    "c[{cbit}] = measure ${qubit}; // acquire {duration_ns:.1}ns"
+                );
                 total_dur += duration_ns;
             }
         }

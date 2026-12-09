@@ -62,7 +62,12 @@ pub struct DacPinConfig {
 }
 
 impl DacPinConfig {
-    pub fn cmos_5v(id: impl Into<String>, pin_node: usize, vdd_node: usize, vss_node: usize) -> Self {
+    pub fn cmos_5v(
+        id: impl Into<String>,
+        pin_node: usize,
+        vdd_node: usize,
+        vss_node: usize,
+    ) -> Self {
         Self {
             id: id.into(),
             pin_node,

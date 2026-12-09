@@ -6,29 +6,46 @@
 
 pub mod breadboard;
 pub mod drc;
+pub mod footprints;
 pub mod kicad_io;
+pub mod manufacturing;
 pub mod parasitics;
 pub mod pdn_thermal;
-pub mod footprints;
-pub mod manufacturing;
 pub mod pours;
 pub mod router;
-pub mod zip_writer;
+pub mod schematic_erc;
 pub mod stackup;
+pub mod zip_writer;
 
 pub use breadboard::{BreadboardNetParasitics, BreadboardProfile};
 pub use drc::{ipc2221_min_clearance_mm, run_drc, DrcRules, DrcViolation, DrcViolationKind};
-pub use kicad_io::{export_fabrication_bundle, export_kicad_pcb, parse_kicad_pcb, FabricationBundle};
+pub use footprints::{
+    place_footprint, AbsolutePad, FootprintPackage, LocalPad, PadKind, PadShape, PlacedFootprint,
+    SilkLine,
+};
+pub use kicad_io::{
+    export_fabrication_bundle, export_kicad_pcb, export_kicad_pcb_assembly, parse_kicad_pcb,
+    parse_kicad_pcb_assembly, FabricationBundle,
+};
+pub use manufacturing::{
+    export_bom_csv, export_cpl_csv, export_jlcpcb_zip, export_manufacturing_bundle,
+    run_assembly_drc, validate_excellon_drl, validate_gerber_rs274x, AssemblyDrcKind,
+    AssemblyDrcReport, AssemblyDrcViolation, PcbAssembly, PcbManufacturingBundle,
+};
 pub use parasitics::{
     copper_resistivity, extract_parallel_crosstalk, extract_trace_parasitics,
-    extract_via_parasitics, microstrip_hammerstad_jensen, skin_depth_m,
-    stamp_trace_into_transient, trace_ac_resistance_ohm, trace_dc_resistance_ohm, CrosstalkPair,
-    StampModel, TraceParasitics, ViaParasitics,
+    extract_via_parasitics, microstrip_hammerstad_jensen, skin_depth_m, stamp_trace_into_transient,
+    trace_ac_resistance_ohm, trace_dc_resistance_ohm, CrosstalkPair, StampModel, TraceParasitics,
+    ViaParasitics,
 };
 pub use pdn_thermal::{evaluate_trace_pdn_thermal, TraceThermalReport};
-pub use footprints::{place_footprint, AbsolutePad, FootprintPackage, LocalPad, PadKind, PadShape, PlacedFootprint, SilkLine};
-pub use manufacturing::{export_bom_csv, export_cpl_csv, export_jlcpcb_zip, export_manufacturing_bundle, run_assembly_drc, validate_excellon_drl, validate_gerber_rs274x, AssemblyDrcKind, AssemblyDrcReport, AssemblyDrcViolation, PcbAssembly, PcbManufacturingBundle};
-pub use router::{compute_ratsnest, route_octilinear_45, stitch_ground_vias, NetClass, RatsnestAirwire};
-pub use zip_writer::{build_stored_zip, crc32_ieee, encode_base64};
 pub use pours::{evaluate_copper_pour, AntiPadVoid, CopperPour, PourAnalysis, ThermalReliefSpec};
+pub use router::{
+    compute_ratsnest, route_octilinear_45, stitch_ground_vias, NetClass, RatsnestAirwire,
+};
+pub use schematic_erc::{
+    run_schematic_erc, SchematicComponent, SchematicErcIssue, SchematicErcReport,
+    SchematicErcSeverity,
+};
 pub use stackup::{CopperLayer, PcbBoard, PcbStackup, TraceSegment, Via};
+pub use zip_writer::{build_stored_zip, crc32_ieee, encode_base64};

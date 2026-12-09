@@ -31,11 +31,48 @@ fn v8_p2_tff_frequency_divider_and_jkff_toggle() {
     let diag = LogicDiagram {
         radix: Radix::BINARY,
         blocks: vec![
-            blk("CLK", ComponentKind::Clock, BlockParams { period: 100, duty: 0.5, ..Default::default() }),
-            blk("ONE", ComponentKind::Const, BlockParams { value: 1, ..Default::default() }),
-            blk("ZERO", ComponentKind::Const, BlockParams { value: 0, ..Default::default() }),
-            blk("T1", ComponentKind::Tff, BlockParams { tco: 8, init: 0, ..Default::default() }),
-            blk("PQ", ComponentKind::Probe, BlockParams { name: Some("q_div2".into()), ..Default::default() }),
+            blk(
+                "CLK",
+                ComponentKind::Clock,
+                BlockParams {
+                    period: 100,
+                    duty: 0.5,
+                    ..Default::default()
+                },
+            ),
+            blk(
+                "ONE",
+                ComponentKind::Const,
+                BlockParams {
+                    value: 1,
+                    ..Default::default()
+                },
+            ),
+            blk(
+                "ZERO",
+                ComponentKind::Const,
+                BlockParams {
+                    value: 0,
+                    ..Default::default()
+                },
+            ),
+            blk(
+                "T1",
+                ComponentKind::Tff,
+                BlockParams {
+                    tco: 8,
+                    init: 0,
+                    ..Default::default()
+                },
+            ),
+            blk(
+                "PQ",
+                ComponentKind::Probe,
+                BlockParams {
+                    name: Some("q_div2".into()),
+                    ..Default::default()
+                },
+            ),
         ],
         wires: vec![
             wire(("CLK", "out"), ("T1", "clk")),
@@ -45,7 +82,14 @@ fn v8_p2_tff_frequency_divider_and_jkff_toggle() {
         ],
     };
 
-    let res = run_logic(&diag, RunOptions { max_events: 10_000, max_ticks: 400 }).unwrap();
+    let res = run_logic(
+        &diag,
+        RunOptions {
+            max_events: 10_000,
+            max_ticks: 400,
+        },
+    )
+    .unwrap();
     assert!(res.ok);
     let (_, rec) = &res.probes[0];
     // t=0: 0, t=58 (50+8): 1, t=158: 0, t=258: 1, t=358: 0
@@ -62,12 +106,57 @@ fn v8_p2_quaternary_mod4_counter_and_terminal_count() {
     let diag = LogicDiagram {
         radix: Radix::Q4,
         blocks: vec![
-            blk("CLK", ComponentKind::Clock, BlockParams { period: 100, duty: 0.5, ..Default::default() }),
-            blk("EN", ComponentKind::Const, BlockParams { value: 3, ..Default::default() }),
-            blk("RST", ComponentKind::Const, BlockParams { value: 0, ..Default::default() }),
-            blk("CNT", ComponentKind::Counter, BlockParams { tco: 10, init: 0, modulus: 4, ..Default::default() }),
-            blk("PQ", ComponentKind::Probe, BlockParams { name: Some("count".into()), ..Default::default() }),
-            blk("PTC", ComponentKind::Probe, BlockParams { name: Some("tc".into()), ..Default::default() }),
+            blk(
+                "CLK",
+                ComponentKind::Clock,
+                BlockParams {
+                    period: 100,
+                    duty: 0.5,
+                    ..Default::default()
+                },
+            ),
+            blk(
+                "EN",
+                ComponentKind::Const,
+                BlockParams {
+                    value: 3,
+                    ..Default::default()
+                },
+            ),
+            blk(
+                "RST",
+                ComponentKind::Const,
+                BlockParams {
+                    value: 0,
+                    ..Default::default()
+                },
+            ),
+            blk(
+                "CNT",
+                ComponentKind::Counter,
+                BlockParams {
+                    tco: 10,
+                    init: 0,
+                    modulus: 4,
+                    ..Default::default()
+                },
+            ),
+            blk(
+                "PQ",
+                ComponentKind::Probe,
+                BlockParams {
+                    name: Some("count".into()),
+                    ..Default::default()
+                },
+            ),
+            blk(
+                "PTC",
+                ComponentKind::Probe,
+                BlockParams {
+                    name: Some("tc".into()),
+                    ..Default::default()
+                },
+            ),
         ],
         wires: vec![
             wire(("CLK", "out"), ("CNT", "clk")),
@@ -78,7 +167,14 @@ fn v8_p2_quaternary_mod4_counter_and_terminal_count() {
         ],
     };
 
-    let res = run_logic(&diag, RunOptions { max_events: 10_000, max_ticks: 450 }).unwrap();
+    let res = run_logic(
+        &diag,
+        RunOptions {
+            max_events: 10_000,
+            max_ticks: 450,
+        },
+    )
+    .unwrap();
     assert!(res.ok);
     let q_rec = &res.probes.iter().find(|(id, _)| id == "PQ").unwrap().1;
     let tc_rec = &res.probes.iter().find(|(id, _)| id == "PTC").unwrap().1;
@@ -102,19 +198,79 @@ fn v8_p2_quaternary_mod4_counter_and_terminal_count() {
 fn v8_p2_programmable_fsm_state_sequence() {
     // 3-state cyclic Moore FSM in Q4 (states 0 -> 1 -> 2 -> 0 on in=1, output=3 only in state 2)
     let table = vec![
-        FsmTransition { state: 0, input: 1, next_state: 1, output: 0 },
-        FsmTransition { state: 1, input: 1, next_state: 2, output: 3 },
-        FsmTransition { state: 2, input: 1, next_state: 0, output: 0 },
+        FsmTransition {
+            state: 0,
+            input: 1,
+            next_state: 1,
+            output: 0,
+        },
+        FsmTransition {
+            state: 1,
+            input: 1,
+            next_state: 2,
+            output: 3,
+        },
+        FsmTransition {
+            state: 2,
+            input: 1,
+            next_state: 0,
+            output: 0,
+        },
     ];
     let diag = LogicDiagram {
         radix: Radix::Q4,
         blocks: vec![
-            blk("CLK", ComponentKind::Clock, BlockParams { period: 100, duty: 0.5, ..Default::default() }),
-            blk("IN1", ComponentKind::Const, BlockParams { value: 1, ..Default::default() }),
-            blk("RST", ComponentKind::Const, BlockParams { value: 0, ..Default::default() }),
-            blk("FSM1", ComponentKind::Fsm, BlockParams { tco: 10, init: 0, fsm_table: table, ..Default::default() }),
-            blk("PST", ComponentKind::Probe, BlockParams { name: Some("state".into()), ..Default::default() }),
-            blk("POUT", ComponentKind::Probe, BlockParams { name: Some("fsm_out".into()), ..Default::default() }),
+            blk(
+                "CLK",
+                ComponentKind::Clock,
+                BlockParams {
+                    period: 100,
+                    duty: 0.5,
+                    ..Default::default()
+                },
+            ),
+            blk(
+                "IN1",
+                ComponentKind::Const,
+                BlockParams {
+                    value: 1,
+                    ..Default::default()
+                },
+            ),
+            blk(
+                "RST",
+                ComponentKind::Const,
+                BlockParams {
+                    value: 0,
+                    ..Default::default()
+                },
+            ),
+            blk(
+                "FSM1",
+                ComponentKind::Fsm,
+                BlockParams {
+                    tco: 10,
+                    init: 0,
+                    fsm_table: table,
+                    ..Default::default()
+                },
+            ),
+            blk(
+                "PST",
+                ComponentKind::Probe,
+                BlockParams {
+                    name: Some("state".into()),
+                    ..Default::default()
+                },
+            ),
+            blk(
+                "POUT",
+                ComponentKind::Probe,
+                BlockParams {
+                    name: Some("fsm_out".into()),
+                    ..Default::default()
+                },
+            ),
         ],
         wires: vec![
             wire(("CLK", "out"), ("FSM1", "clk")),
@@ -125,7 +281,14 @@ fn v8_p2_programmable_fsm_state_sequence() {
         ],
     };
 
-    let res = run_logic(&diag, RunOptions { max_events: 10_000, max_ticks: 350 }).unwrap();
+    let res = run_logic(
+        &diag,
+        RunOptions {
+            max_events: 10_000,
+            max_ticks: 350,
+        },
+    )
+    .unwrap();
     let st_rec = &res.probes.iter().find(|(id, _)| id == "PST").unwrap().1;
     let out_rec = &res.probes.iter().find(|(id, _)| id == "POUT").unwrap().1;
 
@@ -148,14 +311,74 @@ fn v8_p2_static_timing_and_dynamic_setup_hold_detection() {
     let make_pipeline = |period: u64, d_delay: u64, t_hold: u64| LogicDiagram {
         radix: Radix::BINARY,
         blocks: vec![
-            blk("CLK", ComponentKind::Clock, BlockParams { period, duty: 0.5, ..Default::default() }),
-            blk("ONE", ComponentKind::Const, BlockParams { value: 1, ..Default::default() }),
-            blk("RST", ComponentKind::Const, BlockParams { value: 0, ..Default::default() }),
-            blk("FF1", ComponentKind::Tff, BlockParams { tco: 15, init: 0, ..Default::default() }),
-            blk("N1", ComponentKind::Not, BlockParams { delay: d_delay, ..Default::default() }),
-            blk("N2", ComponentKind::Not, BlockParams { delay: d_delay, ..Default::default() }),
-            blk("FF2", ComponentKind::DffRst, BlockParams { tco: 10, t_setup: 10, t_hold, ..Default::default() }),
-            blk("POUT", ComponentKind::Probe, BlockParams { name: Some("pipe_out".into()), ..Default::default() }),
+            blk(
+                "CLK",
+                ComponentKind::Clock,
+                BlockParams {
+                    period,
+                    duty: 0.5,
+                    ..Default::default()
+                },
+            ),
+            blk(
+                "ONE",
+                ComponentKind::Const,
+                BlockParams {
+                    value: 1,
+                    ..Default::default()
+                },
+            ),
+            blk(
+                "RST",
+                ComponentKind::Const,
+                BlockParams {
+                    value: 0,
+                    ..Default::default()
+                },
+            ),
+            blk(
+                "FF1",
+                ComponentKind::Tff,
+                BlockParams {
+                    tco: 15,
+                    init: 0,
+                    ..Default::default()
+                },
+            ),
+            blk(
+                "N1",
+                ComponentKind::Not,
+                BlockParams {
+                    delay: d_delay,
+                    ..Default::default()
+                },
+            ),
+            blk(
+                "N2",
+                ComponentKind::Not,
+                BlockParams {
+                    delay: d_delay,
+                    ..Default::default()
+                },
+            ),
+            blk(
+                "FF2",
+                ComponentKind::DffRst,
+                BlockParams {
+                    tco: 10,
+                    t_setup: 10,
+                    t_hold,
+                    ..Default::default()
+                },
+            ),
+            blk(
+                "POUT",
+                ComponentKind::Probe,
+                BlockParams {
+                    name: Some("pipe_out".into()),
+                    ..Default::default()
+                },
+            ),
         ],
         wires: vec![
             wire(("CLK", "out"), ("FF1", "clk")),
@@ -181,9 +404,20 @@ fn v8_p2_static_timing_and_dynamic_setup_hold_detection() {
     assert_eq!(sta_ok.critical_path_blocks, vec!["FF1", "N1", "N2", "FF2"]);
     assert!((sta_ok.f_max_mhz.unwrap() - (1.0e6 / 75.0)).abs() < 1e-3);
 
-    let run_ok = run_logic(&clean_diag, RunOptions { max_events: 10_000, max_ticks: 400 }).unwrap();
+    let run_ok = run_logic(
+        &clean_diag,
+        RunOptions {
+            max_events: 10_000,
+            max_ticks: 400,
+        },
+    )
+    .unwrap();
     let dyn_ok = check_dynamic_timing(&clean_diag, &run_ok);
-    assert!(dyn_ok.clean, "expected zero dynamic timing violations, got {:?}", dyn_ok.violations);
+    assert!(
+        dyn_ok.clean,
+        "expected zero dynamic timing violations, got {:?}",
+        dyn_ok.violations
+    );
 
     // 2. Too-fast 70 ps clock -> STA setup slack = -5 ps & dynamic Setup violation caught
     let fast_diag = make_pipeline(70, 25, 5);
@@ -191,11 +425,21 @@ fn v8_p2_static_timing_and_dynamic_setup_hold_detection() {
     assert!(!sta_fail.timing_met);
     assert_eq!(sta_fail.setup_slack_ps, Some(-5));
 
-    let run_fail = run_logic(&fast_diag, RunOptions { max_events: 10_000, max_ticks: 300 }).unwrap();
+    let run_fail = run_logic(
+        &fast_diag,
+        RunOptions {
+            max_events: 10_000,
+            max_ticks: 300,
+        },
+    )
+    .unwrap();
     let dyn_fail = check_dynamic_timing(&fast_diag, &run_fail);
     assert!(!dyn_fail.clean);
     assert!(
-        dyn_fail.violations.iter().any(|v| v.kind == TimingViolationKind::Setup && v.block_id == "FF2"),
+        dyn_fail
+            .violations
+            .iter()
+            .any(|v| v.kind == TimingViolationKind::Setup && v.block_id == "FF2"),
         "expected Setup violation on FF2, got {:?}",
         dyn_fail.violations
     );
@@ -206,10 +450,20 @@ fn v8_p2_static_timing_and_dynamic_setup_hold_detection() {
     assert!(!sta_hold.timing_met);
     assert_eq!(sta_hold.hold_slack_ps, Some(-11));
 
-    let run_hold = run_logic(&hold_diag, RunOptions { max_events: 10_000, max_ticks: 300 }).unwrap();
+    let run_hold = run_logic(
+        &hold_diag,
+        RunOptions {
+            max_events: 10_000,
+            max_ticks: 300,
+        },
+    )
+    .unwrap();
     let dyn_hold = check_dynamic_timing(&hold_diag, &run_hold);
     assert!(
-        dyn_hold.violations.iter().any(|v| v.kind == TimingViolationKind::Hold && v.block_id == "FF2"),
+        dyn_hold
+            .violations
+            .iter()
+            .any(|v| v.kind == TimingViolationKind::Hold && v.block_id == "FF2"),
         "expected Hold violation on FF2, got {:?}",
         dyn_hold.violations
     );
@@ -220,12 +474,56 @@ fn v8_p2_verilog_2005_and_vcd_exporters() {
     let diag = LogicDiagram {
         radix: Radix::Q4,
         blocks: vec![
-            blk("clk", ComponentKind::Clock, BlockParams { period: 100, duty: 0.5, ..Default::default() }),
-            blk("rst", ComponentKind::In, BlockParams { value: 0, ..Default::default() }),
-            blk("en", ComponentKind::In, BlockParams { value: 3, ..Default::default() }),
-            blk("u_cnt", ComponentKind::Counter, BlockParams { tco: 10, modulus: 4, ..Default::default() }),
-            blk("u_inv", ComponentKind::Q4Inv, BlockParams { delay: 10, ..Default::default() }),
-            blk("p_out", ComponentKind::Probe, BlockParams { name: Some("q_inv".into()), ..Default::default() }),
+            blk(
+                "clk",
+                ComponentKind::Clock,
+                BlockParams {
+                    period: 100,
+                    duty: 0.5,
+                    ..Default::default()
+                },
+            ),
+            blk(
+                "rst",
+                ComponentKind::In,
+                BlockParams {
+                    value: 0,
+                    ..Default::default()
+                },
+            ),
+            blk(
+                "en",
+                ComponentKind::In,
+                BlockParams {
+                    value: 3,
+                    ..Default::default()
+                },
+            ),
+            blk(
+                "u_cnt",
+                ComponentKind::Counter,
+                BlockParams {
+                    tco: 10,
+                    modulus: 4,
+                    ..Default::default()
+                },
+            ),
+            blk(
+                "u_inv",
+                ComponentKind::Q4Inv,
+                BlockParams {
+                    delay: 10,
+                    ..Default::default()
+                },
+            ),
+            blk(
+                "p_out",
+                ComponentKind::Probe,
+                BlockParams {
+                    name: Some("q_inv".into()),
+                    ..Default::default()
+                },
+            ),
         ],
         wires: vec![
             wire(("clk", "out"), ("u_cnt", "clk")),
@@ -241,11 +539,21 @@ fn v8_p2_verilog_2005_and_vcd_exporters() {
     assert!(rtl.contains("input  wire [1:0] clk"));
     assert!(rtl.contains("output wire [1:0] q_inv"));
     assert!(rtl.contains("always @(posedge clk or posedge rst) begin"));
-    assert!(rtl.contains("<="), "sequential blocks must use non-blocking <= assignments");
+    assert!(
+        rtl.contains("<="),
+        "sequential blocks must use non-blocking <= assignments"
+    );
     assert!(rtl.contains("assign w_u_inv_y = 2'd3 - w_u_cnt_q;"));
     assert!(rtl.contains("endmodule"));
 
-    let run = run_logic(&diag, RunOptions { max_events: 10_000, max_ticks: 300 }).unwrap();
+    let run = run_logic(
+        &diag,
+        RunOptions {
+            max_events: 10_000,
+            max_ticks: 300,
+        },
+    )
+    .unwrap();
     let vcd = export_vcd(&diag, &run, "q4_counter_inv");
     assert!(vcd.contains("$timescale 1ps $end"));
     assert!(vcd.contains("$scope module q4_counter_inv $end"));

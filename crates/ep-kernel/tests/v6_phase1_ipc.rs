@@ -27,7 +27,10 @@ fn v6_ipc_mixed_signal_native_wasm_parity_and_contention_soa() {
 
     assert_eq!(native["admitted"], true);
     assert_eq!(wasm["admitted"], true);
-    assert_eq!(native["data"]["waveformSha256"], wasm["data"]["waveformSha256"]);
+    assert_eq!(
+        native["data"]["waveformSha256"],
+        wasm["data"]["waveformSha256"]
+    );
     assert!(
         native["data"]["soaViolations"]
             .as_array()
@@ -144,11 +147,27 @@ fn v6_ipc_pcb_parasitics_drc_thermal_and_gerber_seal() {
         }),
     );
     assert_eq!(res["admitted"], true);
-    let z0 = res["data"]["traceParasitics"][0]["z0_ohm"].as_f64().unwrap();
+    let z0 = res["data"]["traceParasitics"][0]["z0_ohm"]
+        .as_f64()
+        .unwrap();
     assert!((z0 - 50.0).abs() < 2.5, "expected ~50 Ohm, got {z0}");
-    assert_eq!(res["data"]["thermalReports"][1]["thermal_delamination_fail"], true);
-    assert_eq!(res["data"]["fabricationBundleSha256"].as_str().unwrap().len(), 64);
-    assert!(res["data"]["breadboardParasitics"]["self_resonant_freq_hz"].as_f64().unwrap() > 0.0);
+    assert_eq!(
+        res["data"]["thermalReports"][1]["thermal_delamination_fail"],
+        true
+    );
+    assert_eq!(
+        res["data"]["fabricationBundleSha256"]
+            .as_str()
+            .unwrap()
+            .len(),
+        64
+    );
+    assert!(
+        res["data"]["breadboardParasitics"]["self_resonant_freq_hz"]
+            .as_f64()
+            .unwrap()
+            > 0.0
+    );
 }
 
 #[test]

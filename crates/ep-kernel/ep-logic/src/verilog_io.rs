@@ -164,7 +164,11 @@ pub fn export_verilog(diagram: &LogicDiagram, module_name: &str) -> Result<Strin
             ComponentKind::In | ComponentKind::Clock => {}
             ComponentKind::Const => {
                 let y = net_name(&b.id, "out");
-                let _ = writeln!(out, "    assign {y} = {};", const_lit(bits, b.params.value.min(max_d)));
+                let _ = writeln!(
+                    out,
+                    "    assign {y} = {};",
+                    const_lit(bits, b.params.value.min(max_d))
+                );
             }
             ComponentKind::Probe => {
                 let pname = sanitize_ident(b.params.name.as_deref().unwrap_or(&b.id));
@@ -281,7 +285,11 @@ pub fn export_verilog(diagram: &LogicDiagram, module_name: &str) -> Result<Strin
                 }
             }
             ComponentKind::Q4HalfAdder | ComponentKind::TernaryHalfAdder => {
-                let base = if b.kind == ComponentKind::Q4HalfAdder { 4 } else { 3 };
+                let base = if b.kind == ComponentKind::Q4HalfAdder {
+                    4
+                } else {
+                    3
+                };
                 let a = driver_expr(&b.id, "a");
                 let bb = driver_expr(&b.id, "b");
                 let sum = net_name(&b.id, "sum");
@@ -304,7 +312,11 @@ pub fn export_verilog(diagram: &LogicDiagram, module_name: &str) -> Result<Strin
                 let a = driver_expr(&b.id, "a");
                 let bb = driver_expr(&b.id, "b");
                 let y = net_name(&b.id, "y");
-                let _ = writeln!(out, "    assign {y} = ({sel} == {}) ? {a} : {bb};", const_lit(bits, 0));
+                let _ = writeln!(
+                    out,
+                    "    assign {y} = ({sel} == {}) ? {a} : {bb};",
+                    const_lit(bits, 0)
+                );
             }
             ComponentKind::Q4Mux4 => {
                 let sel = driver_expr(&b.id, "sel");
@@ -399,7 +411,11 @@ pub fn export_verilog(diagram: &LogicDiagram, module_name: &str) -> Result<Strin
                 let top_cnt = const_lit(bits, modulus - 1);
                 let _ = writeln!(out, "    always @(posedge {clk} or posedge {rst}) begin");
                 let _ = writeln!(out, "        if ({rst}) {q} <= {lo};");
-                let _ = writeln!(out, "        else if (|{en}) {q} <= ({q} == {top_cnt}) ? {lo} : ({q} + {});", const_lit(bits, 1));
+                let _ = writeln!(
+                    out,
+                    "        else if (|{en}) {q} <= ({q} == {top_cnt}) ? {lo} : ({q} + {});",
+                    const_lit(bits, 1)
+                );
                 let _ = writeln!(out, "    end");
                 let _ = writeln!(out, "    assign {tc} = ({q} == {top_cnt}) ? {hi} : {lo};");
             }
@@ -427,7 +443,10 @@ pub fn export_verilog(diagram: &LogicDiagram, module_name: &str) -> Result<Strin
                         "                {{{s_lit}, {i_lit}}}: begin {st_sig} <= {ns_lit}; {out_sig} <= {o_lit}; end"
                     );
                 }
-                let _ = writeln!(out, "                default: begin {st_sig} <= {st_sig}; {out_sig} <= {lo}; end");
+                let _ = writeln!(
+                    out,
+                    "                default: begin {st_sig} <= {st_sig}; {out_sig} <= {lo}; end"
+                );
                 let _ = writeln!(out, "            endcase");
                 let _ = writeln!(out, "        end");
                 let _ = writeln!(out, "    end");

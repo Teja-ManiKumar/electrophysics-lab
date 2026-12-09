@@ -292,7 +292,8 @@ pub fn characterize_cmos_corner(
     for &(s, c) in &held_out {
         let interp = table.interpolate_checked(s, c)?;
         let direct = simulate_stage_point(v_dd_v, r_eff, c_int_f, s, c)?;
-        let rel_pct = ((interp.delay_ps - direct.delay_ps).abs() / direct.delay_ps.max(1e-9)) * 100.0;
+        let rel_pct =
+            ((interp.delay_ps - direct.delay_ps).abs() / direct.delay_ps.max(1e-9)) * 100.0;
         if rel_pct > worst_pct {
             worst_pct = rel_pct;
         }
