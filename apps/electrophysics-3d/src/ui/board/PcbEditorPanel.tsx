@@ -69,6 +69,8 @@ function snapMm(val: number, grid: number): number {
 
 export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement {
   const [assembly, setAssembly] = useState<PcbAssembly>(() => createUsbMcu4LayerPreset());
+  const [kicadPreview, setKicadPreview] = useState<string | null>(null);
+  const kicadInputRef = useRef<HTMLInputElement | null>(null);
   const [tool, setTool] = useState<PcbTool>('select');
   const [activeLayer, setActiveLayer] = useState<CopperLayerId>('FCu');
   const [gridMm, setGridMm] = useState<number>(1.0);
@@ -407,6 +409,59 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
     a.click();
     URL.revokeObjectURL(url);
     flashToast(`Downloaded ${assembly.board.name}-JLCPCB.zip (${(bytes.length / 1024).toFixed(1)} KB)`);
+  };
+
+  const exportKicadPcb = async () => {
+    setBusy(true);
+    try {
+      await kernelClient.init();
+      const resp = await kernelClient.dispatch('board', {
+        kind: 'pcbKicadRoundtrip',
+        mode: 'export',
+        assembly: assembly as unknown as Record<string, unknown>,
+      });
+      if (!resp.admitted || !resp.data || typeof (resp.data as Record<string, unknown>).kicadPcb !== 'string') {
+        flashToast(resp.reason ?? 'KiCad .kicad_pcb export refused');
+        return;
+      }
+      const sexp = (resp.data as { kicadPcb: string }).kicadPcb;
+      setKicadPreview(sexp);
+      const blob = new Blob([sexp], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${assembly.board.name}.kicad_pcb`;
+      a.click();
+      URL.revokeObjectURL(url);
+      flashToast(`Exported ${assembly.board.name}.kicad_pcb (${sexp.length} bytes)`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const importKicadPcbText = async (kicadPcb: string, boardName = 'imported_kicad_pcb') => {
+    setBusy(true);
+    try {
+      await kernelClient.init();
+      const resp = await kernelClient.dispatch('board', {
+        kind: 'pcbKicadRoundtrip',
+        mode: 'import',
+        kicadPcb,
+        boardName,
+      });
+      if (!resp.admitted || !resp.data || !(resp.data as Record<string, unknown>).assembly) {
+        flashToast(resp.reason ?? 'KiCad .kicad_pcb import failed');
+        return;
+      }
+      const imported = (resp.data as { assembly: PcbAssembly }).assembly;
+      setAssembly(imported);
+      setSelectedRef(imported.footprints[0]?.refdes ?? null);
+      setKicadPreview(kicadPcb);
+      flashToast(`Imported KiCad PCB (${imported.footprints.length} parts, ${imported.board.segments.length} traces)`);
+      void runManufacture(imported, false);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const padMargin = 4;
@@ -814,6 +869,80 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
           Download JLCPCB .zip {fab ? `(${(fab.zipBytes / 1024).toFixed(1)} KB)` : ''}
         </button>
       </div>
+
+      {/* v10.0 Track 3: Bidirectional KiCad 7/8 .kicad_pcb Round-Trip */}
+      <div style={{ display: 'flex', gap: 5, marginTop: 5 }}>
+        <button
+          data-testid="pcb-export-kicad-btn"
+          disabled={busy}
+          onClick={() => void exportKicadPcb()}
+          style={{
+            flex: 1,
+            background: '#162235',
+            border: '1px solid #38bdf8',
+            color: '#bae6fd',
+            borderRadius: 5,
+            padding: '4px 6px',
+            fontSize: 10.5,
+            fontWeight: 600,
+            cursor: 'pointer',
+          }}
+        >
+          Export .kicad_pcb
+        </button>
+        <button
+          data-testid="pcb-import-kicad-btn"
+          disabled={busy}
+          onClick={() => kicadInputRef.current?.click()}
+          style={{
+            flex: 1,
+            background: '#162235',
+            border: '1px solid #a78bfa',
+            color: '#ddd6fe',
+            borderRadius: 5,
+            padding: '4px 6px',
+            fontSize: 10.5,
+            fontWeight: 600,
+            cursor: 'pointer',
+          }}
+        >
+          Import .kicad_pcb
+        </button>
+        <input
+          ref={kicadInputRef}
+          data-testid="pcb-import-kicad-input"
+          type="file"
+          accept=".kicad_pcb,.txt"
+          style={{ display: 'none' }}
+          onChange={(ev) => {
+            const file = ev.target.files?.[0];
+            if (!file) return;
+            const bname = file.name.replace(/\.kicad_pcb$/i, '');
+            void file.text().then((txt) => importKicadPcbText(txt, bname));
+            ev.target.value = '';
+          }}
+        />
+      </div>
+      {kicadPreview && (
+        <pre
+          data-testid="pcb-kicad-preview"
+          style={{
+            margin: '5px 0 0 0',
+            padding: 5,
+            maxHeight: 82,
+            overflow: 'auto',
+            background: '#060b14',
+            border: '1px solid #2b3a4e',
+            borderRadius: 4,
+            fontSize: 9,
+            fontFamily: 'monospace',
+            color: '#7dd3fc',
+            whiteSpace: 'pre',
+          }}
+        >
+          {kicadPreview.slice(0, 900)}
+        </pre>
+      )}
 
       {/* Signoff Summary & Gerber/BOM/CPL Inspector */}
       {fab && (

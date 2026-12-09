@@ -354,6 +354,25 @@ export type LivePayload =
       includeZipBase64?: boolean;
     }
   | {
+      kind: 'pcbKicadRoundtrip';
+      mode: 'export' | 'import';
+      assembly?: Record<string, unknown>;
+      kicadPcb?: string;
+      boardName?: string;
+    }
+  | {
+      kind: 'schematicErc';
+      supplyV?: number;
+      components: Array<{
+        id: string;
+        kind: string;
+        label: string;
+        valueOhm?: number;
+        netA: string;
+        netB: string;
+      }>;
+    }
+  | {
       kind: 'pcbRoute45';
       idPrefix?: string;
       net: string;
