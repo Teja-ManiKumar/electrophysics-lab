@@ -45,7 +45,8 @@ async function dispatchWasm(payload) {
   }
 }
 
-test('v9.0 Track 2 Phase 2: continuous Arduino C compiler executes interactive Serial RX/TX, D2->D13 GPIO & SSD1306 I2C OLED live on WASM', async () => {
+test('v9.0 Track 2 Phase 2: continuous Arduino C compiler executes interactive Serial RX/TX, D2->D13 GPIO & SSD1306 I2C OLED live on WASM', async (t) => {
+  if (!existsSync(wasmPath)) { t.skip('ep_kernel_wasm.wasm not built in this Node-only environment'); return; }
   // 1. Compile interactive Serial RX/TX + Button sketch in continuousLoop mode
   const echoSketch = `
 void setup() {

@@ -399,8 +399,7 @@ pub fn run_drc(cell: &LayoutCell) -> DrcReport {
         let Some(min_sp) = a.layer.min_spacing_nm() else {
             continue;
         };
-        for j in (i + 1)..cell.rects.len() {
-            let b = &cell.rects[j];
+        for (j, b) in cell.rects.iter().enumerate().skip(i + 1) {
             if a.layer != b.layer {
                 continue;
             }

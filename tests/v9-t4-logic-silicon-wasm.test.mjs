@@ -44,7 +44,8 @@ async function dispatchWasm(workspaceId, payload) {
   }
 }
 
-test('v9.0 Track 4 Phase 1: WASM logicTimingHdl verifies STA, setup/hold failures, Q4 counters, Verilog-2005 & VCD + siliconTapeout verifies SKY130A GDSII/DRC/LVS/RCX', async () => {
+test('v9.0 Track 4 Phase 1: WASM logicTimingHdl verifies STA, setup/hold failures, Q4 counters, Verilog-2005 & VCD + siliconTapeout verifies SKY130A GDSII/DRC/LVS/RCX', async (t) => {
+  if (!existsSync(wasmPath)) { t.skip('ep_kernel_wasm.wasm not built in this Node-only environment'); return; }
   // 1. Clean 120 ps pipeline -> timingMet=true, criticalPath=75 ps, valid Verilog & VCD
   const cleanPipe = await dispatchWasm('logic', {
     kind: 'logicTimingHdl',

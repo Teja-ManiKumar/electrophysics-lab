@@ -44,7 +44,8 @@ async function dispatchWasm(payload) {
   }
 }
 
-test('v9.0 Track 3 Phase 1: recompiled WASM kernel executes SPICE OP, DC Sweep & AC Bode + 3D active part meshes exist', async () => {
+test('v9.0 Track 3 Phase 1: recompiled WASM kernel executes SPICE OP, DC Sweep & AC Bode + 3D active part meshes exist', async (t) => {
+  if (!existsSync(wasmPath)) { t.skip('ep_kernel_wasm.wasm not built in this Node-only environment'); return; }
   const zenerCir = '* Zener\nV1 in 0 DC 10\nR1 in out 1k\nD1 0 out 1N4733A\n.model 1N4733A D(IS=1e-14 N=1.0 BV=5.1 IBV=5m)\n.end\n';
   const op = await dispatchWasm({ kind: 'spiceAnalyze', mode: 'op', spiceSource: zenerCir });
   assert.equal(op.admitted, true, op.reason ?? 'expected OP admitted');

@@ -48,7 +48,8 @@ async function dispatchWasm(payload) {
   }
 }
 
-test('v9.0 Track 3 Phase 2: all 5 Analog Lab SPICE presets (Zener, 2N2222 BJT, LM358 Op-Amp, RC LPF, RLC Band-Pass) execute accurately on WASM', async () => {
+test('v9.0 Track 3 Phase 2: all 5 Analog Lab SPICE presets (Zener, 2N2222 BJT, LM358 Op-Amp, RC LPF, RLC Band-Pass) execute accurately on WASM', async (t) => {
+  if (!existsSync(wasmPath)) { t.skip('ep_kernel_wasm.wasm not built in this Node-only environment'); return; }
   const byId = Object.fromEntries(SPICE_ANALOG_PRESETS.map((p) => [p.id, p]));
 
   // 1. 2N2222 NPN Common-Emitter Inverter DC transfer: Vin=0 -> Vout≈5V, Vin=5V -> Vout<0.3V (saturated)

@@ -44,7 +44,8 @@ async function dispatchWasm(payload) {
   }
 }
 
-test('v10.0 Track 1 Phase 1: WASM spiceAnalyze executes nonlinear .TRAN rectifier, DC-linearized 2N2222 AC Bode & .SUBCKT OP', async () => {
+test('v10.0 Track 1 Phase 1: WASM spiceAnalyze executes nonlinear .TRAN rectifier, DC-linearized 2N2222 AC Bode & .SUBCKT OP', async (t) => {
+  if (!existsSync(wasmPath)) { t.skip('ep_kernel_wasm.wasm not built in this Node-only environment'); return; }
   const tran = await dispatchWasm({
     kind: 'spiceAnalyze',
     mode: 'tran',

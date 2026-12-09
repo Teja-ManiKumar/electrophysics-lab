@@ -1,12 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
+import { readFileSync as _readSync } from 'node:fs';
+const _syncSrc = _readSync(
+  new URL('../apps/electrophysics-3d/src/bays/board/schematicSync.ts', import.meta.url),
+  'utf8',
+);
+const {
   UNO_HEADER_PINS,
   buildCanonicalBoardNetlist,
   holeCoordsMm,
   isUnoPin,
   tieStripForHole,
-} from '../apps/electrophysics-3d/src/bays/board/schematicSync.ts';
+} = await import(`data:text/javascript;base64,${Buffer.from(_syncSrc, 'utf8').toString('base64')}`);
 import {
   buildBoardAndUnoSnapPoints,
   findNearestBreadboardHole,

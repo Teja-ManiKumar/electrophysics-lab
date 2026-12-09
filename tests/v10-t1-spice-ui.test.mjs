@@ -45,7 +45,8 @@ async function dispatchWasm(payload) {
   }
 }
 
-test('v10.0 Track 1 Phase 2: new .TRAN rectifier, linearized 2N2222 AC & .SUBCKT presets pass on WASM + UI exposes TRAN plotter', async () => {
+test('v10.0 Track 1 Phase 2: new .TRAN rectifier, linearized 2N2222 AC & .SUBCKT presets pass on WASM + UI exposes TRAN plotter', async (t) => {
+  if (!existsSync(wasmPath)) { t.skip('ep_kernel_wasm.wasm not built in this Node-only environment'); return; }
   const byId = Object.fromEntries(SPICE_ANALOG_PRESETS.map((p) => [p.id, p]));
   assert.ok(byId.half_wave_rect && byId.bjt_ce_ac && byId.subckt_rdiv, 'missing v10 SPICE presets');
 

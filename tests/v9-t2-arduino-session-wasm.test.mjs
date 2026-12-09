@@ -107,7 +107,8 @@ async function dispatchWasm(payload) {
   }
 }
 
-test('v9.0 Track 2 Phase 1: persistent WASM AVR session streams GPIO, bidirectional Serial RX/TX, breakpoints & reset', async () => {
+test('v9.0 Track 2 Phase 1: persistent WASM AVR session streams GPIO, bidirectional Serial RX/TX, breakpoints & reset', async (t) => {
+  if (!existsSync(wasmPath)) { t.skip('ep_kernel_wasm.wasm not built in this Node-only environment'); return; }
   const { hex, loopPc } = buildLiveEchoAndGpioHex();
 
   // 1. Start persistent session

@@ -44,7 +44,8 @@ async function dispatchWasm(payload) {
   }
 }
 
-test('v10.0 Track 2 Phase 1: WASM logicTimingHdl synthesizes user Verilog-2005 RTL (3-bit counter) with STA, VCD & fail-closed syntax checks', async () => {
+test('v10.0 Track 2 Phase 1: WASM logicTimingHdl synthesizes user Verilog-2005 RTL (3-bit counter) with STA, VCD & fail-closed syntax checks', async (t) => {
+  if (!existsSync(wasmPath)) { t.skip('ep_kernel_wasm.wasm not built in this Node-only environment'); return; }
   const ok = await dispatchWasm({
     kind: 'logicTimingHdl',
     preset: 'custom_verilog',

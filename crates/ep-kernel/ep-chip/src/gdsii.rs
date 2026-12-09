@@ -252,7 +252,7 @@ pub fn read_gdsii(bytes: &[u8]) -> Result<LayoutLibrary, GdsError> {
             REC_STRING => cur_text = parse_str(payload),
             REC_XY if payload.len().is_multiple_of(8) => {
                 cur_xy.clear();
-                for chunk in payload.chunks_exact(8) {
+                for chunk in payload.as_chunks::<8>().0 {
                     let x = i32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
                     let y = i32::from_be_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]);
                     cur_xy.push((x, y));
@@ -349,7 +349,7 @@ pub fn sha256_hex(data: &[u8]) -> String {
     }
     msg.extend_from_slice(&bit_len.to_be_bytes());
 
-    for block in msg.chunks_exact(64) {
+    for block in msg.as_chunks::<64>().0 {
         let mut w = [0u32; 64];
         for i in 0..16 {
             w[i] = u32::from_be_bytes([
