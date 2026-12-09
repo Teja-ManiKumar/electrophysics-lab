@@ -378,22 +378,52 @@ fn emit_copper_gerber(
                 let ch = if ap.is_circular { 'C' } else { 'R' };
                 let d = apertures[&aperture_key(ch, ap.width_mm, ap.height_mm)];
                 let _ = writeln!(out, "D{d}*");
-                let _ = writeln!(out, "X{}Y{}D03*", gerber_coord(ap.x_mm), gerber_coord(ap.y_mm));
+                let _ = writeln!(
+                    out,
+                    "X{}Y{}D03*",
+                    gerber_coord(ap.x_mm),
+                    gerber_coord(ap.y_mm)
+                );
             }
             for tr in &pa.thermal_reliefs {
                 let d = apertures[&aperture_key('C', tr.void_diameter_mm, tr.void_diameter_mm)];
                 let _ = writeln!(out, "D{d}*");
-                let _ = writeln!(out, "X{}Y{}D03*", gerber_coord(tr.x_mm), gerber_coord(tr.y_mm));
+                let _ = writeln!(
+                    out,
+                    "X{}Y{}D03*",
+                    gerber_coord(tr.x_mm),
+                    gerber_coord(tr.y_mm)
+                );
             }
             let _ = writeln!(out, "%LPD*%");
             for tr in &pa.thermal_reliefs {
                 let d = apertures[&aperture_key('C', tr.spoke_width_mm, tr.spoke_width_mm)];
                 let half = 0.5 * tr.void_diameter_mm + 0.05;
                 let _ = writeln!(out, "D{d}*");
-                let _ = writeln!(out, "X{}Y{}D02*", gerber_coord(tr.x_mm - half), gerber_coord(tr.y_mm));
-                let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(tr.x_mm + half), gerber_coord(tr.y_mm));
-                let _ = writeln!(out, "X{}Y{}D02*", gerber_coord(tr.x_mm), gerber_coord(tr.y_mm - half));
-                let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(tr.x_mm), gerber_coord(tr.y_mm + half));
+                let _ = writeln!(
+                    out,
+                    "X{}Y{}D02*",
+                    gerber_coord(tr.x_mm - half),
+                    gerber_coord(tr.y_mm)
+                );
+                let _ = writeln!(
+                    out,
+                    "X{}Y{}D01*",
+                    gerber_coord(tr.x_mm + half),
+                    gerber_coord(tr.y_mm)
+                );
+                let _ = writeln!(
+                    out,
+                    "X{}Y{}D02*",
+                    gerber_coord(tr.x_mm),
+                    gerber_coord(tr.y_mm - half)
+                );
+                let _ = writeln!(
+                    out,
+                    "X{}Y{}D01*",
+                    gerber_coord(tr.x_mm),
+                    gerber_coord(tr.y_mm + half)
+                );
             }
         }
     }
@@ -403,8 +433,18 @@ fn emit_copper_gerber(
     for seg in assembly.board.segments.iter().filter(|s| s.layer == layer) {
         let d = apertures[&aperture_key('C', seg.width_mm, seg.width_mm)];
         let _ = writeln!(out, "D{d}*");
-        let _ = writeln!(out, "X{}Y{}D02*", gerber_coord(seg.x1_mm), gerber_coord(seg.y1_mm));
-        let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(seg.x2_mm), gerber_coord(seg.y2_mm));
+        let _ = writeln!(
+            out,
+            "X{}Y{}D02*",
+            gerber_coord(seg.x1_mm),
+            gerber_coord(seg.y1_mm)
+        );
+        let _ = writeln!(
+            out,
+            "X{}Y{}D01*",
+            gerber_coord(seg.x2_mm),
+            gerber_coord(seg.y2_mm)
+        );
     }
 
     // 3. Footprint pads & vias
@@ -416,12 +456,22 @@ fn emit_copper_gerber(
         };
         let d = apertures[&aperture_key(ch, pad.width_mm, pad.height_mm)];
         let _ = writeln!(out, "D{d}*");
-        let _ = writeln!(out, "X{}Y{}D03*", gerber_coord(pad.x_mm), gerber_coord(pad.y_mm));
+        let _ = writeln!(
+            out,
+            "X{}Y{}D03*",
+            gerber_coord(pad.x_mm),
+            gerber_coord(pad.y_mm)
+        );
     }
     for via in &assembly.board.vias {
         let d = apertures[&aperture_key('C', via.pad_diameter_mm, via.pad_diameter_mm)];
         let _ = writeln!(out, "D{d}*");
-        let _ = writeln!(out, "X{}Y{}D03*", gerber_coord(via.x_mm), gerber_coord(via.y_mm));
+        let _ = writeln!(
+            out,
+            "X{}Y{}D03*",
+            gerber_coord(via.x_mm),
+            gerber_coord(via.y_mm)
+        );
     }
 
     let _ = writeln!(out, "M02*");
@@ -475,7 +525,12 @@ fn emit_soldermask_gerber(assembly: &PcbAssembly, bottom: bool) -> String {
         );
         let d = apertures[&key];
         let _ = writeln!(out, "D{d}*");
-        let _ = writeln!(out, "X{}Y{}D03*", gerber_coord(pad.x_mm), gerber_coord(pad.y_mm));
+        let _ = writeln!(
+            out,
+            "X{}Y{}D03*",
+            gerber_coord(pad.x_mm),
+            gerber_coord(pad.y_mm)
+        );
     }
     let _ = writeln!(out, "M02*");
     out
@@ -518,7 +573,12 @@ fn emit_paste_gerber(assembly: &PcbAssembly, bottom: bool) -> String {
         };
         let d = apertures[&aperture_key(ch, pad.width_mm, pad.height_mm)];
         let _ = writeln!(out, "D{d}*");
-        let _ = writeln!(out, "X{}Y{}D03*", gerber_coord(pad.x_mm), gerber_coord(pad.y_mm));
+        let _ = writeln!(
+            out,
+            "X{}Y{}D03*",
+            gerber_coord(pad.x_mm),
+            gerber_coord(pad.y_mm)
+        );
     }
     let _ = writeln!(out, "M02*");
     out
@@ -536,11 +596,25 @@ fn emit_silkscreen_gerber(assembly: &PcbAssembly, bottom: bool) -> String {
     let _ = writeln!(out, "%ADD10C,0.1500*%");
     let _ = writeln!(out, "G01*");
     let _ = writeln!(out, "D10*");
-    for fp in assembly.footprints.iter().filter(|f| f.bottom_side == bottom) {
+    for fp in assembly
+        .footprints
+        .iter()
+        .filter(|f| f.bottom_side == bottom)
+    {
         let _ = writeln!(out, "G04 Silkscreen {} ({})*", fp.refdes, fp.value);
         for line in fp.absolute_silk() {
-            let _ = writeln!(out, "X{}Y{}D02*", gerber_coord(line.x1_mm), gerber_coord(line.y1_mm));
-            let _ = writeln!(out, "X{}Y{}D01*", gerber_coord(line.x2_mm), gerber_coord(line.y2_mm));
+            let _ = writeln!(
+                out,
+                "X{}Y{}D02*",
+                gerber_coord(line.x1_mm),
+                gerber_coord(line.y1_mm)
+            );
+            let _ = writeln!(
+                out,
+                "X{}Y{}D01*",
+                gerber_coord(line.x2_mm),
+                gerber_coord(line.y2_mm)
+            );
         }
     }
     let _ = writeln!(out, "M02*");
@@ -572,13 +646,19 @@ fn emit_excellon_drill(assembly: &PcbAssembly) -> String {
     let mut tools: BTreeMap<i64, Vec<(f64, f64)>> = BTreeMap::new();
     for via in &assembly.board.vias {
         let um = (via.drill_mm * 1000.0).round() as i64;
-        tools.entry(um.max(1)).or_default().push((via.x_mm, via.y_mm));
+        tools
+            .entry(um.max(1))
+            .or_default()
+            .push((via.x_mm, via.y_mm));
     }
     for fp in &assembly.footprints {
         for pad in fp.absolute_pads() {
             if pad.kind == PadKind::ThroughHole && pad.drill_mm > 0.0 {
                 let um = (pad.drill_mm * 1000.0).round() as i64;
-                tools.entry(um.max(1)).or_default().push((pad.x_mm, pad.y_mm));
+                tools
+                    .entry(um.max(1))
+                    .or_default()
+                    .push((pad.x_mm, pad.y_mm));
             }
         }
     }
@@ -806,9 +886,19 @@ pub fn export_jlcpcb_zip(bundle: &PcbManufacturingBundle) -> Vec<u8> {
     let base: String = bundle
         .board_name
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
-    let prefix = if base.is_empty() { "ep_board".to_string() } else { base };
+    let prefix = if base.is_empty() {
+        "ep_board".to_string()
+    } else {
+        base
+    };
 
     let f_gtl = format!("{prefix}.GTL");
     let f_gbl = format!("{prefix}.GBL");

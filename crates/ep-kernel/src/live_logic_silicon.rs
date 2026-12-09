@@ -10,20 +10,38 @@ use ep_chip::{
 use ep_logic::components::{BlockParams, ComponentKind, FsmTransition};
 use ep_logic::{
     analyze_static_timing, check_dynamic_timing, export_vcd, export_verilog, run_logic,
-    synthesize_verilog, Block, SynthSummary, VerilogSynthOptions,
-    LogicDiagram, PortRef, Radix, RunOptions, Wire,
+    synthesize_verilog, Block, LogicDiagram, PortRef, Radix, RunOptions, SynthSummary,
+    VerilogSynthOptions, Wire,
 };
 
-pub fn default_logic_preset() -> String { "pipeline_sta".to_string() }
-pub fn default_clock_period_ps() -> u64 { 120 }
-pub fn default_gate_delay_ps() -> u64 { 25 }
-pub fn default_t_hold_ps() -> u64 { 5 }
-pub fn default_max_ticks() -> u64 { 450 }
+pub fn default_logic_preset() -> String {
+    "pipeline_sta".to_string()
+}
+pub fn default_clock_period_ps() -> u64 {
+    120
+}
+pub fn default_gate_delay_ps() -> u64 {
+    25
+}
+pub fn default_t_hold_ps() -> u64 {
+    5
+}
+pub fn default_max_ticks() -> u64 {
+    450
+}
 
-pub fn default_silicon_cell() -> String { "sky130_inv1".to_string() }
-pub fn default_w_n_nm() -> i32 { 420 }
-pub fn default_w_p_nm() -> i32 { 840 }
-pub fn default_l_nm() -> i32 { 150 }
+pub fn default_silicon_cell() -> String {
+    "sky130_inv1".to_string()
+}
+pub fn default_w_n_nm() -> i32 {
+    420
+}
+pub fn default_w_p_nm() -> i32 {
+    840
+}
+pub fn default_l_nm() -> i32 {
+    150
+}
 
 fn blk(id: &str, kind: ComponentKind, params: BlockParams) -> Block {
     Block {
@@ -129,127 +147,377 @@ pub fn dispatch_logic_timing_hdl(
         }
     } else {
         let (m, d): (&str, LogicDiagram) = match preset {
-        "pipeline_sta" => (
-            "ep_sync_pipeline",
-            LogicDiagram {
-                radix: Radix::BINARY,
-                blocks: vec![
-                    blk("CLK", ComponentKind::Clock, BlockParams { period: clock_period_ps, duty: 0.5, ..Default::default() }),
-                    blk("ONE", ComponentKind::Const, BlockParams { value: 1, ..Default::default() }),
-                    blk("RST", ComponentKind::Const, BlockParams { value: 0, ..Default::default() }),
-                    blk("FF1", ComponentKind::Tff, BlockParams { tco: 15, init: 0, ..Default::default() }),
-                    blk("N1", ComponentKind::Not, BlockParams { delay: gate_delay_ps, ..Default::default() }),
-                    blk("N2", ComponentKind::Not, BlockParams { delay: gate_delay_ps, ..Default::default() }),
-                    blk("FF2", ComponentKind::DffRst, BlockParams { tco: 10, t_setup: 10, t_hold: t_hold_ps, ..Default::default() }),
-                    blk("PCLK", ComponentKind::Probe, BlockParams { name: Some("clk".into()), ..Default::default() }),
-                    blk("PFF1", ComponentKind::Probe, BlockParams { name: Some("ff1_q".into()), ..Default::default() }),
-                    blk("PD", ComponentKind::Probe, BlockParams { name: Some("ff2_d".into()), ..Default::default() }),
-                    blk("POUT", ComponentKind::Probe, BlockParams { name: Some("pipe_out".into()), ..Default::default() }),
-                ],
-                wires: vec![
-                    wire(("CLK", "out"), ("PCLK", "in")),
-                    wire(("CLK", "out"), ("FF1", "clk")),
-                    wire(("ONE", "out"), ("FF1", "t")),
-                    wire(("RST", "out"), ("FF1", "rst")),
-                    wire(("FF1", "q"), ("PFF1", "in")),
-                    wire(("FF1", "q"), ("N1", "a")),
-                    wire(("N1", "y"), ("N2", "a")),
-                    wire(("N2", "y"), ("PD", "in")),
-                    wire(("N2", "y"), ("FF2", "d")),
-                    wire(("CLK", "out"), ("FF2", "clk")),
-                    wire(("RST", "out"), ("FF2", "rst")),
-                    wire(("ONE", "out"), ("FF2", "en")),
-                    wire(("FF2", "q"), ("POUT", "in")),
-                ],
-            },
-        ),
-        "tff_divider" => (
-            "ep_tff_div2",
-            LogicDiagram {
-                radix: Radix::BINARY,
-                blocks: vec![
-                    blk("CLK", ComponentKind::Clock, BlockParams { period: clock_period_ps, duty: 0.5, ..Default::default() }),
-                    blk("ONE", ComponentKind::Const, BlockParams { value: 1, ..Default::default() }),
-                    blk("RST", ComponentKind::Const, BlockParams { value: 0, ..Default::default() }),
-                    blk("T1", ComponentKind::Tff, BlockParams { tco: 8, init: 0, ..Default::default() }),
-                    blk("PCLK", ComponentKind::Probe, BlockParams { name: Some("clk".into()), ..Default::default() }),
-                    blk("PQ", ComponentKind::Probe, BlockParams { name: Some("q_div2".into()), ..Default::default() }),
-                ],
-                wires: vec![
-                    wire(("CLK", "out"), ("PCLK", "in")),
-                    wire(("CLK", "out"), ("T1", "clk")),
-                    wire(("ONE", "out"), ("T1", "t")),
-                    wire(("RST", "out"), ("T1", "rst")),
-                    wire(("T1", "q"), ("PQ", "in")),
-                ],
-            },
-        ),
-        "q4_mod4_counter" => (
-            "ep_q4_mod4_counter",
-            LogicDiagram {
-                radix: Radix::Q4,
-                blocks: vec![
-                    blk("CLK", ComponentKind::Clock, BlockParams { period: clock_period_ps, duty: 0.5, ..Default::default() }),
-                    blk("EN", ComponentKind::Const, BlockParams { value: 3, ..Default::default() }),
-                    blk("RST", ComponentKind::Const, BlockParams { value: 0, ..Default::default() }),
-                    blk("CNT", ComponentKind::Counter, BlockParams { tco: 10, init: 0, modulus: 4, ..Default::default() }),
-                    blk("PCLK", ComponentKind::Probe, BlockParams { name: Some("clk".into()), ..Default::default() }),
-                    blk("PQ", ComponentKind::Probe, BlockParams { name: Some("count_q4".into()), ..Default::default() }),
-                    blk("PTC", ComponentKind::Probe, BlockParams { name: Some("tc".into()), ..Default::default() }),
-                ],
-                wires: vec![
-                    wire(("CLK", "out"), ("PCLK", "in")),
-                    wire(("CLK", "out"), ("CNT", "clk")),
-                    wire(("EN", "out"), ("CNT", "en")),
-                    wire(("RST", "out"), ("CNT", "rst")),
-                    wire(("CNT", "q"), ("PQ", "in")),
-                    wire(("CNT", "tc"), ("PTC", "in")),
-                ],
-            },
-        ),
-        "q4_moore_fsm" => {
-            let table = vec![
-                FsmTransition { state: 0, input: 1, next_state: 1, output: 0 },
-                FsmTransition { state: 1, input: 1, next_state: 2, output: 3 },
-                FsmTransition { state: 2, input: 1, next_state: 0, output: 0 },
-            ];
-            (
-                "ep_q4_moore_fsm",
+            "pipeline_sta" => (
+                "ep_sync_pipeline",
                 LogicDiagram {
-                    radix: Radix::Q4,
+                    radix: Radix::BINARY,
                     blocks: vec![
-                        blk("CLK", ComponentKind::Clock, BlockParams { period: clock_period_ps, duty: 0.5, ..Default::default() }),
-                        blk("IN1", ComponentKind::Const, BlockParams { value: 1, ..Default::default() }),
-                        blk("RST", ComponentKind::Const, BlockParams { value: 0, ..Default::default() }),
-                        blk("FSM1", ComponentKind::Fsm, BlockParams { tco: 10, init: 0, fsm_table: table, ..Default::default() }),
-                        blk("PCLK", ComponentKind::Probe, BlockParams { name: Some("clk".into()), ..Default::default() }),
-                        blk("PST", ComponentKind::Probe, BlockParams { name: Some("state".into()), ..Default::default() }),
-                        blk("POUT", ComponentKind::Probe, BlockParams { name: Some("fsm_out".into()), ..Default::default() }),
+                        blk(
+                            "CLK",
+                            ComponentKind::Clock,
+                            BlockParams {
+                                period: clock_period_ps,
+                                duty: 0.5,
+                                ..Default::default()
+                            },
+                        ),
+                        blk(
+                            "ONE",
+                            ComponentKind::Const,
+                            BlockParams {
+                                value: 1,
+                                ..Default::default()
+                            },
+                        ),
+                        blk(
+                            "RST",
+                            ComponentKind::Const,
+                            BlockParams {
+                                value: 0,
+                                ..Default::default()
+                            },
+                        ),
+                        blk(
+                            "FF1",
+                            ComponentKind::Tff,
+                            BlockParams {
+                                tco: 15,
+                                init: 0,
+                                ..Default::default()
+                            },
+                        ),
+                        blk(
+                            "N1",
+                            ComponentKind::Not,
+                            BlockParams {
+                                delay: gate_delay_ps,
+                                ..Default::default()
+                            },
+                        ),
+                        blk(
+                            "N2",
+                            ComponentKind::Not,
+                            BlockParams {
+                                delay: gate_delay_ps,
+                                ..Default::default()
+                            },
+                        ),
+                        blk(
+                            "FF2",
+                            ComponentKind::DffRst,
+                            BlockParams {
+                                tco: 10,
+                                t_setup: 10,
+                                t_hold: t_hold_ps,
+                                ..Default::default()
+                            },
+                        ),
+                        blk(
+                            "PCLK",
+                            ComponentKind::Probe,
+                            BlockParams {
+                                name: Some("clk".into()),
+                                ..Default::default()
+                            },
+                        ),
+                        blk(
+                            "PFF1",
+                            ComponentKind::Probe,
+                            BlockParams {
+                                name: Some("ff1_q".into()),
+                                ..Default::default()
+                            },
+                        ),
+                        blk(
+                            "PD",
+                            ComponentKind::Probe,
+                            BlockParams {
+                                name: Some("ff2_d".into()),
+                                ..Default::default()
+                            },
+                        ),
+                        blk(
+                            "POUT",
+                            ComponentKind::Probe,
+                            BlockParams {
+                                name: Some("pipe_out".into()),
+                                ..Default::default()
+                            },
+                        ),
                     ],
                     wires: vec![
                         wire(("CLK", "out"), ("PCLK", "in")),
-                        wire(("CLK", "out"), ("FSM1", "clk")),
-                        wire(("RST", "out"), ("FSM1", "rst")),
-                        wire(("IN1", "out"), ("FSM1", "in")),
-                        wire(("FSM1", "state"), ("PST", "in")),
-                        wire(("FSM1", "out"), ("POUT", "in")),
+                        wire(("CLK", "out"), ("FF1", "clk")),
+                        wire(("ONE", "out"), ("FF1", "t")),
+                        wire(("RST", "out"), ("FF1", "rst")),
+                        wire(("FF1", "q"), ("PFF1", "in")),
+                        wire(("FF1", "q"), ("N1", "a")),
+                        wire(("N1", "y"), ("N2", "a")),
+                        wire(("N2", "y"), ("PD", "in")),
+                        wire(("N2", "y"), ("FF2", "d")),
+                        wire(("CLK", "out"), ("FF2", "clk")),
+                        wire(("RST", "out"), ("FF2", "rst")),
+                        wire(("ONE", "out"), ("FF2", "en")),
+                        wire(("FF2", "q"), ("POUT", "in")),
                     ],
                 },
-            )
-        }
-        other => {
-            return LiveResponse::refused(
+            ),
+            "tff_divider" => (
+                "ep_tff_div2",
+                LogicDiagram {
+                    radix: Radix::BINARY,
+                    blocks: vec![
+                        blk(
+                            "CLK",
+                            ComponentKind::Clock,
+                            BlockParams {
+                                period: clock_period_ps,
+                                duty: 0.5,
+                                ..Default::default()
+                            },
+                        ),
+                        blk(
+                            "ONE",
+                            ComponentKind::Const,
+                            BlockParams {
+                                value: 1,
+                                ..Default::default()
+                            },
+                        ),
+                        blk(
+                            "RST",
+                            ComponentKind::Const,
+                            BlockParams {
+                                value: 0,
+                                ..Default::default()
+                            },
+                        ),
+                        blk(
+                            "T1",
+                            ComponentKind::Tff,
+                            BlockParams {
+                                tco: 8,
+                                init: 0,
+                                ..Default::default()
+                            },
+                        ),
+                        blk(
+                            "PCLK",
+                            ComponentKind::Probe,
+                            BlockParams {
+                                name: Some("clk".into()),
+                                ..Default::default()
+                            },
+                        ),
+                        blk(
+                            "PQ",
+                            ComponentKind::Probe,
+                            BlockParams {
+                                name: Some("q_div2".into()),
+                                ..Default::default()
+                            },
+                        ),
+                    ],
+                    wires: vec![
+                        wire(("CLK", "out"), ("PCLK", "in")),
+                        wire(("CLK", "out"), ("T1", "clk")),
+                        wire(("ONE", "out"), ("T1", "t")),
+                        wire(("RST", "out"), ("T1", "rst")),
+                        wire(("T1", "q"), ("PQ", "in")),
+                    ],
+                },
+            ),
+            "q4_mod4_counter" => (
+                "ep_q4_mod4_counter",
+                LogicDiagram {
+                    radix: Radix::Q4,
+                    blocks: vec![
+                        blk(
+                            "CLK",
+                            ComponentKind::Clock,
+                            BlockParams {
+                                period: clock_period_ps,
+                                duty: 0.5,
+                                ..Default::default()
+                            },
+                        ),
+                        blk(
+                            "EN",
+                            ComponentKind::Const,
+                            BlockParams {
+                                value: 3,
+                                ..Default::default()
+                            },
+                        ),
+                        blk(
+                            "RST",
+                            ComponentKind::Const,
+                            BlockParams {
+                                value: 0,
+                                ..Default::default()
+                            },
+                        ),
+                        blk(
+                            "CNT",
+                            ComponentKind::Counter,
+                            BlockParams {
+                                tco: 10,
+                                init: 0,
+                                modulus: 4,
+                                ..Default::default()
+                            },
+                        ),
+                        blk(
+                            "PCLK",
+                            ComponentKind::Probe,
+                            BlockParams {
+                                name: Some("clk".into()),
+                                ..Default::default()
+                            },
+                        ),
+                        blk(
+                            "PQ",
+                            ComponentKind::Probe,
+                            BlockParams {
+                                name: Some("count_q4".into()),
+                                ..Default::default()
+                            },
+                        ),
+                        blk(
+                            "PTC",
+                            ComponentKind::Probe,
+                            BlockParams {
+                                name: Some("tc".into()),
+                                ..Default::default()
+                            },
+                        ),
+                    ],
+                    wires: vec![
+                        wire(("CLK", "out"), ("PCLK", "in")),
+                        wire(("CLK", "out"), ("CNT", "clk")),
+                        wire(("EN", "out"), ("CNT", "en")),
+                        wire(("RST", "out"), ("CNT", "rst")),
+                        wire(("CNT", "q"), ("PQ", "in")),
+                        wire(("CNT", "tc"), ("PTC", "in")),
+                    ],
+                },
+            ),
+            "q4_moore_fsm" => {
+                let table = vec![
+                    FsmTransition {
+                        state: 0,
+                        input: 1,
+                        next_state: 1,
+                        output: 0,
+                    },
+                    FsmTransition {
+                        state: 1,
+                        input: 1,
+                        next_state: 2,
+                        output: 3,
+                    },
+                    FsmTransition {
+                        state: 2,
+                        input: 1,
+                        next_state: 0,
+                        output: 0,
+                    },
+                ];
+                (
+                    "ep_q4_moore_fsm",
+                    LogicDiagram {
+                        radix: Radix::Q4,
+                        blocks: vec![
+                            blk(
+                                "CLK",
+                                ComponentKind::Clock,
+                                BlockParams {
+                                    period: clock_period_ps,
+                                    duty: 0.5,
+                                    ..Default::default()
+                                },
+                            ),
+                            blk(
+                                "IN1",
+                                ComponentKind::Const,
+                                BlockParams {
+                                    value: 1,
+                                    ..Default::default()
+                                },
+                            ),
+                            blk(
+                                "RST",
+                                ComponentKind::Const,
+                                BlockParams {
+                                    value: 0,
+                                    ..Default::default()
+                                },
+                            ),
+                            blk(
+                                "FSM1",
+                                ComponentKind::Fsm,
+                                BlockParams {
+                                    tco: 10,
+                                    init: 0,
+                                    fsm_table: table,
+                                    ..Default::default()
+                                },
+                            ),
+                            blk(
+                                "PCLK",
+                                ComponentKind::Probe,
+                                BlockParams {
+                                    name: Some("clk".into()),
+                                    ..Default::default()
+                                },
+                            ),
+                            blk(
+                                "PST",
+                                ComponentKind::Probe,
+                                BlockParams {
+                                    name: Some("state".into()),
+                                    ..Default::default()
+                                },
+                            ),
+                            blk(
+                                "POUT",
+                                ComponentKind::Probe,
+                                BlockParams {
+                                    name: Some("fsm_out".into()),
+                                    ..Default::default()
+                                },
+                            ),
+                        ],
+                        wires: vec![
+                            wire(("CLK", "out"), ("PCLK", "in")),
+                            wire(("CLK", "out"), ("FSM1", "clk")),
+                            wire(("RST", "out"), ("FSM1", "rst")),
+                            wire(("IN1", "out"), ("FSM1", "in")),
+                            wire(("FSM1", "state"), ("PST", "in")),
+                            wire(("FSM1", "out"), ("POUT", "in")),
+                        ],
+                    },
+                )
+            }
+            other => {
+                return LiveResponse::refused(
                 req,
                 backend,
                 format!("unsupported logicTimingHdl preset '{other}' (expected pipeline_sta|tff_divider|q4_mod4_counter|q4_moore_fsm|custom_verilog)"),
                 ProvenanceBadge::SimulatedArchitecturalModel,
             );
-        }
+            }
         };
         (m.to_string(), d)
     };
 
-    let run = match run_logic(&diag, RunOptions { max_events: 50_000, max_ticks: ticks }) {
+    let run = match run_logic(
+        &diag,
+        RunOptions {
+            max_events: 50_000,
+            max_ticks: ticks,
+        },
+    ) {
         Ok(r) => r,
         Err(err) => {
             return LiveResponse::refused(
@@ -321,7 +589,10 @@ pub fn dispatch_silicon_tapeout(
     inject_drc_defect: bool,
     inject_lvs_mismatch: bool,
 ) -> LiveResponse {
-    if !(240..=4000).contains(&w_n_nm) || !(420..=6000).contains(&w_p_nm) || !(150..=1000).contains(&l_nm) {
+    if !(240..=4000).contains(&w_n_nm)
+        || !(420..=6000).contains(&w_p_nm)
+        || !(150..=1000).contains(&l_nm)
+    {
         return LiveResponse::refused(
             req,
             backend,
@@ -338,7 +609,11 @@ pub fn dispatch_silicon_tapeout(
                 cell.add_rect(Sky130Layer::Poly, 10, 10, 90, 300); // 80 nm < 150 nm min width
             }
             lib.add_cell(cell);
-            let sch_wn = if inject_lvs_mismatch { w_n_nm + 180 } else { w_n_nm };
+            let sch_wn = if inject_lvs_mismatch {
+                w_n_nm + 180
+            } else {
+                w_n_nm
+            };
             (lib, "sky130_inv1", schematic_inv1(sch_wn, w_p_nm, l_nm))
         }
         "sky130_nand2" => {
@@ -392,14 +667,24 @@ pub fn dispatch_silicon_tapeout(
     let flat = match lib.flatten(top_cell) {
         Ok(f) => f,
         Err(err) => {
-            return LiveResponse::refused(req, backend, err, ProvenanceBadge::SimulatedPhysicsModel);
+            return LiveResponse::refused(
+                req,
+                backend,
+                err,
+                ProvenanceBadge::SimulatedPhysicsModel,
+            );
         }
     };
 
     let bundle = match build_fabrication_bundle(&lib, top_cell, &golden) {
         Ok(b) => b,
         Err(err) => {
-            return LiveResponse::refused(req, backend, err, ProvenanceBadge::SimulatedPhysicsModel);
+            return LiveResponse::refused(
+                req,
+                backend,
+                err,
+                ProvenanceBadge::SimulatedPhysicsModel,
+            );
         }
     };
 

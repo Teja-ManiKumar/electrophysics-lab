@@ -33,7 +33,10 @@ pub fn export_kicad_pcb(board: &PcbBoard) -> String {
     }
 
     let mut out = String::new();
-    let _ = writeln!(out, "(kicad_pcb (version 20240108) (generator \"electrophysics-lab\")");
+    let _ = writeln!(
+        out,
+        "(kicad_pcb (version 20240108) (generator \"electrophysics-lab\")"
+    );
     let _ = writeln!(
         out,
         "  (general (thickness {:.3}) (board_size {:.3} {:.3}))",
@@ -170,7 +173,11 @@ fn mm_to_gerber_coord(mm: f64) -> i64 {
 
 fn export_copper_gerber(board: &PcbBoard, layer: CopperLayer) -> String {
     let mut out = String::new();
-    let _ = writeln!(out, "G04 Electrophysics Lab RS-274X {}*", layer.kicad_name());
+    let _ = writeln!(
+        out,
+        "G04 Electrophysics Lab RS-274X {}*",
+        layer.kicad_name()
+    );
     let _ = writeln!(out, "%MOMM*%");
     let _ = writeln!(out, "%FSLAX46Y46*%");
     let _ = writeln!(out, "%LPD*%");
@@ -336,7 +343,12 @@ fn extract_single_usize(line: &str, key: &str) -> Option<usize> {
 fn extract_quoted(line: &str, key: &str) -> Option<String> {
     let start = line.find(key)? + key.len();
     let end = line[start..].find(')')?;
-    Some(line[start..start + end].trim().trim_matches('"').to_string())
+    Some(
+        line[start..start + end]
+            .trim()
+            .trim_matches('"')
+            .to_string(),
+    )
 }
 fn parse_footprint_package(name: &str) -> FootprintPackage {
     let lower = name.to_ascii_lowercase();
@@ -369,7 +381,10 @@ fn parse_footprint_package(name: &str) -> FootprintPackage {
     } else if lower.contains("mountinghole") {
         FootprintPackage::MountingHoleM3
     } else if let Some(idx) = lower.find("1x") {
-        let digits: String = lower[idx + 2..].chars().take_while(|c| c.is_ascii_digit()).collect();
+        let digits: String = lower[idx + 2..]
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
         let n = digits.parse::<usize>().unwrap_or(4).clamp(1, 20);
         FootprintPackage::PinHeader1xN(n)
     } else {
@@ -403,11 +418,17 @@ pub fn export_kicad_pcb_assembly(assembly: &PcbAssembly) -> String {
     }
 
     let mut out = String::new();
-    let _ = writeln!(out, "(kicad_pcb (version 20240108) (generator \"electrophysics-lab\")");
+    let _ = writeln!(
+        out,
+        "(kicad_pcb (version 20240108) (generator \"electrophysics-lab\")"
+    );
     let _ = writeln!(
         out,
         "  (general (thickness {:.3}) (board_size {:.3} {:.3}) (layers {}))",
-        board.stackup.board_thickness_mm, board.width_mm, board.height_mm, board.stackup.layer_count
+        board.stackup.board_thickness_mm,
+        board.width_mm,
+        board.height_mm,
+        board.stackup.layer_count
     );
     let _ = writeln!(out, "  (layers");
     let _ = writeln!(out, "    (0 \"F.Cu\" signal)");
@@ -433,7 +454,11 @@ pub fn export_kicad_pcb_assembly(assembly: &PcbAssembly) -> String {
         let layer = if fp.bottom_side { "B.Cu" } else { "F.Cu" };
         let pkg = fp.package.canonical_name();
         let _ = writeln!(out, "  (footprint \"ep:{pkg}\" (layer \"{layer}\")");
-        let _ = writeln!(out, "    (at {:.4} {:.4} {:.2})", fp.x_mm, fp.y_mm, fp.rotation_deg);
+        let _ = writeln!(
+            out,
+            "    (at {:.4} {:.4} {:.2})",
+            fp.x_mm, fp.y_mm, fp.rotation_deg
+        );
         let _ = writeln!(out, "    (property \"Reference\" \"{}\")", fp.refdes);
         let _ = writeln!(out, "    (property \"Value\" \"{}\")", fp.value);
         let _ = writeln!(out, "    (property \"MPN\" \"{}\")", fp.mpn);
@@ -461,7 +486,8 @@ pub fn export_kicad_pcb_assembly(assembly: &PcbAssembly) -> String {
             } else {
                 "(layers \"F.Cu\" \"F.Paste\" \"F.Mask\")"
             };
-            let _ = writeln!(
+            let _ =
+                writeln!(
                 out,
                 "    (pad \"{}\" {} {} (at {:.4} {:.4}) (size {:.4} {:.4}){} {} (net {} \"{}\"))",
                 pad.pin, kind_s, shape_s, pad.x_mm, pad.y_mm, pad.width_mm, pad.height_mm,
@@ -509,7 +535,9 @@ pub fn parse_kicad_pcb_assembly(input: &str, name: &str) -> Result<PcbAssembly, 
     if !input.contains("(kicad_pcb") {
         return Err("missing (kicad_pcb root expression".to_string());
     }
-    let is_4layer = input.contains("\"In1.Cu\"") || input.contains("\"In2.Cu\"") || input.contains("(layers 4)");
+    let is_4layer = input.contains("\"In1.Cu\"")
+        || input.contains("\"In2.Cu\"")
+        || input.contains("(layers 4)");
     let stackup = if is_4layer {
         PcbStackup::fr4_4layer_1oz()
     } else {
@@ -619,7 +647,8 @@ pub fn parse_kicad_pcb_assembly(input: &str, name: &str) -> Result<PcbAssembly, 
             let net = extract_quoted(line, "(net_name ").unwrap_or_else(|| "GND".into());
             let layer_s = extract_quoted(line, "(layer ").unwrap_or_else(|| "B.Cu".into());
             let layer = CopperLayer::from_kicad_name(&layer_s).unwrap_or(CopperLayer::BCu);
-            let id = extract_quoted(line, "(tstamp ").unwrap_or_else(|| format!("pour_{}", pours.len() + 1));
+            let id = extract_quoted(line, "(tstamp ")
+                .unwrap_or_else(|| format!("pour_{}", pours.len() + 1));
             let clearance = extract_single_f64(line, "(clearance ").unwrap_or(0.25);
             let mut xs = Vec::new();
             let mut ys = Vec::new();

@@ -99,7 +99,12 @@ fn build_demo_4layer_assembly() -> PcbAssembly {
             20.0,
             0.0,
             false,
-            &[("1", "VCC_3V3"), ("2", "SIG_CLK"), ("3", "IO_A"), ("4", "GND")],
+            &[
+                ("1", "VCC_3V3"),
+                ("2", "SIG_CLK"),
+                ("3", "IO_A"),
+                ("4", "GND"),
+            ],
         ),
     ];
 
@@ -121,7 +126,11 @@ fn v8_p4_four_layer_manufacturing_bundle_passes_drc_and_validators() {
     let rules = DrcRules::default();
     let bundle = export_manufacturing_bundle(&asm, &rules);
 
-    assert!(bundle.signoff_pass, "DRC violations: {:?}", bundle.drc.violations);
+    assert!(
+        bundle.signoff_pass,
+        "DRC violations: {:?}",
+        bundle.drc.violations
+    );
     assert_eq!(bundle.layer_count, 4);
     assert!(bundle.gerber_in1_cu.is_some());
     assert!(bundle.gerber_in2_cu.is_some());
@@ -142,17 +151,29 @@ fn v8_p4_four_layer_manufacturing_bundle_passes_drc_and_validators() {
     validate_excellon_drl(&bundle.excellon_drl).expect("Excellon drill must validate cleanly");
 
     // Verify 4-layer copper X2 tags, copper pour G36/G37 + clear anti-pads, and 2 drill tools (0.30 mm via + 1.00 mm header)
-    assert!(bundle.gerber_f_cu.contains("%TF.FileFunction,Copper,L1,Top*%"));
-    assert!(bundle.gerber_in1_cu.as_ref().unwrap().contains("%TF.FileFunction,Copper,L2,Inr*%"));
-    assert!(bundle.gerber_b_cu.contains("%TF.FileFunction,Copper,L4,Bot*%"));
+    assert!(bundle
+        .gerber_f_cu
+        .contains("%TF.FileFunction,Copper,L1,Top*%"));
+    assert!(bundle
+        .gerber_in1_cu
+        .as_ref()
+        .unwrap()
+        .contains("%TF.FileFunction,Copper,L2,Inr*%"));
+    assert!(bundle
+        .gerber_b_cu
+        .contains("%TF.FileFunction,Copper,L4,Bot*%"));
     assert!(bundle.gerber_in1_cu.as_ref().unwrap().contains("G36*"));
     assert!(bundle.gerber_in1_cu.as_ref().unwrap().contains("%LPC*%"));
     assert!(bundle.excellon_drl.contains("T1C0.3000"));
     assert!(bundle.excellon_drl.contains("T2C1.0000"));
 
     // Grouped BOM merges R1 & R2 (both 10k 0805) into Quantity=2
-    assert!(bundle.bom_csv.contains("R1 R2,2,10k,R_0805_2012Metric,RC0805FR-0710KL,SMD"));
-    assert!(bundle.cpl_csv.contains("U1,LM358,SOIC-8_3.9x4.9mm_P1.27mm,35.0000,20.0000,0.0,top"));
+    assert!(bundle
+        .bom_csv
+        .contains("R1 R2,2,10k,R_0805_2012Metric,RC0805FR-0710KL,SMD"));
+    assert!(bundle
+        .cpl_csv
+        .contains("U1,LM358,SOIC-8_3.9x4.9mm_P1.27mm,35.0000,20.0000,0.0,top"));
     assert_eq!(bundle.bundle_sha256.len(), 64);
 
     // Determinism check
@@ -208,9 +229,18 @@ fn v8_p4_assembly_drc_catches_courtyard_overlap_pad_clearance_and_edge_keepout()
 
     let report = run_assembly_drc(&asm, &DrcRules::default());
     assert!(!report.clean);
-    assert!(report.violations.iter().any(|v| v.kind == AssemblyDrcKind::CourtyardOverlap));
-    assert!(report.violations.iter().any(|v| v.kind == AssemblyDrcKind::PadToPadClearance));
-    assert!(report.violations.iter().any(|v| v.kind == AssemblyDrcKind::PadEdgeKeepout));
+    assert!(report
+        .violations
+        .iter()
+        .any(|v| v.kind == AssemblyDrcKind::CourtyardOverlap));
+    assert!(report
+        .violations
+        .iter()
+        .any(|v| v.kind == AssemblyDrcKind::PadToPadClearance));
+    assert!(report
+        .violations
+        .iter()
+        .any(|v| v.kind == AssemblyDrcKind::PadEdgeKeepout));
 }
 
 #[test]
@@ -228,6 +258,11 @@ fn v8_p4_all_standard_footprints_generate_expected_pin_counts() {
     ];
     for (pkg, expected_pins) in cases {
         let fp = place_footprint("U", "VAL", "MPN", pkg, 25.0, 20.0, 0.0, false, &[]);
-        assert_eq!(fp.absolute_pads().len(), expected_pins, "pin count mismatch for {:?}", pkg);
+        assert_eq!(
+            fp.absolute_pads().len(),
+            expected_pins,
+            "pin count mismatch for {:?}",
+            pkg
+        );
     }
 }

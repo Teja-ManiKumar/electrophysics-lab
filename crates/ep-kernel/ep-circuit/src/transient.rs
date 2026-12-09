@@ -408,14 +408,8 @@ impl TransientCircuit {
             })
             .collect();
 
-        let (_, res_norm, converged) = self.solve_newton(
-            &mut x,
-            &cap_comp,
-            &ind_comp,
-            stamps,
-            &thermal_c,
-            opts,
-        );
+        let (_, res_norm, converged) =
+            self.solve_newton(&mut x, &cap_comp, &ind_comp, stamps, &thermal_c, opts);
         if !converged {
             return Err(TransientError::NonConvergence {
                 time_s: 0.0,
@@ -427,7 +421,10 @@ impl TransientCircuit {
         let cap_v: Vec<f64> = self
             .capacitors
             .iter()
-            .map(|c| c.v_init.unwrap_or_else(|| voltage_at(&x, c.node_a) - voltage_at(&x, c.node_b)))
+            .map(|c| {
+                c.v_init
+                    .unwrap_or_else(|| voltage_at(&x, c.node_a) - voltage_at(&x, c.node_b))
+            })
             .collect();
         let cap_i: Vec<f64> = self
             .capacitors
@@ -601,7 +598,8 @@ impl TransientCircuit {
                         let g = 1.0 / (ind.r_series + two_l_h);
                         CompanionEntry {
                             g_eq: g,
-                            i_hist: g * (state.ind_v[k] + (two_l_h - ind.r_series) * state.ind_i[k]),
+                            i_hist: g
+                                * (state.ind_v[k] + (two_l_h - ind.r_series) * state.ind_i[k]),
                         }
                     })
                     .collect();
@@ -747,7 +745,12 @@ impl TransientCircuit {
         (cv, ci, iv, ii)
     }
 
-    fn element_effective_resistance(&self, label: &str, r0: f64, thermal_c: &BTreeMap<String, f64>) -> f64 {
+    fn element_effective_resistance(
+        &self,
+        label: &str,
+        r0: f64,
+        thermal_c: &BTreeMap<String, f64>,
+    ) -> f64 {
         if let Some(tn) = self.thermal_nodes.iter().find(|t| t.element_label == label) {
             let t_curr = *thermal_c.get(label).unwrap_or(&tn.t_amb_c);
             let factor = (1.0 + tn.alpha_tcr_per_c * (t_curr - tn.t_amb_c)).max(0.1);
@@ -777,8 +780,10 @@ impl TransientCircuit {
             if let Some(el) = self.netlist.element(&tn.element_label) {
                 match el.kind {
                     ElementKind::Resistor => {
-                        let v_ab = voltage_at(&state.x, el.nodes[0]) - voltage_at(&state.x, el.nodes[1]);
-                        let r_eff = self.element_effective_resistance(&el.label, el.r, &state.thermal_c);
+                        let v_ab =
+                            voltage_at(&state.x, el.nodes[0]) - voltage_at(&state.x, el.nodes[1]);
+                        let r_eff =
+                            self.element_effective_resistance(&el.label, el.r, &state.thermal_c);
                         power_w = (v_ab * v_ab) / r_eff;
                     }
                     ElementKind::Mosfet => {
@@ -793,7 +798,10 @@ impl TransientCircuit {
                     _ => {}
                 }
             }
-            let t_prev = *state.thermal_c.get(&tn.element_label).unwrap_or(&tn.t_amb_c);
+            let t_prev = *state
+                .thermal_c
+                .get(&tn.element_label)
+                .unwrap_or(&tn.t_amb_c);
             let c_th = tn.c_th_j_per_c.max(1e-12);
             let r_th = tn.r_th_c_per_w.max(1e-6);
             // Implicit Backward-Euler update for C_th dT/dt = P - (T - T_amb)/R_th
@@ -984,7 +992,9 @@ impl TransientCircuit {
                 for i in 0..n {
                     x_try[i] = x[i] + alpha * dx[i];
                 }
-                self.eval_residual(&x_try, cap_comp, ind_comp, stamps, thermal_c, opts, &mut f_try);
+                self.eval_residual(
+                    &x_try, cap_comp, ind_comp, stamps, thermal_c, opts, &mut f_try,
+                );
                 let try_norm = f_try.iter().map(|v| v.abs()).fold(0.0_f64, f64::max);
                 if try_norm.is_finite() && (try_norm < res_norm || alpha <= 0.0625) {
                     x.copy_from_slice(&x_try);
@@ -1041,8 +1051,10 @@ fn mosfet_i(
         MosfetModel::Bsim(id) => {
             let p = bsim::profile(id);
             let op = match condition {
-                Some(cond) => bsim::operating_point_at_condition(p, vg, vd, vs, q.w_um, q.l_um, cond)
-                    .expect("bsim condition gated by initialize"),
+                Some(cond) => {
+                    bsim::operating_point_at_condition(p, vg, vd, vs, q.w_um, q.l_um, cond)
+                        .expect("bsim condition gated by initialize")
+                }
                 None => bsim::operating_point(p, vg, vd, vs, q.w_um, q.l_um)
                     .expect("bsim profile gated by initialize"),
             };
@@ -1162,8 +1174,8 @@ mod transient_tests {
         tc.add_thermal_node(ThermalNode {
             element_label: "R_heater".to_string(),
             t_amb_c: 25.0,
-            r_th_c_per_w: 40.0,    // 40 C/W
-            c_th_j_per_c: 1e-3,    // 1 mJ/C -> thermal tau = 40 ms
+            r_th_c_per_w: 40.0, // 40 C/W
+            c_th_j_per_c: 1e-3, // 1 mJ/C -> thermal tau = 40 ms
             alpha_tcr_per_c: 0.004,
         });
 

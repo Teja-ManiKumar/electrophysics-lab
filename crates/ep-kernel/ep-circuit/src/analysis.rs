@@ -1,3 +1,4 @@
+#![allow(clippy::needless_range_loop, clippy::collapsible_match)]
 //! v10.0 Track 1 — Production SPICE Analysis Engine:
 //! - DC Operating Point (`run_spice_op`)
 //! - DC Transfer Sweep (`run_spice_dc_sweep`)
@@ -103,14 +104,20 @@ impl C64 {
         Self::new(self.re - o.re, self.im - o.im)
     }
     fn mul(self, o: Self) -> Self {
-        Self::new(self.re * o.re - self.im * o.im, self.re * o.im + self.im * o.re)
+        Self::new(
+            self.re * o.re - self.im * o.im,
+            self.re * o.im + self.im * o.re,
+        )
     }
     fn div(self, o: Self) -> Self {
         let d = o.re * o.re + o.im * o.im;
         if d < 1e-30 {
             Self::new(0.0, 0.0)
         } else {
-            Self::new((self.re * o.re + self.im * o.im) / d, (self.im * o.re - self.re * o.im) / d)
+            Self::new(
+                (self.re * o.re + self.im * o.im) / d,
+                (self.im * o.re - self.re * o.im) / d,
+            )
         }
     }
 }
@@ -128,7 +135,10 @@ fn solve_complex_linear(mut a: Vec<Vec<C64>>, mut b: Vec<C64>) -> Result<Vec<C64
             }
         }
         if best < 1e-18 {
-            return Err("singular complex MNA matrix in AC analysis (check floating nodes or DC bias)".into());
+            return Err(
+                "singular complex MNA matrix in AC analysis (check floating nodes or DC bias)"
+                    .into(),
+            );
         }
         if piv != col {
             a.swap(col, piv);
@@ -335,7 +345,8 @@ pub fn run_spice_ac_bode(
                         let a = intern(&dc_nl.node_names[el.nodes[0]]);
                         let k = intern(&dc_nl.node_names[el.nodes[1]]);
                         let vak = v_at(el.nodes[0]) - v_at(el.nodes[1]);
-                        let gd = (diode_current(p, vak + eps) - diode_current(p, vak - eps)) / (2.0 * eps);
+                        let gd = (diode_current(p, vak + eps) - diode_current(p, vak - eps))
+                            / (2.0 * eps);
                         if gd.is_finite() && gd.abs() > 1e-15 {
                             cards.push(AcCard::LinearStamp(vec![
                                 (a, a, gd),
@@ -364,9 +375,21 @@ pub fn run_spice_ac_bode(
                         let rows = [b_n, c_n, e_n];
                         let cols = [b_n, c_n, e_n];
                         let jac = [
-                            [(ib_pb - ib_mb) / d, (ib_pc - ib_mc) / d, (ib_pe - ib_me) / d],
-                            [(ic_pb - ic_mb) / d, (ic_pc - ic_mc) / d, (ic_pe - ic_me) / d],
-                            [(ie_pb - ie_mb) / d, (ie_pc - ie_mc) / d, (ie_pe - ie_me) / d],
+                            [
+                                (ib_pb - ib_mb) / d,
+                                (ib_pc - ib_mc) / d,
+                                (ib_pe - ib_me) / d,
+                            ],
+                            [
+                                (ic_pb - ic_mb) / d,
+                                (ic_pc - ic_mc) / d,
+                                (ic_pe - ic_me) / d,
+                            ],
+                            [
+                                (ie_pb - ie_mb) / d,
+                                (ie_pc - ie_mc) / d,
+                                (ie_pe - ie_me) / d,
+                            ],
                         ];
                         let mut stamp = Vec::with_capacity(9);
                         for (ri, &rn) in rows.iter().enumerate() {
@@ -388,9 +411,15 @@ pub fn run_spice_ac_bode(
                         let vg = v_at(el.nodes[0]);
                         let vd = v_at(el.nodes[1]);
                         let vs = v_at(el.nodes[2]);
-                        let gm = (mosfet_current(p, vg + eps, vd, vs) - mosfet_current(p, vg - eps, vd, vs)) / (2.0 * eps);
-                        let gds = (mosfet_current(p, vg, vd + eps, vs) - mosfet_current(p, vg, vd - eps, vs)) / (2.0 * eps);
-                        let gmb = (mosfet_current(p, vg, vd, vs + eps) - mosfet_current(p, vg, vd, vs - eps)) / (2.0 * eps);
+                        let gm = (mosfet_current(p, vg + eps, vd, vs)
+                            - mosfet_current(p, vg - eps, vd, vs))
+                            / (2.0 * eps);
+                        let gds = (mosfet_current(p, vg, vd + eps, vs)
+                            - mosfet_current(p, vg, vd - eps, vs))
+                            / (2.0 * eps);
+                        let gmb = (mosfet_current(p, vg, vd, vs + eps)
+                            - mosfet_current(p, vg, vd, vs - eps))
+                            / (2.0 * eps);
                         cards.push(AcCard::LinearStamp(vec![
                             (d_n, g_n, gm),
                             (d_n, d_n, gds),
@@ -418,7 +447,10 @@ pub fn run_spice_ac_bode(
             }
         }
         if !matched {
-            if let Some(AcCard::V(_, _, _, ac_mag)) = cards.iter_mut().find(|c| matches!(c, AcCard::V(_, _, _, _))) {
+            if let Some(AcCard::V(_, _, _, ac_mag)) = cards
+                .iter_mut()
+                .find(|c| matches!(c, AcCard::V(_, _, _, _)))
+            {
                 *ac_mag = 1.0;
             }
         }
@@ -457,8 +489,12 @@ pub fn run_spice_ac_bode(
             match card {
                 &AcCard::R(n1, n2, r) => {
                     let g = C64::new(1.0 / r, 0.0);
-                    if n1 > 0 { a[n1 - 1][n1 - 1] = a[n1 - 1][n1 - 1].add(g); }
-                    if n2 > 0 { a[n2 - 1][n2 - 1] = a[n2 - 1][n2 - 1].add(g); }
+                    if n1 > 0 {
+                        a[n1 - 1][n1 - 1] = a[n1 - 1][n1 - 1].add(g);
+                    }
+                    if n2 > 0 {
+                        a[n2 - 1][n2 - 1] = a[n2 - 1][n2 - 1].add(g);
+                    }
                     if n1 > 0 && n2 > 0 {
                         a[n1 - 1][n2 - 1] = a[n1 - 1][n2 - 1].sub(g);
                         a[n2 - 1][n1 - 1] = a[n2 - 1][n1 - 1].sub(g);
@@ -466,8 +502,12 @@ pub fn run_spice_ac_bode(
                 }
                 &AcCard::C(n1, n2, c) => {
                     let y = C64::new(0.0, omega * c);
-                    if n1 > 0 { a[n1 - 1][n1 - 1] = a[n1 - 1][n1 - 1].add(y); }
-                    if n2 > 0 { a[n2 - 1][n2 - 1] = a[n2 - 1][n2 - 1].add(y); }
+                    if n1 > 0 {
+                        a[n1 - 1][n1 - 1] = a[n1 - 1][n1 - 1].add(y);
+                    }
+                    if n2 > 0 {
+                        a[n2 - 1][n2 - 1] = a[n2 - 1][n2 - 1].add(y);
+                    }
                     if n1 > 0 && n2 > 0 {
                         a[n1 - 1][n2 - 1] = a[n1 - 1][n2 - 1].sub(y);
                         a[n2 - 1][n1 - 1] = a[n2 - 1][n1 - 1].sub(y);
@@ -475,14 +515,19 @@ pub fn run_spice_ac_bode(
                 }
                 &AcCard::L(n1, n2, l) => {
                     let y = C64::new(0.0, -1.0 / (omega * l));
-                    if n1 > 0 { a[n1 - 1][n1 - 1] = a[n1 - 1][n1 - 1].add(y); }
-                    if n2 > 0 { a[n2 - 1][n2 - 1] = a[n2 - 1][n2 - 1].add(y); }
+                    if n1 > 0 {
+                        a[n1 - 1][n1 - 1] = a[n1 - 1][n1 - 1].add(y);
+                    }
+                    if n2 > 0 {
+                        a[n2 - 1][n2 - 1] = a[n2 - 1][n2 - 1].add(y);
+                    }
                     if n1 > 0 && n2 > 0 {
                         a[n1 - 1][n2 - 1] = a[n1 - 1][n2 - 1].sub(y);
                         a[n2 - 1][n1 - 1] = a[n2 - 1][n1 - 1].sub(y);
                     }
                 }
-                AcCard::V(_, n1, n2, ac_mag) => { let (n1, n2, ac_mag) = (*n1, *n2, *ac_mag);
+                AcCard::V(_, n1, n2, ac_mag) => {
+                    let (n1, n2, ac_mag) = (*n1, *n2, *ac_mag);
                     let one = C64::new(1.0, 0.0);
                     if n1 > 0 {
                         a[n1 - 1][v_row] = a[n1 - 1][v_row].add(one);
@@ -498,16 +543,28 @@ pub fn run_spice_ac_bode(
                 &AcCard::E(op, om, ip, im, gain, rout) => {
                     let go = C64::new(1.0 / rout.max(1.0), 0.0);
                     let gm = C64::new(gain / rout.max(1.0), 0.0);
-                    if op > 0 { a[op - 1][op - 1] = a[op - 1][op - 1].add(go); }
-                    if om > 0 { a[om - 1][om - 1] = a[om - 1][om - 1].add(go); }
+                    if op > 0 {
+                        a[op - 1][op - 1] = a[op - 1][op - 1].add(go);
+                    }
+                    if om > 0 {
+                        a[om - 1][om - 1] = a[om - 1][om - 1].add(go);
+                    }
                     if op > 0 && om > 0 {
                         a[op - 1][om - 1] = a[op - 1][om - 1].sub(go);
                         a[om - 1][op - 1] = a[om - 1][op - 1].sub(go);
                     }
-                    if op > 0 && ip > 0 { a[op - 1][ip - 1] = a[op - 1][ip - 1].sub(gm); }
-                    if op > 0 && im > 0 { a[op - 1][im - 1] = a[op - 1][im - 1].add(gm); }
-                    if om > 0 && ip > 0 { a[om - 1][ip - 1] = a[om - 1][ip - 1].add(gm); }
-                    if om > 0 && im > 0 { a[om - 1][im - 1] = a[om - 1][im - 1].sub(gm); }
+                    if op > 0 && ip > 0 {
+                        a[op - 1][ip - 1] = a[op - 1][ip - 1].sub(gm);
+                    }
+                    if op > 0 && im > 0 {
+                        a[op - 1][im - 1] = a[op - 1][im - 1].add(gm);
+                    }
+                    if om > 0 && ip > 0 {
+                        a[om - 1][ip - 1] = a[om - 1][ip - 1].add(gm);
+                    }
+                    if om > 0 && im > 0 {
+                        a[om - 1][im - 1] = a[om - 1][im - 1].sub(gm);
+                    }
                 }
                 AcCard::LinearStamp(entries) => {
                     for &(rn, cn, g) in entries {
@@ -565,8 +622,21 @@ pub fn run_spice_op(spice_source: &str) -> Result<BTreeMap<String, f64>, String>
 #[derive(Debug, Clone)]
 enum VWaveform {
     Dc(f64),
-    Sin { vo: f64, va: f64, freq: f64, td: f64 },
-    Pulse { v1: f64, v2: f64, td: f64, tr: f64, tf: f64, pw: f64, per: f64 },
+    Sin {
+        vo: f64,
+        va: f64,
+        freq: f64,
+        td: f64,
+    },
+    Pulse {
+        v1: f64,
+        v2: f64,
+        td: f64,
+        tr: f64,
+        tf: f64,
+        pw: f64,
+        per: f64,
+    },
 }
 
 impl VWaveform {
@@ -580,7 +650,15 @@ impl VWaveform {
                     vo + va * (2.0 * PI * freq * (t - td)).sin()
                 }
             }
-            VWaveform::Pulse { v1, v2, td, tr, tf, pw, per } => {
+            VWaveform::Pulse {
+                v1,
+                v2,
+                td,
+                tr,
+                tf,
+                pw,
+                per,
+            } => {
                 if t < td {
                     return v1;
                 }
@@ -648,7 +726,10 @@ fn parse_v_source_waveform(line: &str) -> VWaveform {
             }
         }
     }
-    let fallback = toks.get(3).and_then(|s| parse_spice_value(s).ok()).unwrap_or(0.0);
+    let fallback = toks
+        .get(3)
+        .and_then(|s| parse_spice_value(s).ok())
+        .unwrap_or(0.0);
     VWaveform::Dc(fallback)
 }
 
@@ -799,7 +880,8 @@ pub fn run_spice_tran(
             step_nl.add_i_source(&b, &a, ind_i[li], &format!("I_l{li}"));
         }
 
-        let sol = solve(&step_nl).map_err(|e| format!("TRAN step {step} (t={t:.3e}s) failed: {e}"))?;
+        let sol =
+            solve(&step_nl).map_err(|e| format!("TRAN step {step} (t={t:.3e}s) failed: {e}"))?;
         for (ci, &(n1, n2, _)) in cap_nodes.iter().enumerate() {
             cap_v[ci] = sol.node_voltages[n1] - sol.node_voltages[n2];
         }

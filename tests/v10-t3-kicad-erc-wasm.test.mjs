@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createUsbMcu4LayerPreset } from '../apps/electrophysics-3d/src/bays/board/pcbLayoutModel.mjs';
@@ -45,7 +45,8 @@ async function dispatchWasm(payload) {
   }
 }
 
-test('v10.0 Track 3 Phase 1: WASM pcbKicadRoundtrip exports & re-imports 4-layer USB-C/QFN24 assembly + schematicErc validates netlists', async () => {
+test('v10.0 Track 3 Phase 1: WASM pcbKicadRoundtrip exports & re-imports 4-layer USB-C/QFN24 assembly + schematicErc validates netlists', async (t) => {
+  if (!existsSync(wasmPath)) { t.skip('ep_kernel_wasm.wasm not built in this Node-only environment'); return; }
   const preset = createUsbMcu4LayerPreset();
 
   const exp = await dispatchWasm({

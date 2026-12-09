@@ -65,7 +65,11 @@ impl Dual {
             return Err("sqrt() domain error (argument < 0)".to_string());
         }
         let s = self.val.sqrt();
-        let d = if s == 0.0 { 0.0 } else { self.deriv / (2.0 * s) };
+        let d = if s == 0.0 {
+            0.0
+        } else {
+            self.deriv / (2.0 * s)
+        };
         Ok(Self { val: s, deriv: d })
     }
 
@@ -125,28 +129,40 @@ impl Dual {
 impl std::ops::Add for Dual {
     type Output = Self;
     fn add(self, rhs: Self) -> Self {
-        Self { val: self.val + rhs.val, deriv: self.deriv + rhs.deriv }
+        Self {
+            val: self.val + rhs.val,
+            deriv: self.deriv + rhs.deriv,
+        }
     }
 }
 
 impl std::ops::Sub for Dual {
     type Output = Self;
     fn sub(self, rhs: Self) -> Self {
-        Self { val: self.val - rhs.val, deriv: self.deriv - rhs.deriv }
+        Self {
+            val: self.val - rhs.val,
+            deriv: self.deriv - rhs.deriv,
+        }
     }
 }
 
 impl std::ops::Mul for Dual {
     type Output = Self;
     fn mul(self, rhs: Self) -> Self {
-        Self { val: self.val * rhs.val, deriv: self.deriv * rhs.val + self.val * rhs.deriv }
+        Self {
+            val: self.val * rhs.val,
+            deriv: self.deriv * rhs.val + self.val * rhs.deriv,
+        }
     }
 }
 
 impl std::ops::Neg for Dual {
     type Output = Self;
     fn neg(self) -> Self {
-        Self { val: -self.val, deriv: -self.deriv }
+        Self {
+            val: -self.val,
+            deriv: -self.deriv,
+        }
     }
 }
 
@@ -530,7 +546,8 @@ mod tests {
 
     #[test]
     fn shockley_diode_forward_mode_ad_matches_exact_derivative() {
-        let dev = CustomDeviceExpr::compile("shockley_d", "is * (exp(v / (n * vt)) - 1.0)").unwrap();
+        let dev =
+            CustomDeviceExpr::compile("shockley_d", "is * (exp(v / (n * vt)) - 1.0)").unwrap();
         let mut params = BTreeMap::new();
         params.insert("is".to_string(), 1e-12);
         params.insert("n".to_string(), 1.0);
@@ -548,11 +565,9 @@ mod tests {
 
     #[test]
     fn memristor_state_dependent_conductance_is_exact() {
-        let dev = CustomDeviceExpr::compile(
-            "memristor",
-            "(g_on * state + g_off * (1.0 - state)) * v",
-        )
-        .unwrap();
+        let dev =
+            CustomDeviceExpr::compile("memristor", "(g_on * state + g_off * (1.0 - state)) * v")
+                .unwrap();
         let mut params = BTreeMap::new();
         params.insert("g_on".to_string(), 1e-2);
         params.insert("g_off".to_string(), 1e-5);

@@ -325,7 +325,14 @@ pub fn run_logic(diagram: &LogicDiagram, opts: RunOptions) -> Result<RunResult, 
                 let init_s = (params.init as u8).min(top);
                 st[i].state.dff_last_clk = LogicValue::Digit(0);
                 st[i].state.q = LogicValue::Digit(init_s);
-                emit_output!(st, block_id.clone(), "state", LogicValue::Digit(init_s), 0, 0);
+                emit_output!(
+                    st,
+                    block_id.clone(),
+                    "state",
+                    LogicValue::Digit(init_s),
+                    0,
+                    0
+                );
                 emit_output!(st, block_id, "out", LogicValue::Digit(0), 0, 0);
             }
             ComponentKind::Clock => {

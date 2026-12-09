@@ -13,7 +13,11 @@ pub struct Gearbox {
 
 impl Gearbox {
     pub fn new(ratio: f64, efficiency: f64) -> Result<Self, String> {
-        if !ratio.is_finite() || ratio <= 0.0 || !efficiency.is_finite() || !(0.05..=1.0).contains(&efficiency) {
+        if !ratio.is_finite()
+            || ratio <= 0.0
+            || !efficiency.is_finite()
+            || !(0.05..=1.0).contains(&efficiency)
+        {
             return Err("invalid gearbox ratio or efficiency".to_string());
         }
         Ok(Self { ratio, efficiency })
@@ -172,7 +176,12 @@ impl ServoActuator {
         ((pulse_us - 1_000.0) / 1_000.0 * 180.0).clamp(0.0, 180.0)
     }
 
-    pub fn step_pwm(&mut self, pulse_us: f64, load_torque_nm: f64, dt_s: f64) -> Result<(), String> {
+    pub fn step_pwm(
+        &mut self,
+        pulse_us: f64,
+        load_torque_nm: f64,
+        dt_s: f64,
+    ) -> Result<(), String> {
         if !dt_s.is_finite() || dt_s <= 0.0 {
             return Err("dt_s must be > 0".to_string());
         }
@@ -189,7 +198,8 @@ impl ServoActuator {
         let err = target - self.angle_deg;
         if err.abs() <= max_delta {
             self.angle_deg = target;
-            self.last_current_a = self.idle_current_a + load_frac * (self.stall_current_a - self.idle_current_a);
+            self.last_current_a =
+                self.idle_current_a + load_frac * (self.stall_current_a - self.idle_current_a);
         } else {
             self.angle_deg += err.signum() * max_delta;
             self.last_current_a = self.idle_current_a

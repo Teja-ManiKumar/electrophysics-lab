@@ -1,18 +1,40 @@
 //! v10.0 Track 1 — Live WASM/Tauri SPICE Dispatcher (`op`, `dcSweep`, `acBode`, `tran`).
 
 use super::{LiveRequest, LiveResponse, ProvenanceBadge};
-use ep_circuit::{parse_spice, run_spice_ac_bode, run_spice_dc_sweep, run_spice_op, run_spice_tran};
+use ep_circuit::{
+    parse_spice, run_spice_ac_bode, run_spice_dc_sweep, run_spice_op, run_spice_tran,
+};
 
-pub fn default_spice_mode() -> String { "op".to_string() }
-pub fn default_sweep_source() -> String { "V1".to_string() }
-pub fn default_probe_node() -> String { "out".to_string() }
-pub fn default_sweep_start() -> f64 { 0.0 }
-pub fn default_sweep_stop() -> f64 { 10.0 }
-pub fn default_sweep_points() -> usize { 41 }
-pub fn default_ac_start() -> f64 { 10.0 }
-pub fn default_ac_stop() -> f64 { 100_000.0 }
-pub fn default_t_stop_s() -> f64 { 5e-3 }
-pub fn default_dt_s() -> f64 { 2.5e-5 }
+pub fn default_spice_mode() -> String {
+    "op".to_string()
+}
+pub fn default_sweep_source() -> String {
+    "V1".to_string()
+}
+pub fn default_probe_node() -> String {
+    "out".to_string()
+}
+pub fn default_sweep_start() -> f64 {
+    0.0
+}
+pub fn default_sweep_stop() -> f64 {
+    10.0
+}
+pub fn default_sweep_points() -> usize {
+    41
+}
+pub fn default_ac_start() -> f64 {
+    10.0
+}
+pub fn default_ac_stop() -> f64 {
+    100_000.0
+}
+pub fn default_t_stop_s() -> f64 {
+    5e-3
+}
+pub fn default_dt_s() -> f64 {
+    2.5e-5
+}
 
 #[allow(clippy::too_many_arguments)]
 pub fn dispatch_spice_analyze(
@@ -52,26 +74,47 @@ pub fn dispatch_spice_analyze(
                     "nodeVoltages": node_voltages,
                 }),
             ),
-            Err(err) => LiveResponse::refused(req, backend, err, ProvenanceBadge::SimulatedPhysicsModel),
+            Err(err) => {
+                LiveResponse::refused(req, backend, err, ProvenanceBadge::SimulatedPhysicsModel)
+            }
         },
         "dcSweep" => match parse_spice(spice_source) {
-            Ok(nl) => match run_spice_dc_sweep(&nl, sweep_source, probe_node, start_v, stop_v, points) {
-                Ok(sweep) => LiveResponse::ok(
-                    req,
-                    backend,
-                    ProvenanceBadge::SimulatedPhysicsModel,
-                    "ep-circuit/spice-dc-sweep",
-                    None,
-                    serde_json::json!({
-                        "mode": "dcSweep",
-                        "sweep": sweep,
-                    }),
-                ),
-                Err(err) => LiveResponse::refused(req, backend, err, ProvenanceBadge::SimulatedPhysicsModel),
-            },
-            Err(err) => LiveResponse::refused(req, backend, err.to_string(), ProvenanceBadge::SimulatedPhysicsModel),
+            Ok(nl) => {
+                match run_spice_dc_sweep(&nl, sweep_source, probe_node, start_v, stop_v, points) {
+                    Ok(sweep) => LiveResponse::ok(
+                        req,
+                        backend,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                        "ep-circuit/spice-dc-sweep",
+                        None,
+                        serde_json::json!({
+                            "mode": "dcSweep",
+                            "sweep": sweep,
+                        }),
+                    ),
+                    Err(err) => LiveResponse::refused(
+                        req,
+                        backend,
+                        err,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    ),
+                }
+            }
+            Err(err) => LiveResponse::refused(
+                req,
+                backend,
+                err.to_string(),
+                ProvenanceBadge::SimulatedPhysicsModel,
+            ),
         },
-        "acBode" => match run_spice_ac_bode(spice_source, sweep_source, probe_node, f_start_hz, f_stop_hz, points) {
+        "acBode" => match run_spice_ac_bode(
+            spice_source,
+            sweep_source,
+            probe_node,
+            f_start_hz,
+            f_stop_hz,
+            points,
+        ) {
             Ok(bode) => LiveResponse::ok(
                 req,
                 backend,
@@ -83,7 +126,9 @@ pub fn dispatch_spice_analyze(
                     "bode": bode,
                 }),
             ),
-            Err(err) => LiveResponse::refused(req, backend, err, ProvenanceBadge::SimulatedPhysicsModel),
+            Err(err) => {
+                LiveResponse::refused(req, backend, err, ProvenanceBadge::SimulatedPhysicsModel)
+            }
         },
         "tran" => match run_spice_tran(spice_source, probe_node, t_stop_s, dt_s) {
             Ok(tran) => LiveResponse::ok(
@@ -97,7 +142,9 @@ pub fn dispatch_spice_analyze(
                     "tran": tran,
                 }),
             ),
-            Err(err) => LiveResponse::refused(req, backend, err, ProvenanceBadge::SimulatedPhysicsModel),
+            Err(err) => {
+                LiveResponse::refused(req, backend, err, ProvenanceBadge::SimulatedPhysicsModel)
+            }
         },
         other => LiveResponse::refused(
             req,

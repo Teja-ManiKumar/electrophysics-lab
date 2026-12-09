@@ -8,18 +8,23 @@ use ep_chip::{
 #[test]
 fn v8_p3_standard_cells_pass_sky130_drc_and_lvs() {
     let cases = [
-        (build_sky130_inv1(420, 840, 150), schematic_inv1(420, 840, 150)),
-        (build_sky130_nand2(420, 840, 150), schematic_nand2(420, 840, 150)),
-        (build_sky130_nor2(420, 840, 150), schematic_nor2(420, 840, 150)),
+        (
+            build_sky130_inv1(420, 840, 150),
+            schematic_inv1(420, 840, 150),
+        ),
+        (
+            build_sky130_nand2(420, 840, 150),
+            schematic_nand2(420, 840, 150),
+        ),
+        (
+            build_sky130_nor2(420, 840, 150),
+            schematic_nor2(420, 840, 150),
+        ),
     ];
 
     for (cell, golden) in cases {
         let drc = run_drc(&cell);
-        assert!(
-            drc.clean,
-            "{} failed DRC: {:?}",
-            cell.name, drc.violations
-        );
+        assert!(drc.clean, "{} failed DRC: {:?}", cell.name, drc.violations);
 
         let extracted = extract_layout_netlist(&cell);
         let lvs = run_lvs(&golden, &extracted, LvsOptions::default());
@@ -46,14 +51,20 @@ fn v8_p3_drc_and_lvs_fail_closed_on_real_defects() {
     let extracted = extract_layout_netlist(&inv);
     let wrong_size = schematic_inv1(600, 840, 150);
     let lvs_size = run_lvs(&wrong_size, &extracted, LvsOptions::default());
-    assert!(!lvs_size.clean, "LVS must reject W mismatch (420 vs 600 nm)");
+    assert!(
+        !lvs_size.clean,
+        "LVS must reject W mismatch (420 vs 600 nm)"
+    );
 
     // 3. LVS must reject swapped power pins or wrong schematic topology (NAND vs NOR)
     let nand_cell = build_sky130_nand2(420, 840, 150);
     let nand_ext = extract_layout_netlist(&nand_cell);
     let nor_sch = schematic_nor2(420, 840, 150);
     let lvs_topo = run_lvs(&nor_sch, &nand_ext, LvsOptions::default());
-    assert!(!lvs_topo.clean, "LVS must reject NOR schematic against NAND layout");
+    assert!(
+        !lvs_topo.clean,
+        "LVS must reject NOR schematic against NAND layout"
+    );
 }
 
 #[test]
@@ -70,19 +81,35 @@ fn v8_p3_rcx_extracts_physical_parasitics_and_elmore_delay() {
         "expected ~1.57 fF gate cap on A, got {}",
         net_a.gate_cap_ff
     );
-    assert!(net_a.resistance_ohm > 50.0, "Poly + Licon + Mcon should contribute >50 Ohm");
-    assert!(net_y.wire_cap_ff > 0.1, "Output Y should have positive wire/diff capacitance");
+    assert!(
+        net_a.resistance_ohm > 50.0,
+        "Poly + Licon + Mcon should contribute >50 Ohm"
+    );
+    assert!(
+        net_y.wire_cap_ff > 0.1,
+        "Output Y should have positive wire/diff capacitance"
+    );
     assert!(net_y.elmore_delay_ps > 0.0);
 }
 
 #[test]
 fn v8_p3_ibm_real8_and_hierarchical_gdsii_roundtrip() {
     // 1. Exact IBM Real*8 float verification (including textbook 1.0 == 0x4110_0000_0000_0000)
-    assert_eq!(f64_to_ibm_real8(1.0), [0x41, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+    assert_eq!(
+        f64_to_ibm_real8(1.0),
+        [0x41, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    );
     for val in [1.0e-3, 1.0e-9, 0.25, -42.5, 0.0] {
         let rt = ibm_real8_to_f64(f64_to_ibm_real8(val));
-        let err = if val == 0.0 { rt.abs() } else { ((rt - val) / val).abs() };
-        assert!(err < 1e-14, "IBM float roundtrip failed for {val}: got {rt}");
+        let err = if val == 0.0 {
+            rt.abs()
+        } else {
+            ((rt - val) / val).abs()
+        };
+        assert!(
+            err < 1e-14,
+            "IBM float roundtrip failed for {val}: got {rt}"
+        );
     }
 
     // 2. Hierarchical GDSII stream write -> parse round-trip on sky130_buf2 (2 SREF instances)
@@ -116,11 +143,21 @@ fn v8_p3_hierarchical_fabrication_bundle_signoff_and_sha256() {
     let bundle = build_fabrication_bundle(&lib, "sky130_buf2", &golden)
         .expect("hierarchical tape-out bundle must succeed");
 
-    assert!(bundle.drc.clean, "buf2 DRC violations: {:?}", bundle.drc.violations);
-    assert!(bundle.lvs.clean, "buf2 LVS mismatches: {:?}", bundle.lvs.mismatches);
+    assert!(
+        bundle.drc.clean,
+        "buf2 DRC violations: {:?}",
+        bundle.drc.violations
+    );
+    assert!(
+        bundle.lvs.clean,
+        "buf2 LVS mismatches: {:?}",
+        bundle.lvs.mismatches
+    );
     assert!(bundle.signoff_pass);
     assert_eq!(bundle.lvs.matched_devices, 4);
-    assert!(bundle.spice_netlist.contains(".subckt sky130_buf2 VDD VSS A Y"));
+    assert!(bundle
+        .spice_netlist
+        .contains(".subckt sky130_buf2 VDD VSS A Y"));
     assert!(bundle.spice_netlist.contains("sky130_fd_pr__nfet_01v8"));
     assert!(bundle.spice_netlist.contains("C_par_"));
     assert_eq!(bundle.gdsii_sha256.len(), 64);
@@ -129,8 +166,10 @@ fn v8_p3_hierarchical_fabrication_bundle_signoff_and_sha256() {
     // Determinism check: identical library produces bit-identical GDSII SHA-256
     let mut single_lib = LayoutLibrary::new("EP_SINGLE");
     single_lib.add_cell(build_sky130_inv1(420, 840, 150));
-    let b1 = build_fabrication_bundle(&single_lib, "sky130_inv1", &schematic_inv1(420, 840, 150)).unwrap();
-    let b2 = build_fabrication_bundle(&single_lib, "sky130_inv1", &schematic_inv1(420, 840, 150)).unwrap();
+    let b1 = build_fabrication_bundle(&single_lib, "sky130_inv1", &schematic_inv1(420, 840, 150))
+        .unwrap();
+    let b2 = build_fabrication_bundle(&single_lib, "sky130_inv1", &schematic_inv1(420, 840, 150))
+        .unwrap();
     assert_eq!(b1.gdsii_sha256, b2.gdsii_sha256);
     assert_eq!(b1.spice_sha256, b2.spice_sha256);
 }

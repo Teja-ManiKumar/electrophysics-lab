@@ -63,27 +63,41 @@
 
 pub mod cpu;
 pub mod custom;
+pub mod gdsii;
 pub mod gpu;
 pub mod isa;
+pub mod layout;
+pub mod lvs;
 pub mod peripherals;
 pub mod power;
+pub mod rcx;
 pub mod sensors;
 pub mod soc;
 pub mod tpu;
-pub mod gdsii;
-pub mod layout;
-pub mod lvs;
-pub mod rcx;
 pub mod twin;
 
 pub use cpu::{Cpu, CpuError, CpuIsa, RunResult, StepOutcome, Trace, Trap};
 pub use custom::{CustomEffect, CustomIsaHook};
+pub use gdsii::{
+    build_fabrication_bundle, f64_to_ibm_real8, ibm_real8_to_f64, read_gdsii, sha256_hex,
+    write_gdsii, FabricationBundle, GdsError,
+};
 pub use gpu::{
     bank_conflicts, ops_per_cycle, BranchOutcome, GpuConfig, GpuError, KernelRunResult,
     LaneOutcome, ReconvergenceFrame, SharedAccess, VectorAluOp, WarpExecution, WarpRunTelemetry,
     WarpScheduler, CAP_PER_LANE_EVENT_F, DEFAULT_SHARED_BANKS, DEFAULT_VDD, DEFAULT_WARP_WIDTH,
     GPU_BADGE, MAX_WARP_WIDTH, POWER_TDP_W, TEMP_MAX_C, TEMP_MIN_C, WARP_WIDTH_AMD,
     WARP_WIDTH_INTEL, WARP_WIDTH_NVIDIA,
+};
+pub use layout::{
+    build_sky130_buf2_library, build_sky130_inv1, build_sky130_nand2, build_sky130_nor2, run_drc,
+    CellRef, DrcReport, DrcViolation, LayoutCell, LayoutLabel, LayoutLibrary, LayoutRect, RectNm,
+    Sky130Layer,
+};
+pub use lvs::{
+    extract_layout_netlist, run_lvs, schematic_buf2, schematic_inv1, schematic_nand2,
+    schematic_nor2, ExtractedNetlist, LvsDevice, LvsOptions, LvsReport, LvsSchematic,
+    MosChannelType,
 };
 pub use peripherals::{
     compile_board_firmware, BusTraceEvent, ElectricalPinFault, GpioMode, GpioPinState, McuCore,
@@ -95,6 +109,9 @@ pub use peripherals::{
     REG_UART_TX,
 };
 pub use power::{DynamicPowerModel, Farad, Hertz, InstructionMix, PowerError};
+pub use rcx::{
+    export_extracted_spice, extract_rcx, NetParasitics, RcxReport, SKY130_COX_FF_PER_UM2,
+};
 pub use sensors::{
     evaluate_all_sensors, evaluate_sensor, EnvironmentState, SensorError, SensorEvalResult,
     ALL_SENSOR_IDS,
@@ -111,8 +128,4 @@ pub use tpu::{
     pack_q4, unpack_q4, OverflowEvent, OverflowPolicy, Q4DequantTable, Q4Packed, Q4Result,
     QdqScales, SystolicResult, SystolicTpu, TileTelemetry, TpuConfig, TpuError,
 };
-pub use gdsii::{build_fabrication_bundle, f64_to_ibm_real8, ibm_real8_to_f64, read_gdsii, sha256_hex, write_gdsii, FabricationBundle, GdsError};
-pub use layout::{build_sky130_buf2_library, build_sky130_inv1, build_sky130_nand2, build_sky130_nor2, run_drc, CellRef, DrcReport, DrcViolation, LayoutCell, LayoutLabel, LayoutLibrary, LayoutRect, RectNm, Sky130Layer};
-pub use lvs::{extract_layout_netlist, run_lvs, schematic_buf2, schematic_inv1, schematic_nand2, schematic_nor2, ExtractedNetlist, LvsDevice, LvsOptions, LvsReport, LvsSchematic, MosChannelType};
-pub use rcx::{export_extracted_spice, extract_rcx, NetParasitics, RcxReport, SKY130_COX_FF_PER_UM2};
 pub use twin::TwinCpu;

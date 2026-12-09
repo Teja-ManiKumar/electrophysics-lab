@@ -242,7 +242,8 @@ fn residual(ctx: &ResidualContext, x: &[f64], out: &mut [f64]) {
             }
             ElementKind::Bjt => {
                 let bjt = e.bjt.as_ref().expect("bjt params");
-                let (ib, ic, ie) = bjt_terminal_currents(bjt, v(e.nodes[0]), v(e.nodes[1]), v(e.nodes[2]));
+                let (ib, ic, ie) =
+                    bjt_terminal_currents(bjt, v(e.nodes[0]), v(e.nodes[1]), v(e.nodes[2]));
                 if e.nodes[0] != 0 {
                     out[e.nodes[0] - 1] += ib;
                 }
@@ -693,7 +694,8 @@ pub fn kcl_max_residual(netlist: &Netlist, result: &SolveResult) -> f64 {
             }
             ElementKind::Bjt => {
                 let bjt = e.bjt.as_ref().unwrap();
-                let (ib, ic, ie) = bjt_terminal_currents(bjt, v(e.nodes[0]), v(e.nodes[1]), v(e.nodes[2]));
+                let (ib, ic, ie) =
+                    bjt_terminal_currents(bjt, v(e.nodes[0]), v(e.nodes[1]), v(e.nodes[2]));
                 if e.nodes[0] != 0 {
                     residuals[e.nodes[0] - 1] += ib;
                 }

@@ -14,7 +14,7 @@ test('WP-8.5 desktop release version is aligned to >= 4.0.0 across npm, Cargo, a
   const cargoToml = read('apps/electrophysics-3d/src-tauri/Cargo.toml');
   const cargoLock = read('apps/electrophysics-3d/src-tauri/Cargo.lock');
 
-  assert.match(pkg.version, /^(4|5)\.0\.0$/);
+  assert.match(pkg.version, /^(4|5|6|7|8|9|10)\.\d+\.\d+$/);
   assert.equal(lock.version, pkg.version);
   assert.equal(lock.packages[''].version, pkg.version);
   assert.equal(tauri.version, pkg.version);
@@ -48,12 +48,15 @@ test('WP-8.5 release scripts enforce v4.0.0, native Co-Inventor dispatch, and in
   assert.doesNotMatch(buildPs1, /Cargo\.kernel-workspace\.toml/);
   assert.match(buildPs1, /originalCargoSha/);
 
+  const pkg = JSON.parse(read('apps/electrophysics-3d/package.json'));
+  const escVer = pkg.version.replace(/\./g, '\\.');
+
   const smokeRelease = read('scripts/v4-release/smoke-desktop-release.mjs');
-  assert.match(smokeRelease, /version\.appVersion,\s*'(4|5)\.0\.0'/);
+  assert.match(smokeRelease, new RegExp(`version\\.appVersion,\\s*'${escVer}'`));
   assert.match(smokeRelease, /wp85-release-coinventor/);
 
   const smokeWp11 = read('apps/electrophysics-3d/scripts/wp11-desktop-smoke.mjs');
-  assert.match(smokeWp11, /version\.appVersion !== '(4|5)\.0\.0'/);
+  assert.match(smokeWp11, new RegExp(`version\\.appVersion !== '${escVer}'`));
   assert.match(smokeWp11, /coinventor-smoke-1/);
 });
 

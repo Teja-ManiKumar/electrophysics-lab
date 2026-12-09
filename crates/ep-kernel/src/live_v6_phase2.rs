@@ -3,20 +3,26 @@
 
 use super::{LiveRequest, LiveResponse, ProvenanceBadge};
 use ep_circuit::{CustomDeviceExpr, CUSTOM_DEVICE_PROVENANCE};
-use std::collections::BTreeMap;
 use ep_hil::{evaluate_hil_calibration, InstrumentProvenance};
 use ep_mech::{simulate_dc_motor, DcMotorParams, HeatsinkEnclosure};
 use ep_quantum::{
     analyze_cryo_drive_line, evaluate_dispersive_decoherence, CryoDriveLineConfig,
     DispersiveReadoutParams, IqMixerImbalance,
 };
+use std::collections::BTreeMap;
 
 pub fn default_motor_params() -> DcMotorParams {
     DcMotorParams::brushed_12v_fan()
 }
-pub fn default_v_12v() -> f64 { 12.0 }
-pub fn default_dt_1ms() -> f64 { 1e-3 }
-pub fn default_mech_steps() -> usize { 1_000 }
+pub fn default_v_12v() -> f64 {
+    12.0
+}
+pub fn default_dt_1ms() -> f64 {
+    1e-3
+}
+pub fn default_mech_steps() -> usize {
+    1_000
+}
 
 pub fn default_cryo_config() -> CryoDriveLineConfig {
     CryoDriveLineConfig::standard_60db_transmon()
@@ -25,8 +31,12 @@ pub fn default_iq_imbalance() -> IqMixerImbalance {
     IqMixerImbalance::ideal()
 }
 
-pub fn default_prior_sigma() -> f64 { 0.20 }
-pub fn default_target_tol() -> f64 { 0.05 }
+pub fn default_prior_sigma() -> f64 {
+    0.20
+}
+pub fn default_target_tol() -> f64 {
+    0.05
+}
 
 #[allow(clippy::too_many_arguments)]
 pub fn dispatch_mech_simulate(
@@ -41,7 +51,11 @@ pub fn dispatch_mech_simulate(
     enclosure_power_w: Option<f64>,
     airflow_m_per_s: f64,
 ) -> LiveResponse {
-    if !v_supply_v.is_finite() || !tau_ext_nm.is_finite() || !dt_s.is_finite() || !airflow_m_per_s.is_finite() {
+    if !v_supply_v.is_finite()
+        || !tau_ext_nm.is_finite()
+        || !dt_s.is_finite()
+        || !airflow_m_per_s.is_finite()
+    {
         return LiveResponse::refused(
             req,
             backend,
@@ -50,15 +64,22 @@ pub fn dispatch_mech_simulate(
         );
     }
 
-    let motor_report = match simulate_dc_motor(motor, v_supply_v, tau_ext_nm, dt_s, steps, rotor_locked) {
-        Ok(r) => r,
-        Err(err) => {
-            return LiveResponse::refused(req, backend, err, ProvenanceBadge::SimulatedPhysicsModel);
-        }
-    };
+    let motor_report =
+        match simulate_dc_motor(motor, v_supply_v, tau_ext_nm, dt_s, steps, rotor_locked) {
+            Ok(r) => r,
+            Err(err) => {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    err,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                );
+            }
+        };
 
     let enclosure_report = match enclosure_power_w {
-        Some(p_w) => match HeatsinkEnclosure::default().evaluate_steady_state(p_w, airflow_m_per_s) {
+        Some(p_w) => match HeatsinkEnclosure::default().evaluate_steady_state(p_w, airflow_m_per_s)
+        {
             Ok(er) => Some(er),
             Err(err) => {
                 return LiveResponse::refused(
@@ -108,7 +129,12 @@ pub fn dispatch_quantum_cryo_stack(
     let drive_report = match analyze_cryo_drive_line(drive_line) {
         Ok(r) => r,
         Err(err) => {
-            return LiveResponse::refused(req, backend, err, ProvenanceBadge::SimulatedPhysicsModel);
+            return LiveResponse::refused(
+                req,
+                backend,
+                err,
+                ProvenanceBadge::SimulatedPhysicsModel,
+            );
         }
     };
 
@@ -195,9 +221,15 @@ pub fn dispatch_hil_calibrate(
     )
 }
 
-pub fn default_v_min() -> f64 { 0.0 }
-pub fn default_v_max() -> f64 { 1.0 }
-pub fn default_sweep_points() -> usize { 41 }
+pub fn default_v_min() -> f64 {
+    0.0
+}
+pub fn default_v_max() -> f64 {
+    1.0
+}
+pub fn default_sweep_points() -> usize {
+    41
+}
 
 #[allow(clippy::too_many_arguments)]
 pub fn dispatch_custom_device_sweep(
@@ -231,7 +263,12 @@ pub fn dispatch_custom_device_sweep(
     let dev = match CustomDeviceExpr::compile(name, equation) {
         Ok(d) => d,
         Err(err) => {
-            return LiveResponse::refused(req, backend, err, ProvenanceBadge::SimulatedPhysicsModel);
+            return LiveResponse::refused(
+                req,
+                backend,
+                err,
+                ProvenanceBadge::SimulatedPhysicsModel,
+            );
         }
     };
 

@@ -39,14 +39,14 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 
-#[path = "live_v6.rs"]
-mod live_v6;
 #[path = "live_avr_session.rs"]
 mod live_avr_session;
-#[path = "live_spice.rs"]
-mod live_spice;
 #[path = "live_logic_silicon.rs"]
 mod live_logic_silicon;
+#[path = "live_spice.rs"]
+mod live_spice;
+#[path = "live_v6.rs"]
+mod live_v6;
 #[path = "live_v6_phase2.rs"]
 mod live_v6_phase2;
 
@@ -357,7 +357,10 @@ pub enum LivePayload {
     AvrSessionStart {
         #[serde(rename = "intelHex")]
         intel_hex: String,
-        #[serde(rename = "boardProfile", default = "live_avr_session::default_board_profile")]
+        #[serde(
+            rename = "boardProfile",
+            default = "live_avr_session::default_board_profile"
+        )]
         board_profile: String,
         #[serde(rename = "vCcV", default)]
         v_cc_v: Option<f64>,
@@ -414,9 +417,15 @@ pub enum LivePayload {
         preset: String,
         #[serde(rename = "verilogSource", default)]
         verilog_source: Option<String>,
-        #[serde(rename = "clockPeriodPs", default = "live_logic_silicon::default_clock_period_ps")]
+        #[serde(
+            rename = "clockPeriodPs",
+            default = "live_logic_silicon::default_clock_period_ps"
+        )]
         clock_period_ps: u64,
-        #[serde(rename = "gateDelayPs", default = "live_logic_silicon::default_gate_delay_ps")]
+        #[serde(
+            rename = "gateDelayPs",
+            default = "live_logic_silicon::default_gate_delay_ps"
+        )]
         gate_delay_ps: u64,
         #[serde(rename = "tHoldPs", default = "live_logic_silicon::default_t_hold_ps")]
         t_hold_ps: u64,
@@ -424,7 +433,10 @@ pub enum LivePayload {
         max_ticks: u64,
     },
     SiliconTapeout {
-        #[serde(rename = "cellKind", default = "live_logic_silicon::default_silicon_cell")]
+        #[serde(
+            rename = "cellKind",
+            default = "live_logic_silicon::default_silicon_cell"
+        )]
         cell_kind: String,
         #[serde(rename = "wNNm", default = "live_logic_silicon::default_w_n_nm")]
         w_n_nm: i32,
@@ -509,7 +521,10 @@ pub enum LivePayload {
         c_int_f: f64,
         #[serde(rename = "leakageW", default = "live_v6::default_leakage_1uw")]
         leakage_w: f64,
-        #[serde(rename = "ssoSwitchingOutputs", default = "live_v6::default_sso_outputs")]
+        #[serde(
+            rename = "ssoSwitchingOutputs",
+            default = "live_v6::default_sso_outputs"
+        )]
         sso_switching_outputs: usize,
         #[serde(rename = "aluReceipts", default)]
         alu_receipts: Vec<ep_packager::AluPhysicalReceipt>,
@@ -535,7 +550,10 @@ pub enum LivePayload {
     QuantumCryoStack {
         #[serde(rename = "driveLine", default = "live_v6_phase2::default_cryo_config")]
         drive_line: ep_quantum::CryoDriveLineConfig,
-        #[serde(rename = "iqImbalance", default = "live_v6_phase2::default_iq_imbalance")]
+        #[serde(
+            rename = "iqImbalance",
+            default = "live_v6_phase2::default_iq_imbalance"
+        )]
         iq_imbalance: ep_quantum::IqMixerImbalance,
         #[serde(rename = "readoutParams", default)]
         readout_params: Option<ep_quantum::DispersiveReadoutParams>,
@@ -546,9 +564,15 @@ pub enum LivePayload {
         #[serde(rename = "simulatedValues")]
         simulated_values: Vec<f64>,
         provenance: ep_hil::InstrumentProvenance,
-        #[serde(rename = "priorBiasSigma", default = "live_v6_phase2::default_prior_sigma")]
+        #[serde(
+            rename = "priorBiasSigma",
+            default = "live_v6_phase2::default_prior_sigma"
+        )]
         prior_bias_sigma: f64,
-        #[serde(rename = "targetTolerance", default = "live_v6_phase2::default_target_tol")]
+        #[serde(
+            rename = "targetTolerance",
+            default = "live_v6_phase2::default_target_tol"
+        )]
         target_tolerance: f64,
     },
     CustomDeviceSweep {
@@ -1347,12 +1371,7 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
         LivePayload::SchematicErc {
             components,
             supply_v,
-        } => live_v6::dispatch_schematic_erc(
-            req,
-            backend,
-            components,
-            *supply_v,
-        ),
+        } => live_v6::dispatch_schematic_erc(req, backend, components, *supply_v),
         LivePayload::PcbRoute45 {
             id_prefix,
             net,
@@ -1459,15 +1478,7 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             state,
             params,
         } => live_v6_phase2::dispatch_custom_device_sweep(
-            req,
-            backend,
-            name,
-            equation,
-            *v_min,
-            *v_max,
-            *points,
-            *state,
-            params,
+            req, backend, name, equation, *v_min, *v_max, *points, *state, params,
         ),
     }
 }

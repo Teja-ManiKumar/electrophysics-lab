@@ -9,10 +9,22 @@ pub const FLASH_WORDS: usize = FLASH_BYTES / 2;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum HexError {
     EmptyInput,
-    MissingStartCode { line: usize },
-    MalformedLine { line: usize, reason: String },
-    ChecksumMismatch { line: usize, expected: u8, actual: u8 },
-    AddressOutOfRange { line: usize, addr: u32 },
+    MissingStartCode {
+        line: usize,
+    },
+    MalformedLine {
+        line: usize,
+        reason: String,
+    },
+    ChecksumMismatch {
+        line: usize,
+        expected: u8,
+        actual: u8,
+    },
+    AddressOutOfRange {
+        line: usize,
+        addr: u32,
+    },
     MissingEofRecord,
 }
 
@@ -31,7 +43,10 @@ impl std::fmt::Display for HexError {
                 "line {line}: checksum mismatch (expected 0x{expected:02X}, got 0x{actual:02X})"
             ),
             HexError::AddressOutOfRange { line, addr } => {
-                write!(f, "line {line}: flash byte address 0x{addr:X} exceeds 32 KB")
+                write!(
+                    f,
+                    "line {line}: flash byte address 0x{addr:X} exceeds 32 KB"
+                )
             }
             HexError::MissingEofRecord => write!(f, "missing Intel HEX EOF (:00000001FF) record"),
         }

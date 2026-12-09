@@ -35,10 +35,16 @@ fn v6_ipc_mech_motor_energy_conservation_and_enclosure_airflow() {
         wasm["data"]["motor"]["trace_sha256"]
     );
     assert!(
-        native["data"]["motor"]["energy_relative_error"].as_f64().unwrap() < 1e-9,
+        native["data"]["motor"]["energy_relative_error"]
+            .as_f64()
+            .unwrap()
+            < 1e-9,
         "symplectic implicit midpoint must conserve energy to <1e-9"
     );
-    assert!(native["data"]["enclosure"]["vault_flags"].as_array().unwrap().is_empty());
+    assert!(native["data"]["enclosure"]["vault_flags"]
+        .as_array()
+        .unwrap()
+        .is_empty());
 
     // Still air at 15 W breaches 200 C Si runaway vault flag
     let still = call(
@@ -51,7 +57,10 @@ fn v6_ipc_mech_motor_energy_conservation_and_enclosure_airflow() {
         }),
     );
     assert_eq!(still["admitted"], true);
-    assert!(!still["data"]["enclosure"]["vault_flags"].as_array().unwrap().is_empty());
+    assert!(!still["data"]["enclosure"]["vault_flags"]
+        .as_array()
+        .unwrap()
+        .is_empty());
 
     // Over-budget steps refused fail-closed
     let refused = call("wasm", json!({ "kind": "mechSimulate", "steps": 500_000 }));
@@ -167,7 +176,10 @@ fn v6_ipc_hil_quarantine_and_tier4_bayesian_passport() {
 
     assert_eq!(native["admitted"], true);
     assert_eq!(native["data"]["passport"]["upgraded_to_tier4"], true);
-    assert_eq!(native["data"]["passport"]["tier"], "Tier4PhysicallyCalibrated");
+    assert_eq!(
+        native["data"]["passport"]["tier"],
+        "Tier4PhysicallyCalibrated"
+    );
     assert_eq!(
         native["data"]["passport"]["passport_sha256"],
         wasm["data"]["passport"]["passport_sha256"]

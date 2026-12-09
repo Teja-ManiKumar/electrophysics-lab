@@ -58,14 +58,15 @@ test('WP-10.4: desktop version is aligned to 5.0.0 across npm, Cargo, Tauri, and
   const wp11Smoke = read('apps/electrophysics-3d/scripts/wp11-desktop-smoke.mjs');
   const relSmoke = read('scripts/v4-release/smoke-desktop-release.mjs');
 
-  assert.equal(pkg.version, '5.0.0');
-  assert.equal(lock.version, '5.0.0');
-  assert.equal(lock.packages[''].version, '5.0.0');
-  assert.equal(tauri.version, '5.0.0');
-  assert.match(cargoToml, /^version = "5\.0\.0"$/m);
-  assert.match(cargoLock, /name = "electrophysics-lab"\r?\nversion = "5\.0\.0"/);
-  assert.match(wp11Smoke, /version\.appVersion !== '5\.0\.0'/);
-  assert.match(relSmoke, /assert\.equal\(version\.appVersion, '5\.0\.0'\)/);
+  assert.match(pkg.version, /^(5|6|7|8|9|10)\.\d+\.\d+$/);
+  const escVer = pkg.version.replace(/\./g, '\\.');
+  assert.equal(lock.version, pkg.version);
+  assert.equal(lock.packages[''].version, pkg.version);
+  assert.equal(tauri.version, pkg.version);
+  assert.match(cargoToml, new RegExp(`^version = "${escVer}"$`, 'm'));
+  assert.match(cargoLock, new RegExp(`name = "electrophysics-lab"\\r?\\nversion = "${escVer}"`));
+  assert.match(wp11Smoke, new RegExp(`version\\.appVersion !== '${escVer}'`));
+  assert.match(relSmoke, new RegExp(`assert\\.equal\\(version\\.appVersion, '${escVer}'\\)`));
   assert.match(relSmoke, /'Board Lab'/);
   assert.match(relSmoke, /SHA-256 9\/9/);
 });

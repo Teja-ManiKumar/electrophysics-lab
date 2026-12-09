@@ -6,7 +6,14 @@ use ep_pcb::{
 
 #[test]
 fn v10_t3_kicad_pcb_assembly_roundtrip_preserves_4layer_footprints_traces_vias_and_pours() {
-    let mut board = PcbBoard { name: "usb_mcu_v10".into(), width_mm: 60.0, height_mm: 40.0, stackup: PcbStackup::fr4_4layer_1oz(), segments: Vec::new(), vias: Vec::new() };
+    let mut board = PcbBoard {
+        name: "usb_mcu_v10".into(),
+        width_mm: 60.0,
+        height_mm: 40.0,
+        stackup: PcbStackup::fr4_4layer_1oz(),
+        segments: Vec::new(),
+        vias: Vec::new(),
+    };
     board.segments.push(TraceSegment {
         id: "seg_1".into(),
         net: "3V3".into(),
@@ -31,10 +38,36 @@ fn v10_t3_kicad_pcb_assembly_roundtrip_preserves_4layer_footprints_traces_vias_a
     let asm = PcbAssembly {
         board,
         footprints: vec![
-            place_footprint("U1", "QFN24_MCU", "STM32G0", FootprintPackage::Qfn24, 30.0, 20.0, 0.0, false, &[("1", "3V3"), ("2", "GND")]),
-            place_footprint("R1", "10k", "RC0805", FootprintPackage::Smd0805, 15.0, 15.0, 90.0, false, &[("1", "3V3"), ("2", "SIG_A")]),
+            place_footprint(
+                "U1",
+                "QFN24_MCU",
+                "STM32G0",
+                FootprintPackage::Qfn24,
+                30.0,
+                20.0,
+                0.0,
+                false,
+                &[("1", "3V3"), ("2", "GND")],
+            ),
+            place_footprint(
+                "R1",
+                "10k",
+                "RC0805",
+                FootprintPackage::Smd0805,
+                15.0,
+                15.0,
+                90.0,
+                false,
+                &[("1", "3V3"), ("2", "SIG_A")],
+            ),
         ],
-        pours: vec![CopperPour::ground_plane("gnd_in1", CopperLayer::In1Cu, 60.0, 40.0, 0.5)],
+        pours: vec![CopperPour::ground_plane(
+            "gnd_in1",
+            CopperLayer::In1Cu,
+            60.0,
+            40.0,
+            0.5,
+        )],
     };
 
     let sexp = export_kicad_pcb_assembly(&asm);
@@ -48,7 +81,10 @@ fn v10_t3_kicad_pcb_assembly_roundtrip_preserves_4layer_footprints_traces_vias_a
     assert_eq!(parsed.footprints.len(), 2);
     assert_eq!(parsed.footprints[0].refdes, "U1");
     assert_eq!(parsed.footprints[0].package, FootprintPackage::Qfn24);
-    assert_eq!(parsed.footprints[0].pin_nets.get("1").map(String::as_str), Some("3V3"));
+    assert_eq!(
+        parsed.footprints[0].pin_nets.get("1").map(String::as_str),
+        Some("3V3")
+    );
     assert_eq!(parsed.footprints[1].refdes, "R1");
     assert!((parsed.footprints[1].rotation_deg - 90.0).abs() < 1e-3);
     assert_eq!(parsed.board.segments.len(), 1);
@@ -60,16 +96,44 @@ fn v10_t3_kicad_pcb_assembly_roundtrip_preserves_4layer_footprints_traces_vias_a
 #[test]
 fn v10_t3_schematic_erc_passes_clean_divider_and_flags_shorts_and_floating_pins() {
     let clean = vec![
-        SchematicComponent { id: "r1".into(), kind: "resistor".into(), label: "R1".into(), value_ohm: Some(1000.0), net_a: "VDD".into(), net_b: "MID".into() },
-        SchematicComponent { id: "r2".into(), kind: "resistor".into(), label: "R2".into(), value_ohm: Some(1000.0), net_a: "MID".into(), net_b: "GND".into() },
+        SchematicComponent {
+            id: "r1".into(),
+            kind: "resistor".into(),
+            label: "R1".into(),
+            value_ohm: Some(1000.0),
+            net_a: "VDD".into(),
+            net_b: "MID".into(),
+        },
+        SchematicComponent {
+            id: "r2".into(),
+            kind: "resistor".into(),
+            label: "R2".into(),
+            value_ohm: Some(1000.0),
+            net_a: "MID".into(),
+            net_b: "GND".into(),
+        },
     ];
     let rep_ok = run_schematic_erc(&clean, 5.0);
     assert!(rep_ok.clean, "expected clean ERC, got {:?}", rep_ok.issues);
     assert_eq!(rep_ok.error_count, 0);
 
     let broken = vec![
-        SchematicComponent { id: "r1".into(), kind: "resistor".into(), label: "R1".into(), value_ohm: Some(1000.0), net_a: "VDD".into(), net_b: "nc".into() },
-        SchematicComponent { id: "r2".into(), kind: "wire".into(), label: "R1".into(), value_ohm: Some(0.0), net_a: "VDD".into(), net_b: "GND".into() },
+        SchematicComponent {
+            id: "r1".into(),
+            kind: "resistor".into(),
+            label: "R1".into(),
+            value_ohm: Some(1000.0),
+            net_a: "VDD".into(),
+            net_b: "nc".into(),
+        },
+        SchematicComponent {
+            id: "r2".into(),
+            kind: "wire".into(),
+            label: "R1".into(),
+            value_ohm: Some(0.0),
+            net_a: "VDD".into(),
+            net_b: "GND".into(),
+        },
     ];
     let rep_bad = run_schematic_erc(&broken, 5.0);
     assert!(!rep_bad.clean);

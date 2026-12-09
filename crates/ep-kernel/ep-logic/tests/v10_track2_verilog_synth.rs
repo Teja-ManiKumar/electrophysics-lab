@@ -35,7 +35,14 @@ endmodule
     assert_eq!(synth.module_name, "full_adder");
     assert!(synth.summary.gate_count >= 4);
 
-    let run = run_logic(&synth.diagram, RunOptions { max_events: 5000, max_ticks: 200 }).expect("sim failed");
+    let run = run_logic(
+        &synth.diagram,
+        RunOptions {
+            max_events: 5000,
+            max_ticks: 200,
+        },
+    )
+    .expect("sim failed");
     let sum = probe(&run, "P_sum").values.last().expect("sum probe");
     let cout = probe(&run, "P_cout").values.last().expect("cout probe");
     assert_eq!(last_digit(sum), 1, "1+1+1 sum must be 1");
@@ -72,14 +79,29 @@ endmodule
     assert_eq!(synth.summary.dff_count, 3);
     assert!(synth.summary.gate_count > 0);
 
-    let run = run_logic(&synth.diagram, RunOptions { max_events: 20_000, max_ticks: 700 }).expect("sim failed");
+    let run = run_logic(
+        &synth.diagram,
+        RunOptions {
+            max_events: 20_000,
+            max_ticks: 700,
+        },
+    )
+    .expect("sim failed");
     let sta = analyze_static_timing(&synth.diagram, Some(150));
     let dyn_rep = check_dynamic_timing(&synth.diagram, &run);
-    assert!(sta.timing_met, "counter3 should meet 150ps clock period (crit={}ps)", sta.critical_path_ps);
+    assert!(
+        sta.timing_met,
+        "counter3 should meet 150ps clock period (crit={}ps)",
+        sta.critical_path_ps
+    );
     assert!(dyn_rep.clean, "expected clean dynamic timing");
 
     let b0 = &probe(&run, "P_count_0").values;
-    assert!(b0.len() >= 4, "expected count_0 to toggle multiple times, got {:?}", b0);
+    assert!(
+        b0.len() >= 4,
+        "expected count_0 to toggle multiple times, got {:?}",
+        b0
+    );
 
     let gate_v = export_verilog(&synth.diagram, &synth.module_name).expect("verilog export failed");
     let vcd = export_vcd(&synth.diagram, &run, &synth.module_name);
@@ -104,7 +126,14 @@ endmodule
     let synth = synthesize_verilog(rtl, opts).expect("shift4 synth failed");
     assert_eq!(synth.summary.dff_count, 4);
 
-    let run = run_logic(&synth.diagram, RunOptions { max_events: 20_000, max_ticks: 600 }).expect("sim failed");
+    let run = run_logic(
+        &synth.diagram,
+        RunOptions {
+            max_events: 20_000,
+            max_ticks: 600,
+        },
+    )
+    .expect("sim failed");
     for bit in 0..4 {
         let last = probe(&run, &format!("P_q_{bit}")).values.last().unwrap();
         assert_eq!(last_digit(last), 1, "q[{bit}] should shift to 1");

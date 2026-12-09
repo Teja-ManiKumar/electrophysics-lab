@@ -49,7 +49,11 @@ impl HeatsinkEnclosure {
         power_w: f64,
         airflow_m_per_s: f64,
     ) -> Result<EnclosureThermalResult, String> {
-        if !power_w.is_finite() || power_w < 0.0 || !airflow_m_per_s.is_finite() || airflow_m_per_s < 0.0 {
+        if !power_w.is_finite()
+            || power_w < 0.0
+            || !airflow_m_per_s.is_finite()
+            || airflow_m_per_s < 0.0
+        {
             return Err("power_w and airflow_m_per_s must be finite and >= 0".to_string());
         }
         let v_norm: f64 = airflow_m_per_s / self.v_char_m_per_s.max(1e-3);

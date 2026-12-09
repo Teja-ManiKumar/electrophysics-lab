@@ -18,7 +18,11 @@ pub struct VerilogSynthError {
 impl std::fmt::Display for VerilogSynthError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if self.line > 0 {
-            write!(f, "Verilog synthesis error on line {}: {}", self.line, self.message)
+            write!(
+                f,
+                "Verilog synthesis error on line {}: {}",
+                self.line, self.message
+            )
         } else {
             write!(f, "Verilog synthesis error: {}", self.message)
         }
@@ -268,7 +272,9 @@ fn lex(source: &str) -> Result<Vec<Token>, VerilogSynthError> {
         // Numbers (including sized Verilog literals like 4'b1010 or 'b1)
         if b.is_ascii_digit() || b == b'\'' {
             let start = i;
-            while i < n && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_' || bytes[i] == b'\'') {
+            while i < n
+                && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_' || bytes[i] == b'\'')
+            {
                 i += 1;
             }
             let raw = std::str::from_utf8(&bytes[start..i]).unwrap_or("");
@@ -282,10 +288,14 @@ fn lex(source: &str) -> Result<Vec<Token>, VerilogSynthError> {
         // Identifiers / Keywords
         if b.is_ascii_alphabetic() || b == b'_' {
             let start = i;
-            while i < n && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_' || bytes[i] == b'$') {
+            while i < n
+                && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_' || bytes[i] == b'$')
+            {
                 i += 1;
             }
-            let ident = std::str::from_utf8(&bytes[start..i]).unwrap_or("").to_string();
+            let ident = std::str::from_utf8(&bytes[start..i])
+                .unwrap_or("")
+                .to_string();
             toks.push(Token {
                 kind: TokKind::Ident(ident),
                 line,
@@ -330,14 +340,35 @@ impl SignalDecl {
 
 #[derive(Debug, Clone)]
 enum Expr {
-    Num { width: Option<usize>, val: u64 },
+    Num {
+        width: Option<usize>,
+        val: u64,
+    },
     Ident(String),
-    BitSelect { name: String, idx: usize },
-    PartSelect { name: String, msb: usize, lsb: usize },
+    BitSelect {
+        name: String,
+        idx: usize,
+    },
+    PartSelect {
+        name: String,
+        msb: usize,
+        lsb: usize,
+    },
     Concat(Vec<Expr>),
-    Unary { op: UnaryOp, expr: Box<Expr> },
-    Binary { op: BinOp, left: Box<Expr>, right: Box<Expr> },
-    Ternary { cond: Box<Expr>, then_e: Box<Expr>, else_e: Box<Expr> },
+    Unary {
+        op: UnaryOp,
+        expr: Box<Expr>,
+    },
+    Binary {
+        op: BinOp,
+        left: Box<Expr>,
+        right: Box<Expr>,
+    },
+    Ternary {
+        cond: Box<Expr>,
+        then_e: Box<Expr>,
+        else_e: Box<Expr>,
+    },
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -533,14 +564,15 @@ impl Parser {
         let t = self.next()?;
         match t.kind {
             TokKind::Number { val, .. } => Ok(val as usize),
-            TokKind::Ident(name) => self
-                .params
-                .get(&name)
-                .map(|&v| v as usize)
-                .ok_or_else(|| VerilogSynthError {
-                    line: t.line,
-                    message: format!("expected constant integer or parameter, got '{name}'"),
-                }),
+            TokKind::Ident(name) => {
+                self.params
+                    .get(&name)
+                    .map(|&v| v as usize)
+                    .ok_or_else(|| VerilogSynthError {
+                        line: t.line,
+                        message: format!("expected constant integer or parameter, got '{name}'"),
+                    })
+            }
             _ => Err(VerilogSynthError {
                 line: t.line,
                 message: "expected constant integer".into(),
@@ -557,7 +589,9 @@ impl Parser {
             if msb.abs_diff(lsb) + 1 > 16 {
                 return Err(VerilogSynthError {
                     line: self.line(),
-                    message: format!("vector width [{msb}:{lsb}] exceeds supported limit (16 bits)"),
+                    message: format!(
+                        "vector width [{msb}:{lsb}] exceeds supported limit (16 bits)"
+                    ),
                 });
             }
             Ok((msb, lsb))
@@ -722,7 +756,8 @@ impl Parser {
                 }
                 let clk = clk_name.ok_or_else(|| VerilogSynthError {
                     line: ln,
-                    message: "always block requires a synchronous `posedge <clk>` sensitivity list".into(),
+                    message: "always block requires a synchronous `posedge <clk>` sensitivity list"
+                        .into(),
                 })?;
                 let body = self.parse_seq_stmt()?;
                 module.always_blocks.push(AlwaysBlock {
@@ -817,7 +852,11 @@ impl Parser {
         let mut left = self.parse_log_and()?;
         while self.eat_kind(&TokKind::PipePipe) {
             let right = self.parse_log_and()?;
-            left = Expr::Binary { op: BinOp::LogOr, left: Box::new(left), right: Box::new(right) };
+            left = Expr::Binary {
+                op: BinOp::LogOr,
+                left: Box::new(left),
+                right: Box::new(right),
+            };
         }
         Ok(left)
     }
@@ -826,7 +865,11 @@ impl Parser {
         let mut left = self.parse_bit_or()?;
         while self.eat_kind(&TokKind::AmpAmp) {
             let right = self.parse_bit_or()?;
-            left = Expr::Binary { op: BinOp::LogAnd, left: Box::new(left), right: Box::new(right) };
+            left = Expr::Binary {
+                op: BinOp::LogAnd,
+                left: Box::new(left),
+                right: Box::new(right),
+            };
         }
         Ok(left)
     }
@@ -835,7 +878,11 @@ impl Parser {
         let mut left = self.parse_bit_xor()?;
         while self.eat_kind(&TokKind::Pipe) {
             let right = self.parse_bit_xor()?;
-            left = Expr::Binary { op: BinOp::BitOr, left: Box::new(left), right: Box::new(right) };
+            left = Expr::Binary {
+                op: BinOp::BitOr,
+                left: Box::new(left),
+                right: Box::new(right),
+            };
         }
         Ok(left)
     }
@@ -845,10 +892,18 @@ impl Parser {
         loop {
             if self.eat_kind(&TokKind::Caret) {
                 let right = self.parse_bit_and()?;
-                left = Expr::Binary { op: BinOp::BitXor, left: Box::new(left), right: Box::new(right) };
+                left = Expr::Binary {
+                    op: BinOp::BitXor,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                };
             } else if self.eat_kind(&TokKind::Xnor) {
                 let right = self.parse_bit_and()?;
-                left = Expr::Binary { op: BinOp::BitXnor, left: Box::new(left), right: Box::new(right) };
+                left = Expr::Binary {
+                    op: BinOp::BitXnor,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                };
             } else {
                 break;
             }
@@ -860,7 +915,11 @@ impl Parser {
         let mut left = self.parse_eq()?;
         while self.eat_kind(&TokKind::Amp) {
             let right = self.parse_eq()?;
-            left = Expr::Binary { op: BinOp::BitAnd, left: Box::new(left), right: Box::new(right) };
+            left = Expr::Binary {
+                op: BinOp::BitAnd,
+                left: Box::new(left),
+                right: Box::new(right),
+            };
         }
         Ok(left)
     }
@@ -870,10 +929,18 @@ impl Parser {
         loop {
             if self.eat_kind(&TokKind::EqEq) {
                 let right = self.parse_add()?;
-                left = Expr::Binary { op: BinOp::Eq, left: Box::new(left), right: Box::new(right) };
+                left = Expr::Binary {
+                    op: BinOp::Eq,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                };
             } else if self.eat_kind(&TokKind::BangEq) {
                 let right = self.parse_add()?;
-                left = Expr::Binary { op: BinOp::Neq, left: Box::new(left), right: Box::new(right) };
+                left = Expr::Binary {
+                    op: BinOp::Neq,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                };
             } else {
                 break;
             }
@@ -886,10 +953,18 @@ impl Parser {
         loop {
             if self.eat_kind(&TokKind::Plus) {
                 let right = self.parse_unary()?;
-                left = Expr::Binary { op: BinOp::Add, left: Box::new(left), right: Box::new(right) };
+                left = Expr::Binary {
+                    op: BinOp::Add,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                };
             } else if self.eat_kind(&TokKind::Minus) {
                 let right = self.parse_unary()?;
-                left = Expr::Binary { op: BinOp::Sub, left: Box::new(left), right: Box::new(right) };
+                left = Expr::Binary {
+                    op: BinOp::Sub,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                };
             } else {
                 break;
             }
@@ -899,15 +974,30 @@ impl Parser {
 
     fn parse_unary(&mut self) -> Result<Expr, VerilogSynthError> {
         if self.eat_kind(&TokKind::Tilde) {
-            Ok(Expr::Unary { op: UnaryOp::BitNot, expr: Box::new(self.parse_unary()?) })
+            Ok(Expr::Unary {
+                op: UnaryOp::BitNot,
+                expr: Box::new(self.parse_unary()?),
+            })
         } else if self.eat_kind(&TokKind::Bang) {
-            Ok(Expr::Unary { op: UnaryOp::LogNot, expr: Box::new(self.parse_unary()?) })
+            Ok(Expr::Unary {
+                op: UnaryOp::LogNot,
+                expr: Box::new(self.parse_unary()?),
+            })
         } else if self.eat_kind(&TokKind::Amp) {
-            Ok(Expr::Unary { op: UnaryOp::RedAnd, expr: Box::new(self.parse_unary()?) })
+            Ok(Expr::Unary {
+                op: UnaryOp::RedAnd,
+                expr: Box::new(self.parse_unary()?),
+            })
         } else if self.eat_kind(&TokKind::Pipe) {
-            Ok(Expr::Unary { op: UnaryOp::RedOr, expr: Box::new(self.parse_unary()?) })
+            Ok(Expr::Unary {
+                op: UnaryOp::RedOr,
+                expr: Box::new(self.parse_unary()?),
+            })
         } else if self.eat_kind(&TokKind::Caret) {
-            Ok(Expr::Unary { op: UnaryOp::RedXor, expr: Box::new(self.parse_unary()?) })
+            Ok(Expr::Unary {
+                op: UnaryOp::RedXor,
+                expr: Box::new(self.parse_unary()?),
+            })
         } else {
             self.parse_primary()
         }
@@ -942,7 +1032,11 @@ impl Parser {
                     if self.eat_kind(&TokKind::Colon) {
                         let second = self.parse_const_usize()?;
                         self.expect_kind(&TokKind::RBracket, "]")?;
-                        Ok(Expr::PartSelect { name, msb: first, lsb: second })
+                        Ok(Expr::PartSelect {
+                            name,
+                            msb: first,
+                            lsb: second,
+                        })
                     } else {
                         self.expect_kind(&TokKind::RBracket, "]")?;
                         Ok(Expr::BitSelect { name, idx: first })
@@ -971,7 +1065,10 @@ struct SigRef {
 
 impl SigRef {
     fn new(block: impl Into<String>, port: impl Into<String>) -> Self {
-        Self { block: block.into(), port: port.into() }
+        Self {
+            block: block.into(),
+            port: port.into(),
+        }
     }
     fn is_zero(&self) -> bool {
         self.block == "CONST_0"
@@ -1000,83 +1097,175 @@ impl Elaborator {
             gate_count: 0,
             dff_count: 0,
         };
-        elab.add_block("CONST_0", ComponentKind::Const, BlockParams { value: 0, ..Default::default() });
-        elab.add_block("CONST_1", ComponentKind::Const, BlockParams { value: 1, ..Default::default() });
+        elab.add_block(
+            "CONST_0",
+            ComponentKind::Const,
+            BlockParams {
+                value: 0,
+                ..Default::default()
+            },
+        );
+        elab.add_block(
+            "CONST_1",
+            ComponentKind::Const,
+            BlockParams {
+                value: 1,
+                ..Default::default()
+            },
+        );
         elab
     }
 
-    fn zero(&self) -> SigRef { SigRef::new("CONST_0", "out") }
-    fn one(&self) -> SigRef { SigRef::new("CONST_1", "out") }
+    fn zero(&self) -> SigRef {
+        SigRef::new("CONST_0", "out")
+    }
+    fn one(&self) -> SigRef {
+        SigRef::new("CONST_1", "out")
+    }
 
     fn add_block(&mut self, id: &str, kind: ComponentKind, params: BlockParams) {
-        self.blocks.push(Block { id: id.to_string(), kind, params });
+        self.blocks.push(Block {
+            id: id.to_string(),
+            kind,
+            params,
+        });
     }
 
     fn add_wire(&mut self, from: &SigRef, to_block: &str, to_port: &str) {
         self.wires.push(Wire {
-            from: PortRef { block: from.block.clone(), port: from.port.clone() },
-            to: PortRef { block: to_block.to_string(), port: to_port.to_string() },
+            from: PortRef {
+                block: from.block.clone(),
+                port: from.port.clone(),
+            },
+            to: PortRef {
+                block: to_block.to_string(),
+                port: to_port.to_string(),
+            },
         });
     }
 
     fn emit_not(&mut self, a: &SigRef) -> SigRef {
-        if a.is_zero() { return self.one(); }
-        if a.is_one() { return self.zero(); }
+        if a.is_zero() {
+            return self.one();
+        }
+        if a.is_one() {
+            return self.zero();
+        }
         self.gate_seq += 1;
         self.gate_count += 1;
         let id = format!("G_NOT_{}", self.gate_seq);
-        self.add_block(&id, ComponentKind::Not, BlockParams { delay: self.opts.gate_delay_ps, ..Default::default() });
+        self.add_block(
+            &id,
+            ComponentKind::Not,
+            BlockParams {
+                delay: self.opts.gate_delay_ps,
+                ..Default::default()
+            },
+        );
         self.add_wire(a, &id, "a");
         SigRef::new(id, "y")
     }
 
     fn emit_and(&mut self, a: &SigRef, b: &SigRef) -> SigRef {
-        if a.is_zero() || b.is_zero() { return self.zero(); }
-        if a.is_one() { return b.clone(); }
-        if b.is_one() { return a.clone(); }
-        if a == b { return a.clone(); }
+        if a.is_zero() || b.is_zero() {
+            return self.zero();
+        }
+        if a.is_one() {
+            return b.clone();
+        }
+        if b.is_one() {
+            return a.clone();
+        }
+        if a == b {
+            return a.clone();
+        }
         self.gate_seq += 1;
         self.gate_count += 1;
         let id = format!("G_AND_{}", self.gate_seq);
-        self.add_block(&id, ComponentKind::And, BlockParams { delay: self.opts.gate_delay_ps, ..Default::default() });
+        self.add_block(
+            &id,
+            ComponentKind::And,
+            BlockParams {
+                delay: self.opts.gate_delay_ps,
+                ..Default::default()
+            },
+        );
         self.add_wire(a, &id, "a");
         self.add_wire(b, &id, "b");
         SigRef::new(id, "y")
     }
 
     fn emit_or(&mut self, a: &SigRef, b: &SigRef) -> SigRef {
-        if a.is_one() || b.is_one() { return self.one(); }
-        if a.is_zero() { return b.clone(); }
-        if b.is_zero() { return a.clone(); }
-        if a == b { return a.clone(); }
+        if a.is_one() || b.is_one() {
+            return self.one();
+        }
+        if a.is_zero() {
+            return b.clone();
+        }
+        if b.is_zero() {
+            return a.clone();
+        }
+        if a == b {
+            return a.clone();
+        }
         self.gate_seq += 1;
         self.gate_count += 1;
         let id = format!("G_OR_{}", self.gate_seq);
-        self.add_block(&id, ComponentKind::Or, BlockParams { delay: self.opts.gate_delay_ps, ..Default::default() });
+        self.add_block(
+            &id,
+            ComponentKind::Or,
+            BlockParams {
+                delay: self.opts.gate_delay_ps,
+                ..Default::default()
+            },
+        );
         self.add_wire(a, &id, "a");
         self.add_wire(b, &id, "b");
         SigRef::new(id, "y")
     }
 
     fn emit_xor(&mut self, a: &SigRef, b: &SigRef) -> SigRef {
-        if a.is_zero() { return b.clone(); }
-        if b.is_zero() { return a.clone(); }
-        if a.is_one() { return self.emit_not(b); }
-        if b.is_one() { return self.emit_not(a); }
-        if a == b { return self.zero(); }
+        if a.is_zero() {
+            return b.clone();
+        }
+        if b.is_zero() {
+            return a.clone();
+        }
+        if a.is_one() {
+            return self.emit_not(b);
+        }
+        if b.is_one() {
+            return self.emit_not(a);
+        }
+        if a == b {
+            return self.zero();
+        }
         self.gate_seq += 1;
         self.gate_count += 1;
         let id = format!("G_XOR_{}", self.gate_seq);
-        self.add_block(&id, ComponentKind::Xor, BlockParams { delay: self.opts.gate_delay_ps, ..Default::default() });
+        self.add_block(
+            &id,
+            ComponentKind::Xor,
+            BlockParams {
+                delay: self.opts.gate_delay_ps,
+                ..Default::default()
+            },
+        );
         self.add_wire(a, &id, "a");
         self.add_wire(b, &id, "b");
         SigRef::new(id, "y")
     }
 
     fn emit_mux1(&mut self, cond: &SigRef, t_val: &SigRef, f_val: &SigRef) -> SigRef {
-        if cond.is_one() { return t_val.clone(); }
-        if cond.is_zero() { return f_val.clone(); }
-        if t_val == f_val { return t_val.clone(); }
+        if cond.is_one() {
+            return t_val.clone();
+        }
+        if cond.is_zero() {
+            return f_val.clone();
+        }
+        if t_val == f_val {
+            return t_val.clone();
+        }
         let not_c = self.emit_not(cond);
         let lhs = self.emit_and(cond, t_val);
         let rhs = self.emit_and(&not_c, f_val);
@@ -1084,7 +1273,9 @@ impl Elaborator {
     }
 
     fn reduce_or(&mut self, bits: &[SigRef]) -> SigRef {
-        if bits.is_empty() { return self.zero(); }
+        if bits.is_empty() {
+            return self.zero();
+        }
         let mut acc = bits[0].clone();
         for b in &bits[1..] {
             acc = self.emit_or(&acc, b);
@@ -1093,7 +1284,9 @@ impl Elaborator {
     }
 
     fn reduce_and(&mut self, bits: &[SigRef]) -> SigRef {
-        if bits.is_empty() { return self.zero(); }
+        if bits.is_empty() {
+            return self.zero();
+        }
         let mut acc = bits[0].clone();
         for b in &bits[1..] {
             acc = self.emit_and(&acc, b);
@@ -1102,7 +1295,9 @@ impl Elaborator {
     }
 
     fn reduce_xor(&mut self, bits: &[SigRef]) -> SigRef {
-        if bits.is_empty() { return self.zero(); }
+        if bits.is_empty() {
+            return self.zero();
+        }
         let mut acc = bits[0].clone();
         for b in &bits[1..] {
             acc = self.emit_xor(&acc, b);
@@ -1147,11 +1342,19 @@ impl Elaborator {
         match expr {
             Expr::Num { width, val } => {
                 let w = width.unwrap_or_else(|| {
-                    if *val <= 1 { 1 } else { (64 - val.leading_zeros()) as usize }
+                    if *val <= 1 {
+                        1
+                    } else {
+                        (64 - val.leading_zeros()) as usize
+                    }
                 });
                 let mut bits = Vec::with_capacity(w);
                 for i in 0..w {
-                    bits.push(if (val >> i) & 1 == 1 { self.one() } else { self.zero() });
+                    bits.push(if (val >> i) & 1 == 1 {
+                        self.one()
+                    } else {
+                        self.zero()
+                    });
                 }
                 Ok(bits)
             }
@@ -1169,10 +1372,13 @@ impl Elaborator {
                     line,
                     message: format!("bit index {idx} below LSB {lsb} for '{name}'"),
                 })?;
-                bits.get(rel).cloned().map(|b| vec![b]).ok_or_else(|| VerilogSynthError {
-                    line,
-                    message: format!("bit index {idx} out of range for '{name}'"),
-                })
+                bits.get(rel)
+                    .cloned()
+                    .map(|b| vec![b])
+                    .ok_or_else(|| VerilogSynthError {
+                        line,
+                        message: format!("bit index {idx} out of range for '{name}'"),
+                    })
             }
             Expr::PartSelect { name, msb, lsb } => {
                 let bits = env.get(name).ok_or_else(|| VerilogSynthError {
@@ -1225,9 +1431,21 @@ impl Elaborator {
                 let l = self.resize(lv, w);
                 let r = self.resize(rv, w);
                 match op {
-                    BinOp::BitAnd => Ok(l.iter().zip(r.iter()).map(|(a, b)| self.emit_and(a, b)).collect()),
-                    BinOp::BitOr => Ok(l.iter().zip(r.iter()).map(|(a, b)| self.emit_or(a, b)).collect()),
-                    BinOp::BitXor => Ok(l.iter().zip(r.iter()).map(|(a, b)| self.emit_xor(a, b)).collect()),
+                    BinOp::BitAnd => Ok(l
+                        .iter()
+                        .zip(r.iter())
+                        .map(|(a, b)| self.emit_and(a, b))
+                        .collect()),
+                    BinOp::BitOr => Ok(l
+                        .iter()
+                        .zip(r.iter())
+                        .map(|(a, b)| self.emit_or(a, b))
+                        .collect()),
+                    BinOp::BitXor => Ok(l
+                        .iter()
+                        .zip(r.iter())
+                        .map(|(a, b)| self.emit_xor(a, b))
+                        .collect()),
                     BinOp::BitXnor => Ok(l
                         .iter()
                         .zip(r.iter())
@@ -1258,7 +1476,11 @@ impl Elaborator {
                         Ok(vec![self.reduce_and(&eq_bits)])
                     }
                     BinOp::Neq => {
-                        let neq_bits: Vec<SigRef> = l.iter().zip(r.iter()).map(|(a, b)| self.emit_xor(a, b)).collect();
+                        let neq_bits: Vec<SigRef> = l
+                            .iter()
+                            .zip(r.iter())
+                            .map(|(a, b)| self.emit_xor(a, b))
+                            .collect();
                         Ok(vec![self.reduce_or(&neq_bits)])
                     }
                     BinOp::Add => Ok(self.emit_add(&l, &r, self.zero())),
@@ -1268,7 +1490,11 @@ impl Elaborator {
                     }
                 }
             }
-            Expr::Ternary { cond, then_e, else_e } => {
+            Expr::Ternary {
+                cond,
+                then_e,
+                else_e,
+            } => {
                 let cv = self.eval_expr(cond, env, decls, line)?;
                 let c1 = self.reduce_or(&cv);
                 let tv = self.eval_expr(then_e, env, decls, line)?;
@@ -1276,7 +1502,10 @@ impl Elaborator {
                 let w = tv.len().max(fv.len()).max(1);
                 let t = self.resize(tv, w);
                 let f = self.resize(fv, w);
-                Ok(t.iter().zip(f.iter()).map(|(tb, fb)| self.emit_mux1(&c1, tb, fb)).collect())
+                Ok(t.iter()
+                    .zip(f.iter())
+                    .map(|(tb, fb)| self.emit_mux1(&c1, tb, fb))
+                    .collect())
             }
         }
     }
@@ -1295,7 +1524,12 @@ impl Elaborator {
                 }
                 Ok(())
             }
-            SeqStmt::Assign { lhs, bit_idx, rhs, line } => {
+            SeqStmt::Assign {
+                lhs,
+                bit_idx,
+                rhs,
+                line,
+            } => {
                 let decl = decls.get(lhs).ok_or_else(|| VerilogSynthError {
                     line: *line,
                     message: format!("undeclared target register '{lhs}'"),
@@ -1307,7 +1541,10 @@ impl Elaborator {
                         message: format!("bit index {bi} out of range for '{lhs}'"),
                     })?;
                     let cur = next_state.entry(lhs.clone()).or_insert_with(|| {
-                        read_env.get(lhs).cloned().unwrap_or_else(|| vec![self.zero(); decl.width()])
+                        read_env
+                            .get(lhs)
+                            .cloned()
+                            .unwrap_or_else(|| vec![self.zero(); decl.width()])
                     });
                     if rel >= cur.len() {
                         return Err(VerilogSynthError {
@@ -1322,7 +1559,11 @@ impl Elaborator {
                 }
                 Ok(())
             }
-            SeqStmt::If { cond, then_s, else_s } => {
+            SeqStmt::If {
+                cond,
+                then_s,
+                else_s,
+            } => {
                 let cv = self.eval_expr(cond, read_env, decls, 0)?;
                 let c1 = self.reduce_or(&cv);
                 let mut then_map = next_state.clone();
@@ -1332,8 +1573,12 @@ impl Elaborator {
                     self.eval_seq_stmt(es, read_env, decls, &mut else_map)?;
                 }
                 let mut touched: HashSet<String> = HashSet::new();
-                for k in then_map.keys() { touched.insert(k.clone()); }
-                for k in else_map.keys() { touched.insert(k.clone()); }
+                for k in then_map.keys() {
+                    touched.insert(k.clone());
+                }
+                for k in else_map.keys() {
+                    touched.insert(k.clone());
+                }
                 for k in touched {
                     if let (Some(tv), Some(fv)) = (then_map.get(&k), else_map.get(&k)) {
                         if tv != fv {
@@ -1423,14 +1668,25 @@ pub fn synthesize_verilog(
             elab.add_block(
                 &id,
                 ComponentKind::Clock,
-                BlockParams { period: opts.clock_period_ps, duty: 0.5, ..Default::default() },
+                BlockParams {
+                    period: opts.clock_period_ps,
+                    duty: 0.5,
+                    ..Default::default()
+                },
             );
             bits.push(SigRef::new(id, "out"));
         } else if let Some(&override_val) = opts.input_overrides.get(&s.name) {
             for b in 0..w {
                 let id = format!("IN_{}_{}", s.name, b);
                 let val = ((override_val >> b) & 1) as u32;
-                elab.add_block(&id, ComponentKind::In, BlockParams { value: val, ..Default::default() });
+                elab.add_block(
+                    &id,
+                    ComponentKind::In,
+                    BlockParams {
+                        value: val,
+                        ..Default::default()
+                    },
+                );
                 bits.push(SigRef::new(id, "out"));
             }
         } else if lower == "rst" || lower == "reset" {
@@ -1538,7 +1794,8 @@ pub fn synthesize_verilog(
                         }
                         slot[rel] = Some(bits.first().cloned().unwrap_or_else(|| elab.zero()));
                         if slot.iter().all(|x| x.is_some()) {
-                            let done: Vec<SigRef> = slot.iter().map(|x| x.clone().unwrap()).collect();
+                            let done: Vec<SigRef> =
+                                slot.iter().map(|x| x.clone().unwrap()).collect();
                             env.insert(st.lhs.clone(), done);
                         }
                     } else {
@@ -1557,7 +1814,10 @@ pub fn synthesize_verilog(
             elab.eval_expr(&first.rhs, &env, &decls, first.line)?;
             return Err(VerilogSynthError {
                 line: first.line,
-                message: format!("cyclic or unresolved continuous assignment to '{}'", first.lhs),
+                message: format!(
+                    "cyclic or unresolved continuous assignment to '{}'",
+                    first.lhs
+                ),
             });
         }
     }
@@ -1614,7 +1874,14 @@ pub fn synthesize_verilog(
             };
             if probed_labels.insert(label.clone()) {
                 let pid = format!("P_{label}");
-                elab.add_block(&pid, ComponentKind::Probe, BlockParams { name: Some(label), ..Default::default() });
+                elab.add_block(
+                    &pid,
+                    ComponentKind::Probe,
+                    BlockParams {
+                        name: Some(label),
+                        ..Default::default()
+                    },
+                );
                 elab.add_wire(sig, &pid, "in");
             }
         }

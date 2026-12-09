@@ -44,7 +44,10 @@ pub struct SchematicErcReport {
 }
 
 fn is_gnd(net: &str) -> bool {
-    matches!(net.trim().to_ascii_lowercase().as_str(), "gnd" | "0" | "vss" | "top-" | "bot-")
+    matches!(
+        net.trim().to_ascii_lowercase().as_str(),
+        "gnd" | "0" | "vss" | "top-" | "bot-"
+    )
 }
 
 fn is_power(net: &str) -> bool {
@@ -140,7 +143,10 @@ pub fn run_schematic_erc(components: &[SchematicComponent], supply_v: f64) -> Sc
                 severity: SchematicErcSeverity::Error,
                 component_id: Some(c.id.clone()),
                 net: Some(na.to_string()),
-                message: format!("Direct power-to-ground short across {} ({} <-> {})", c.label, na, nb),
+                message: format!(
+                    "Direct power-to-ground short across {} ({} <-> {})",
+                    c.label, na, nb
+                ),
             });
         }
     }
