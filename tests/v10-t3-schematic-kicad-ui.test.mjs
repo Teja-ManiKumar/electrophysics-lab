@@ -71,6 +71,7 @@ test('v10.0 Track 3 Phase 2: orthogonal schematic capture model, UI hooks & cont
   assert.ok(contracts.includes("kind: 'pcbKicadRoundtrip'") && contracts.includes("kind: 'schematicErc'"));
   assert.ok(pcbUi.includes('pcb-export-kicad-btn') && pcbUi.includes('pcb-import-kicad-btn'));
   assert.ok(schUi.includes('wp101-schematic-svg') && schUi.includes('schematic-erc-badge') && schUi.includes('schematic-tool-wire'));
+  assert.ok(schUi.includes('ercSeqRef') && schUi.includes('ERC REFUSED') && schUi.includes('getScreenCTM'), 'SchematicCapturePanel must guard stale ERC verdicts and use SVG getScreenCTM()');
   assert.ok(boardStudio.includes('<SchematicCapturePanel'));
 });
 

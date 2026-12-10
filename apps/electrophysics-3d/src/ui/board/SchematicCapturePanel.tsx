@@ -53,7 +53,9 @@ export function SchematicCapturePanel({
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [wireStart, setWireStart] = useState<{ hole: string; label: string } | null>(null);
   const [erc, setErc] = useState<ErcReport | null>(null);
+  const [ercError, setErcError] = useState<string | null>(null);
   const [ercBusy, setErcBusy] = useState<boolean>(false);
+  const ercSeqRef = useRef<number>(0);
 
   const resolvedPositions = useMemo(() => {
     const map: Record<string, SchematicPoint> = {};
@@ -69,33 +71,75 @@ export function SchematicCapturePanel({
   );
 
   const runErc = async (notify = false) => {
+    const seq = ++ercSeqRef.current;
+    // Fail-closed: invalidate any prior ERC verdict immediately so a refused or
+    // in-flight check can never display a stale "ERC CLEAN" badge.
+    setErc(null);
+    setErcError(null);
     setErcBusy(true);
     try {
       await kernelClient.init();
       const resp = await kernelClient.dispatch('board', buildSchematicErcPayload(components, supplyV));
+      if (seq !== ercSeqRef.current) return;
       if (resp.admitted && resp.data && (resp.data as Record<string, unknown>).erc) {
         const rep = (resp.data as { erc: ErcReport }).erc;
         setErc(rep);
+        setErcError(null);
         if (notify) {
           flashToast(rep.clean ? `ERC clean (${rep.netCount} nets)` : `ERC flagged ${rep.errorCount} error(s)`);
         }
+      } else {
+        const reason = resp.reason ?? 'ERC request refused by kernel';
+        setErc(null);
+        setErcError(reason);
+        if (notify) flashToast(`ERC refused: ${reason}`);
       }
+    } catch (err) {
+      if (seq !== ercSeqRef.current) return;
+      const reason = err instanceof Error ? err.message : String(err);
+      setErc(null);
+      setErcError(reason);
+      if (notify) flashToast(`ERC error: ${reason}`);
     } finally {
-      setErcBusy(false);
+      if (seq === ercSeqRef.current) {
+        setErcBusy(false);
+      }
     }
   };
 
   useEffect(() => {
     void runErc(false);
+    return () => {
+      ercSeqRef.current += 1;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [components, supplyV]);
 
   const toSvgCoords = (ev: React.MouseEvent<SVGSVGElement>): SchematicPoint => {
     const svg = svgRef.current;
     if (!svg) return { x: 180, y: 92 };
-    const rect = svg.getBoundingClientRect();
-    const x = ((ev.clientX - rect.left) / Math.max(1, rect.width)) * 360;
-    const y = ((ev.clientY - rect.top) / Math.max(1, rect.height)) * 184;
+    let x: number;
+    let y: number;
+    const ctm = typeof svg.getScreenCTM === 'function' ? svg.getScreenCTM() : null;
+    if (ctm) {
+      const inv = ctm.inverse();
+      if (typeof DOMPoint === 'function') {
+        const pt = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(inv);
+        x = pt.x;
+        y = pt.y;
+      } else {
+        const sp = svg.createSVGPoint();
+        sp.x = ev.clientX;
+        sp.y = ev.clientY;
+        const pt = sp.matrixTransform(inv);
+        x = pt.x;
+        y = pt.y;
+      }
+    } else {
+      const rect = svg.getBoundingClientRect();
+      x = ((ev.clientX - rect.left) / Math.max(1, rect.width)) * 360;
+      y = ((ev.clientY - rect.top) / Math.max(1, rect.height)) * 184;
+    }
     return {
       x: Math.max(36, Math.min(324, snapSchematic(x, SCHEMATIC_GRID))),
       y: Math.max(48, Math.min(136, snapSchematic(y, SCHEMATIC_GRID))),
@@ -333,6 +377,39 @@ export function SchematicCapturePanel({
       </svg>
 
       {/* Live Pure-Rust WASM Schematic ERC Signoff Strip */}
+      {ercError && (
+        <div
+          data-testid="schematic-erc-badge"
+          style={{
+            background: '#1a0f14',
+            border: '1px solid #ef4444',
+            borderRadius: 5,
+            padding: '4px 7px',
+            fontFamily: 'monospace',
+            fontSize: 10,
+            color: '#fca5a5',
+          }}
+        >
+          <div style={{ fontWeight: 700 }}>ERC REFUSED (FAIL-CLOSED)</div>
+          <div style={{ color: '#fecaca', marginTop: 2 }}>{ercError}</div>
+        </div>
+      )}
+      {!erc && !ercError && ercBusy && (
+        <div
+          data-testid="schematic-erc-badge"
+          style={{
+            background: '#0d1420',
+            border: '1px solid #475569',
+            borderRadius: 5,
+            padding: '4px 7px',
+            fontFamily: 'monospace',
+            fontSize: 10,
+            color: '#cbd5e1',
+          }}
+        >
+          ERC CHECKING (WASM ep-pcb)...
+        </div>
+      )}
       {erc && (
         <div
           data-testid="schematic-erc-badge"

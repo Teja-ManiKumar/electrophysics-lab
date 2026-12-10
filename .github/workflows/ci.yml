@@ -1,6 +1,6 @@
 # CI for Invention Lab — audit requirement: automated, visible test runs.
-# The suite is pure Node (no browser needed). The glob is expanded by the
-# shell on Linux CI; on Windows the Node >=22 test runner expands it itself.
+# Runs the full Node suite across Node 20/22/24 with parsed pass/fail/skip
+# counts and enforces strict TypeScript checking on the React workbench.
 name: CI
 
 on:
@@ -11,6 +11,10 @@ on:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -23,8 +27,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-      - name: Run test suite
-        run: npm test
-      - name: Report summary
-        if: always()
-        run: echo "Node ${{ matrix.node }} — suite result above (123 tests expected green)."
+      - name: Run test suite & report actual pass/fail/skip counts
+        run: node scripts/run-ci-suite.mjs
+
+  frontend-typecheck:
+    name: Frontend strict TypeScript check (tsc --noEmit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install workbench dependencies
+        working-directory: apps/electrophysics-3d
+        run: npm ci
+      - name: Strict TypeScript check
+        working-directory: apps/electrophysics-3d
+        run: npm run typecheck

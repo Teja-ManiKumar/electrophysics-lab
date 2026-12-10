@@ -111,6 +111,17 @@ pub fn parse_kicad_pcb(input: &str, name: &str, stackup: PcbStackup) -> Result<P
                 width_mm = w;
                 height_mm = h;
             }
+        } else if line.starts_with("(gr_rect ") && line.contains("Edge.Cuts") {
+            if let (Some((x0, y0)), Some((x1, y1))) =
+                (extract_pair(line, "(start "), extract_pair(line, "(end "))
+            {
+                let w = (x1 - x0).abs();
+                let h = (y1 - y0).abs();
+                if w > 0.0 && h > 0.0 {
+                    width_mm = w;
+                    height_mm = h;
+                }
+            }
         } else if line.starts_with("(segment ") {
             let (x1, y1) = extract_pair(line, "(start ").ok_or("segment missing start")?;
             let (x2, y2) = extract_pair(line, "(end ").ok_or("segment missing end")?;
@@ -121,6 +132,7 @@ pub fn parse_kicad_pcb(input: &str, name: &str, stackup: PcbStackup) -> Result<P
             let net_id = extract_single_usize(line, "(net ").unwrap_or(0);
             let net = net_names.get(&net_id).cloned().unwrap_or_default();
             let id = extract_quoted(line, "(tstamp ")
+                .or_else(|| extract_quoted(line, "(uuid "))
                 .unwrap_or_else(|| format!("seg_{}", segments.len() + 1));
             let is_power_net = matches!(
                 net.to_ascii_uppercase().as_str(),
@@ -145,6 +157,7 @@ pub fn parse_kicad_pcb(input: &str, name: &str, stackup: PcbStackup) -> Result<P
             let net_id = extract_single_usize(line, "(net ").unwrap_or(0);
             let net = net_names.get(&net_id).cloned().unwrap_or_default();
             let id = extract_quoted(line, "(tstamp ")
+                .or_else(|| extract_quoted(line, "(uuid "))
                 .unwrap_or_else(|| format!("via_{}", vias.len() + 1));
             vias.push(Via {
                 id,
@@ -342,13 +355,18 @@ fn extract_single_usize(line: &str, key: &str) -> Option<usize> {
 
 fn extract_quoted(line: &str, key: &str) -> Option<String> {
     let start = line.find(key)? + key.len();
-    let end = line[start..].find(')')?;
-    Some(
-        line[start..start + end]
-            .trim()
-            .trim_matches('"')
-            .to_string(),
-    )
+    let rest = line[start..].trim_start();
+    if let Some(after_quote) = rest.strip_prefix('"') {
+        let end = after_quote.find('"')?;
+        return Some(after_quote[..end].to_string());
+    }
+    let end = rest
+        .find(|c: char| c == ')' || c.is_whitespace())
+        .unwrap_or(rest.len());
+    if end == 0 {
+        return None;
+    }
+    Some(rest[..end].to_string())
 }
 fn parse_footprint_package(name: &str) -> FootprintPackage {
     let lower = name.to_ascii_lowercase();
@@ -561,14 +579,36 @@ pub fn parse_kicad_pcb_assembly(input: &str, name: &str) -> Result<PcbAssembly, 
     }
 
     let mut cur_fp: Option<FpAcc> = None;
+    let mut fp_depth: i32 = 0;
+
+    let paren_delta = |s: &str| -> i32 {
+        let mut d = 0i32;
+        let mut in_str = false;
+        let mut esc = false;
+        for ch in s.chars() {
+            if esc {
+                esc = false;
+                continue;
+            }
+            match ch {
+                '\\' if in_str => esc = true,
+                '"' => in_str = !in_str,
+                '(' if !in_str => d += 1,
+                ')' if !in_str => d -= 1,
+                _ => {}
+            }
+        }
+        d
+    };
 
     for raw_line in input.lines() {
         let line = raw_line.trim();
-        if line.starts_with("(footprint ") {
+        if cur_fp.is_none() && line.starts_with("(footprint ") {
             let pkg_str = extract_quoted(line, "(footprint ").unwrap_or_else(|| "R_0805".into());
             let bottom = extract_quoted(line, "(layer ")
                 .map(|l| l == "B.Cu")
                 .unwrap_or(false);
+            fp_depth = paren_delta(line);
             cur_fp = Some(FpAcc {
                 pkg_str,
                 bottom,
@@ -581,7 +621,9 @@ pub fn parse_kicad_pcb_assembly(input: &str, name: &str) -> Result<PcbAssembly, 
                 pin_nets: Vec::new(),
             });
         } else if let Some(ref mut fp) = cur_fp {
-            if line == ")" {
+            let depth_before = fp_depth;
+            fp_depth += paren_delta(line);
+            if fp_depth <= 0 {
                 let done = cur_fp.take().unwrap();
                 let pkg = parse_footprint_package(&done.pkg_str);
                 let pairs: Vec<(&str, &str)> = done
@@ -600,7 +642,8 @@ pub fn parse_kicad_pcb_assembly(input: &str, name: &str) -> Result<PcbAssembly, 
                     done.bottom,
                     &pairs,
                 ));
-            } else if line.starts_with("(at ") {
+                fp_depth = 0;
+            } else if depth_before == 1 && line.starts_with("(at ") {
                 let inner = line.trim_start_matches("(at ").trim_end_matches(')');
                 let nums: Vec<f64> = inner
                     .split_whitespace()
@@ -613,6 +656,10 @@ pub fn parse_kicad_pcb_assembly(input: &str, name: &str) -> Result<PcbAssembly, 
                 if nums.len() >= 3 {
                     fp.rot = nums[2];
                 }
+            } else if line.starts_with("(layer ") && depth_before == 1 {
+                if let Some(l) = extract_quoted(line, "(layer ") {
+                    fp.bottom = l == "B.Cu";
+                }
             } else if line.starts_with("(property \"Reference\"") {
                 if let Some(v) = extract_second_quoted(line) {
                     fp.refdes = v;
@@ -624,6 +671,14 @@ pub fn parse_kicad_pcb_assembly(input: &str, name: &str) -> Result<PcbAssembly, 
             } else if line.starts_with("(property \"MPN\"") {
                 if let Some(v) = extract_second_quoted(line) {
                     fp.mpn = v;
+                }
+            } else if line.starts_with("(fp_text reference ") {
+                if let Some(v) = extract_quoted(line, "(fp_text reference ") {
+                    fp.refdes = v;
+                }
+            } else if line.starts_with("(fp_text value ") {
+                if let Some(v) = extract_quoted(line, "(fp_text value ") {
+                    fp.value = v;
                 }
             } else if line.starts_with("(pad ") {
                 let pin = line
@@ -648,6 +703,7 @@ pub fn parse_kicad_pcb_assembly(input: &str, name: &str) -> Result<PcbAssembly, 
             let layer_s = extract_quoted(line, "(layer ").unwrap_or_else(|| "B.Cu".into());
             let layer = CopperLayer::from_kicad_name(&layer_s).unwrap_or(CopperLayer::BCu);
             let id = extract_quoted(line, "(tstamp ")
+                .or_else(|| extract_quoted(line, "(uuid "))
                 .unwrap_or_else(|| format!("pour_{}", pours.len() + 1));
             let clearance = extract_single_f64(line, "(clearance ").unwrap_or(0.25);
             let mut xs = Vec::new();

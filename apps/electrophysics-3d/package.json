@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port 3001",
+    "typecheck": "tsc --noEmit",
     "build": "vite build",
+    "build:verify": "node ../../scripts/verify-web-dist.mjs",
     "preview": "vite preview",
     "test:e2e": "playwright test",
     "test:e2e:wp11": "playwright test e2e/wp11-desktop-shell.spec.ts",

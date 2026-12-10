@@ -1,6 +1,4 @@
-# v4 Rust kernel (WP-1.2): ep-core units/verified-data/admission native tests
-# + wasm32 build verification. Web CI (npm test, Playwright, Phase 30/39) is
-# unaffected — this workflow adds kernel coverage on the same events.
+# v4 Rust kernel (WP-1.2) + built-WASM zero-skip integration + workbench smoke.
 name: v4 Rust kernel (ep-core native + wasm32)
 
 on:
@@ -10,12 +8,22 @@ on:
       - 'crates/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
+      - 'apps/electrophysics-3d/**'
+      - 'tests/**'
+      - 'scripts/build-kernel-wasm.mjs'
+      - 'scripts/run-wasm-tests.mjs'
+      - 'scripts/verify-web-dist.mjs'
       - '.github/workflows/v4-rust-kernel.yml'
   pull_request:
     paths:
       - 'crates/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
+      - 'apps/electrophysics-3d/**'
+      - 'tests/**'
+      - 'scripts/build-kernel-wasm.mjs'
+      - 'scripts/run-wasm-tests.mjs'
+      - 'scripts/verify-web-dist.mjs'
       - '.github/workflows/v4-rust-kernel.yml'
 
 concurrency:
@@ -47,20 +55,42 @@ jobs:
         run: cargo test --workspace --locked
 
   wasm32-verification:
-    name: wasm32 build verification (ep-kernel-wasm)
+    name: wasm32 build, zero-skip WASM tests & React workbench smoke
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: wasm32 check (ep-core + ep-kernel-wasm)
         run: |
           cargo check -p ep-core --target wasm32-unknown-unknown
           cargo check -p ep-kernel-wasm --target wasm32-unknown-unknown
-      - name: wasm32 build (ep-kernel-wasm, cdylib)
-        run: cargo build -p ep-kernel-wasm --target wasm32-unknown-unknown --release
+      - name: Build ep_kernel_wasm.wasm into public/wasm
+        run: node scripts/build-kernel-wasm.mjs
+      - name: Run all WASM-backed JS suites (zero-skip enforced)
+        run: node scripts/run-wasm-tests.mjs
+      - name: Install workbench dependencies
+        working-directory: apps/electrophysics-3d
+        run: npm ci
+      - name: Strict TypeScript check
+        working-directory: apps/electrophysics-3d
+        run: npm run typecheck
+      - name: Build Vite workbench & verify dist/wasm/ep_kernel_wasm.wasm
+        working-directory: apps/electrophysics-3d
+        run: |
+          npm run build
+          npm run build:verify
+      - name: Install Playwright Chromium for workbench smoke
+        working-directory: apps/electrophysics-3d
+        run: npx playwright install --with-deps chromium
+      - name: Run React workbench + live WASM smoke test
+        working-directory: apps/electrophysics-3d
+        run: npx playwright test e2e/v10-workbench-smoke.spec.ts
       - name: Zero committed build artifacts
         shell: bash
         run: |
