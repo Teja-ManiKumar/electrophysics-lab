@@ -90,14 +90,15 @@ pub use gpu::{
     WARP_WIDTH_INTEL, WARP_WIDTH_NVIDIA,
 };
 pub use layout::{
-    build_sky130_buf2_library, build_sky130_inv1, build_sky130_nand2, build_sky130_nor2, run_drc,
-    CellRef, DrcReport, DrcViolation, LayoutCell, LayoutLabel, LayoutLibrary, LayoutRect, RectNm,
-    Sky130Layer,
+    build_sky130_and2_library, build_sky130_buf2_library, build_sky130_inv1,
+    build_sky130_inv3_chain_library, build_sky130_nand2, build_sky130_nor2,
+    build_sky130_or2_library, run_drc, CellRef, DrcReport, DrcViolation, LayoutCell, LayoutLabel,
+    LayoutLibrary, LayoutRect, RectNm, Sky130Layer,
 };
 pub use lvs::{
-    extract_layout_netlist, run_lvs, schematic_buf2, schematic_inv1, schematic_nand2,
-    schematic_nor2, ExtractedNetlist, LvsDevice, LvsOptions, LvsReport, LvsSchematic,
-    MosChannelType,
+    extract_layout_netlist, run_lvs, schematic_and2, schematic_buf2, schematic_inv1,
+    schematic_inv3_chain, schematic_nand2, schematic_nor2, schematic_or2, ExtractedNetlist,
+    LvsDevice, LvsOptions, LvsReport, LvsSchematic, MosChannelType,
 };
 pub use peripherals::{
     compile_board_firmware, BusTraceEvent, ElectricalPinFault, GpioMode, GpioPinState, McuCore,

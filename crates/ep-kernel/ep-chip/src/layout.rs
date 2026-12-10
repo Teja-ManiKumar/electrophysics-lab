@@ -924,3 +924,286 @@ pub fn build_sky130_buf2_library() -> LayoutLibrary {
     lib.add_cell(top);
     lib
 }
+
+/// Pitch-matched inverter subcell for multi-cell standard-cell composition (`gap_nm` aligns NWELL/VDD).
+fn build_sky130_inv1_stage(
+    cell_name: &str,
+    w_n_nm: i32,
+    w_p_nm: i32,
+    l_nm: i32,
+    gap_nm: i32,
+    gate_y_offset_nm: i32,
+) -> LayoutCell {
+    let wn = w_n_nm.max(240);
+    let wp = w_p_nm.max(420);
+    let l = l_nm.max(150);
+
+    let cell_w = 1360 + l;
+    let y_n0 = 500;
+    let y_n1 = y_n0 + wn;
+    let y_p0 = y_n1 + gap_nm;
+    let y_p1 = y_p0 + wp;
+    let y_vdd0 = y_p1 + 260;
+    let y_vdd1 = y_vdd0 + 240;
+
+    let mut c = LayoutCell::new(cell_name);
+
+    c.add_rect(Sky130Layer::Nwell, 0, y_p0 - 220, cell_w, y_p1 + 220);
+    c.add_rect(Sky130Layer::Diff, 180, y_n0, 1180 + l, y_n1);
+    c.add_rect(Sky130Layer::Nsdm, 120, y_n0 - 60, 1240 + l, y_n1 + 60);
+    c.add_rect(Sky130Layer::Diff, 180, y_p0, 1180 + l, y_p1);
+    c.add_rect(Sky130Layer::Psdm, 120, y_p0 - 60, 1240 + l, y_p1 + 60);
+
+    let gx0 = 680;
+    let gx1 = gx0 + l;
+    let gcx = gx0 + l / 2;
+    let gcy = y_n1 + gate_y_offset_nm;
+    c.add_rect(Sky130Layer::Poly, gx0, y_n0 - 160, gx1, y_p1 + 160);
+    c.add_rect(
+        Sky130Layer::Poly,
+        gcx - 115,
+        gcy - 110,
+        gcx + 115,
+        gcy + 110,
+    );
+
+    c.add_rect(Sky130Layer::Licon, gcx - 85, gcy - 85, gcx + 85, gcy + 85);
+    c.add_rect(Sky130Layer::Li1, gcx - 120, gcy - 105, gcx + 120, gcy + 105);
+    c.add_rect(Sky130Layer::Mcon, gcx - 85, gcy - 85, gcx + 85, gcy + 85);
+    c.add_rect(
+        Sky130Layer::Met1,
+        gcx - 120,
+        gcy - 105,
+        gcx + 120,
+        gcy + 105,
+    );
+
+    let sx0 = 180;
+    let sx1 = 420;
+    let scx = 300;
+    let n_cy = (y_n0 + y_n1) / 2;
+    let p_cy = (y_p0 + y_p1) / 2;
+
+    c.add_rect(Sky130Layer::Licon, scx - 85, n_cy - 85, scx + 85, n_cy + 85);
+    c.add_rect(Sky130Layer::Li1, sx0, 0, sx1, y_n1);
+    c.add_rect(Sky130Layer::Mcon, scx - 85, 35, scx + 85, 205);
+
+    c.add_rect(Sky130Layer::Licon, scx - 85, p_cy - 85, scx + 85, p_cy + 85);
+    c.add_rect(Sky130Layer::Li1, sx0, y_p0, sx1, y_vdd1);
+    c.add_rect(
+        Sky130Layer::Mcon,
+        scx - 85,
+        y_vdd0 + 35,
+        scx + 85,
+        y_vdd0 + 205,
+    );
+
+    let dx0 = 940 + l;
+    let dx1 = 1180 + l;
+    let dcx = 1060 + l;
+    c.add_rect(Sky130Layer::Licon, dcx - 85, n_cy - 85, dcx + 85, n_cy + 85);
+    c.add_rect(Sky130Layer::Licon, dcx - 85, p_cy - 85, dcx + 85, p_cy + 85);
+    c.add_rect(Sky130Layer::Li1, dx0, y_n0, dx1, y_p1);
+    c.add_rect(Sky130Layer::Mcon, dcx - 85, gcy - 85, dcx + 85, gcy + 85);
+    c.add_rect(Sky130Layer::Met1, dx0, gcy - 105, dx1, gcy + 105);
+
+    c.add_rect(Sky130Layer::Met1, 0, 0, cell_w, 240);
+    c.add_rect(Sky130Layer::Met1, 0, y_vdd0, cell_w, y_vdd1);
+    c
+}
+
+/// Hierarchical SKY130A 2-Input CMOS AND (`sky130_and2` = `sky130_nand2_stage` + `sky130_inv1_stage`).
+pub fn build_sky130_and2_library(w_n_nm: i32, w_p_nm: i32, l_nm: i32) -> LayoutLibrary {
+    let wn = w_n_nm.max(240);
+    let wp = w_p_nm.max(420);
+    let l = l_nm.max(150);
+
+    let mut stage0 = build_sky130_nand2(wn, wp, l);
+    stage0.name = "sky130_nand2_stage".to_string();
+    let y_n1 = 500 + wn;
+    let y_bus_cy = stage0
+        .labels
+        .iter()
+        .find(|lb| lb.text == "Y")
+        .map(|lb| lb.y_nm)
+        .unwrap_or(y_n1 + 570);
+    let ab_labels: Vec<LayoutLabel> = stage0
+        .labels
+        .iter()
+        .filter(|lb| lb.text == "A" || lb.text == "B")
+        .cloned()
+        .collect();
+    stage0
+        .labels
+        .retain(|lb| lb.text == "VDD" || lb.text == "VSS");
+    let stage1 = build_sky130_inv1_stage("sky130_inv1_stage", wn, wp, l, 860, y_bus_cy - y_n1);
+
+    let gb1 = 680 + l + 640 + l;
+    let nand_w = gb1 + 680;
+
+    let mut top = LayoutCell::new("sky130_and2");
+    top.add_ref("sky130_nand2_stage", 0, 0);
+    top.add_ref("sky130_inv1_stage", nand_w, 0);
+
+    let u0_y_x = gb1 + 380;
+    let u1_a_x = nand_w + 680 + l / 2;
+    top.add_rect(
+        Sky130Layer::Met1,
+        u0_y_x - 105,
+        y_bus_cy - 105,
+        u0_y_x + 105,
+        y_bus_cy + 105,
+    );
+    top.add_rect(
+        Sky130Layer::Via1,
+        u0_y_x - 75,
+        y_bus_cy - 75,
+        u0_y_x + 75,
+        y_bus_cy + 75,
+    );
+    top.add_rect(
+        Sky130Layer::Via1,
+        u1_a_x - 75,
+        y_bus_cy - 75,
+        u1_a_x + 75,
+        y_bus_cy + 75,
+    );
+    top.add_rect(
+        Sky130Layer::Met2,
+        u0_y_x - 105,
+        y_bus_cy - 105,
+        u1_a_x + 105,
+        y_bus_cy + 105,
+    );
+    for lb in ab_labels {
+        top.add_label(lb.layer, lb.x_nm, lb.y_nm, lb.text);
+    }
+    top.add_label(Sky130Layer::Met1Label, nand_w + 1060 + l, y_bus_cy, "Y");
+
+    let mut lib = LayoutLibrary::new("EP_SKY130_LIB");
+    lib.add_cell(stage0);
+    lib.add_cell(stage1);
+    lib.add_cell(top);
+    lib
+}
+
+/// Hierarchical SKY130A 2-Input CMOS OR (`sky130_or2` = `sky130_nor2_stage` + `sky130_inv1_stage`).
+pub fn build_sky130_or2_library(w_n_nm: i32, w_p_nm: i32, l_nm: i32) -> LayoutLibrary {
+    let wn = w_n_nm.max(240);
+    let wp = w_p_nm.max(420);
+    let l = l_nm.max(150);
+
+    let mut stage0 = build_sky130_nor2(wn, wp, l);
+    stage0.name = "sky130_nor2_stage".to_string();
+    let y_n1 = 500 + wn;
+    let y_bus_cy = stage0
+        .labels
+        .iter()
+        .find(|lb| lb.text == "Y")
+        .map(|lb| lb.y_nm)
+        .unwrap_or(y_n1 + 290);
+    let ab_labels: Vec<LayoutLabel> = stage0
+        .labels
+        .iter()
+        .filter(|lb| lb.text == "A" || lb.text == "B")
+        .cloned()
+        .collect();
+    stage0
+        .labels
+        .retain(|lb| lb.text == "VDD" || lb.text == "VSS");
+    let stage1 = build_sky130_inv1_stage("sky130_inv1_stage", wn, wp, l, 860, y_bus_cy - y_n1);
+
+    let gb1 = 680 + l + 640 + l;
+    let nor_w = gb1 + 680;
+
+    let mut top = LayoutCell::new("sky130_or2");
+    top.add_ref("sky130_nor2_stage", 0, 0);
+    top.add_ref("sky130_inv1_stage", nor_w, 0);
+
+    let u0_y_x = gb1 + 380;
+    let u1_a_x = nor_w + 680 + l / 2;
+    top.add_rect(
+        Sky130Layer::Met1,
+        u0_y_x - 105,
+        y_bus_cy - 105,
+        u0_y_x + 105,
+        y_bus_cy + 105,
+    );
+    top.add_rect(
+        Sky130Layer::Via1,
+        u0_y_x - 75,
+        y_bus_cy - 75,
+        u0_y_x + 75,
+        y_bus_cy + 75,
+    );
+    top.add_rect(
+        Sky130Layer::Via1,
+        u1_a_x - 75,
+        y_bus_cy - 75,
+        u1_a_x + 75,
+        y_bus_cy + 75,
+    );
+    top.add_rect(
+        Sky130Layer::Met2,
+        u0_y_x - 105,
+        y_bus_cy - 105,
+        u1_a_x + 105,
+        y_bus_cy + 105,
+    );
+    for lb in ab_labels {
+        top.add_label(lb.layer, lb.x_nm, lb.y_nm, lb.text);
+    }
+    top.add_label(Sky130Layer::Met1Label, nor_w + 1060 + l, y_bus_cy, "Y");
+
+    let mut lib = LayoutLibrary::new("EP_SKY130_LIB");
+    lib.add_cell(stage0);
+    lib.add_cell(stage1);
+    lib.add_cell(top);
+    lib
+}
+/// Hierarchical 3-stage SKY130A Inverter Chain (`sky130_inv3_chain` = 3x `sky130_inv1_unit`).
+pub fn build_sky130_inv3_chain_library(w_n_nm: i32, w_p_nm: i32, l_nm: i32) -> LayoutLibrary {
+    let wn = w_n_nm.max(240);
+    let wp = w_p_nm.max(420);
+    let l = l_nm.max(150);
+
+    let mut unit = build_sky130_inv1(wn, wp, l);
+    unit.name = "sky130_inv1_unit".to_string();
+    unit.labels.retain(|lb| lb.text != "A" && lb.text != "Y");
+
+    let cell_w = 1360 + l;
+    let gcy = 500 + wn + 210;
+
+    let mut top = LayoutCell::new("sky130_inv3_chain");
+    top.add_ref("sky130_inv1_unit", 0, 0);
+    top.add_ref("sky130_inv1_unit", cell_w, 0);
+    top.add_ref("sky130_inv1_unit", 2 * cell_w, 0);
+
+    for stage in 0..2 {
+        let x_out = stage * cell_w + 1060 + l;
+        let x_in = (stage + 1) * cell_w + 680 + l / 2;
+        top.add_rect(
+            Sky130Layer::Via1,
+            x_out - 75,
+            gcy - 75,
+            x_out + 75,
+            gcy + 75,
+        );
+        top.add_rect(Sky130Layer::Via1, x_in - 75, gcy - 75, x_in + 75, gcy + 75);
+        top.add_rect(
+            Sky130Layer::Met2,
+            x_out - 105,
+            gcy - 105,
+            x_in + 105,
+            gcy + 105,
+        );
+    }
+
+    top.add_label(Sky130Layer::Met1Label, 680 + l / 2, gcy, "A");
+    top.add_label(Sky130Layer::Met1Label, 2 * cell_w + 1060 + l, gcy, "Y");
+
+    let mut lib = LayoutLibrary::new("EP_SKY130_LIB");
+    lib.add_cell(unit);
+    lib.add_cell(top);
+    lib
+}

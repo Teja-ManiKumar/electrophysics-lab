@@ -351,7 +351,7 @@ export type LivePayload =
     }
   | {
       kind: 'siliconTapeout';
-      cellKind?: 'sky130_inv1' | 'sky130_nand2' | 'sky130_nor2' | 'sky130_buf2';
+      cellKind?: 'sky130_inv1' | 'sky130_nand2' | 'sky130_nor2' | 'sky130_buf2' | 'sky130_and2' | 'sky130_or2' | 'sky130_inv3_chain';
       wNNm?: number;
       wPNm?: number;
       lNm?: number;

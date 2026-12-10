@@ -1,8 +1,21 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { kernelClient } from '../../desktop/kernelClient.js';
 import { flashToast } from '../../state/store.js';
+import {
+  SKY130_CELL_CATALOG,
+  SKY130_LAYER_GROUPS,
+  filterVisibleRects,
+  formatAreaUm2,
+} from '../../bays/soc/sky130MaskInspector.mjs';
 
-type Sky130CellId = 'sky130_inv1' | 'sky130_nand2' | 'sky130_nor2' | 'sky130_buf2';
+type Sky130CellId =
+  | 'sky130_inv1'
+  | 'sky130_nand2'
+  | 'sky130_nor2'
+  | 'sky130_buf2'
+  | 'sky130_and2'
+  | 'sky130_or2'
+  | 'sky130_inv3_chain';
 
 interface LayoutRectItem {
   layer: string;
@@ -19,6 +32,33 @@ interface LayoutLabelItem {
   xNm: number;
   yNm: number;
   text: string;
+}
+
+interface LayerStatItem {
+  layer: string;
+  gdsLayer: number;
+  gdsDatatype: number;
+  rectCount: number;
+  totalAreaUm2: number;
+  minWidthNm: number | null;
+  minSpacingNm: number | null;
+}
+
+interface CellHierarchyItem {
+  name: string;
+  rectCount: number;
+  instanceCount: number;
+  children: string[];
+}
+
+interface DrcOverlayItem {
+  rule: string;
+  layer: string;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  detail: string;
 }
 
 interface TapeoutReport {
@@ -46,6 +86,10 @@ interface TapeoutReport {
   gdsiiSha256: string;
   gdsiiByteLen: number;
   gdsiiBase64: string;
+  gdsRoundTripVerified?: boolean;
+  cellHierarchy?: CellHierarchyItem[];
+  layerStats?: LayerStatItem[];
+  drcOverlays?: DrcOverlayItem[];
   bboxNm: { minX: number; minY: number; maxX: number; maxY: number };
   rects: LayoutRectItem[];
   labels: LayoutLabelItem[];
@@ -67,12 +111,14 @@ const LAYER_COLORS: Record<string, string> = {
 };
 
 export function SiliconTapeoutPanel(): React.ReactElement {
-  const [cellKind, setCellKind] = useState<Sky130CellId>('sky130_inv1');
+  const [cellKind, setCellKind] = useState<Sky130CellId>('sky130_and2');
   const [wNNm, setWNNm] = useState<number>(420);
   const [wPNm, setWPNm] = useState<number>(840);
   const [lNm, setLNm] = useState<number>(150);
   const [injectDrc, setInjectDrc] = useState<boolean>(false);
   const [injectLvs, setInjectLvs] = useState<boolean>(false);
+  const [hiddenLayers, setHiddenLayers] = useState<Set<string>>(() => new Set());
+  const [hoverInfo, setHoverInfo] = useState<{ xNm: number; yNm: number; rect: LayoutRectItem | null } | null>(null);
   const [busy, setBusy] = useState<boolean>(false);
   const [err, setErr] = useState<string | null>(null);
   const [report, setReport] = useState<TapeoutReport | null>(null);
@@ -115,6 +161,33 @@ export function SiliconTapeoutPanel(): React.ReactElement {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const visibleRects = useMemo(
+    () => (report ? (filterVisibleRects(report.rects, hiddenLayers) as LayoutRectItem[]) : []),
+    [report, hiddenLayers]
+  );
+
+  const toggleLayer = (layer: string) => {
+    setHiddenLayers((prev) => {
+      const next = new Set(prev);
+      if (next.has(layer)) next.delete(layer);
+      else next.add(layer);
+      return next;
+    });
+  };
+
+  const applyLayerPreset = (preset: 'all' | 'feol' | 'beol') => {
+    if (preset === 'all') {
+      setHiddenLayers(new Set());
+      return;
+    }
+    const keep = new Set(SKY130_LAYER_GROUPS[preset]);
+    const hide = new Set<string>();
+    for (const l of SKY130_LAYER_GROUPS.all) {
+      if (!keep.has(l)) hide.add(l);
+    }
+    setHiddenLayers(hide);
+  };
+
   const downloadGds = () => {
     if (!report) return;
     const raw = atob(report.gdsiiBase64);
@@ -146,6 +219,25 @@ export function SiliconTapeoutPanel(): React.ReactElement {
   const spanX = Math.max(100, bbox.maxX - bbox.minX + 240);
   const spanY = Math.max(100, bbox.maxY - bbox.minY + 240);
 
+  const handleSvgMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (!report) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const fx = (e.clientX - rect.left) / rect.width;
+    const fy = 1 - (e.clientY - rect.top) / rect.height;
+    const xNm = Math.round(bbox.minX - 120 + fx * spanX);
+    const yNm = Math.round(bbox.minY - 120 + fy * spanY);
+    let hit: LayoutRectItem | null = null;
+    for (let i = visibleRects.length - 1; i >= 0; i--) {
+      const r = visibleRects[i];
+      if (xNm >= r.x0 && xNm <= r.x1 && yNm >= r.y0 && yNm <= r.y1) {
+        hit = r;
+        break;
+      }
+    }
+    setHoverInfo({ xNm, yNm, rect: hit });
+  };
+
   return (
     <div data-testid="v9-silicon-tapeout-panel" style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
       <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -159,10 +251,11 @@ export function SiliconTapeoutPanel(): React.ReactElement {
           }}
           style={{ flex: 1, background: '#0a1018', color: '#eef5fc', border: '1px solid rgba(130,165,195,0.35)', borderRadius: 4, padding: '3px 6px', fontSize: 11 }}
         >
-          <option value="sky130_inv1">sky130_inv1 (CMOS Inverter)</option>
-          <option value="sky130_nand2">sky130_nand2 (2-In NAND)</option>
-          <option value="sky130_nor2">sky130_nor2 (2-In NOR)</option>
-          <option value="sky130_buf2">sky130_buf2 (Hierarchical 2x INV)</option>
+          {SKY130_CELL_CATALOG.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.label}
+            </option>
+          ))}
         </select>
         <button
           data-testid="tapeout-run-btn"
@@ -219,27 +312,96 @@ export function SiliconTapeoutPanel(): React.ReactElement {
               <span style={{ color: report.signoffPass ? '#86efac' : '#fca5a5' }}>
                 {report.signoffPass ? 'FOUNDRY SIGNOFF PASS (SKY130A)' : 'SIGNOFF BLOCKED (FAIL-CLOSED)'}
               </span>
-              <span style={{ color: '#93c5fd' }}>GDSII {report.gdsiiByteLen} B</span>
+              <span style={{ color: '#93c5fd' }}>
+                GDSII {report.gdsiiByteLen} B {report.gdsRoundTripVerified ? '| RT OK' : ''}
+              </span>
             </div>
             <div style={{ color: '#cbd5e1' }}>
-              DRC: {report.drc.clean ? `CLEAN (${report.drc.rectsChecked} rects)` : `${report.drc.violations.length} VIOLATION (${report.drc.violations[0]?.rule})`} · LVS: {report.lvs.clean ? `MATCH (${report.lvs.matchedDevices}/${report.lvs.schematicDevices} FETs)` : `FAIL (${report.lvs.mismatches[0] ?? 'mismatch'})`}
+              DRC: {report.drc.clean ? `CLEAN (${report.drc.rectsChecked} rects)` : `${report.drc.violations.length} VIOLATION (${report.drc.violations[0]?.rule})`} | LVS: {report.lvs.clean ? `MATCH (${report.lvs.matchedDevices}/${report.lvs.schematicDevices} FETs)` : `FAIL (${report.lvs.mismatches[0] ?? 'mismatch'})`}
             </div>
             <div style={{ color: '#fcd34d' }}>
-              RCX: C_tot={report.rcx.totalCapacitanceFf.toFixed(2)} fF · Elmore_max={report.rcx.worstElmoreDelayPs.toFixed(2)} ps ({report.rcx.worstNet ?? 'n/a'})
+              RCX: C_tot={report.rcx.totalCapacitanceFf.toFixed(2)} fF | Elmore_max={report.rcx.worstElmoreDelayPs.toFixed(2)} ps ({report.rcx.worstNet ?? 'n/a'})
             </div>
+            {report.cellHierarchy && report.cellHierarchy.length > 1 && (
+              <div data-testid="track4b-cell-hierarchy" style={{ color: '#7dd3fc', fontSize: 9.5 }}>
+                Hierarchy ({report.cellHierarchy.length} cells):{' '}
+                {report.cellHierarchy.map((c) => (c.children.length > 0 ? `${c.name}[${c.children.join('+')}]` : c.name)).join(' | ')}
+              </div>
+            )}
             <div style={{ color: '#64748b', fontSize: 9.5 }}>
-              GDS SHA-256: {report.gdsiiSha256.slice(0, 24)}…
+              GDS SHA-256: {report.gdsiiSha256.slice(0, 24)}...
             </div>
           </div>
 
-          {/* 2D Multi-Layer SKY130A GDSII Mask Layout Viewer */}
+          {/* Track 4B: Interactive SKY130A Mask Layer Visibility Bar */}
+          {report.layerStats && report.layerStats.length > 0 && (
+            <div data-testid="track4b-mask-layer-inspector" style={{ background: '#070d16', border: '1px solid #1e293b', borderRadius: 6, padding: '5px 6px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                <span style={{ fontSize: 9.5, fontWeight: 700, color: '#94a3b8' }}>SKY130A MASK LAYERS (click to toggle)</span>
+                <div style={{ display: 'flex', gap: 3 }}>
+                  {(['all', 'feol', 'beol'] as const).map((p) => (
+                    <button
+                      key={p}
+                      data-testid={`track4b-layer-preset-${p}`}
+                      onClick={() => applyLayerPreset(p)}
+                      style={{ background: '#141e2e', color: '#cbd5e1', border: '1px solid #334155', borderRadius: 4, padding: '1px 5px', fontSize: 9.5, cursor: 'pointer' }}
+                    >
+                      {p.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3 }}>
+                {report.layerStats.map((ls) => {
+                  const hidden = hiddenLayers.has(ls.layer);
+                  return (
+                    <button
+                      key={ls.layer}
+                      data-testid={`track4b-layer-toggle-${ls.layer}`}
+                      onClick={() => toggleLayer(ls.layer)}
+                      title={`GDS (${ls.gdsLayer}/${ls.gdsDatatype}) | ${ls.rectCount} rects | ${formatAreaUm2(ls.totalAreaUm2)}`}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        padding: '2px 5px',
+                        borderRadius: 4,
+                        border: hidden ? '1px solid #1e293b' : '1px solid #475569',
+                        background: hidden ? '#0b1018' : '#152033',
+                        color: hidden ? '#475569' : '#e2e8f0',
+                        fontSize: 9.5,
+                        fontFamily: 'monospace',
+                        cursor: 'pointer',
+                        textDecoration: hidden ? 'line-through' : 'none',
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: 8,
+                          height: 8,
+                          borderRadius: 2,
+                          background: LAYER_COLORS[ls.layer] ?? '#94a3b8',
+                          opacity: hidden ? 0.25 : 1,
+                        }}
+                      />
+                      {ls.layer}({ls.gdsLayer}/{ls.gdsDatatype}):{ls.rectCount}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* 2D Multi-Layer SKY130A GDSII Mask Layout Viewer + DRC Overlays */}
           <div style={{ background: '#05080e', border: '1px solid #1e293b', borderRadius: 6, padding: 5 }}>
             <svg
               data-testid="tapeout-gds-layout-svg"
               viewBox={`${bbox.minX - 120} ${bbox.minY - 120} ${spanX} ${spanY}`}
-              style={{ width: '100%', height: 155, display: 'block', transform: 'scaleY(-1)' }}
+              onMouseMove={handleSvgMove}
+              onMouseLeave={() => setHoverInfo(null)}
+              style={{ width: '100%', height: 168, display: 'block', transform: 'scaleY(-1)', cursor: 'crosshair' }}
             >
-              {report.rects.map((r, i) => (
+              {visibleRects.map((r, i) => (
                 <rect
                   key={i}
                   x={r.x0}
@@ -251,6 +413,20 @@ export function SiliconTapeoutPanel(): React.ReactElement {
                   strokeWidth={6}
                 />
               ))}
+              {(report.drcOverlays ?? []).map((ov, i) => (
+                <rect
+                  key={`drc-${i}`}
+                  data-testid="track4b-drc-overlay"
+                  x={ov.x0 - 30}
+                  y={ov.y0 - 30}
+                  width={Math.max(40, ov.x1 - ov.x0 + 60)}
+                  height={Math.max(40, ov.y1 - ov.y0 + 60)}
+                  fill="rgba(239,68,68,0.22)"
+                  stroke="#ef4444"
+                  strokeWidth={24}
+                  strokeDasharray="45,25"
+                />
+              ))}
               {report.labels.map((lb, i) => (
                 <g key={`lbl-${i}`} transform={`translate(${lb.xNm}, ${lb.yNm}) scale(1, -1)`}>
                   <text fill="#f8fafc" fontSize={110} fontWeight={700} fontFamily="monospace" textAnchor="middle">
@@ -259,6 +435,13 @@ export function SiliconTapeoutPanel(): React.ReactElement {
                 </g>
               ))}
             </svg>
+            <div data-testid="track4b-mask-cursor" style={{ fontFamily: 'monospace', fontSize: 9.5, color: '#94a3b8', marginTop: 4 }}>
+              {hoverInfo
+                ? hoverInfo.rect
+                  ? `Cursor (${hoverInfo.xNm}, ${hoverInfo.yNm}) nm | ${hoverInfo.rect.layer} (${hoverInfo.rect.gdsLayer}/${hoverInfo.rect.gdsDatatype}) ${hoverInfo.rect.x1 - hoverInfo.rect.x0}x${hoverInfo.rect.y1 - hoverInfo.rect.y0} nm`
+                  : `Cursor (${hoverInfo.xNm}, ${hoverInfo.yNm}) nm | Substrate`
+                : `BBox: ${bbox.maxX - bbox.minX} x ${bbox.maxY - bbox.minY} nm | Showing ${visibleRects.length}/${report.rects.length} polygons`}
+            </div>
           </div>
 
           {/* Export Buttons */}

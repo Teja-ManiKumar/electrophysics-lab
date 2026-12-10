@@ -3,9 +3,11 @@
 
 use super::{LiveRequest, LiveResponse, ProvenanceBadge};
 use ep_chip::{
-    build_fabrication_bundle, build_sky130_buf2_library, build_sky130_inv1, build_sky130_nand2,
-    build_sky130_nor2, schematic_buf2, schematic_inv1, schematic_nand2, schematic_nor2,
-    LayoutLibrary, Sky130Layer,
+    build_fabrication_bundle, build_sky130_and2_library, build_sky130_buf2_library,
+    build_sky130_inv1, build_sky130_inv3_chain_library, build_sky130_nand2, build_sky130_nor2,
+    build_sky130_or2_library, read_gdsii, schematic_and2, schematic_buf2, schematic_inv1,
+    schematic_inv3_chain, schematic_nand2, schematic_nor2, schematic_or2, LayoutLibrary,
+    Sky130Layer,
 };
 use ep_logic::components::{BlockParams, ComponentKind, FsmTransition};
 use ep_logic::{
@@ -654,11 +656,57 @@ pub fn dispatch_silicon_tapeout(
             let sch_wn = if inject_lvs_mismatch { 600 } else { 420 };
             (lib, "sky130_buf2", schematic_buf2(sch_wn, 840, 150))
         }
+        "sky130_and2" => {
+            let mut lib = build_sky130_and2_library(w_n_nm, w_p_nm, l_nm);
+            if inject_drc_defect {
+                if let Some(top) = lib.cells.iter_mut().find(|c| c.name == "sky130_and2") {
+                    top.add_rect(Sky130Layer::Poly, 10, 10, 90, 300);
+                }
+            }
+            let sch = if inject_lvs_mismatch {
+                schematic_or2(w_n_nm, w_p_nm, l_nm)
+            } else {
+                schematic_and2(w_n_nm, w_p_nm, l_nm)
+            };
+            (lib, "sky130_and2", sch)
+        }
+        "sky130_or2" => {
+            let mut lib = build_sky130_or2_library(w_n_nm, w_p_nm, l_nm);
+            if inject_drc_defect {
+                if let Some(top) = lib.cells.iter_mut().find(|c| c.name == "sky130_or2") {
+                    top.add_rect(Sky130Layer::Poly, 10, 10, 90, 300);
+                }
+            }
+            let sch = if inject_lvs_mismatch {
+                schematic_and2(w_n_nm, w_p_nm, l_nm)
+            } else {
+                schematic_or2(w_n_nm, w_p_nm, l_nm)
+            };
+            (lib, "sky130_or2", sch)
+        }
+        "sky130_inv3_chain" => {
+            let mut lib = build_sky130_inv3_chain_library(w_n_nm, w_p_nm, l_nm);
+            if inject_drc_defect {
+                if let Some(top) = lib.cells.iter_mut().find(|c| c.name == "sky130_inv3_chain") {
+                    top.add_rect(Sky130Layer::Poly, 10, 10, 90, 300);
+                }
+            }
+            let sch_wn = if inject_lvs_mismatch {
+                w_n_nm + 180
+            } else {
+                w_n_nm
+            };
+            (
+                lib,
+                "sky130_inv3_chain",
+                schematic_inv3_chain(sch_wn, w_p_nm, l_nm),
+            )
+        }
         other => {
             return LiveResponse::refused(
                 req,
                 backend,
-                format!("unsupported siliconTapeout cell '{other}' (expected sky130_inv1|sky130_nand2|sky130_nor2|sky130_buf2)"),
+                format!("unsupported siliconTapeout cell '{other}' (expected sky130_inv1|sky130_nand2|sky130_nor2|sky130_buf2|sky130_and2|sky130_or2|sky130_inv3_chain)"),
                 ProvenanceBadge::SimulatedPhysicsModel,
             );
         }
@@ -734,13 +782,86 @@ pub fn dispatch_silicon_tapeout(
         max_y = 1000;
     }
 
+    type LayerStatAcc = (i16, i16, usize, i64, Option<i32>, Option<i32>);
+    let mut layer_acc: std::collections::BTreeMap<String, LayerStatAcc> =
+        std::collections::BTreeMap::new();
+    for lr in &flat.rects {
+        let name = format!("{:?}", lr.layer);
+        let (gl, dt) = lr.layer.gds_pair();
+        let entry = layer_acc.entry(name).or_insert((
+            gl,
+            dt,
+            0,
+            0,
+            lr.layer.min_width_nm(),
+            lr.layer.min_spacing_nm(),
+        ));
+        entry.2 += 1;
+        entry.3 += lr.rect.area_nm2();
+    }
+    let layer_stats: Vec<serde_json::Value> = layer_acc
+        .into_iter()
+        .map(|(layer, (gl, dt, count, area_nm2, min_w, min_sp))| {
+            serde_json::json!({
+                "layer": layer,
+                "gdsLayer": gl,
+                "gdsDatatype": dt,
+                "rectCount": count,
+                "totalAreaUm2": (area_nm2 as f64) / 1_000_000.0,
+                "minWidthNm": min_w,
+                "minSpacingNm": min_sp,
+            })
+        })
+        .collect();
+
+    let cell_hierarchy: Vec<serde_json::Value> = lib
+        .cells
+        .iter()
+        .map(|c| {
+            let children: Vec<String> = c.refs.iter().map(|r| r.cell_name.clone()).collect();
+            serde_json::json!({
+                "name": c.name,
+                "rectCount": c.rects.len(),
+                "instanceCount": c.refs.len(),
+                "children": children,
+            })
+        })
+        .collect();
+
+    let gds_round_trip_verified = read_gdsii(&bundle.gdsii_bytes)
+        .map(|parsed| parsed.cells.len() == lib.cells.len())
+        .unwrap_or(false);
+
+    let mut drc_overlays: Vec<serde_json::Value> = Vec::new();
+    for v in &bundle.drc.violations {
+        if let Some(pos) = v.detail.find('#') {
+            let digits: String = v.detail[pos + 1..]
+                .chars()
+                .take_while(|ch| ch.is_ascii_digit())
+                .collect();
+            if let Ok(idx) = digits.parse::<usize>() {
+                if let Some(lr) = flat.rects.get(idx) {
+                    drc_overlays.push(serde_json::json!({
+                        "rule": v.rule,
+                        "layer": format!("{:?}", v.layer),
+                        "x0": lr.rect.x0,
+                        "y0": lr.rect.y0,
+                        "x1": lr.rect.x1,
+                        "y1": lr.rect.y1,
+                        "detail": v.detail,
+                    }));
+                }
+            }
+        }
+    }
+
     let gds_b64 = encode_base64(&bundle.gdsii_bytes);
 
     LiveResponse::ok(
         req,
         backend,
         ProvenanceBadge::SimulatedPhysicsModel,
-        "ep-chip/sky130a-gdsii-v6-tapeout",
+        "ep-chip/sky130a-gdsii-v10-multicell",
         None,
         serde_json::json!({
             "topCell": bundle.top_cell,
@@ -753,6 +874,10 @@ pub fn dispatch_silicon_tapeout(
             "gdsiiSha256": bundle.gdsii_sha256,
             "gdsiiByteLen": bundle.gdsii_bytes.len(),
             "gdsiiBase64": gds_b64,
+            "gdsRoundTripVerified": gds_round_trip_verified,
+            "cellHierarchy": cell_hierarchy,
+            "layerStats": layer_stats,
+            "drcOverlays": drc_overlays,
             "bboxNm": {
                 "minX": min_x,
                 "minY": min_y,

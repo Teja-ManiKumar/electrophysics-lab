@@ -7,19 +7,42 @@ import { COSIM_PRESETS, formatCosimTime } from '../apps/electrophysics-3d/src/ba
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WASM_PATH = path.join(ROOT, 'apps', 'electrophysics-3d', 'public', 'wasm', 'ep_kernel_wasm.wasm');
-const JS_BINDING = path.join(ROOT, 'apps', 'electrophysics-3d', 'public', 'wasm', 'ep_kernel_wasm.js');
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
 
-async function loadKernel() {
-  assert.ok(existsSync(WASM_PATH), `Missing WASM binary: ${WASM_PATH}`);
-  const mod = await import(new URL('../apps/electrophysics-3d/public/wasm/ep_kernel_wasm.js', import.meta.url));
-  const bytes = readFileSync(WASM_PATH);
-  await mod.default(bytes);
-  return (payload) => JSON.parse(mod.dispatch_live_json(JSON.stringify({
+let cachedExp = null;
+async function dispatchWasm(payload) {
+  if (!cachedExp) {
+    const mod = await WebAssembly.compile(readFileSync(WASM_PATH));
+    let mem = null;
+    const imports = {};
+    for (const imp of WebAssembly.Module.imports(mod)) {
+      if (!imports[imp.module]) imports[imp.module] = {};
+      if (imp.kind !== 'function') continue;
+      imports[imp.module][imp.name] = imp.name.includes('wbindgen_throw')
+        ? (ptr, len) => { throw new Error(decoder.decode(new Uint8Array(mem.buffer, ptr, len))); }
+        : () => 0;
+    }
+    const inst = await WebAssembly.instantiate(mod, imports);
+    mem = inst.exports.memory;
+    cachedExp = inst.exports;
+  }
+  const reqBytes = encoder.encode(JSON.stringify({
     version: 'ep-kernel/live/1',
     requestId: 'v10-track4a-wasm',
     workspaceId: 'board',
     payload,
-  })));
+  }));
+  const ptr = cachedExp.ep_wasm_alloc(reqBytes.length);
+  try {
+    new Uint8Array(cachedExp.memory.buffer, ptr, reqBytes.length).set(reqBytes);
+    const outLen = cachedExp.ep_wasm_dispatch(ptr, reqBytes.length);
+    const outPtr = cachedExp.ep_wasm_out_ptr();
+    const len = Math.min(outLen, cachedExp.ep_wasm_out_len());
+    return JSON.parse(decoder.decode(new Uint8Array(cachedExp.memory.buffer, outPtr, len)));
+  } finally {
+    cachedExp.ep_wasm_free(ptr, reqBytes.length);
+  }
 }
 
 test('Track 4A presets and time formatter are well-formed', () => {
@@ -30,12 +53,11 @@ test('Track 4A presets and time formatter are well-formed', () => {
 });
 
 test('Track 4A WASM: ATmega328P PWM drives RC low-pass filter to ~2.5 V with thermal rise', async (t) => {
-  if (!existsSync(WASM_PATH) || !existsSync(JS_BINDING)) {
-    t.skip('WASM build not present');
+  if (!existsSync(WASM_PATH)) {
+    t.skip('ep_kernel_wasm.wasm not built in this Node-only environment');
     return;
   }
-  const dispatch = await loadKernel();
-  const res = dispatch({
+  const res = await dispatchWasm({
     kind: 'mixedSignalCosim',
     driverKind: 'avr_pwm',
     pwmDuty: 127,
@@ -54,13 +76,12 @@ test('Track 4A WASM: ATmega328P PWM drives RC low-pass filter to ~2.5 V with the
 });
 
 test('Track 4A WASM: Verilog-2005 RTL output drives analog RC load & refuses bad RTL fail-closed', async (t) => {
-  if (!existsSync(WASM_PATH) || !existsSync(JS_BINDING)) {
-    t.skip('WASM build not present');
+  if (!existsSync(WASM_PATH)) {
+    t.skip('ep_kernel_wasm.wasm not built in this Node-only environment');
     return;
   }
-  const dispatch = await loadKernel();
   const rtlPreset = COSIM_PRESETS.find((p) => p.id === 'rtl_div2_rc');
-  const res = dispatch({
+  const res = await dispatchWasm({
     kind: 'mixedSignalCosim',
     driverKind: 'verilog_rtl',
     verilogSource: rtlPreset.verilogSource,
@@ -77,7 +98,7 @@ test('Track 4A WASM: Verilog-2005 RTL output drives analog RC load & refuses bad
   assert.ok(res.data.digitalEdges >= 4);
   assert.ok(res.data.metrics.vOutMaxV > 2.0);
 
-  const bad = dispatch({
+  const bad = await dispatchWasm({
     kind: 'mixedSignalCosim',
     driverKind: 'verilog_rtl',
     verilogSource: 'module broken(input clk; endmodule',

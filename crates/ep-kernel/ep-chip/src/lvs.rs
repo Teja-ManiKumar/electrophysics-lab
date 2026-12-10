@@ -776,3 +776,262 @@ pub fn schematic_buf2(w_n_nm: i32, w_p_nm: i32, l_nm: i32) -> LvsSchematic {
         ],
     }
 }
+
+/// Golden schematic for hierarchical 2-input AND `sky130_and2` (NAND2 + INV1).
+pub fn schematic_and2(w_n_nm: i32, w_p_nm: i32, l_nm: i32) -> LvsSchematic {
+    LvsSchematic {
+        cell_name: "sky130_and2".into(),
+        ports: vec![
+            "VDD".into(),
+            "VSS".into(),
+            "A".into(),
+            "B".into(),
+            "Y".into(),
+        ],
+        devices: vec![
+            LvsDevice {
+                name: "MN0".into(),
+                channel: MosChannelType::Nmos,
+                gate: "A".into(),
+                src: "VSS".into(),
+                drn: "n_ser".into(),
+                w_nm: w_n_nm,
+                l_nm,
+            },
+            LvsDevice {
+                name: "MN1".into(),
+                channel: MosChannelType::Nmos,
+                gate: "B".into(),
+                src: "n_ser".into(),
+                drn: "n_nand".into(),
+                w_nm: w_n_nm,
+                l_nm,
+            },
+            LvsDevice {
+                name: "MP0".into(),
+                channel: MosChannelType::Pmos,
+                gate: "A".into(),
+                src: "VDD".into(),
+                drn: "n_nand".into(),
+                w_nm: w_p_nm,
+                l_nm,
+            },
+            LvsDevice {
+                name: "MP1".into(),
+                channel: MosChannelType::Pmos,
+                gate: "B".into(),
+                src: "VDD".into(),
+                drn: "n_nand".into(),
+                w_nm: w_p_nm,
+                l_nm,
+            },
+            LvsDevice {
+                name: "MN2".into(),
+                channel: MosChannelType::Nmos,
+                gate: "n_nand".into(),
+                src: "VSS".into(),
+                drn: "Y".into(),
+                w_nm: w_n_nm,
+                l_nm,
+            },
+            LvsDevice {
+                name: "MP2".into(),
+                channel: MosChannelType::Pmos,
+                gate: "n_nand".into(),
+                src: "VDD".into(),
+                drn: "Y".into(),
+                w_nm: w_p_nm,
+                l_nm,
+            },
+        ],
+    }
+}
+
+/// Golden schematic for hierarchical 2-input OR `sky130_or2` (NOR2 + INV1).
+pub fn schematic_or2(w_n_nm: i32, w_p_nm: i32, l_nm: i32) -> LvsSchematic {
+    LvsSchematic {
+        cell_name: "sky130_or2".into(),
+        ports: vec![
+            "VDD".into(),
+            "VSS".into(),
+            "A".into(),
+            "B".into(),
+            "Y".into(),
+        ],
+        devices: vec![
+            LvsDevice {
+                name: "MN0".into(),
+                channel: MosChannelType::Nmos,
+                gate: "A".into(),
+                src: "VSS".into(),
+                drn: "n_nor".into(),
+                w_nm: w_n_nm,
+                l_nm,
+            },
+            LvsDevice {
+                name: "MN1".into(),
+                channel: MosChannelType::Nmos,
+                gate: "B".into(),
+                src: "VSS".into(),
+                drn: "n_nor".into(),
+                w_nm: w_n_nm,
+                l_nm,
+            },
+            LvsDevice {
+                name: "MP0".into(),
+                channel: MosChannelType::Pmos,
+                gate: "A".into(),
+                src: "VDD".into(),
+                drn: "p_ser".into(),
+                w_nm: w_p_nm,
+                l_nm,
+            },
+            LvsDevice {
+                name: "MP1".into(),
+                channel: MosChannelType::Pmos,
+                gate: "B".into(),
+                src: "p_ser".into(),
+                drn: "n_nor".into(),
+                w_nm: w_p_nm,
+                l_nm,
+            },
+            LvsDevice {
+                name: "MN2".into(),
+                channel: MosChannelType::Nmos,
+                gate: "n_nor".into(),
+                src: "VSS".into(),
+                drn: "Y".into(),
+                w_nm: w_n_nm,
+                l_nm,
+            },
+            LvsDevice {
+                name: "MP2".into(),
+                channel: MosChannelType::Pmos,
+                gate: "n_nor".into(),
+                src: "VDD".into(),
+                drn: "Y".into(),
+                w_nm: w_p_nm,
+                l_nm,
+            },
+        ],
+    }
+}
+
+/// Golden schematic for hierarchical 3-stage inverter chain `sky130_inv3_chain`.
+pub fn schematic_inv3_chain(w_n_nm: i32, w_p_nm: i32, l_nm: i32) -> LvsSchematic {
+    LvsSchematic {
+        cell_name: "sky130_inv3_chain".into(),
+        ports: vec!["VDD".into(), "VSS".into(), "A".into(), "Y".into()],
+        devices: vec![
+            LvsDevice {
+                name: "MN0".into(),
+                channel: MosChannelType::Nmos,
+                gate: "A".into(),
+                src: "VSS".into(),
+                drn: "n1".into(),
+                w_nm: w_n_nm,
+                l_nm,
+            },
+            LvsDevice {
+                name: "MP0".into(),
+                channel: MosChannelType::Pmos,
+                gate: "A".into(),
+                src: "VDD".into(),
+                drn: "n1".into(),
+                w_nm: w_p_nm,
+                l_nm,
+            },
+            LvsDevice {
+                name: "MN1".into(),
+                channel: MosChannelType::Nmos,
+                gate: "n1".into(),
+                src: "VSS".into(),
+                drn: "n2".into(),
+                w_nm: w_n_nm,
+                l_nm,
+            },
+            LvsDevice {
+                name: "MP1".into(),
+                channel: MosChannelType::Pmos,
+                gate: "n1".into(),
+                src: "VDD".into(),
+                drn: "n2".into(),
+                w_nm: w_p_nm,
+                l_nm,
+            },
+            LvsDevice {
+                name: "MN2".into(),
+                channel: MosChannelType::Nmos,
+                gate: "n2".into(),
+                src: "VSS".into(),
+                drn: "Y".into(),
+                w_nm: w_n_nm,
+                l_nm,
+            },
+            LvsDevice {
+                name: "MP2".into(),
+                channel: MosChannelType::Pmos,
+                gate: "n2".into(),
+                src: "VDD".into(),
+                drn: "Y".into(),
+                w_nm: w_p_nm,
+                l_nm,
+            },
+        ],
+    }
+}
+
+#[cfg(test)]
+mod track4b_multicell_tests {
+    use super::*;
+    use crate::gdsii::{build_fabrication_bundle, read_gdsii};
+    use crate::layout::{
+        build_sky130_and2_library, build_sky130_inv3_chain_library, build_sky130_or2_library,
+    };
+
+    #[test]
+    fn multicell_and2_or2_inv3_pass_drc_lvs_rcx_and_gds_roundtrip() {
+        let cases = vec![
+            (
+                "sky130_and2",
+                build_sky130_and2_library(420, 840, 150),
+                schematic_and2(420, 840, 150),
+            ),
+            (
+                "sky130_or2",
+                build_sky130_or2_library(420, 840, 150),
+                schematic_or2(420, 840, 150),
+            ),
+            (
+                "sky130_inv3_chain",
+                build_sky130_inv3_chain_library(480, 960, 150),
+                schematic_inv3_chain(480, 960, 150),
+            ),
+        ];
+        for (top, lib, sch) in cases {
+            let bundle = build_fabrication_bundle(&lib, top, &sch).expect("bundle");
+            assert!(
+                bundle.drc.clean,
+                "{top} DRC failed: {:?}",
+                bundle.drc.violations
+            );
+            assert!(
+                bundle.lvs.clean,
+                "{top} LVS failed: {:?}",
+                bundle.lvs.mismatches
+            );
+            assert!(bundle.signoff_pass, "{top} signoff failed");
+            assert_eq!(
+                bundle.lvs.matched_devices, 6,
+                "{top} expected 6 matched FETs"
+            );
+            assert!(bundle.rcx.total_capacitance_ff > 0.0);
+            let parsed = read_gdsii(&bundle.gdsii_bytes).expect("gds roundtrip");
+            assert_eq!(
+                parsed.cells.len(),
+                lib.cells.len(),
+                "{top} cell count mismatch"
+            );
+        }
+    }
+}
