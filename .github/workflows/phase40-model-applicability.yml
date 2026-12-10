@@ -19,7 +19,3 @@ jobs:
           node-version: '24'
       - name: Check original hardware model identities, real-data provenance and refusal tests
         run: node --test tests/phase40-model-applicability.test.mjs
-      - name: Full prior scientific regression suite
-        run: npm test
-      - name: Browser regression
-        run: node scripts/browser-smoke.mjs

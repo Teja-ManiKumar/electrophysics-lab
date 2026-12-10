@@ -500,7 +500,7 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
         <div style={{ fontWeight: 700, fontSize: 13.5, color: '#f8fafc' }}>
-          Embedded &amp; Board Lab <span style={{ color: '#38bdf8', fontSize: 11 }}>v9.0</span>
+          Embedded &amp; Board Lab <span style={{ color: '#38bdf8', fontSize: 11 }}>v10.0</span>
         </div>
         <div style={{ display: 'flex', gap: 4 }}>
           <button

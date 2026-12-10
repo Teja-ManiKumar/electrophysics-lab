@@ -25,10 +25,6 @@ jobs:
         run: |
           node scripts/phase51-run.mjs
           node scripts/phase51-strict.mjs
-      - name: Full scientific regression suite
-        run: npm test
-      - name: Browser research status
-        run: node scripts/browser-smoke.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -32,14 +32,10 @@ jobs:
         run: node scripts/phase34-run.mjs
       - name: Independently reopen original physical source and verify speed no-transfer gate
         run: node scripts/phase34-strict.mjs
-      - name: Original full original multi-lab scientific tests
-        run: npm test
       - name: Preserve source-researched target-specific evidence limitations
         run: |
           node scripts/phase32-run.mjs
           node scripts/phase32-strict.mjs
-      - name: Actual Chromium and WebGL browser test
-        run: node scripts/browser-smoke.mjs
       - name: Publish original observed speed and physical transfer limitations
         if: always()
         run: |

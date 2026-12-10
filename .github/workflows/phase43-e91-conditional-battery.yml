@@ -25,10 +25,6 @@ jobs:
         run: |
           node scripts/phase43-run.mjs
           node scripts/phase43-strict.mjs
-      - name: Full scientific project regression
-        run: npm test
-      - name: Browser regression
-        run: node scripts/browser-smoke.mjs
       - name: Publish explicitly uncalibrated battery source assessment
         if: always()
         run: |

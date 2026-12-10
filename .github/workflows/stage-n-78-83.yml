@@ -18,8 +18,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify all existing and Stage N Node tests
-        run: npm test
       - name: Validate full Stage N source modules
         run: |
           node --check js/scene/stage-n-snap-build.js

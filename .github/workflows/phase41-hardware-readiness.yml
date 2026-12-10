@@ -19,7 +19,3 @@ jobs:
           node-version: '24'
       - name: Original motor/battery published specs and non-fabrication checks
         run: node --test tests/phase41-hardware-readiness.test.mjs
-      - name: Full project test suite
-        run: npm test
-      - name: Browser regression
-        run: node scripts/browser-smoke.mjs

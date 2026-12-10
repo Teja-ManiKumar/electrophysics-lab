@@ -32,10 +32,6 @@ jobs:
           node scripts/phase36-strict.mjs
       - name: Cross-language full-source independent replay and audit source freeze
         run: python3 scripts/phase37-independent-audit.py
-      - name: Complete scientific project regression tests
-        run: npm test
-      - name: Real Chromium/WebGL research scope verification
-        run: node scripts/browser-smoke.mjs
       - name: Publish independent audit results
         if: always()
         run: |

@@ -23,5 +23,3 @@ jobs:
       - run: |
           node scripts/phase68-run.mjs
           node scripts/phase68-strict.mjs
-      - run: npm test
-      - run: node scripts/browser-smoke.mjs

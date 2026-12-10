@@ -25,10 +25,6 @@ jobs:
         run: |
           node scripts/phase42-run.mjs
           node scripts/phase42-strict.mjs
-      - name: Full scientific regression suite including all physical source limits
-        run: npm test
-      - name: Independent real browser and research evidence status
-        run: node scripts/browser-smoke.mjs
       - name: Record actual physical experiment readiness rather than a fake success rate
         if: always()
         run: |

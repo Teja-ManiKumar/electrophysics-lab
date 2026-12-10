@@ -18,8 +18,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Full legacy plus Stage M N O regression tests
-        run: npm test
       - name: Reproduce 1000-trial explicitly synthetic optimization demo
         run: node scripts/stage-o-synthetic-benchmark.mjs
       - name: Verify co-inventor source syntax

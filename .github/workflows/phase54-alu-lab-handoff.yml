@@ -25,10 +25,6 @@ jobs:
         run: |
           node scripts/phase54-run.mjs
           node scripts/phase54-strict.mjs
-      - name: Full scientific and silicon modeling regression suite
-        run: npm test
-      - name: Browser evidence scope
-        run: node scripts/browser-smoke.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

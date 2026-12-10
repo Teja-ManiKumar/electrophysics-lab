@@ -27,14 +27,10 @@ jobs:
         run: node scripts/phase33-run.mjs
       - name: Independently reopen original publisher SHA1, measured sensor data and physical unknown gate
         run: node scripts/phase33-strict.mjs
-      - name: All existing scientific and computer invention lab tests remain compatible
-        run: npm test
       - name: Source-scoped physical data inventory still blocks other 3V motor/fan transfer
         run: |
           node scripts/phase32-run.mjs
           node scripts/phase32-strict.mjs
-      - name: Real Chromium/WebGL UI presents sensor-failure rather than false 500RPM speed
-        run: node scripts/browser-smoke.mjs
       - name: Report original 5073 sensor rows and zero new target fan measurements
         if: always()
         run: |

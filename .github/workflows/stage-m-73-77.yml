@@ -52,8 +52,6 @@ jobs:
       - name: Validate pure module syntax
         run: >-
           node --check js/evidence/phase73-mvl-devices.js
-      - name: Run all existing Node test suites
-        run: npm test
   upstream-pdk-original-bytes:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

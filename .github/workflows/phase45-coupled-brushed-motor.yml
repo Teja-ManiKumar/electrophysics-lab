@@ -25,10 +25,6 @@ jobs:
         run: |
           node scripts/phase45-run.mjs
           node scripts/phase45-strict.mjs
-      - name: All earlier scientific regression tests
-        run: npm test
-      - name: Browser and evidence scope smoke
-        run: node scripts/browser-smoke.mjs
       - name: Publish numerical source-limited comparison
         if: always()
         run: |

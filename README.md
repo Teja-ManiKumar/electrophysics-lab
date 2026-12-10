@@ -27,7 +27,7 @@ All **57 master-plan work packages across Phases 01–10** are `VERIFIED` on `ma
 | **SoC Architect** | Live RV32IM CPU + SIMT GPU + Systolic INT8/Q4 TPU + NoC packet routing + DVFS thermal loop + AI Co-Inventor deterministic optimizer (`ep-chip`, `ep-kernel`) | Conditional architectural model; not fabricated silicon |
 | **Board Lab (Phase 10)** | Linked 3D breadboard, 2D schematic, and 3D PCB views; standalone RV32IM MCU peripheral bus (GPIO, 12-bit ADC, PWM, Timer, 1-Wire, I2C, SPI, UART); **38-module** SHA-256-sealed sensor/actuator catalog; end-to-end `Sensor -> MCU -> Logic -> Output` automation | Datasheet-anchored transfer functions; mains/over-voltage warnings fail closed |
 | **Build-Success % Engine (Phase 09)** | 1,000+ trial parallel Latin-Hypercube Monte Carlo engine, 7-domain failure aggregator, Wilson 95% CI, 3D failure highlighter, SHA-256 sealed yield bundles | `CONDITIONAL_SIMULATED_YIELD` (`UNKNOWN` if any part is uncalibrated); never physical yield |
-| **Desktop & Web Shell** | Tauri v2 Windows desktop app (`v5.0.0`, native `ep-kernel` IPC) + WebAssembly browser workbench + 4-tier Graphics Quality Presets (`Ultra` -> `Low`) + 11 Guided Academy missions | Verified offline via Phase 39 source ZIP & double-build receipt (`ace54b8b...`) |
+| **Desktop & Web Shell** | Tauri v2 Windows desktop app (`v10.0.0`, native `ep-kernel` IPC; `embedBootstrapper` WebView2) + WebAssembly browser workbench + 4-tier Graphics Quality Presets (`Ultra` -> `Low`) + 11 Guided Academy missions | Verified offline via Phase 39 source ZIP & double-build receipt (`ace54b8b...`) |
 
 ### Quick Start
 
@@ -49,7 +49,7 @@ npm run dev
 npx playwright test e2e/wp104-v5-release.spec.ts
 ```
 
-For reproducible Windows `v5.0.0` desktop installers (`electrophysics-lab.exe`, NSIS, MSI, WebView2 smoke, and SHA-256 receipt), see [docs/planning/DESKTOP_BUILD.md](docs/planning/DESKTOP_BUILD.md).
+For reproducible Windows `v10.0.0` desktop installers (`electrophysics-lab.exe`, NSIS, MSI, WebView2 smoke, and SHA-256 receipt), see [docs/planning/DESKTOP_BUILD.md](docs/planning/DESKTOP_BUILD.md). Note: installers use Tauri `embedBootstrapper` (offline on Windows 10/11 systems with WebView2 preinstalled; requires internet only if WebView2 Runtime is absent).
 
 ---
 

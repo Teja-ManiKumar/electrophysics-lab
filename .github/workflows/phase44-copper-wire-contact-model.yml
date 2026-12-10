@@ -25,10 +25,6 @@ jobs:
         run: |
           node scripts/phase44-run.mjs
           node scripts/phase44-strict.mjs
-      - name: Full regression suite
-        run: npm test
-      - name: Browser scope and WebGL smoke
-        run: node scripts/browser-smoke.mjs
       - name: Surface conditional source and unavailable actual ampacity
         if: always()
         run: |

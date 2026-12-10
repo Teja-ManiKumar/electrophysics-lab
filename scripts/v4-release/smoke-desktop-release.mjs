@@ -174,7 +174,7 @@ async function smoke(app, exe) {
     const yld = JSON.parse(yieldRaw);
     assert.equal(yld.admitted, true);
     assert.equal(yld.data.conditionalSimulatedYield.status, 'CALIBRATED');
-    for (const label of ['Silicon CAD', 'Logic & Custom ICs', 'SoC Architect', 'Board Lab', 'Reference Library', 'Quantum Lab']) {
+    for (const label of ['Silicon CAD', 'Logic & ICs', 'SoC', 'Board Lab', 'Library', 'Quantum']) {
       await page.getByRole('button', { name: label, exact: true }).click({ timeout: 30_000 });
     }
     assert.deepEqual(errors, [], 'WebView2 console errors');

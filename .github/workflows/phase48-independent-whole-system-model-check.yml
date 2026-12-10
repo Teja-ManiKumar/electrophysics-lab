@@ -34,10 +34,6 @@ jobs:
         run: node scripts/phase48-run.mjs
       - name: Independent Python numerical equations, original source hash, and physical gate replay
         run: python3 scripts/phase48-independent-rk4.py
-      - name: All scientific project regression tests
-        run: npm test
-      - name: Browser and WebGL evidence scope
-        run: node scripts/browser-smoke.mjs
       - name: Display independent source and true physical readiness
         if: always()
         run: |

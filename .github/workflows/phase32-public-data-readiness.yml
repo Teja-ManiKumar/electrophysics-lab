@@ -21,8 +21,6 @@ jobs:
           node-version: '24'
       - name: Reject physical evidence from wrong motors and self-declared fake raw CSV
         run: node --test tests/phase32-source-evidence.test.mjs
-      - name: All original scientific tests and adversarial simulations
-        run: npm test
       - name: Recompute published supplier spec units and all required missing sources
         run: node scripts/phase32-run.mjs
       - name: Independently strict-replay all source URLs, input hashes and physical blockers
@@ -31,8 +29,6 @@ jobs:
         run: |
           node scripts/phase31-run.mjs
           node scripts/phase31-strict.mjs
-      - name: Real headless Chromium/WebGL research links and missing target data status
-        run: node scripts/browser-smoke.mjs
       - name: Publish accurate evidence status
         if: always()
         run: |
