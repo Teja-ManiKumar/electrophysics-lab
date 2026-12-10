@@ -276,6 +276,26 @@ export type LivePayload =
       maxPinCurrentA?: number;
     }
   | {
+      kind: 'mixedSignalCosim';
+      driverKind?: 'avr_pwm' | 'avr_hex' | 'verilog_rtl';
+      intelHex?: string | null;
+      avrPort?: string;
+      pwmDuty?: number;
+      avrCycles?: number;
+      verilogSource?: string | null;
+      rtlOutputPin?: string | null;
+      clockPeriodPs?: number;
+      endPs?: number;
+      vddV?: number;
+      loadTopology?: 'rc_lowpass' | 'rc_divider' | 'rl_inductive';
+      rOhm?: number;
+      cF?: number;
+      lH?: number;
+      ambientTempC?: number;
+      rThetaCW?: number;
+      cThermalJPerC?: number;
+    }
+  | {
       kind: 'avrRun';
       intelHex?: string | null;
       preset?: 'blink_toggle' | 'timer0_pwm' | 'adc_read' | 'usart_hello';

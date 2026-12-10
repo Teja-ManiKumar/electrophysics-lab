@@ -820,7 +820,6 @@ dependencies = [
 name = "ep-hil"
 version = "0.1.0"
 dependencies = [
- "ep-core",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -874,6 +873,7 @@ dependencies = [
  "ep-circuit",
  "ep-core",
  "ep-logic",
+ "ep-mech",
  "ep-thermal",
  "serde",
  "serde_json",

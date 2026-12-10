@@ -10,6 +10,7 @@ import { BoardArduinoPanel } from './BoardArduinoPanel.js';
 import { PcbEditorPanel } from './PcbEditorPanel.js';
 import { SchematicCapturePanel } from './SchematicCapturePanel.js';
 import { SpiceAnalogPanel } from './SpiceAnalogPanel.js';
+import { MixedSignalCosimPanel } from './MixedSignalCosimPanel.js';
 import {
   attachLogicStream,
   publishLogicEvents,
@@ -36,7 +37,7 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
   const state = useSyncExternalStore(subscribeStore, getStore);
   const board = state.board;
 
-  const [boardTab, setBoardTab] = useState<'parts' | 'code' | 'sensors' | 'netlist'>('parts');
+  const [boardTab, setBoardTab] = useState<'parts' | 'code' | 'cosim' | 'sensors' | 'netlist'>('parts');
   const [selectedCompId, setSelectedCompId] = useState<string | null>(null);
   const [partKind, setPartKind] = useState<BoardPartKind>('resistor');
   const [partOhm, setPartOhm] = useState<string>('2200');
@@ -630,6 +631,7 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
         {([
           ['parts', 'Parts'],
           ['code', 'Code & MCU'],
+          ['cosim', 'Co-Sim'],
           ['sensors', 'Sensors'],
           ['netlist', 'SPICE / Net'],
         ] as const).map(([tid, label]) => (
@@ -978,6 +980,9 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
       </div>
         </>
       )}
+
+      {/* Track 4A: Mixed-Signal Co-Simulation Bridge (AVR / Verilog-2005 RTL -> Analog + Thermal) */}
+      {boardTab === 'cosim' && <MixedSignalCosimPanel supplyV={board.supplyV} />}
 
       {/* Sensor -> MCU -> Program Logic -> Output + Build-Success % Stress Sweep (WP-10.4) */}
       {boardTab === 'sensors' && (

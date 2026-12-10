@@ -41,6 +41,8 @@ use std::sync::OnceLock;
 
 #[path = "live_avr_session.rs"]
 mod live_avr_session;
+#[path = "live_cosim.rs"]
+mod live_cosim;
 #[path = "live_logic_silicon.rs"]
 mod live_logic_silicon;
 #[path = "live_spice.rs"]
@@ -448,6 +450,42 @@ pub enum LivePayload {
         inject_drc_defect: bool,
         #[serde(rename = "injectLvsMismatch", default)]
         inject_lvs_mismatch: bool,
+    },
+    MixedSignalCosim {
+        #[serde(rename = "driverKind", default = "live_cosim::default_driver_kind")]
+        driver_kind: String,
+        #[serde(rename = "intelHex", default)]
+        intel_hex: Option<String>,
+        #[serde(rename = "avrPort", default = "live_cosim::default_avr_port")]
+        avr_port: String,
+        #[serde(rename = "pwmDuty", default = "live_cosim::default_pwm_duty")]
+        pwm_duty: u8,
+        #[serde(rename = "avrCycles", default = "live_cosim::default_avr_cycles")]
+        avr_cycles: u64,
+        #[serde(rename = "verilogSource", default)]
+        verilog_source: Option<String>,
+        #[serde(rename = "rtlOutputPin", default)]
+        rtl_output_pin: Option<String>,
+        #[serde(rename = "clockPeriodPs", default = "live_cosim::default_rtl_clock_ps")]
+        clock_period_ps: u64,
+        #[serde(rename = "endPs", default = "live_cosim::default_cosim_end_ps")]
+        end_ps: u64,
+        #[serde(rename = "vddV", default = "live_cosim::default_vdd_5v")]
+        vdd_v: f64,
+        #[serde(rename = "loadTopology", default = "live_cosim::default_load_topology")]
+        load_topology: String,
+        #[serde(rename = "rOhm", default = "live_cosim::default_r_1k")]
+        r_ohm: f64,
+        #[serde(rename = "cF", default = "live_cosim::default_c_47nf")]
+        c_f: f64,
+        #[serde(rename = "lH", default = "live_cosim::default_l_100uh")]
+        l_h: f64,
+        #[serde(rename = "ambientTempC", default = "live_cosim::default_ambient_c")]
+        ambient_temp_c: f64,
+        #[serde(rename = "rThetaCW", default = "live_cosim::default_r_theta")]
+        r_theta_c_per_w: f64,
+        #[serde(rename = "cThermalJPerC", default = "live_cosim::default_c_thermal")]
+        c_thermal_j_per_c: f64,
     },
     PcbAnalyze {
         board: ep_pcb::PcbBoard,
@@ -1326,6 +1364,45 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             *l_nm,
             *inject_drc_defect,
             *inject_lvs_mismatch,
+        ),
+        LivePayload::MixedSignalCosim {
+            driver_kind,
+            intel_hex,
+            avr_port,
+            pwm_duty,
+            avr_cycles,
+            verilog_source,
+            rtl_output_pin,
+            clock_period_ps,
+            end_ps,
+            vdd_v,
+            load_topology,
+            r_ohm,
+            c_f,
+            l_h,
+            ambient_temp_c,
+            r_theta_c_per_w,
+            c_thermal_j_per_c,
+        } => live_cosim::dispatch_mixed_signal_cosim(
+            req,
+            backend,
+            driver_kind,
+            intel_hex.as_deref(),
+            avr_port,
+            *pwm_duty,
+            *avr_cycles,
+            verilog_source.as_deref(),
+            rtl_output_pin.as_deref(),
+            *clock_period_ps,
+            *end_ps,
+            *vdd_v,
+            load_topology,
+            *r_ohm,
+            *c_f,
+            *l_h,
+            *ambient_temp_c,
+            *r_theta_c_per_w,
+            *c_thermal_j_per_c,
         ),
         LivePayload::PcbAnalyze {
             board,
