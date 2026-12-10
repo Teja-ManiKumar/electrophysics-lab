@@ -413,6 +413,16 @@ pub enum LivePayload {
         t_stop_s: f64,
         #[serde(rename = "dtS", default = "live_spice::default_dt_s")]
         dt_s: f64,
+        #[serde(rename = "tempC", default = "live_spice::default_temp_c")]
+        temp_c: f64,
+        #[serde(rename = "fundamentalHz", default)]
+        fundamental_hz: Option<f64>,
+        #[serde(rename = "stepParam", default)]
+        step_param: Option<String>,
+        #[serde(rename = "stepValues", default)]
+        step_values: Vec<f64>,
+        #[serde(rename = "stepAnalysis", default)]
+        step_analysis: Option<String>,
     },
     LogicTimingHdl {
         #[serde(default = "live_logic_silicon::default_logic_preset")]
@@ -1316,6 +1326,11 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             f_stop_hz,
             t_stop_s,
             dt_s,
+            temp_c,
+            fundamental_hz,
+            step_param,
+            step_values,
+            step_analysis,
         } => live_spice::dispatch_spice_analyze(
             req,
             backend,
@@ -1330,6 +1345,11 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             *f_stop_hz,
             *t_stop_s,
             *dt_s,
+            *temp_c,
+            *fundamental_hz,
+            step_param.as_deref(),
+            step_values,
+            step_analysis.as_deref(),
         ),
         LivePayload::LogicTimingHdl {
             preset,

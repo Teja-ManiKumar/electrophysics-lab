@@ -241,7 +241,8 @@ pub fn run_spice_ac_bode(
     if !(f_start_hz > 0.0 && f_stop_hz > f_start_hz) {
         return Err("AC sweep requires 0 < fStartHz < fStopHz".into());
     }
-    let expanded = expand_subcircuits(spice_source).map_err(|e| e.to_string())?;
+    let resolved = crate::industrial::resolve_spice_params(spice_source, None)?;
+    let expanded = expand_subcircuits(&resolved).map_err(|e| e.to_string())?;
     let n_pts = points.clamp(5, 201);
 
     let dc_src = prepare_dc_netlist_source(&expanded);
@@ -608,7 +609,8 @@ pub fn run_spice_ac_bode(
 
 /// Convenience helper: parse a SPICE `.cir` deck and run DC operating point.
 pub fn run_spice_op(spice_source: &str) -> Result<BTreeMap<String, f64>, String> {
-    let expanded = expand_subcircuits(spice_source).map_err(|e| e.to_string())?;
+    let resolved = crate::industrial::resolve_spice_params(spice_source, None)?;
+    let expanded = expand_subcircuits(&resolved).map_err(|e| e.to_string())?;
     let dc_src = prepare_dc_netlist_source(&expanded);
     let nl = parse_spice(&dc_src).map_err(|e| e.to_string())?;
     let res = solve(&nl).map_err(|e| e.to_string())?;
@@ -765,7 +767,8 @@ pub fn run_spice_tran(
     let n_steps = ((t_stop_s / dt_s).round() as usize).clamp(2, 2000);
     let dt = t_stop_s / (n_steps as f64);
 
-    let expanded = expand_subcircuits(spice_source).map_err(|e| e.to_string())?;
+    let resolved = crate::industrial::resolve_spice_params(spice_source, None)?;
+    let expanded = expand_subcircuits(&resolved).map_err(|e| e.to_string())?;
 
     let mut caps: Vec<(String, String, f64)> = Vec::new();
     let mut inds: Vec<(String, String, f64)> = Vec::new();

@@ -328,7 +328,7 @@ export type LivePayload =
     }
   | {
       kind: 'spiceAnalyze';
-      mode?: 'op' | 'dcSweep' | 'acBode' | 'tran';
+      mode?: 'op' | 'dcSweep' | 'acBode' | 'tran' | 'noise' | 'fft' | 'step';
       spiceSource: string;
       sweepSource?: string;
       probeNode?: string;
@@ -339,6 +339,11 @@ export type LivePayload =
       fStopHz?: number;
       tStopS?: number;
       dtS?: number;
+      tempC?: number;
+      fundamentalHz?: number;
+      stepParam?: string;
+      stepValues?: number[];
+      stepAnalysis?: 'op' | 'dcSweep' | 'acBode' | 'tran';
     }
   | {
       kind: 'logicTimingHdl';

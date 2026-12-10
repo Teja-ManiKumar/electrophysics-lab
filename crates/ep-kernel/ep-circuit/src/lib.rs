@@ -19,6 +19,7 @@ pub mod bsim_tables;
 mod bsim_tests;
 pub mod devices;
 pub mod expr_device;
+pub mod industrial;
 pub mod monte_carlo;
 pub mod mosfet;
 pub mod netlist;
@@ -48,6 +49,11 @@ pub use devices::{
     bjt_terminal_currents, diode_current, BjtParams, BjtPolarity, DiodeParams, VcvsParams,
 };
 pub use expr_device::{CustomDeviceExpr, CustomDeviceStamp, Dual, CUSTOM_DEVICE_PROVENANCE};
+pub use industrial::{
+    compute_bode_meas, compute_tran_meas, extract_step_directive, resolve_spice_params,
+    run_spice_fourier, run_spice_noise, run_spice_step, BodeMeas, FourierReport, HarmonicBin,
+    NoiseContributor, NoisePoint, NoiseReport, StepCornerRun, StepSweepReport, TranMeas,
+};
 pub use monte_carlo::{
     inv_normal_cdf, run_monte_carlo, run_monte_carlo_range, CornerSweepMode, FailureBreakdown,
     HistogramBin, MetricSummary, MonteCarloConfig, MonteCarloDeviceFamily, MonteCarloError,

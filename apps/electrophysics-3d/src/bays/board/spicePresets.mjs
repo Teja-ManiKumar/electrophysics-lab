@@ -163,6 +163,67 @@ V1 vdd 0 DC 10
 X1 vdd mid 0 rdiv
 .end`,
   },
+  {
+    id: 'rc_kbtc_noise',
+    label: '10k/100pF Thermal Noise (kT/C .NOISE)',
+    defaultMode: 'noise',
+    sweepSource: 'V1',
+    probeNode: 'out',
+    startV: 0,
+    stopV: 5,
+    fStartHz: 100,
+    fStopHz: 20000000,
+    tStopS: 0.003,
+    dtS: 0.000015,
+    tempC: 26.85,
+    spice: `* Johnson-Nyquist kT/C Thermal Noise Oracle (T=300K -> 6.44 uVrms)
+V1 in 0 AC 1
+R1 in out 10k
+C1 out 0 100p
+.end`,
+  },
+  {
+    id: 'rectifier_thd_fft',
+    label: '1N4148 Rectifier Harmonics (.FOUR / FFT)',
+    defaultMode: 'fft',
+    sweepSource: 'V1',
+    probeNode: 'out',
+    startV: 0,
+    stopV: 10,
+    fStartHz: 10,
+    fStopHz: 100000,
+    tStopS: 0.003,
+    dtS: 0.00001,
+    fundamentalHz: 1000,
+    spice: `* Nonlinear 1N4148 Half-Wave Rectifier Harmonic Distortion (.FOUR 1k)
+.four 1k
+V1 in 0 SIN(0 10 1k)
+D1 in out 1N4148
+R1 out 0 1k
+.end`,
+  },
+  {
+    id: 'step_rc_corner',
+    label: '.STEP PARAM RC Cutoff Family (AC Bode)',
+    defaultMode: 'step',
+    sweepSource: 'V1',
+    probeNode: 'out',
+    startV: 0,
+    stopV: 5,
+    fStartHz: 10,
+    fStopHz: 100000,
+    tStopS: 0.003,
+    dtS: 0.000015,
+    stepAnalysis: 'acBode',
+    spice: `* Parametric RC Cutoff Family (.STEP PARAM Rval)
+.param Rval=1k
+.param Cval={159.155n}
+.step param Rval list 500 1k 2k 5k
+V1 in 0 AC 1
+R1 in out {Rval}
+C1 out 0 {Cval}
+.end`,
+  },
 ]);
 
 /** Convert canonical Breadboard/Schematic netlist into a clean SPICE .cir deck. */

@@ -1,7 +1,10 @@
+export type SpiceAnalysisMode = 'op' | 'dcSweep' | 'acBode' | 'tran' | 'noise' | 'fft' | 'step';
+export type SpiceInnerMode = 'op' | 'dcSweep' | 'acBode' | 'tran';
+
 export interface SpicePreset {
   id: string;
   label: string;
-  defaultMode: 'op' | 'dcSweep' | 'acBode' | 'tran';
+  defaultMode: SpiceAnalysisMode;
   sweepSource: string;
   probeNode: string;
   startV: number;
@@ -10,6 +13,9 @@ export interface SpicePreset {
   fStopHz: number;
   tStopS?: number;
   dtS?: number;
+  tempC?: number;
+  fundamentalHz?: number;
+  stepAnalysis?: SpiceInnerMode;
   spice: string;
 }
 

@@ -1,8 +1,11 @@
-//! v10.0 Track 1 — Live WASM/Tauri SPICE Dispatcher (`op`, `dcSweep`, `acBode`, `tran`).
+//! v10.0 Track 1 + v11.0 Track 5A — Live WASM/Tauri SPICE Dispatcher
+//! (`op`, `dcSweep`, `acBode`, `tran`, `noise`, `fft`, `step`).
 
 use super::{LiveRequest, LiveResponse, ProvenanceBadge};
 use ep_circuit::{
-    parse_spice, run_spice_ac_bode, run_spice_dc_sweep, run_spice_op, run_spice_tran,
+    compute_bode_meas, compute_tran_meas, parse_spice, resolve_spice_params, run_spice_ac_bode,
+    run_spice_dc_sweep, run_spice_fourier, run_spice_noise, run_spice_op, run_spice_step,
+    run_spice_tran,
 };
 
 pub fn default_spice_mode() -> String {
@@ -35,6 +38,9 @@ pub fn default_t_stop_s() -> f64 {
 pub fn default_dt_s() -> f64 {
     2.5e-5
 }
+pub fn default_temp_c() -> f64 {
+    27.0
+}
 
 #[allow(clippy::too_many_arguments)]
 pub fn dispatch_spice_analyze(
@@ -51,6 +57,11 @@ pub fn dispatch_spice_analyze(
     f_stop_hz: f64,
     t_stop_s: f64,
     dt_s: f64,
+    temp_c: f64,
+    fundamental_hz: Option<f64>,
+    step_param: Option<&str>,
+    step_values: &[f64],
+    step_analysis: Option<&str>,
 ) -> LiveResponse {
     if spice_source.trim().is_empty() {
         return LiveResponse::refused(
@@ -78,7 +89,9 @@ pub fn dispatch_spice_analyze(
                 LiveResponse::refused(req, backend, err, ProvenanceBadge::SimulatedPhysicsModel)
             }
         },
-        "dcSweep" => match parse_spice(spice_source) {
+        "dcSweep" => match resolve_spice_params(spice_source, None)
+            .and_then(|resolved| parse_spice(&resolved).map_err(|e| e.to_string()))
+        {
             Ok(nl) => {
                 match run_spice_dc_sweep(&nl, sweep_source, probe_node, start_v, stop_v, points) {
                     Ok(sweep) => LiveResponse::ok(
@@ -100,12 +113,9 @@ pub fn dispatch_spice_analyze(
                     ),
                 }
             }
-            Err(err) => LiveResponse::refused(
-                req,
-                backend,
-                err.to_string(),
-                ProvenanceBadge::SimulatedPhysicsModel,
-            ),
+            Err(err) => {
+                LiveResponse::refused(req, backend, err, ProvenanceBadge::SimulatedPhysicsModel)
+            }
         },
         "acBode" => match run_spice_ac_bode(
             spice_source,
@@ -115,41 +125,122 @@ pub fn dispatch_spice_analyze(
             f_stop_hz,
             points,
         ) {
-            Ok(bode) => LiveResponse::ok(
-                req,
-                backend,
-                ProvenanceBadge::SimulatedPhysicsModel,
-                "ep-circuit/spice-ac-bode-linearized",
-                None,
-                serde_json::json!({
-                    "mode": "acBode",
-                    "bode": bode,
-                }),
-            ),
+            Ok(bode) => {
+                let meas = compute_bode_meas(&bode);
+                LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "ep-circuit/spice-ac-bode-linearized",
+                    None,
+                    serde_json::json!({
+                        "mode": "acBode",
+                        "bode": bode,
+                        "meas": meas,
+                    }),
+                )
+            }
             Err(err) => {
                 LiveResponse::refused(req, backend, err, ProvenanceBadge::SimulatedPhysicsModel)
             }
         },
         "tran" => match run_spice_tran(spice_source, probe_node, t_stop_s, dt_s) {
-            Ok(tran) => LiveResponse::ok(
+            Ok(tran) => {
+                let meas = compute_tran_meas(&tran);
+                LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "ep-circuit/spice-tran-nonlinear",
+                    None,
+                    serde_json::json!({
+                        "mode": "tran",
+                        "tran": tran,
+                        "meas": meas,
+                    }),
+                )
+            }
+            Err(err) => {
+                LiveResponse::refused(req, backend, err, ProvenanceBadge::SimulatedPhysicsModel)
+            }
+        },
+        "noise" => match run_spice_noise(
+            spice_source,
+            sweep_source,
+            probe_node,
+            f_start_hz,
+            f_stop_hz,
+            points,
+            temp_c,
+        ) {
+            Ok(noise) => LiveResponse::ok(
                 req,
                 backend,
                 ProvenanceBadge::SimulatedPhysicsModel,
-                "ep-circuit/spice-tran-nonlinear",
+                "ep-circuit/spice-noise-adjoint",
                 None,
                 serde_json::json!({
-                    "mode": "tran",
-                    "tran": tran,
+                    "mode": "noise",
+                    "noise": noise,
                 }),
             ),
             Err(err) => {
                 LiveResponse::refused(req, backend, err, ProvenanceBadge::SimulatedPhysicsModel)
             }
         },
+        "fft" => match run_spice_fourier(spice_source, probe_node, t_stop_s, dt_s, fundamental_hz) {
+            Ok(fourier) => LiveResponse::ok(
+                req,
+                backend,
+                ProvenanceBadge::SimulatedPhysicsModel,
+                "ep-circuit/spice-fourier-thd",
+                None,
+                serde_json::json!({
+                    "mode": "fft",
+                    "fourier": fourier,
+                }),
+            ),
+            Err(err) => {
+                LiveResponse::refused(req, backend, err, ProvenanceBadge::SimulatedPhysicsModel)
+            }
+        },
+        "step" => {
+            let inner = step_analysis.unwrap_or("acBode");
+            match run_spice_step(
+                spice_source,
+                inner,
+                step_param,
+                step_values,
+                sweep_source,
+                probe_node,
+                start_v,
+                stop_v,
+                points,
+                f_start_hz,
+                f_stop_hz,
+                t_stop_s,
+                dt_s,
+            ) {
+                Ok(step) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "ep-circuit/spice-step-param",
+                    None,
+                    serde_json::json!({
+                        "mode": "step",
+                        "step": step,
+                    }),
+                ),
+                Err(err) => {
+                    LiveResponse::refused(req, backend, err, ProvenanceBadge::SimulatedPhysicsModel)
+                }
+            }
+        }
         other => LiveResponse::refused(
             req,
             backend,
-            format!("unsupported spiceAnalyze mode '{other}' (expected op|dcSweep|acBode|tran)"),
+            format!("unsupported spiceAnalyze mode '{other}' (expected op|dcSweep|acBode|tran|noise|fft|step)"),
             ProvenanceBadge::SimulatedPhysicsModel,
         ),
     }
