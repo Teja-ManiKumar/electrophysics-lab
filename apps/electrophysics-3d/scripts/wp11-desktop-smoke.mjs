@@ -186,7 +186,7 @@ try {
   results.ping = ping;
 
   const version = await invoke('version');
-  if (version.appVersion !== '10.0.0' || version.os !== 'windows' || version.kernelAttached !== true) {
+  if (version.appVersion !== '10.1.0' || version.os !== 'windows' || version.kernelAttached !== true) {
     await fail(`version contract mismatch: ${JSON.stringify(version)}`, child)();
   }
   results.version = version;
