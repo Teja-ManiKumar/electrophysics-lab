@@ -198,6 +198,11 @@ def extract_layout_netlist_klayout(gds_path: str) -> tuple[db.Layout, db.LayoutT
         {"SD": l_psd, "G": l_pgate, "P": l_poly, "tS": l_psd, "tD": l_psd, "tG": l_poly},
     )
 
+    # Intra-layer connectivity for all conductive layers
+    for layer in (l_nsd, l_psd, l_poly, l_licon, l_li1, l_mcon, l_met1, l_via1, l_met2):
+        l2n.connect(layer)
+
+    # Inter-layer via/contact connectivity
     l2n.connect(l_nsd, l_licon)
     l2n.connect(l_psd, l_licon)
     l2n.connect(l_poly, l_licon)
