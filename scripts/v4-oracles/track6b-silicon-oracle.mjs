@@ -154,7 +154,7 @@ export function runSiliconOracle(dump, { libDir = null, requireLive = false } = 
 
       execFileSync(
         klayoutBin,
-        ['-zz', '-r', KLAYOUT_AUDIT_RB, '-rd', `gds=${gdsPath}`, '-rd', `out=${outJson}`],
+        ['-b', '-r', KLAYOUT_AUDIT_RB, '-rd', `gds=${gdsPath}`, '-rd', `out=${outJson}`],
         { encoding: 'utf8', timeout: 60_000, maxBuffer: 16 * 1024 * 1024 },
       );
 
