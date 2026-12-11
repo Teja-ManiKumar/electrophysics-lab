@@ -30,8 +30,9 @@ mod tests;
 pub mod transient;
 
 pub use analysis::{
-    run_spice_ac_bode, run_spice_dc_sweep, run_spice_op, run_spice_tran, AcBodePoint, AcBodeReport,
-    DcSweepPoint, DcSweepReport, TranPoint, TranReport,
+    run_spice_ac_bode, run_spice_dc_sweep, run_spice_op, run_spice_tran, run_spice_tran_exact,
+    AcBodePoint, AcBodeReport, DcSweepPoint, DcSweepReport, MultiNodeTranReport, TranPoint,
+    TranReport,
 };
 pub use bsim::{
     capacitance_matrix, corner_table as bsim_corner_table, gate_capacitances,
@@ -62,8 +63,8 @@ pub use monte_carlo::{
 pub use mosfet::{mosfet_current, operating_point, MosfetParams, MosfetType, OperatingPoint};
 pub use netlist::{Element, ElementKind, Netlist};
 pub use solver::{
-    kcl_max_residual, solve_dc, solve_dc_default, BsimDeviceTelemetry, SolveError, SolveOptions,
-    SolveResult,
+    kcl_max_residual, solve_dc, solve_dc_default, solve_dc_warm, validate_dc_topology,
+    BsimDeviceTelemetry, SolveError, SolveOptions, SolveResult, TopologyReport,
 };
 pub use spice_io::{
     expand_subcircuits, export_spice, parse_spice, parse_spice_value, SpiceParseError,

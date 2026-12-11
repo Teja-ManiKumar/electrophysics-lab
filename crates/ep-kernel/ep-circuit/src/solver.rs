@@ -12,7 +12,7 @@ use crate::devices::{bjt_terminal_currents, diode_current};
 use crate::mosfet::operating_point;
 use crate::netlist::{ElementKind, Netlist};
 use ep_core::admission::{AdmissionController, AdmissionDecision};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 #[derive(Debug, Clone)]
 pub struct SolveOptions {
@@ -394,6 +394,28 @@ pub fn solve_dc(
     opts: &SolveOptions,
     admission: &AdmissionController,
 ) -> Result<SolveResult, SolveError> {
+    solve_dc_inner(netlist, opts, admission, None)
+}
+
+/// Track 6A: Warm-started DC solve for transient companion timesteps.
+/// Reuses solve_dc's exact admission and BSIM guards, attempts un-ramped
+/// Newton from warm_x first, and falls back to full source stepping + the
+/// 4-stage industrial continuation ladder if warm-start stalls.
+pub fn solve_dc_warm(
+    netlist: &Netlist,
+    opts: &SolveOptions,
+    admission: &AdmissionController,
+    warm_x: Option<&[f64]>,
+) -> Result<SolveResult, SolveError> {
+    solve_dc_inner(netlist, opts, admission, warm_x)
+}
+
+fn solve_dc_inner(
+    netlist: &Netlist,
+    opts: &SolveOptions,
+    admission: &AdmissionController,
+    warm_x: Option<&[f64]>,
+) -> Result<SolveResult, SolveError> {
     let decision = admission.admit(&ep_core::admission::AdmissionRequest::Mna {
         nodes: netlist.n_nodes(),
         voltage_sources: netlist.v_source_count(),
@@ -439,60 +461,64 @@ pub fn solve_dc(
     let mut iterations = 0usize;
     let mut escalated = false;
 
-    // Initial guess: all node voltages at the first source value (MOSFET-friendly start).
     let mut x = vec![0.0; n];
-    let v0 = netlist
-        .elements
-        .iter()
-        .find(|e| e.is_v_source())
-        .map(|e| e.v)
-        .unwrap_or(0.0);
-    for x_i in x.iter_mut().take(n_nodes - 1) {
-        *x_i = v0;
-    }
-
-    let scales: Vec<f64> = if opts.source_stepping {
-        vec![0.05, 0.1, 0.2, 0.4, 0.6, 0.8, 1.0]
-    } else {
-        vec![1.0]
-    };
-
-    // ESM parity: iterate ALL source-stepping scales (the ramp conditions the
-    // operating point); only the last scale's convergence counts.
     let mut converged = false;
-    let last_scale_index = scales.len() - 1;
-    for (si, &scale) in scales.iter().enumerate() {
-        converged = newton_loop(netlist, scale, opts.gmin, &mut x, opts, &mut iterations);
-        if !converged && si == last_scale_index {
-            // Final fallback: gmin escalation (consistent residual, ×1e3).
-            // Rescue path: give it a full Newton budget so the escalated
-            // system is polished to the contract tolerance (deliberate
-            // improvement over the ESM parity, which reused the cut budget).
-            escalated = true;
-            let rescue_opts = SolveOptions {
-                max_newton_steps: opts.max_newton_steps.max(60),
+    let mut warm_converged = false;
+    if let Some(init) = warm_x {
+        if init.len() == n {
+            x.copy_from_slice(init);
+            let zero_prev = vec![0.0; n];
+            let fast_opts = SolveOptions {
+                source_stepping: false,
                 ..opts.clone()
             };
-            converged = newton_loop(
+            if newton_loop_continuation(
                 netlist,
-                scale,
-                opts.gmin * 1e3,
+                1.0,
+                opts.gmin,
+                0.0,
+                &zero_prev,
                 &mut x,
-                &rescue_opts,
+                &fast_opts,
                 &mut iterations,
-            );
-            if converged {
-                // Continuation step (SPICE gmin-stepping practice): the
-                // escalated gmin shifts the solution slightly — warm-start a
-                // re-solve at the TRUE gmin to recover the physical solution.
-                converged = newton_loop(
-                    netlist,
-                    scale,
-                    opts.gmin,
-                    &mut x,
-                    &rescue_opts,
-                    &mut iterations,
-                );
+            ) {
+                converged = true;
+                warm_converged = true;
+            }
+        }
+    }
+
+    if !warm_converged {
+        // Initial guess: all node voltages at the first source value (MOSFET-friendly start).
+        x.fill(0.0);
+        let v0 = netlist
+            .elements
+            .iter()
+            .find(|e| e.is_v_source())
+            .map(|e| e.v)
+            .unwrap_or(0.0);
+        for x_i in x.iter_mut().take(n_nodes - 1) {
+            *x_i = v0;
+        }
+
+        let scales: Vec<f64> = if opts.source_stepping {
+            vec![0.05, 0.1, 0.2, 0.4, 0.6, 0.8, 1.0]
+        } else {
+            vec![1.0]
+        };
+
+        // ESM parity: iterate ALL source-stepping scales (the ramp conditions the
+        // operating point); only the last scale's convergence counts.
+        converged = false;
+        let last_scale_index = scales.len() - 1;
+        for (si, &scale) in scales.iter().enumerate() {
+            converged = newton_loop(netlist, scale, opts.gmin, &mut x, opts, &mut iterations);
+            if !converged && si == last_scale_index {
+                // Track 6A: 4-stage industrial DC continuation ladder.
+                // Runs ONLY when the fast WP-2.1 path fails to converge so
+                // WP-2.1/WP-2.4 bit-level parity is preserved.
+                escalated = true;
+                converged = run_industrial_dc_continuation(netlist, &mut x, opts, &mut iterations);
             }
         }
     }
@@ -728,4 +754,392 @@ pub fn kcl_max_residual(netlist: &Netlist, result: &SolveResult) -> f64 {
         }
     }
     residuals.iter().fold(0.0_f64, |m, r| m.max(r.abs()))
+}
+
+/// Track 6A: Fail-closed DC circuit topology report.
+/// Detects nodes with no DC conducting path to ground (node 0) and ideal
+/// voltage-source loops before numerical solving masks them with `gmin`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TopologyReport {
+    pub valid: bool,
+    pub floating_nodes: Vec<String>,
+    pub vsource_loops: Vec<String>,
+}
+
+/// Inspect a `Netlist` for DC structural pathologies:
+/// 1. Floating nodes (no DC conductance path to ground node 0; ideal MOSFET
+///    gates without `gate_shorted` and ideal `ISource` branches do not conduct
+///    DC voltage references).
+/// 2. Ideal voltage-source loops (parallel voltage sources or VSource shorted
+///    directly to itself/ground loop).
+pub fn validate_dc_topology(netlist: &Netlist) -> TopologyReport {
+    let n = netlist.n_nodes();
+    let mut adj: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut add_edge = |a: usize, b: usize| {
+        if a < n && b < n && a != b {
+            adj[a].push(b);
+            adj[b].push(a);
+        }
+    };
+
+    // Union-Find for ideal VSource loop detection.
+    let mut parent: Vec<usize> = (0..n).collect();
+    fn uf_find(parent: &mut [usize], mut u: usize) -> usize {
+        while parent[u] != u {
+            parent[u] = parent[parent[u]];
+            u = parent[u];
+        }
+        u
+    }
+
+    let mut vsource_loops = Vec::new();
+    for e in &netlist.elements {
+        match e.kind {
+            ElementKind::Resistor => {
+                if e.r.is_finite() && e.r > 0.0 {
+                    add_edge(e.nodes[0], e.nodes[1]);
+                }
+            }
+            ElementKind::VSource => {
+                let (a, b) = (e.nodes[0], e.nodes[1]);
+                add_edge(a, b);
+                let ra = uf_find(&mut parent, a);
+                let rb = uf_find(&mut parent, b);
+                if ra == rb {
+                    vsource_loops.push(format!(
+                        "{} ({} - {})",
+                        e.label, netlist.node_names[a], netlist.node_names[b]
+                    ));
+                } else {
+                    parent[ra] = rb;
+                }
+            }
+            ElementKind::ISource => {
+                // Ideal current source provides no DC voltage reference.
+            }
+            ElementKind::Diode => {
+                add_edge(e.nodes[0], e.nodes[1]);
+            }
+            ElementKind::Bjt => {
+                add_edge(e.nodes[0], e.nodes[1]);
+                add_edge(e.nodes[0], e.nodes[2]);
+                add_edge(e.nodes[1], e.nodes[2]);
+            }
+            ElementKind::Mosfet => {
+                // Drain-source channel conducts; gate is DC-open unless oxide-shorted.
+                add_edge(e.nodes[1], e.nodes[2]);
+                if e.gate_shorted {
+                    add_edge(e.nodes[0], e.nodes[2]);
+                }
+            }
+            ElementKind::Vcvs => {
+                if let Some(amp) = &e.vcvs {
+                    if amp.r_in_ohm.is_finite() && amp.r_in_ohm > 0.0 {
+                        add_edge(e.nodes[2], e.node4);
+                    }
+                    if amp.r_out_ohm.is_finite() && amp.r_out_ohm > 0.0 {
+                        add_edge(e.nodes[0], e.nodes[1]);
+                    }
+                }
+            }
+        }
+    }
+
+    let mut visited = vec![false; n];
+    let mut queue = VecDeque::new();
+    if n > 0 {
+        visited[0] = true;
+        queue.push_back(0);
+    }
+    while let Some(u) = queue.pop_front() {
+        for &w in &adj[u] {
+            if !visited[w] {
+                visited[w] = true;
+                queue.push_back(w);
+            }
+        }
+    }
+
+    let mut floating_nodes = Vec::new();
+    for (idx, &seen) in visited.iter().enumerate().skip(1) {
+        if !seen {
+            floating_nodes.push(netlist.node_names[idx].clone());
+        }
+    }
+
+    let valid = floating_nodes.is_empty() && vsource_loops.is_empty();
+    TopologyReport {
+        valid,
+        floating_nodes,
+        vsource_loops,
+    }
+}
+
+/// Damped Newton loop with optional pseudo-transient diagonal conductance
+/// `pseudo_g * (x[i] - x_prev[i])` for Track 6A continuation stages.
+#[allow(clippy::too_many_arguments)]
+fn newton_loop_continuation(
+    netlist: &Netlist,
+    src_scale: f64,
+    gmin: f64,
+    pseudo_g: f64,
+    x_prev: &[f64],
+    x: &mut [f64],
+    opts: &SolveOptions,
+    iterations: &mut usize,
+) -> bool {
+    let n_nodes = netlist.n_nodes();
+    let n_v = n_nodes - 1;
+    let n = n_v + netlist.v_source_count();
+    let ctx = ResidualContext {
+        netlist,
+        src_scale,
+        gmin,
+        condition: opts.condition,
+    };
+    let mut f = vec![0.0; n];
+    let mut f2 = vec![0.0; n];
+    let mut f_minus = vec![0.0; n];
+    let mut j_mat = vec![vec![0.0; n]; n];
+    let mut x_trial = vec![0.0; n];
+
+    let eval_res = |xv: &[f64], out: &mut [f64]| {
+        ctx_res(&ctx, xv, out);
+        if pseudo_g > 0.0 {
+            for ii in 0..n_v {
+                out[ii] += pseudo_g * (xv[ii] - x_prev[ii]);
+            }
+        }
+    };
+    let norm_of =
+        |buf: &[f64]| -> f64 { buf.iter().fold(0.0_f64, |m: f64, v: &f64| m.max(v.abs())) };
+
+    for _ in 0..opts.max_newton_steps {
+        *iterations += 1;
+        eval_res(x, &mut f);
+        let norm = norm_of(&f);
+        if !norm.is_finite() {
+            return false;
+        }
+        if norm < opts.tolerance {
+            return true;
+        }
+        for jj in 0..n {
+            let h = (1e-7_f64).max(x[jj].abs() * 1e-7);
+            let orig = x[jj];
+            x[jj] = orig + h;
+            eval_res(x, &mut f2);
+            x[jj] = orig - h;
+            eval_res(x, &mut f_minus);
+            x[jj] = orig;
+            let inv_2h = 0.5 / h;
+            for ii in 0..n {
+                j_mat[ii][jj] = (f2[ii] - f_minus[ii]) * inv_2h;
+            }
+        }
+        let dx = solve_linear_system(&j_mat, &f, n);
+        if dx.iter().any(|v| !v.is_finite()) {
+            return false;
+        }
+        let mut worst: f64 = 0.0;
+        for d in dx.iter().take(n_v) {
+            worst = worst.max(d.abs());
+        }
+        let base_t = if worst > opts.max_step {
+            opts.max_step / worst
+        } else {
+            1.0
+        };
+        let f_l2_sq: f64 = f.iter().map(|v| v * v).sum();
+        let mut t = base_t;
+        let mut best_t = base_t;
+        let mut best_l2 = f64::INFINITY;
+        for _bt in 0..28 {
+            for ii in 0..n {
+                x_trial[ii] = x[ii] - t * dx[ii];
+            }
+            eval_res(&x_trial, &mut f2);
+            let trial_l2: f64 = f2.iter().map(|v| v * v).sum();
+            if trial_l2.is_finite() && trial_l2 < best_l2 {
+                best_l2 = trial_l2;
+                best_t = t;
+            }
+            if trial_l2.is_finite() && trial_l2 <= f_l2_sq {
+                break;
+            }
+            t *= 0.5;
+        }
+        if !best_l2.is_finite() {
+            return false;
+        }
+        for ii in 0..n {
+            x[ii] -= best_t * dx[ii];
+        }
+    }
+    eval_res(x, &mut f);
+    norm_of(&f) < opts.tolerance
+}
+
+/// Track 6A 3-stage industrial DC rescue ladder (runs only after standard
+/// Newton/source stepping fails):
+/// 1. Multi-decade Gmin stepping (1e-2 -> opts.gmin)
+/// 2. Adaptive source stepping (0.0 -> 1.0 with step halving down to 1e-4)
+/// 3. Pseudo-transient continuation (PTC, dtau: 1e-4 -> 1e8 + unperturbed polish)
+fn run_industrial_dc_continuation(
+    netlist: &Netlist,
+    x: &mut [f64],
+    opts: &SolveOptions,
+    iterations: &mut usize,
+) -> bool {
+    let n = x.len();
+    let rescue_opts = SolveOptions {
+        max_newton_steps: opts.max_newton_steps.max(80),
+        max_step: opts.max_step.clamp(0.1, 0.5),
+        ..opts.clone()
+    };
+    let zero_prev = vec![0.0; n];
+
+    // Rescue 1: Quick x1e3 gmin warm-start (preserves legacy rescue speed).
+    if newton_loop_continuation(
+        netlist,
+        1.0,
+        opts.gmin * 1e3,
+        0.0,
+        &zero_prev,
+        x,
+        &rescue_opts,
+        iterations,
+    ) && newton_loop_continuation(
+        netlist,
+        1.0,
+        opts.gmin,
+        0.0,
+        &zero_prev,
+        x,
+        &rescue_opts,
+        iterations,
+    ) {
+        return true;
+    }
+
+    // Rescue 2: Multi-decade Gmin stepping from 1e-2 down to true opts.gmin.
+    let mut x_gmin = vec![0.0; n];
+    let decades = [1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-7, 1e-8, 1e-9, 1e-10, 1e-11];
+    let mut gmin_ok = true;
+    for &g in &decades {
+        if g <= opts.gmin {
+            continue;
+        }
+        if !newton_loop_continuation(
+            netlist,
+            1.0,
+            g,
+            0.0,
+            &zero_prev,
+            &mut x_gmin,
+            &rescue_opts,
+            iterations,
+        ) {
+            gmin_ok = false;
+            break;
+        }
+    }
+    if gmin_ok
+        && newton_loop_continuation(
+            netlist,
+            1.0,
+            opts.gmin,
+            0.0,
+            &zero_prev,
+            &mut x_gmin,
+            &rescue_opts,
+            iterations,
+        )
+    {
+        x.copy_from_slice(&x_gmin);
+        return true;
+    }
+
+    // Rescue 3: Adaptive source stepping from 0.0 to 1.0 with step halving.
+    let mut x_src = vec![0.0; n];
+    let mut scale = 0.0_f64;
+    let mut ds = 0.05_f64;
+    let mut src_ok = true;
+    for _step in 0..200 {
+        if scale >= 1.0 - 1e-12 {
+            break;
+        }
+        let target = (scale + ds).min(1.0);
+        let mut trial = x_src.clone();
+        if newton_loop_continuation(
+            netlist,
+            target,
+            opts.gmin,
+            0.0,
+            &zero_prev,
+            &mut trial,
+            &rescue_opts,
+            iterations,
+        ) {
+            x_src = trial;
+            scale = target;
+            ds = (ds * 1.5).min(0.15);
+        } else {
+            ds *= 0.5;
+            if ds < 1e-4 {
+                src_ok = false;
+                break;
+            }
+        }
+    }
+    if src_ok && scale >= 1.0 - 1e-12 {
+        x.copy_from_slice(&x_src);
+        return true;
+    }
+
+    // Rescue 4: Pseudo-transient continuation (PTC) with adaptive dtau.
+    let mut x_ptc = vec![0.0; n];
+    let mut dtau = 1e-4_f64;
+    let ptc_opts = SolveOptions {
+        max_newton_steps: 45,
+        max_step: 0.5,
+        tolerance: opts.tolerance.max(1e-9),
+        ..opts.clone()
+    };
+    for _step in 0..80 {
+        let pseudo_g = 1.0 / dtau;
+        let mut trial = x_ptc.clone();
+        if newton_loop_continuation(
+            netlist, 1.0, opts.gmin, pseudo_g, &x_ptc, &mut trial, &ptc_opts, iterations,
+        ) {
+            let delta = trial
+                .iter()
+                .zip(x_ptc.iter())
+                .fold(0.0_f64, |m, (a, b)| m.max((a - b).abs()));
+            x_ptc = trial;
+            dtau = (dtau * 2.0).min(1e9);
+            if dtau >= 1e7 || (dtau >= 1e2 && delta < 1e-7) {
+                break;
+            }
+        } else {
+            dtau *= 0.25;
+            if dtau < 1e-10 {
+                return false;
+            }
+        }
+    }
+    if newton_loop_continuation(
+        netlist,
+        1.0,
+        opts.gmin,
+        0.0,
+        &zero_prev,
+        &mut x_ptc,
+        &rescue_opts,
+        iterations,
+    ) {
+        x.copy_from_slice(&x_ptc);
+        return true;
+    }
+    false
 }

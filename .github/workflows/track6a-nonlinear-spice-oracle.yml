@@ -1,0 +1,65 @@
+# Track 6A — Live ngspice -b Differential Oracle for Hostile Nonlinear SPICE
+#
+# Proves ep-circuit's nonlinear DC continuation, .SUBCKT expansion, DC topology
+# validator, and L-stable TR-BDF2 .TRAN integrator against LIVE ngspice -b on
+# 10 nonlinear & stiff/hard-switching circuits (Shockley 1N4148, 5.1 V Zener
+# breakdown, 2N2222 active/saturation/diff-pair, .SUBCKT limiter, 1e6x stiff RC,
+# half-wave rectifier ripple, PWL diode clipper, inductive BJT flyback switch).
+#
+# All temporary artifacts remain in $RUNNER_TEMP so the tracked tree stays clean.
+name: Track 6A hostile nonlinear SPICE oracle (live ngspice DC + TRAN)
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  nonlinear-spice-oracle-live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install live ngspice oracle (fail-closed)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ngspice
+          command -v ngspice
+          ngspice --version
+
+      - name: Run Track 6A Rust nonlinear hardening suite
+        run: cargo test --locked -p ep-circuit --test track6a_nonlinear_hardening
+
+      - name: Build & emit Track 6A hostile nonlinear SPICE oracle dump
+        env:
+          DUMP: ${{ runner.temp }}/track6a-oracles/nonlinear_spice_oracle_dump.json
+        run: |
+          mkdir -p "$(dirname "$DUMP")"
+          cargo build --locked -p ep-kernel --example nonlinear_spice_oracle_dump
+          cargo run --locked -p ep-kernel --example nonlinear_spice_oracle_dump > "$DUMP"
+          python3 -c "import json; d=json.load(open('$DUMP')); assert d['format']=='invention-lab/track6a-nonlinear-spice-oracle/1'; assert len(d['cases'])==10; assert len(d['topologyChecks'])==4; print('Track 6A dump OK:', len(d['cases']), 'cases,', len(d['topologyChecks']), 'topology checks')"
+
+      - name: Run live ngspice -b DC + TRAN differential audit (fail-closed)
+        run: node scripts/v4-oracles/ngspice-nonlinear-differential.mjs --dump "$RUNNER_TEMP/track6a-oracles/nonlinear_spice_oracle_dump.json" --require-live
+
+      - name: Run Track 6A harness unit tests
+        run: node --test tests/track6a-nonlinear-spice-oracle.test.mjs
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: track6a-nonlinear-spice-oracle-evidence
+          path: ${{ runner.temp }}/track6a-oracles/nonlinear_spice_oracle_dump.json
+          if-no-files-found: error

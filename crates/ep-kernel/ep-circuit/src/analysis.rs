@@ -9,6 +9,7 @@
 use crate::devices::{bjt_terminal_currents, diode_current};
 use crate::mosfet::mosfet_current;
 use crate::netlist::ElementKind;
+use crate::solver::SolveOptions;
 use crate::spice_io::{expand_subcircuits, parse_spice, parse_spice_value};
 use crate::{solve, Netlist};
 use serde::{Deserialize, Serialize};
@@ -639,17 +640,18 @@ enum VWaveform {
         pw: f64,
         per: f64,
     },
+    Pwl(Vec<(f64, f64)>),
 }
 
 impl VWaveform {
     fn eval(&self, t: f64) -> f64 {
-        match *self {
-            VWaveform::Dc(v) => v,
+        match self {
+            VWaveform::Dc(v) => *v,
             VWaveform::Sin { vo, va, freq, td } => {
-                if t <= td {
-                    vo
+                if t <= *td {
+                    *vo
                 } else {
-                    vo + va * (2.0 * PI * freq * (t - td)).sin()
+                    *vo + *va * (2.0 * PI * *freq * (t - *td)).sin()
                 }
             }
             VWaveform::Pulse {
@@ -661,20 +663,83 @@ impl VWaveform {
                 pw,
                 per,
             } => {
-                if t < td {
-                    return v1;
+                if t < *td {
+                    return *v1;
                 }
-                let dt = if per > 0.0 { (t - td) % per } else { t - td };
+                let dt = if *per > 0.0 {
+                    (t - *td) % *per
+                } else {
+                    t - *td
+                };
                 let tr = tr.max(1e-12);
                 let tf = tf.max(1e-12);
                 if dt < tr {
-                    v1 + (v2 - v1) * (dt / tr)
-                } else if dt < tr + pw {
-                    v2
-                } else if dt < tr + pw + tf {
-                    v2 + (v1 - v2) * ((dt - tr - pw) / tf)
+                    *v1 + (*v2 - *v1) * (dt / tr)
+                } else if dt < tr + *pw {
+                    *v2
+                } else if dt < tr + *pw + tf {
+                    *v2 + (*v1 - *v2) * ((dt - tr - *pw) / tf)
                 } else {
-                    v1
+                    *v1
+                }
+            }
+            VWaveform::Pwl(pairs) => {
+                if pairs.is_empty() {
+                    return 0.0;
+                }
+                if t <= pairs[0].0 {
+                    return pairs[0].1;
+                }
+                for win in pairs.windows(2) {
+                    let (t0, v0) = win[0];
+                    let (t1, v1) = win[1];
+                    if t <= t1 {
+                        let span = (t1 - t0).max(1e-15);
+                        return v0 + (v1 - v0) * ((t - t0) / span);
+                    }
+                }
+                pairs.last().map(|p| p.1).unwrap_or(0.0)
+            }
+        }
+    }
+
+    /// Collect exact slope-discontinuity breakpoints inside `(0, t_stop_s)`
+    /// (SPICE breakpoint table for `PULSE` corners and `PWL` knots).
+    fn collect_breakpoints(&self, t_stop_s: f64, out: &mut Vec<f64>) {
+        match self {
+            VWaveform::Dc(_) | VWaveform::Sin { .. } => {}
+            VWaveform::Pulse {
+                td,
+                tr,
+                tf,
+                pw,
+                per,
+                ..
+            } => {
+                let tr = tr.max(1e-12);
+                let tf = tf.max(1e-12);
+                let max_cycles = if *per > 0.0 {
+                    (((t_stop_s - *td).max(0.0) / *per).ceil() as usize + 1).min(2_000)
+                } else {
+                    1
+                };
+                for k in 0..max_cycles {
+                    let base = *td + (k as f64) * (*per).max(0.0);
+                    if base >= t_stop_s {
+                        break;
+                    }
+                    for t_bp in [base, base + tr, base + tr + *pw, base + tr + *pw + tf] {
+                        if t_bp > 0.0 && t_bp < t_stop_s {
+                            out.push(t_bp);
+                        }
+                    }
+                }
+            }
+            VWaveform::Pwl(pairs) => {
+                for &(t_bp, _) in pairs {
+                    if t_bp > 0.0 && t_bp < t_stop_s {
+                        out.push(t_bp);
+                    }
                 }
             }
         }
@@ -720,6 +785,21 @@ fn parse_v_source_waveform(line: &str) -> VWaveform {
             }
         }
     }
+    if let Some(pos) = upper.find("PWL(") {
+        if let Some(end) = upper[pos + 4..].find(')') {
+            let args: Vec<f64> = line[pos + 4..pos + 4 + end]
+                .split(|c: char| c.is_whitespace() || c == ',')
+                .filter(|s| !s.is_empty())
+                .filter_map(|s| parse_spice_value(s).ok())
+                .collect();
+            if args.len() >= 2 {
+                let mut pairs: Vec<(f64, f64)> =
+                    args.chunks_exact(2).map(|c| (c[0], c[1])).collect();
+                pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+                return VWaveform::Pwl(pairs);
+            }
+        }
+    }
     let toks: Vec<&str> = line.split_whitespace().collect();
     for i in 3..toks.len() {
         if toks[i].eq_ignore_ascii_case("DC") {
@@ -754,17 +834,285 @@ pub struct TranReport {
     pub points: Vec<TranPoint>,
 }
 
-/// Run nonlinear Backward-Euler time-domain `.TRAN` simulation on an arbitrary SPICE `.cir` deck.
-pub fn run_spice_tran(
+/// Full-resolution multi-node `.TRAN` report produced by the Track 6A L-stable
+/// TR-BDF2 engine for live `ngspice` differential verification.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MultiNodeTranReport {
+    pub method: String,
+    pub t_stop_s: f64,
+    pub dt_s: f64,
+    pub times_s: Vec<f64>,
+    pub node_waveforms: std::collections::BTreeMap<String, Vec<f64>>,
+    pub substep_splits: usize,
+    pub be_fallbacks: usize,
+    pub max_residual_norm: f64,
+}
+
+struct ReactiveState {
+    cap_v: Vec<f64>,
+    cap_i: Vec<f64>,
+    ind_v: Vec<f64>,
+    ind_i: Vec<f64>,
+    prev_x: Vec<f64>,
+}
+
+fn solve_tran_stage(
+    base_nl: &Netlist,
+    v_indices: &[(usize, VWaveform)],
+    t: f64,
+    cap_stamps: &[(usize, usize, f64, f64)],
+    ind_stamps: &[(usize, usize, f64, f64)],
+    warm_x: &[f64],
+    opts: &SolveOptions,
+) -> Result<crate::solver::SolveResult, String> {
+    let mut step_nl = base_nl.clone();
+    for (idx, wf) in v_indices {
+        step_nl.elements[*idx].v = wf.eval(t);
+    }
+    for (ci, &(n1, n2, r_eq, i_eq)) in cap_stamps.iter().enumerate() {
+        let a = step_nl.node_names[n1].clone();
+        let b = step_nl.node_names[n2].clone();
+        step_nl.add_resistor(&a, &b, r_eq.clamp(1e-9, 1e12), &format!("R_c{ci}"));
+        step_nl.add_i_source(&a, &b, i_eq, &format!("I_c{ci}"));
+    }
+    for (li, &(n1, n2, r_eq, i_eq)) in ind_stamps.iter().enumerate() {
+        let a = step_nl.node_names[n1].clone();
+        let b = step_nl.node_names[n2].clone();
+        step_nl.add_resistor(&a, &b, r_eq.clamp(1e-9, 1e12), &format!("R_l{li}"));
+        step_nl.add_i_source(&b, &a, i_eq, &format!("I_l{li}"));
+    }
+    let sol = crate::solver::solve_dc_warm(&step_nl, opts, crate::admission(), Some(warm_x))
+        .map_err(|e| format!("{e}"))?;
+    if !sol.converged {
+        return Err(format!(
+            "non-converged (residual={:.3e})",
+            sol.residual_norm
+        ));
+    }
+    Ok(sol)
+}
+
+fn pack_x(sol: &crate::solver::SolveResult) -> Vec<f64> {
+    let mut x =
+        Vec::with_capacity(sol.node_voltages.len().saturating_sub(1) + sol.branch_currents.len());
+    if sol.node_voltages.len() > 1 {
+        x.extend_from_slice(&sol.node_voltages[1..]);
+    }
+    x.extend_from_slice(&sol.branch_currents);
+    x
+}
+
+/// Advance reactive state from `t_prev` to `t_prev + h` using L-stable 2nd-order
+/// TR-BDF2 (gamma = 2 - sqrt(2)), automatically subdividing on stiffness up to
+/// depth 4 with a Backward-Euler damping fallback if needed.
+#[allow(clippy::too_many_arguments)]
+fn advance_trbdf2_step(
+    base_nl: &Netlist,
+    v_indices: &[(usize, VWaveform)],
+    cap_nodes: &[(usize, usize, f64)],
+    ind_nodes: &[(usize, usize, f64)],
+    t_prev: f64,
+    h: f64,
+    state: &mut ReactiveState,
+    opts: &SolveOptions,
+    depth: u8,
+    substep_splits: &mut usize,
+    be_fallbacks: &mut usize,
+) -> Result<crate::solver::SolveResult, String> {
+    let t_next = t_prev + h;
+    if cap_nodes.is_empty() && ind_nodes.is_empty() {
+        let sol = solve_tran_stage(base_nl, v_indices, t_next, &[], &[], &state.prev_x, opts)?;
+        state.prev_x = pack_x(&sol);
+        return Ok(sol);
+    }
+
+    // TR-BDF2 constants (Bank et al., IEEE TCAD 1985):
+    // gamma = 2 - sqrt(2), a0 = (2 - gamma)/(1 - gamma) = 2/gamma,
+    // a1 = 1/(gamma*(1 - gamma)), a2 = (1 - gamma)/gamma.
+    const GAMMA: f64 = 0.585_786_437_626_904_9;
+    const A0: f64 = 3.414_213_562_373_095;
+    const A1: f64 = 4.121_320_343_559_642;
+    const A2: f64 = std::f64::consts::FRAC_1_SQRT_2;
+
+    let h1 = GAMMA * h;
+    let t_gamma = t_prev + h1;
+
+    // Stage 1: Trapezoidal from t_prev to t_prev + gamma * h.
+    let cap_s1: Vec<(usize, usize, f64, f64)> = cap_nodes
+        .iter()
+        .enumerate()
+        .map(|(ci, &(n1, n2, c))| {
+            let g_eq = (2.0 * c) / h1;
+            let r_eq = 1.0 / g_eq;
+            let i_eq = g_eq * state.cap_v[ci] + state.cap_i[ci];
+            (n1, n2, r_eq, i_eq)
+        })
+        .collect();
+    let ind_s1: Vec<(usize, usize, f64, f64)> = ind_nodes
+        .iter()
+        .enumerate()
+        .map(|(li, &(n1, n2, l))| {
+            let g_eq = h1 / (2.0 * l);
+            let r_eq = 1.0 / g_eq;
+            let i_eq = state.ind_i[li] + g_eq * state.ind_v[li];
+            (n1, n2, r_eq, i_eq)
+        })
+        .collect();
+
+    let stage1 = solve_tran_stage(
+        base_nl,
+        v_indices,
+        t_gamma,
+        &cap_s1,
+        &ind_s1,
+        &state.prev_x,
+        opts,
+    );
+    if let Ok(sol1) = stage1 {
+        let cap_v_g: Vec<f64> = cap_nodes
+            .iter()
+            .map(|&(n1, n2, _)| sol1.node_voltages[n1] - sol1.node_voltages[n2])
+            .collect();
+        let ind_i_g: Vec<f64> = ind_nodes
+            .iter()
+            .enumerate()
+            .map(|(li, &(n1, n2, l))| {
+                let vg = sol1.node_voltages[n1] - sol1.node_voltages[n2];
+                state.ind_i[li] + (h1 / (2.0 * l)) * (vg + state.ind_v[li])
+            })
+            .collect();
+        let warm1 = pack_x(&sol1);
+
+        // Stage 2: BDF-2 from (t_prev, t_gamma) to t_next.
+        let cap_s2: Vec<(usize, usize, f64, f64)> = cap_nodes
+            .iter()
+            .enumerate()
+            .map(|(ci, &(n1, n2, c))| {
+                let g_eq = (c * A0) / h;
+                let r_eq = 1.0 / g_eq;
+                let i_eq = (c / h) * (A1 * cap_v_g[ci] - A2 * state.cap_v[ci]);
+                (n1, n2, r_eq, i_eq)
+            })
+            .collect();
+        let ind_s2: Vec<(usize, usize, f64, f64)> = ind_nodes
+            .iter()
+            .enumerate()
+            .map(|(li, &(n1, n2, l))| {
+                let g_eq = h / (l * A0);
+                let r_eq = 1.0 / g_eq;
+                let i_eq = (A1 * ind_i_g[li] - A2 * state.ind_i[li]) / A0;
+                (n1, n2, r_eq, i_eq)
+            })
+            .collect();
+
+        if let Ok(sol2) =
+            solve_tran_stage(base_nl, v_indices, t_next, &cap_s2, &ind_s2, &warm1, opts)
+        {
+            for (ci, &(n1, n2, c)) in cap_nodes.iter().enumerate() {
+                let vn1 = sol2.node_voltages[n1] - sol2.node_voltages[n2];
+                state.cap_i[ci] = (c / h) * (A0 * vn1 - A1 * cap_v_g[ci] + A2 * state.cap_v[ci]);
+                state.cap_v[ci] = vn1;
+            }
+            for (li, &(n1, n2, l)) in ind_nodes.iter().enumerate() {
+                let vn1 = sol2.node_voltages[n1] - sol2.node_voltages[n2];
+                state.ind_i[li] =
+                    (h / (l * A0)) * vn1 + (A1 * ind_i_g[li] - A2 * state.ind_i[li]) / A0;
+                state.ind_v[li] = vn1;
+            }
+            state.prev_x = pack_x(&sol2);
+            return Ok(sol2);
+        }
+    }
+
+    // Adaptive substepping on stiff / hard-switching edges.
+    if depth < 4 {
+        *substep_splits += 1;
+        let half = 0.5 * h;
+        let _ = advance_trbdf2_step(
+            base_nl,
+            v_indices,
+            cap_nodes,
+            ind_nodes,
+            t_prev,
+            half,
+            state,
+            opts,
+            depth + 1,
+            substep_splits,
+            be_fallbacks,
+        )?;
+        return advance_trbdf2_step(
+            base_nl,
+            v_indices,
+            cap_nodes,
+            ind_nodes,
+            t_prev + half,
+            half,
+            state,
+            opts,
+            depth + 1,
+            substep_splits,
+            be_fallbacks,
+        );
+    }
+
+    // Final L-stable Backward-Euler damping fallback at minimum substep.
+    *be_fallbacks += 1;
+    let cap_be: Vec<(usize, usize, f64, f64)> = cap_nodes
+        .iter()
+        .enumerate()
+        .map(|(ci, &(n1, n2, c))| {
+            let r_eq = h / c;
+            let i_eq = state.cap_v[ci] / r_eq;
+            (n1, n2, r_eq, i_eq)
+        })
+        .collect();
+    let ind_be: Vec<(usize, usize, f64, f64)> = ind_nodes
+        .iter()
+        .enumerate()
+        .map(|(li, &(n1, n2, l))| {
+            let r_eq = l / h;
+            (n1, n2, r_eq, state.ind_i[li])
+        })
+        .collect();
+    let sol_be = solve_tran_stage(
+        base_nl,
+        v_indices,
+        t_next,
+        &cap_be,
+        &ind_be,
+        &state.prev_x,
+        opts,
+    )?;
+    for (ci, &(n1, n2, c)) in cap_nodes.iter().enumerate() {
+        let vn1 = sol_be.node_voltages[n1] - sol_be.node_voltages[n2];
+        state.cap_i[ci] = (c / h) * (vn1 - state.cap_v[ci]);
+        state.cap_v[ci] = vn1;
+    }
+    for (li, &(n1, n2, l)) in ind_nodes.iter().enumerate() {
+        let vn1 = sol_be.node_voltages[n1] - sol_be.node_voltages[n2];
+        state.ind_i[li] += (h / l) * vn1;
+        state.ind_v[li] = vn1;
+    }
+    state.prev_x = pack_x(&sol_be);
+    Ok(sol_be)
+}
+
+fn run_spice_tran_core(
     spice_source: &str,
-    probe_node: &str,
+    probe_nodes: &[&str],
     t_stop_s: f64,
     dt_s: f64,
-) -> Result<TranReport, String> {
+    max_steps: usize,
+) -> Result<MultiNodeTranReport, String> {
     if !(t_stop_s > 0.0 && dt_s > 0.0 && dt_s <= t_stop_s) {
         return Err("TRAN requires 0 < dtS <= tStopS".into());
     }
-    let n_steps = ((t_stop_s / dt_s).round() as usize).clamp(2, 2000);
+    if probe_nodes.is_empty() {
+        return Err("TRAN requires at least one probe node".into());
+    }
+    let n_steps = ((t_stop_s / dt_s).round() as usize).clamp(2, max_steps);
     let dt = t_stop_s / (n_steps as f64);
 
     let resolved = crate::industrial::resolve_spice_params(spice_source, None)?;
@@ -816,11 +1164,15 @@ pub fn run_spice_tran(
         .map(|(a, b, l)| (base_nl.ensure_node(a), base_nl.ensure_node(b), *l))
         .collect();
 
-    let probe_idx = base_nl
-        .node_names
-        .iter()
-        .position(|n| n.eq_ignore_ascii_case(probe_node))
-        .ok_or_else(|| format!("TRAN probe node '{probe_node}' not found in SPICE netlist"))?;
+    let mut probe_indices: Vec<(String, usize)> = Vec::with_capacity(probe_nodes.len());
+    for &p in probe_nodes {
+        let idx = base_nl
+            .node_names
+            .iter()
+            .position(|n| n.eq_ignore_ascii_case(p))
+            .ok_or_else(|| format!("TRAN probe node '{p}' not found in SPICE netlist"))?;
+        probe_indices.push((p.to_string(), idx));
+    }
 
     let v_indices: Vec<(usize, VWaveform)> = v_waves
         .into_iter()
@@ -833,76 +1185,178 @@ pub fn run_spice_tran(
         })
         .collect();
 
+    // DC operating point initialization: capacitors open (1e12 Ohm), inductors short (1e-6 Ohm).
     let mut dc_nl = base_nl.clone();
     for &(n1, n2, _) in &cap_nodes {
         let a = dc_nl.node_names[n1].clone();
         let b = dc_nl.node_names[n2].clone();
-        dc_nl.add_resistor(&a, &b, 1e10, "R_cinit");
+        dc_nl.add_resistor(&a, &b, 1e12, "R_cinit");
     }
     for &(n1, n2, _) in &ind_nodes {
         let a = dc_nl.node_names[n1].clone();
         let b = dc_nl.node_names[n2].clone();
-        dc_nl.add_resistor(&a, &b, 1e-3, "R_linit");
+        dc_nl.add_resistor(&a, &b, 1e-6, "R_linit");
     }
-    let init_sol = solve(&dc_nl).map_err(|e| format!("TRAN DC init failed: {e}"))?;
+    let init_opts = SolveOptions {
+        tolerance: 1e-10,
+        ..SolveOptions::default()
+    };
+    let init_sol = crate::solver::solve_dc(&dc_nl, &init_opts, crate::admission())
+        .map_err(|e| format!("TRAN DC init failed: {e}"))?;
+    if !init_sol.converged {
+        return Err(format!(
+            "TRAN DC init did not converge (residual={:.3e})",
+            init_sol.residual_norm
+        ));
+    }
 
-    let mut cap_v: Vec<f64> = cap_nodes
-        .iter()
-        .map(|&(n1, n2, _)| init_sol.node_voltages[n1] - init_sol.node_voltages[n2])
-        .collect();
-    let mut ind_i: Vec<f64> = ind_nodes
-        .iter()
-        .map(|&(n1, n2, _)| (init_sol.node_voltages[n1] - init_sol.node_voltages[n2]) / 1e-3)
-        .collect();
+    let mut state = ReactiveState {
+        cap_v: cap_nodes
+            .iter()
+            .map(|&(n1, n2, _)| init_sol.node_voltages[n1] - init_sol.node_voltages[n2])
+            .collect(),
+        cap_i: vec![0.0; cap_nodes.len()],
+        ind_v: vec![0.0; ind_nodes.len()],
+        ind_i: ind_nodes
+            .iter()
+            .map(|&(n1, n2, _)| (init_sol.node_voltages[n1] - init_sol.node_voltages[n2]) / 1e-6)
+            .collect(),
+        prev_x: pack_x(&init_sol),
+    };
 
-    let mut raw_pts = Vec::with_capacity(n_steps + 1);
-    raw_pts.push(TranPoint {
-        t_s: 0.0,
-        probe_v: init_sol.node_voltages[probe_idx],
-    });
+    let mut times_s = Vec::with_capacity(n_steps + 1);
+    times_s.push(0.0);
+    let mut node_waveforms: std::collections::BTreeMap<String, Vec<f64>> =
+        std::collections::BTreeMap::new();
+    for (name, idx) in &probe_indices {
+        let mut buf = Vec::with_capacity(n_steps + 1);
+        buf.push(init_sol.node_voltages[*idx]);
+        node_waveforms.insert(name.clone(), buf);
+    }
+
+    let step_opts = SolveOptions {
+        max_newton_steps: 50,
+        max_step: 1.0,
+        tolerance: 1e-10,
+        source_stepping: true,
+        gmin: 1e-12,
+        condition: None,
+    };
+    let mut substep_splits = 0usize;
+    let mut be_fallbacks = 0usize;
+    let mut max_residual_norm = init_sol.residual_norm;
+
+    // Build deduplicated SPICE breakpoint table for all PULSE/PWL sources.
+    let mut breakpoints: Vec<f64> = Vec::new();
+    for (_, wf) in &v_indices {
+        wf.collect_breakpoints(t_stop_s, &mut breakpoints);
+    }
+    breakpoints.sort_by(|a, b| a.total_cmp(b));
+    let bp_eps = (t_stop_s * 1e-12).max(1e-15);
+    let mut dedup_bp: Vec<f64> = Vec::with_capacity(breakpoints.len());
+    for t_bp in breakpoints {
+        if dedup_bp.last().is_none_or(|&prev| (t_bp - prev) > bp_eps) {
+            dedup_bp.push(t_bp);
+        }
+    }
+    let mut bp_cursor = 0usize;
 
     for step in 1..=n_steps {
-        let t = (step as f64) * dt;
-        let mut step_nl = base_nl.clone();
-        for (idx, wf) in &v_indices {
-            step_nl.elements[*idx].v = wf.eval(t);
+        let mut t_cur = ((step - 1) as f64) * dt;
+        let t_target = (step as f64) * dt;
+
+        // Land exactly on every PULSE/PWL breakpoint inside (t_cur, t_target).
+        while bp_cursor < dedup_bp.len() && dedup_bp[bp_cursor] <= t_cur + bp_eps {
+            bp_cursor += 1;
         }
-        for (ci, &(n1, n2, c)) in cap_nodes.iter().enumerate() {
-            let a = step_nl.node_names[n1].clone();
-            let b = step_nl.node_names[n2].clone();
-            let r_eq = (dt / c).max(1e-6);
-            let i_eq = cap_v[ci] / r_eq;
-            step_nl.add_resistor(&a, &b, r_eq, &format!("R_c{ci}"));
-            step_nl.add_i_source(&a, &b, i_eq, &format!("I_c{ci}"));
-        }
-        for (li, &(n1, n2, l)) in ind_nodes.iter().enumerate() {
-            let a = step_nl.node_names[n1].clone();
-            let b = step_nl.node_names[n2].clone();
-            let r_eq = (l / dt).max(1e-6);
-            step_nl.add_resistor(&a, &b, r_eq, &format!("R_l{li}"));
-            step_nl.add_i_source(&b, &a, ind_i[li], &format!("I_l{li}"));
+        while bp_cursor < dedup_bp.len() && dedup_bp[bp_cursor] < t_target - bp_eps {
+            let t_bp = dedup_bp[bp_cursor];
+            let sol_bp = advance_trbdf2_step(
+                &base_nl,
+                &v_indices,
+                &cap_nodes,
+                &ind_nodes,
+                t_cur,
+                t_bp - t_cur,
+                &mut state,
+                &step_opts,
+                0,
+                &mut substep_splits,
+                &mut be_fallbacks,
+            )
+            .map_err(|e| format!("TRAN breakpoint (t={t_bp:.3e}s) failed: {e}"))?;
+            max_residual_norm = max_residual_norm.max(sol_bp.residual_norm);
+            t_cur = t_bp;
+            bp_cursor += 1;
         }
 
-        let sol =
-            solve(&step_nl).map_err(|e| format!("TRAN step {step} (t={t:.3e}s) failed: {e}"))?;
-        for (ci, &(n1, n2, _)) in cap_nodes.iter().enumerate() {
-            cap_v[ci] = sol.node_voltages[n1] - sol.node_voltages[n2];
+        let sol = advance_trbdf2_step(
+            &base_nl,
+            &v_indices,
+            &cap_nodes,
+            &ind_nodes,
+            t_cur,
+            t_target - t_cur,
+            &mut state,
+            &step_opts,
+            0,
+            &mut substep_splits,
+            &mut be_fallbacks,
+        )
+        .map_err(|e| format!("TRAN step {step} (t={t_target:.3e}s) failed: {e}"))?;
+
+        max_residual_norm = max_residual_norm.max(sol.residual_norm);
+        times_s.push(t_target);
+        for (name, idx) in &probe_indices {
+            if let Some(buf) = node_waveforms.get_mut(name) {
+                buf.push(sol.node_voltages[*idx]);
+            }
         }
-        for (li, &(n1, n2, l)) in ind_nodes.iter().enumerate() {
-            let vl = sol.node_voltages[n1] - sol.node_voltages[n2];
-            ind_i[li] += (dt / l) * vl;
-        }
-        raw_pts.push(TranPoint {
-            t_s: t,
-            probe_v: sol.node_voltages[probe_idx],
-        });
     }
+
+    Ok(MultiNodeTranReport {
+        method: "TR-BDF2".to_string(),
+        t_stop_s,
+        dt_s: dt,
+        times_s,
+        node_waveforms,
+        substep_splits,
+        be_fallbacks,
+        max_residual_norm,
+    })
+}
+
+/// Run full-resolution multi-node L-stable TR-BDF2 `.TRAN` simulation on an
+/// arbitrary SPICE `.cir` deck (up to 20,000 uniform output steps, un-strided).
+pub fn run_spice_tran_exact(
+    spice_source: &str,
+    probe_nodes: &[&str],
+    t_stop_s: f64,
+    dt_s: f64,
+) -> Result<MultiNodeTranReport, String> {
+    run_spice_tran_core(spice_source, probe_nodes, t_stop_s, dt_s, 20_000)
+}
+
+/// Run nonlinear L-stable TR-BDF2 time-domain `.TRAN` simulation on an arbitrary SPICE `.cir` deck.
+pub fn run_spice_tran(
+    spice_source: &str,
+    probe_node: &str,
+    t_stop_s: f64,
+    dt_s: f64,
+) -> Result<TranReport, String> {
+    let full = run_spice_tran_core(spice_source, &[probe_node], t_stop_s, dt_s, 2_000)?;
+    let vals = full
+        .node_waveforms
+        .get(probe_node)
+        .ok_or_else(|| format!("missing probe waveform for '{probe_node}'"))?;
 
     let mut v_min = f64::INFINITY;
     let mut v_max = f64::NEG_INFINITY;
-    for p in &raw_pts {
-        v_min = v_min.min(p.probe_v);
-        v_max = v_max.max(p.probe_v);
+    let mut raw_pts = Vec::with_capacity(full.times_s.len());
+    for (&t_s, &probe_v) in full.times_s.iter().zip(vals.iter()) {
+        v_min = v_min.min(probe_v);
+        v_max = v_max.max(probe_v);
+        raw_pts.push(TranPoint { t_s, probe_v });
     }
 
     let stride = (raw_pts.len() / 300).max(1);
@@ -916,7 +1370,7 @@ pub fn run_spice_tran(
     Ok(TranReport {
         probe_node: probe_node.to_string(),
         t_stop_s,
-        dt_s: dt,
+        dt_s: full.dt_s,
         v_min,
         v_max,
         v_pp: (v_max - v_min).max(0.0),
