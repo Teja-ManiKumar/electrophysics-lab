@@ -107,7 +107,7 @@ def parse_spice_to_netlist(spice_text: str, circuit_name: str) -> tuple[db.Netli
     return nl, nmos_count, pmos_count, subckt_ports
 
 
-def extract_layout_netlist_klayout(gds_path: str) -> tuple[db.Netlist, str, float, int, dict[str, int], int, int]:
+def extract_layout_netlist_klayout(gds_path: str) -> tuple[db.Layout, db.LayoutToNetlist, db.Netlist, str, float, int, dict[str, int], int, int]:
     """Run SKY130A DRC + full KLayout LayoutToNetlist physical connectivity extraction."""
     layout = db.Layout()
     layout.read(gds_path)
@@ -225,7 +225,7 @@ def extract_layout_netlist_klayout(gds_path: str) -> tuple[db.Netlist, str, floa
         elif cname == "PMOS":
             ext_pmos += 1
 
-    return ext_nl, top_name, dbu, cell_count, violations, ext_nmos, ext_pmos
+    return flat, l2n, ext_nl, top_name, dbu, cell_count, violations, ext_nmos, ext_pmos
 
 
 def main() -> None:
@@ -235,7 +235,7 @@ def main() -> None:
     parser.add_argument("--out", required=True, help="Output JSON report path")
     args = parser.parse_args()
 
-    ext_nl, top_name, dbu, cell_count, violations, ext_nmos, ext_pmos = extract_layout_netlist_klayout(
+    _flat_keepalive, _l2n_keepalive, ext_nl, top_name, dbu, cell_count, violations, ext_nmos, ext_pmos = extract_layout_netlist_klayout(
         args.gds
     )
     total_violations = sum(violations.values())
