@@ -461,6 +461,25 @@ pub enum LivePayload {
         #[serde(rename = "injectLvsMismatch", default)]
         inject_lvs_mismatch: bool,
     },
+    RtlToGds {
+        #[serde(rename = "verilogSource")]
+        verilog_source: String,
+        #[serde(
+            rename = "clockPeriodPs",
+            default = "live_logic_silicon::default_rtl_clock_period_ps"
+        )]
+        clock_period_ps: u64,
+        #[serde(rename = "targetRows", default)]
+        target_rows: usize,
+        #[serde(rename = "wNNm", default = "live_logic_silicon::default_w_n_nm")]
+        w_n_nm: i32,
+        #[serde(rename = "wPNm", default = "live_logic_silicon::default_w_p_nm")]
+        w_p_nm: i32,
+        #[serde(rename = "lNm", default = "live_logic_silicon::default_l_nm")]
+        l_nm: i32,
+        #[serde(rename = "injectDrcDefect", default)]
+        inject_drc_defect: bool,
+    },
     MixedSignalCosim {
         #[serde(rename = "driverKind", default = "live_cosim::default_driver_kind")]
         driver_kind: String,
@@ -1384,6 +1403,25 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             *l_nm,
             *inject_drc_defect,
             *inject_lvs_mismatch,
+        ),
+        LivePayload::RtlToGds {
+            verilog_source,
+            clock_period_ps,
+            target_rows,
+            w_n_nm,
+            w_p_nm,
+            l_nm,
+            inject_drc_defect,
+        } => live_logic_silicon::dispatch_rtl_to_gds(
+            req,
+            backend,
+            verilog_source,
+            *clock_period_ps,
+            *target_rows,
+            *w_n_nm,
+            *w_p_nm,
+            *l_nm,
+            *inject_drc_defect,
         ),
         LivePayload::MixedSignalCosim {
             driver_kind,

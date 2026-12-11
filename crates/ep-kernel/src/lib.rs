@@ -2,6 +2,7 @@
 
 pub mod binary_frame;
 pub mod live;
+pub mod rtl_to_gds;
 
 pub use binary_frame::{
     decode_epwf, dispatch_mixed_binary, encode_epwf, pack_mixed_samples, EpwfFrame, EPWF_MAGIC,

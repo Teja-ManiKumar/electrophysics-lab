@@ -889,3 +889,42 @@ pub fn dispatch_silicon_tapeout(
         }),
     )
 }
+
+pub fn default_rtl_clock_period_ps() -> u64 {
+    500
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn dispatch_rtl_to_gds(
+    req: &LiveRequest,
+    backend: &str,
+    verilog_source: &str,
+    clock_period_ps: u64,
+    target_rows: usize,
+    w_n_nm: i32,
+    w_p_nm: i32,
+    l_nm: i32,
+    inject_drc_defect: bool,
+) -> LiveResponse {
+    match crate::rtl_to_gds::compile_rtl_to_gds(
+        verilog_source,
+        clock_period_ps,
+        target_rows,
+        w_n_nm,
+        w_p_nm,
+        l_nm,
+        inject_drc_defect,
+    ) {
+        Ok(report) => LiveResponse::ok(
+            req,
+            backend,
+            ProvenanceBadge::SimulatedPhysicsModel,
+            "ep-kernel/sky130a-rtl-to-gds-v11",
+            None,
+            serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
+        ),
+        Err(err) => {
+            LiveResponse::refused(req, backend, err, ProvenanceBadge::SimulatedPhysicsModel)
+        }
+    }
+}

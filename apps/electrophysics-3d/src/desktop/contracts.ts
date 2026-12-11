@@ -364,6 +364,16 @@ export type LivePayload =
       injectLvsMismatch?: boolean;
     }
   | {
+      kind: 'rtlToGds';
+      verilogSource: string;
+      clockPeriodPs?: number;
+      targetRows?: number;
+      wNNm?: number;
+      wPNm?: number;
+      lNm?: number;
+      injectDrcDefect?: boolean;
+    }
+  | {
       kind: 'pcbAnalyze';
       board: Record<string, unknown>;
       tempC?: number;
