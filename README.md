@@ -1,14 +1,14 @@
-# Electrophysics Lab - v10.1.0 Standalone Desktop & Web EDA Workbench
+# Electrophysics Lab - v11.0.0 Standalone Desktop & Web EDA Workbench
 
 **Simulation Evidence != Physical Validation.** Electrophysics Lab is a standalone 3D computing, electronics, silicon, SoC, embedded board, and quantum simulation workbench powered by a unified Rust/WASM kernel (`ep-kernel`) with **zero external runtime dependencies** (Law 8). Every numerical claim carries explicit model provenance, SHA-256 vault integrity, and fail-closed physical honesty boundaries (`Level-1 INSUFFICIENT_MODEL_DATA` / `Level-2 UNQUALIFIED_NO_GO` until independently measured hardware evidence is supplied).
 
 [Master Plan Index](docs/master-plan/00_INDEX.md) · [57/57 Acceptance Ledger](docs/master-plan/05_ACCEPTANCE_LEDGER.md) · [Desktop Build Guide](docs/planning/DESKTOP_BUILD.md) · [Reference Library (9/9 SHA-256)](data/reference-library/) · [96-Phase Roadmap](ROADMAP.md) · [Verification Status](docs/VERIFICATION_STATUS.md) · [Actions](https://github.com/Teja-ManiKumar/electrophysics-lab/actions)
 
-## v10.1.0 Release Highlights (Tracks 1-4B + Reproducible Windows Desktop Release)
+## v11.0.0 Release Highlights (Tracks 1-5C + Reproducible Windows Desktop Release)
 
 All `v8.0`, `v9.0`, and `v10.0` independent EDA tracks are merged on `main` with strict TypeScript (`tsc --noEmit`), Rust 1.100 Clippy (`-D warnings`), and 1,356 Node.js verification tests green:
 
-| Track / Subsystem | v10.1.0 Capabilities | Kernel & Verification Surface |
+| Track / Subsystem | v11.0.0 Capabilities | Kernel & Verification Surface |
 | --- | --- | --- |
 | **Track 1 - SPICE Signoff & Analog Lab** | Pure-Rust `.SUBCKT` expansion, nonlinear `.TRAN` rectifier/transient time-domain oscilloscope plotter (`tStop`/`dt`), DC sweep, and DC-linearized AC Bode analysis (Zener, 2N2222 BJT, LM358 Op-Amp, RC/RLC) | `ep-circuit`, `SpiceAnalogPanel.tsx`, `tests/v10-t1-*.test.mjs` |
 | **Track 2 - Verilog-2005 RTL Synthesis** | Synthesizable Verilog-2005 parser & gate/DFF elaborator, interactive RTL editor with 4 templates, static timing analysis (STA), setup/hold verification, and VCD waveform export | `ep-logic`, `LogicHdlTimingPanel.tsx`, `tests/v10-t2-*.test.mjs` |
@@ -28,7 +28,11 @@ All **57 master-plan work packages across Phases 01–10** are `VERIFIED` on `ma
 | **Board Lab (Phase 10)** | Linked 3D breadboard, 2D schematic, and 3D PCB views; standalone RV32IM MCU peripheral bus (GPIO, 12-bit ADC, PWM, Timer, 1-Wire, I2C, SPI, UART); **38-module** SHA-256-sealed sensor/actuator catalog; end-to-end `Sensor -> MCU -> Logic -> Output` automation | Datasheet-anchored transfer functions; mains/over-voltage warnings fail closed |
 | **Build-Success % Engine (Phase 09)** | 1,000+ trial parallel Latin-Hypercube Monte Carlo engine, 7-domain failure aggregator, Wilson 95% CI, 3D failure highlighter, SHA-256 sealed yield bundles | `CONDITIONAL_SIMULATED_YIELD` (`UNKNOWN` if any part is uncalibrated); never physical yield |
 | **Track 4A: Mixed-Signal Co-Sim** | ATmega328P Timer0 PWM / custom Intel HEX & Verilog-2005 RTL outputs coupled directly into `ep-mixed` + `ep-circuit` RC/RL loads with live oscilloscope & thermal rise overlay (`R_theta`/`C_thermal`) | `ep-kernel` (`mixedSignalCosim`) + `BoardStudio` Co-Sim tab + zero-skip WASM suite |
-| **Track 4B: SKY130A Multi-Cell GDSII** | Pitch-matched hierarchical standard cells (`sky130_and2`, `sky130_or2`, `sky130_inv3_chain`) with full DRC/LVS/RCX/GDSII round-trip signoff, interactive mask layer toggles (FEOL/BEOL), nm cursor & DRC polygon overlays | `ep-chip` (`layout`/`lvs`/`rcx`/`gdsii`) + `SiliconTapeoutPanel` + zero-skip WASM suite || **Desktop & Web Shell** | Tauri v2 Windows desktop app (`v10.1.0`, native `ep-kernel` IPC; `embedBootstrapper` WebView2) + WebAssembly browser workbench + 4-tier Graphics Quality Presets (`Ultra` -> `Low`) + 11 Guided Academy missions | Verified offline via Phase 39 source ZIP & double-build receipt (`ace54b8b...`) |
+| **Track 4B: SKY130A Multi-Cell GDSII** | Pitch-matched hierarchical standard cells (`sky130_and2`, `sky130_or2`, `sky130_inv3_chain`) with full DRC/LVS/RCX/GDSII round-trip signoff, interactive mask layer toggles (FEOL/BEOL), nm cursor & DRC polygon overlays | `ep-chip` (`layout`/`lvs`/`rcx`/`gdsii`) + `SiliconTapeoutPanel` + zero-skip WASM suite |
+| **Track 5A: Industrial SPICE Analysis** | Adjoint `.NOISE` spectral density & integrated SNR, `.FOUR`/FFT harmonic THD, `.PARAM`/`.STEP` parametric sweeps & `.MEAS` signoff metrics | `ep-circuit` (`spice_analysis`) + `ep-kernel` + zero-skip WASM suite |
+| **Track 5B: RTL-to-GDSII Silicon Compiler** | End-to-end Verilog-2005 synthesis to pitch-matched SKY130A `sky130_fd_sc_hd` row placement, 2-layer Manhattan routing, DRC/LVS/RCX/GDSII round-trip & FF/TT/SS post-route multi-corner STA | `ep-kernel` (`rtl_to_gds`) + `ep-logic` + `ep-chip` + `SiliconTapeoutPanel` |
+| **Track 5C: Closed-Loop PCB SI/PI & Fab Signoff** | Coupled microstrip diff-pair `Z_diff`/skew, complex ABCD frequency-swept S-parameters (`S11`/`S21`) & TDR, multi-branch PDN `|Z_pdn(f)|` with MLCC ESR/ESL & fail-closed Gerber/Excellon gate | `ep-pcb` (`sipi`) + `PcbEditorPanel` + zero-skip WASM suite |
+| **Desktop & Web Shell** | Tauri v2 Windows desktop app (`v11.0.0`, native `ep-kernel` IPC; `embedBootstrapper` WebView2) + WebAssembly browser workbench + 4-tier Graphics Quality Presets (`Ultra` -> `Low`) + 11 Guided Academy missions | Verified offline via Phase 39 source ZIP & double-build receipt (`ace54b8b...`) |
 
 ### Quick Start
 
@@ -50,7 +54,7 @@ npm run dev
 npx playwright test e2e/wp104-v5-release.spec.ts
 ```
 
-For reproducible Windows `v10.1.0` desktop installers (`electrophysics-lab.exe`, NSIS, MSI, WebView2 smoke, and SHA-256 receipt), see [docs/planning/DESKTOP_BUILD.md](docs/planning/DESKTOP_BUILD.md). Note: installers use Tauri `embedBootstrapper` (offline on Windows 10/11 systems with WebView2 preinstalled; requires internet only if WebView2 Runtime is absent).
+For reproducible Windows `v11.0.0` desktop installers (`electrophysics-lab.exe`, NSIS, MSI, WebView2 smoke, and SHA-256 receipt), see [docs/planning/DESKTOP_BUILD.md](docs/planning/DESKTOP_BUILD.md). Note: installers use Tauri `embedBootstrapper` (offline on Windows 10/11 systems with WebView2 preinstalled; requires internet only if WebView2 Runtime is absent).
 
 ---
 

@@ -58,7 +58,7 @@ test('WP-10.4: desktop version is aligned to 5.0.0 across npm, Cargo, Tauri, and
   const wp11Smoke = read('apps/electrophysics-3d/scripts/wp11-desktop-smoke.mjs');
   const relSmoke = read('scripts/v4-release/smoke-desktop-release.mjs');
 
-  assert.match(pkg.version, /^(5|6|7|8|9|10)\.\d+\.\d+$/);
+  assert.match(pkg.version, /^([5-9]|[1-9]\d+)\.\d+\.\d+$/);
   const escVer = pkg.version.replace(/\./g, '\\.');
   assert.equal(lock.version, pkg.version);
   assert.equal(lock.packages[''].version, pkg.version);

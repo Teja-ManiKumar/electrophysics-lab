@@ -14,7 +14,7 @@ test('WP-8.5 desktop release version is aligned to >= 4.0.0 across npm, Cargo, a
   const cargoToml = read('apps/electrophysics-3d/src-tauri/Cargo.toml');
   const cargoLock = read('apps/electrophysics-3d/src-tauri/Cargo.lock');
 
-  assert.match(pkg.version, /^(4|5|6|7|8|9|10)\.\d+\.\d+$/);
+  assert.match(pkg.version, /^([4-9]|[1-9]\d+)\.\d+\.\d+$/);
   assert.equal(lock.version, pkg.version);
   assert.equal(lock.packages[''].version, pkg.version);
   assert.equal(tauri.version, pkg.version);
