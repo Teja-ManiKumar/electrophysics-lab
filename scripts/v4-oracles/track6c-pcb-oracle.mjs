@@ -87,6 +87,7 @@ export function parseKicadDrcReport(drcJson) {
     warningCount: warnings.length,
     unconnectedCount: unconnected.length,
     errorTypes,
+    errorDetails: errors.slice(0, 5).map((e) => `${e.type ?? 'unknown'}: ${e.description ?? ''}`),
     clean: errors.length === 0 && unconnected.length === 0,
   };
 }
@@ -214,7 +215,7 @@ export function runPcbSipiOracle(dump, { dumpPath = null, requireLive = false } 
 
       if (!drcOk) {
         failures.push(
-          `${c.id} (kicad-cli ${drcParsed.kicadVersion}): clean=${drcParsed.clean} (expect ${c.expectDrcClean}), errors=${drcParsed.errorCount} (${JSON.stringify(drcParsed.errorTypes)}), unconnected=${drcParsed.unconnectedCount}`,
+          `${c.id} (kicad-cli ${drcParsed.kicadVersion}): clean=${drcParsed.clean} (expect ${c.expectDrcClean}), errors=${drcParsed.errorCount} (${JSON.stringify(drcParsed.errorTypes)}), unconnected=${drcParsed.unconnectedCount}, details=${JSON.stringify(drcParsed.errorDetails)}`,
         );
       }
 

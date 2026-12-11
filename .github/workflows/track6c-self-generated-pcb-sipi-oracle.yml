@@ -35,13 +35,17 @@ jobs:
           node-version: '22'
       - uses: dtolnay/rust-toolchain@stable
 
-      - name: Install live kicad-cli and python3-numpy (fail-closed)
+      - name: Install live KiCad 8 kicad-cli and python3-numpy (fail-closed)
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft*.list || true
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends kicad python3-numpy
+          sudo apt-get install -y --no-install-recommends software-properties-common python3-numpy
+          sudo add-apt-repository -y ppa:kicad/kicad-8.0-releases
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends kicad
           command -v kicad-cli
           kicad-cli --version
+          kicad-cli pcb drc --help | head -n 5
           python3 -c "import numpy; print('NumPy:', numpy.__version__)"
 
       - name: Build & emit self-generated ep-pcb + SI/PI oracle dump
