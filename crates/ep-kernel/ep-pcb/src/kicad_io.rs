@@ -412,6 +412,19 @@ fn parse_footprint_package(name: &str) -> FootprintPackage {
 
 /// Export a complete `PcbAssembly` (2L/4L stackup, footprints, pads, pours, traces, vias)
 /// to canonical KiCad 7/8 `.kicad_pcb` S-expression format.
+fn deterministic_kicad_uuid(seed: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(b"ep-pcb/kicad-uuid/v1:");
+    hasher.update(seed.as_bytes());
+    let d = hasher.finalize();
+    let b6 = (d[6] & 0x0f) | 0x40;
+    let b8 = (d[8] & 0x3f) | 0x80;
+    format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        d[0], d[1], d[2], d[3], d[4], d[5], b6, d[7], b8, d[9], d[10], d[11], d[12], d[13], d[14], d[15]
+    )
+}
+
 pub fn export_kicad_pcb_assembly(assembly: &PcbAssembly) -> String {
     let board = &assembly.board;
     let mut nets: BTreeMap<String, usize> = BTreeMap::new();
@@ -436,18 +449,13 @@ pub fn export_kicad_pcb_assembly(assembly: &PcbAssembly) -> String {
     }
 
     let mut out = String::new();
+    let _ = writeln!(out, "(kicad_pcb (version 20221018) (generator pcbnew)");
     let _ = writeln!(
         out,
-        "(kicad_pcb (version 20240108) (generator \"electrophysics-lab\")"
+        "  (general (thickness {:.3}))",
+        board.stackup.board_thickness_mm
     );
-    let _ = writeln!(
-        out,
-        "  (general (thickness {:.3}) (board_size {:.3} {:.3}) (layers {}))",
-        board.stackup.board_thickness_mm,
-        board.width_mm,
-        board.height_mm,
-        board.stackup.layer_count
-    );
+    let _ = writeln!(out, "  (paper \"A4\")");
     let _ = writeln!(out, "  (layers");
     let _ = writeln!(out, "    (0 \"F.Cu\" signal)");
     if board.stackup.layer_count >= 4 {
@@ -455,7 +463,20 @@ pub fn export_kicad_pcb_assembly(assembly: &PcbAssembly) -> String {
         let _ = writeln!(out, "    (2 \"In2.Cu\" signal)");
     }
     let _ = writeln!(out, "    (31 \"B.Cu\" signal)");
+    let _ = writeln!(out, "    (34 \"B.Paste\" user)");
+    let _ = writeln!(out, "    (35 \"F.Paste\" user)");
+    let _ = writeln!(out, "    (36 \"B.SilkS\" user \"B.Silkscreen\")");
+    let _ = writeln!(out, "    (37 \"F.SilkS\" user \"F.Silkscreen\")");
+    let _ = writeln!(out, "    (38 \"B.Mask\" user)");
+    let _ = writeln!(out, "    (39 \"F.Mask\" user)");
     let _ = writeln!(out, "    (44 \"Edge.Cuts\" user)");
+    let _ = writeln!(out, "    (46 \"B.CrtYd\" user \"B.Courtyard\")");
+    let _ = writeln!(out, "    (47 \"F.CrtYd\" user \"F.Courtyard\")");
+    let _ = writeln!(out, "    (48 \"B.Fab\" user)");
+    let _ = writeln!(out, "    (49 \"F.Fab\" user)");
+    let _ = writeln!(out, "  )");
+    let _ = writeln!(out, "  (setup");
+    let _ = writeln!(out, "    (pad_to_mask_clearance 0)");
     let _ = writeln!(out, "  )");
 
     for (name, id) in &nets {
@@ -463,24 +484,41 @@ pub fn export_kicad_pcb_assembly(assembly: &PcbAssembly) -> String {
     }
 
     let (w, h) = (board.width_mm, board.height_mm);
+    let outline_uuid = deterministic_kicad_uuid(&format!("edge:{}:{w:.3}:{h:.3}", board.name));
     let _ = writeln!(
         out,
-        "  (gr_rect (start 0.000 0.000) (end {w:.3} {h:.3}) (layer \"Edge.Cuts\") (width 0.150))"
+        "  (gr_rect (start 0.000 0.000) (end {w:.3} {h:.3}) (stroke (width 0.150) (type solid)) (fill none) (layer \"Edge.Cuts\") (tstamp \"{outline_uuid}\"))"
     );
 
-    for fp in &assembly.footprints {
+    for (fp_idx, fp) in assembly.footprints.iter().enumerate() {
         let layer = if fp.bottom_side { "B.Cu" } else { "F.Cu" };
+        let silk_layer = if fp.bottom_side { "B.SilkS" } else { "F.SilkS" };
+        let fab_layer = if fp.bottom_side { "B.Fab" } else { "F.Fab" };
         let pkg = fp.package.canonical_name();
+        let fp_uuid = deterministic_kicad_uuid(&format!("fp:{fp_idx}:{}", fp.refdes));
+        let ref_uuid = deterministic_kicad_uuid(&format!("fp_ref:{fp_idx}:{}", fp.refdes));
+        let val_uuid = deterministic_kicad_uuid(&format!("fp_val:{fp_idx}:{}", fp.refdes));
         let _ = writeln!(out, "  (footprint \"ep:{pkg}\" (layer \"{layer}\")");
+        let _ = writeln!(out, "    (tstamp \"{fp_uuid}\")");
         let _ = writeln!(
             out,
             "    (at {:.4} {:.4} {:.2})",
             fp.x_mm, fp.y_mm, fp.rotation_deg
         );
-        let _ = writeln!(out, "    (property \"Reference\" \"{}\")", fp.refdes);
-        let _ = writeln!(out, "    (property \"Value\" \"{}\")", fp.value);
-        let _ = writeln!(out, "    (property \"MPN\" \"{}\")", fp.mpn);
-        for pad in &fp.local_pads {
+        let _ = writeln!(
+            out,
+            "    (fp_text reference \"{}\" (at 0 -2.0) (layer \"{silk_layer}\") hide (effects (font (size 1 1) (thickness 0.15))) (tstamp \"{ref_uuid}\"))",
+            fp.refdes
+        );
+        let _ = writeln!(
+            out,
+            "    (fp_text value \"{}\" (at 0 2.0) (layer \"{fab_layer}\") hide (effects (font (size 1 1) (thickness 0.15))) (tstamp \"{val_uuid}\"))",
+            fp.value
+        );
+        if !fp.mpn.is_empty() {
+            let _ = writeln!(out, "    (property \"MPN\" \"{}\")", fp.mpn);
+        }
+        for (pad_idx, pad) in fp.local_pads.iter().enumerate() {
             let kind_s = match pad.kind {
                 PadKind::Smd => "smd",
                 PadKind::ThroughHole => "thru_hole",
@@ -504,41 +542,45 @@ pub fn export_kicad_pcb_assembly(assembly: &PcbAssembly) -> String {
             } else {
                 "(layers \"F.Cu\" \"F.Paste\" \"F.Mask\")"
             };
-            let _ =
-                writeln!(
+            let pad_uuid = deterministic_kicad_uuid(&format!("pad:{fp_idx}:{pad_idx}:{}", pad.pin));
+            let _ = writeln!(
                 out,
-                "    (pad \"{}\" {} {} (at {:.4} {:.4}) (size {:.4} {:.4}){} {} (net {} \"{}\"))",
+                "    (pad \"{}\" {} {} (at {:.4} {:.4}) (size {:.4} {:.4}){} {} (net {} \"{}\") (tstamp \"{}\"))",
                 pad.pin, kind_s, shape_s, pad.x_mm, pad.y_mm, pad.width_mm, pad.height_mm,
-                drill_clause, layers_clause, net_id, net_name
+                drill_clause, layers_clause, net_id, net_name, pad_uuid
             );
         }
         let _ = writeln!(out, "  )");
     }
 
-    for seg in &board.segments {
+    for (seg_idx, seg) in board.segments.iter().enumerate() {
         let net_id = nets.get(&seg.net).copied().unwrap_or(0);
+        let seg_uuid = deterministic_kicad_uuid(&format!("seg:{seg_idx}:{}", seg.id));
         let _ = writeln!(
             out,
             "  (segment (start {:.4} {:.4}) (end {:.4} {:.4}) (width {:.4}) (layer \"{}\") (net {}) (tstamp \"{}\"))",
-            seg.x1_mm, seg.y1_mm, seg.x2_mm, seg.y2_mm, seg.width_mm, seg.layer.kicad_name(), net_id, seg.id
+            seg.x1_mm, seg.y1_mm, seg.x2_mm, seg.y2_mm, seg.width_mm, seg.layer.kicad_name(), net_id, seg_uuid
         );
     }
 
-    for v in &board.vias {
+    for (via_idx, v) in board.vias.iter().enumerate() {
         let net_id = nets.get(&v.net).copied().unwrap_or(0);
+        let via_uuid = deterministic_kicad_uuid(&format!("via:{via_idx}:{}", v.id));
         let _ = writeln!(
             out,
             "  (via (at {:.4} {:.4}) (size {:.4}) (drill {:.4}) (layers \"F.Cu\" \"B.Cu\") (net {}) (tstamp \"{}\"))",
-            v.x_mm, v.y_mm, v.pad_diameter_mm, v.drill_mm, net_id, v.id
+            v.x_mm, v.y_mm, v.pad_diameter_mm, v.drill_mm, net_id, via_uuid
         );
     }
 
-    for pour in &assembly.pours {
+    for (pour_idx, pour) in assembly.pours.iter().enumerate() {
         let net_id = nets.get(&pour.net).copied().unwrap_or(0);
+        let zone_uuid = deterministic_kicad_uuid(&format!("zone:{pour_idx}:{}", pour.id));
         let _ = writeln!(
             out,
-            "  (zone (net {}) (net_name \"{}\") (layer \"{}\") (tstamp \"{}\") (clearance {:.3}) (polygon (pts (xy {:.3} {:.3}) (xy {:.3} {:.3}) (xy {:.3} {:.3}) (xy {:.3} {:.3}))))",
-            net_id, pour.net, pour.layer.kicad_name(), pour.id, pour.clearance_mm,
+            "  (zone (net {}) (net_name \"{}\") (layer \"{}\") (tstamp \"{}\") (hatch edge 0.5) (connect_pads (clearance {:.3})) (min_thickness 0.25) (fill (thermal_gap {:.3}) (thermal_bridge_width {:.3})) (polygon (pts (xy {:.3} {:.3}) (xy {:.3} {:.3}) (xy {:.3} {:.3}) (xy {:.3} {:.3}))))",
+            net_id, pour.net, pour.layer.kicad_name(), zone_uuid, pour.clearance_mm,
+            pour.thermal_gap_mm, pour.thermal_spoke_width_mm,
             pour.x0_mm, pour.y0_mm, pour.x1_mm, pour.y0_mm, pour.x1_mm, pour.y1_mm, pour.x0_mm, pour.y1_mm
         );
     }
@@ -546,7 +588,6 @@ pub fn export_kicad_pcb_assembly(assembly: &PcbAssembly) -> String {
     out.push_str(")\n");
     out
 }
-
 /// Parse a KiCad 7/8 `.kicad_pcb` S-expression (with footprints, pads, zones, segments & vias)
 /// back into a canonical `PcbAssembly`.
 pub fn parse_kicad_pcb_assembly(input: &str, name: &str) -> Result<PcbAssembly, String> {
