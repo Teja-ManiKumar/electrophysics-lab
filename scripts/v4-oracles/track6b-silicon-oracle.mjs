@@ -1,18 +1,22 @@
 #!/usr/bin/env node
 /**
- * Track 6B — Live KLayout (`klayout.db`) + OpenSTA Differential Oracle on Self-Generated Silicon.
+ * Track 6B-Ext — Live KLayout (`klayout.db` DRC + Topological LVS) & OpenSTA
+ * (Combinational + Sequential Setup/Hold) Differential Oracle on Self-Generated Silicon.
  *
- * Decodes the actual binary `.gds` and mapped `sky130_fd_sc_hd` structural
- * Verilog emitted by `ep-kernel::rtl_to_gds::compile_rtl_to_gds`, then audits:
+ * Audits artifacts emitted directly by `ep-kernel::rtl_to_gds::compile_rtl_to_gds`:
  *   1. Live KLayout C++ engine (`python3 klayout-sky130-audit.py`):
- *      - Verifies GDSII SHA-256 integrity
+ *      - Verifies GDSII & mapped Verilog SHA-256 integrity
  *      - Asserts 0 SKY130A DRC violations on `full_adder` and `counter3`
- *      - Asserts >= 1 `Poly.min_width` DRC violation on `inv_defect` (negative control)
- *      - Asserts exact NMOS & PMOS transistor count parity vs `ep-kernel` LVS
- *   2. Live OpenSTA (`sta -no_splash -exit`) across pinned SKY130A FF/TT/SS Liberty:
- *      - Loads `ep-kernel`'s own mapped `sky130_fd_sc_hd` Verilog with zero errors
- *      - Verifies finite constrained arrival times and positive slack
- *      - Verifies strict `FF < TT < SS` corner delay monotonicity
+ *      - Asserts >= 1 `Poly.min_width` DRC violation on `inv_defect` (DRC negative control)
+ *      - Runs `LayoutToNetlist` + `NetlistComparer` full topological graph-isomorphism LVS
+ *        against `ep-kernel`'s extracted SPICE netlist (`lvsMatch === true`)
+ *      - Runs a fail-closed LVS negative control (single-net gate swap in SPICE) and
+ *        asserts KLayout `NetlistComparer` rejects it (`lvsMatch === false`)
+ *   2. Live OpenSTA (`sta -no_splash -exit`) across SHA-256-pinned SKY130A FF/TT/SS Liberty:
+ *      - Combinational (`full_adder`): virtual-clock max-delay arrival & slack + `FF < TT < SS`
+ *      - Sequential (`counter3` with `sky130_fd_sc_hd__dfxtp_1`): real-clock reg-to-reg
+ *        Setup (`-path_delay max`) AND Hold (`-path_delay min`) across `FF`, `TT`, `SS`
+ *        with positive slack and strict `FF < TT < SS` monotonicity
  *
  * Usage:
  *   node scripts/v4-oracles/track6b-silicon-oracle.mjs --dump <path> [--lib-dir <dir>] [--require-live]
@@ -74,10 +78,29 @@ export function sha256Hex(buf) {
   return createHash('sha256').update(buf).digest('hex');
 }
 
-/** Build a self-contained OpenSTA TCL script for a combinational mapped Verilog design. */
-export function buildOpenStaTcl({ libPath, verilogPath, topModule, clockPeriodNs = 10.0 }) {
+/** Build a self-contained OpenSTA TCL script (combinational virtual clock OR sequential real clock). */
+export function buildOpenStaTcl({
+  libPath,
+  verilogPath,
+  topModule,
+  clockPeriodNs = 10.0,
+  clockPort = null,
+}) {
   const safeLib = libPath.replace(/\\/g, '/');
   const safeV = verilogPath.replace(/\\/g, '/');
+  if (clockPort) {
+    return [
+      `read_liberty "${safeLib}"`,
+      `read_verilog "${safeV}"`,
+      `link_design ${topModule}`,
+      `create_clock -name clk -period ${clockPeriodNs} [get_ports ${clockPort}]`,
+      `puts "=== TRACK6B_STA_SETUP ==="`,
+      `report_checks -from [all_registers -clock_pins] -to [all_registers -data_pins] -path_delay max -fields {slew cap input_pins} -digits 4`,
+      `puts "=== TRACK6B_STA_HOLD ==="`,
+      `report_checks -from [all_registers -clock_pins] -to [all_registers -data_pins] -path_delay min -fields {slew cap input_pins} -digits 4`,
+      '',
+    ].join('\n');
+  }
   return [
     `read_liberty "${safeLib}"`,
     `read_verilog "${safeV}"`,
@@ -90,7 +113,7 @@ export function buildOpenStaTcl({ libPath, verilogPath, topModule, clockPeriodNs
   ].join('\n');
 }
 
-/** Parse OpenSTA `report_checks` output for worst arrival time (ns) and slack (ns). */
+/** Parse a single OpenSTA `report_checks` block for arrival time (ns) and slack (ns). */
 export function parseOpenStaReport(stdout) {
   const arrivalMatch = stdout.match(/^\s*([+-]?\d+(?:\.\d+)?)\s+data arrival time\b/m);
   const slackMatch = stdout.match(/^\s*([+-]?\d+(?:\.\d+)?)\s+slack\s+\((MET|VIOLATED)\)/m);
@@ -109,6 +132,42 @@ export function parseOpenStaReport(stdout) {
     slackNs: Number(slackMatch[1]),
     status: slackMatch[2],
   };
+}
+
+/** Parse dual Setup + Hold OpenSTA report emitted for sequential designs. */
+export function parseSequentialOpenStaReport(stdout) {
+  const setupIdx = stdout.indexOf('=== TRACK6B_STA_SETUP ===');
+  const holdIdx = stdout.indexOf('=== TRACK6B_STA_HOLD ===');
+  if (setupIdx < 0 || holdIdx < 0 || holdIdx <= setupIdx) {
+    throw new Error('Sequential OpenSTA output missing SETUP/HOLD section markers');
+  }
+  const setupBlock = stdout.slice(setupIdx, holdIdx);
+  const holdBlock = stdout.slice(holdIdx);
+  return {
+    setup: parseOpenStaReport(setupBlock),
+    hold: parseOpenStaReport(holdBlock),
+  };
+}
+
+/** Inject a deliberate single-transistor gate-net fault into a SPICE netlist for fail-closed LVS testing. */
+export function mutateSpiceForLvsNegCtrl(spiceText) {
+  let mutated = false;
+  const lines = spiceText.split(/\r?\n/).map((line) => {
+    if (!mutated && /^M[NP]\d+\s+/i.test(line.trim())) {
+      const tokens = line.trim().split(/\s+/);
+      if (tokens.length >= 6) {
+        // Tie the first transistor's gate to a bogus short-circuit net `VDD` (or `VSS`).
+        tokens[2] = tokens[2] === 'VDD' ? 'VSS' : 'VDD';
+        mutated = true;
+        return tokens.join(' ');
+      }
+    }
+    return line;
+  });
+  if (!mutated) {
+    throw new Error('Could not find a MOSFET line to mutate for LVS negative control');
+  }
+  return lines.join('\n') + '\n';
 }
 
 /** Validate `ep-kernel` dump integrity and self-consistency (runs everywhere). */
@@ -163,15 +222,17 @@ export function runSiliconOracle(dump, { libDir = null, requireLive = false } = 
   const failures = [];
 
   try {
-    // 1. Live KLayout C++ DRC + Transistor Extraction on every self-generated GDSII
+    // 1. Live KLayout C++ DRC + Full LayoutToNetlist/NetlistComparer Topological LVS
     for (const c of dump.cases) {
       const gdsPath = join(workDir, `${c.id}.gds`);
+      const spicePath = join(workDir, `${c.id}.spice`);
       const outJson = join(workDir, `${c.id}.klayout.json`);
       writeFileSync(gdsPath, Buffer.from(c.gdsiiBase64, 'base64'));
+      writeFileSync(spicePath, c.spiceNetlist, 'utf8');
 
       execFileSync(
         klayoutPy.python,
-        [KLAYOUT_AUDIT_PY, '--gds', gdsPath, '--out', outJson],
+        [KLAYOUT_AUDIT_PY, '--gds', gdsPath, '--spice', spicePath, '--out', outJson],
         { encoding: 'utf8', timeout: 60_000, maxBuffer: 16 * 1024 * 1024 },
       );
 
@@ -179,18 +240,44 @@ export function runSiliconOracle(dump, { libDir = null, requireLive = false } = 
       const drcOk = rep.drcClean === c.expectDrcClean;
       const nmosOk = rep.extractedNmos === c.epKernel.extractedNmos;
       const pmosOk = rep.extractedPmos === c.epKernel.extractedPmos;
-      const ok = drcOk && nmosOk && pmosOk;
+      const lvsOk = rep.lvsPerformed && rep.lvsMatch === c.expectLvsClean;
+      const ok = drcOk && nmosOk && pmosOk && lvsOk;
 
       if (!ok) {
         failures.push(
-          `${c.id} (KLayout ${rep.klayoutVersion}): drcClean=${rep.drcClean} (expect ${c.expectDrcClean}, violations=${JSON.stringify(rep.violations)}), NMOS=${rep.extractedNmos}/${c.epKernel.extractedNmos}, PMOS=${rep.extractedPmos}/${c.epKernel.extractedPmos}`,
+          `${c.id} (KLayout ${rep.klayoutVersion}): drcClean=${rep.drcClean} (expect ${c.expectDrcClean}, violations=${JSON.stringify(rep.violations)}), lvsMatch=${rep.lvsMatch} (missingPorts=${JSON.stringify(rep.missingLabeledPorts)}), NMOS=${rep.extractedNmos}/${c.epKernel.extractedNmos}, PMOS=${rep.extractedPmos}/${c.epKernel.extractedPmos}, nets=${rep.extractedNets}/${rep.refNets}`,
         );
       }
       klayoutResults.push({ id: c.id, ok, ...rep });
       console.log(
-        `[KLAYOUT PASS=${ok}] ${c.id.padEnd(28)} v${rep.klayoutVersion} | drcClean=${String(rep.drcClean).padEnd(5)} violations=${rep.totalViolations} ${JSON.stringify(rep.violations)} | NMOS=${rep.extractedNmos} PMOS=${rep.extractedPmos}`,
+        `[KLAYOUT PASS=${ok}] ${c.id.padEnd(28)} v${rep.klayoutVersion} | drcClean=${String(rep.drcClean).padEnd(5)} viol=${rep.totalViolations} | lvsIso=${rep.lvsMatch} (NMOS=${rep.extractedNmos} PMOS=${rep.extractedPmos} nets=${rep.extractedNets}/${rep.refNets})`,
       );
     }
+
+    // 1b. Fail-Closed LVS Negative Control: Mutated SPICE MUST be rejected by KLayout NetlistComparer
+    const fullAdderCase = dump.cases.find((x) => x.id === 'sky130-full-adder');
+    if (!fullAdderCase) {
+      throw new Error('sky130-full-adder case missing for LVS negative control');
+    }
+    const negGdsPath = join(workDir, 'sky130-full-adder.gds');
+    const negSpicePath = join(workDir, 'sky130-full-adder.mutated.spice');
+    const negOutJson = join(workDir, 'sky130-full-adder.lvs-negctrl.json');
+    writeFileSync(negSpicePath, mutateSpiceForLvsNegCtrl(fullAdderCase.spiceNetlist), 'utf8');
+    execFileSync(
+      klayoutPy.python,
+      [KLAYOUT_AUDIT_PY, '--gds', negGdsPath, '--spice', negSpicePath, '--out', negOutJson],
+      { encoding: 'utf8', timeout: 60_000, maxBuffer: 16 * 1024 * 1024 },
+    );
+    const negRep = JSON.parse(readFileSync(negOutJson, 'utf8'));
+    const negOk = negRep.lvsPerformed && negRep.lvsMatch === false;
+    if (!negOk) {
+      failures.push(
+        `sky130-lvs-short-negctrl (KLayout): mutated SPICE was NOT rejected (lvsMatch=${negRep.lvsMatch})`,
+      );
+    }
+    console.log(
+      `[KLAYOUT LVS-NEGCTRL PASS=${negOk}] sky130-full-adder-mutated    single-gate short rejected -> lvsIso=${negRep.lvsMatch}`,
+    );
 
     // 2. Live OpenSTA 3-Corner (FF/TT/SS) Audit on self-generated mapped SKY130A Verilog
     if (!libDir) {
@@ -199,7 +286,8 @@ export function runSiliconOracle(dump, { libDir = null, requireLive = false } = 
     for (const c of dump.cases.filter((x) => x.runOpenSta)) {
       const vPath = join(workDir, `${c.id}.v`);
       writeFileSync(vPath, c.mappedVerilog, 'utf8');
-      const cornerArrivals = {};
+      const isSeq = Boolean(c.clockPort);
+      const cornerData = {};
 
       for (const corner of SKY130_CORNERS) {
         const libPath = join(libDir, corner.file);
@@ -214,6 +302,7 @@ export function runSiliconOracle(dump, { libDir = null, requireLive = false } = 
             verilogPath: vPath,
             topModule: c.moduleName,
             clockPeriodNs: 10.0,
+            clockPort: c.clockPort ?? null,
           }),
           'utf8',
         );
@@ -222,37 +311,71 @@ export function runSiliconOracle(dump, { libDir = null, requireLive = false } = 
           timeout: 60_000,
           maxBuffer: 16 * 1024 * 1024,
         });
-        const parsed = parseOpenStaReport(stdout);
-        cornerArrivals[corner.id] = parsed;
-        if (parsed.status !== 'MET' || !(parsed.arrivalNs > 0)) {
-          failures.push(
-            `${c.id} (OpenSTA ${corner.id}): status=${parsed.status}, arrival=${parsed.arrivalNs} ns`,
+
+        if (isSeq) {
+          const parsed = parseSequentialOpenStaReport(stdout);
+          cornerData[corner.id] = parsed;
+          if (parsed.setup.status !== 'MET' || !(parsed.setup.arrivalNs > 0)) {
+            failures.push(
+              `${c.id} (OpenSTA ${corner.id} SETUP): status=${parsed.setup.status}, arrival=${parsed.setup.arrivalNs} ns`,
+            );
+          }
+          if (parsed.hold.status !== 'MET' || !(parsed.hold.arrivalNs > 0)) {
+            failures.push(
+              `${c.id} (OpenSTA ${corner.id} HOLD): status=${parsed.hold.status}, arrival=${parsed.hold.arrivalNs} ns`,
+            );
+          }
+          console.log(
+            `[OPENSTA ${corner.id.toUpperCase()} SEQ] ${c.id.padEnd(24)} setupArr=${parsed.setup.arrivalNs.toFixed(4)}ns (slack=${parsed.setup.slackNs.toFixed(4)}ns ${parsed.setup.status}) | holdArr=${parsed.hold.arrivalNs.toFixed(4)}ns (slack=${parsed.hold.slackNs.toFixed(4)}ns ${parsed.hold.status})`,
+          );
+        } else {
+          const parsed = parseOpenStaReport(stdout);
+          cornerData[corner.id] = parsed;
+          if (parsed.status !== 'MET' || !(parsed.arrivalNs > 0)) {
+            failures.push(
+              `${c.id} (OpenSTA ${corner.id}): status=${parsed.status}, arrival=${parsed.arrivalNs} ns`,
+            );
+          }
+          console.log(
+            `[OPENSTA ${corner.id.toUpperCase()} COMB] ${c.id.padEnd(23)} arrival=${parsed.arrivalNs.toFixed(4)} ns | slack=${parsed.slackNs.toFixed(4)} ns (${parsed.status})`,
           );
         }
-        console.log(
-          `[OPENSTA ${corner.id.toUpperCase()}] ${c.id.padEnd(28)} arrival=${parsed.arrivalNs.toFixed(4)} ns | slack=${parsed.slackNs.toFixed(4)} ns (${parsed.status})`,
-        );
       }
 
-      const monotone =
-        cornerArrivals.ff.arrivalNs < cornerArrivals.tt.arrivalNs &&
-        cornerArrivals.tt.arrivalNs < cornerArrivals.ss.arrivalNs;
-      if (!monotone) {
-        failures.push(
-          `${c.id} (OpenSTA): corner monotonicity violated (FF=${cornerArrivals.ff.arrivalNs}, TT=${cornerArrivals.tt.arrivalNs}, SS=${cornerArrivals.ss.arrivalNs})`,
-        );
+      if (isSeq) {
+        const setupMono =
+          cornerData.ff.setup.arrivalNs < cornerData.tt.setup.arrivalNs &&
+          cornerData.tt.setup.arrivalNs < cornerData.ss.setup.arrivalNs;
+        const holdMono =
+          cornerData.ff.hold.arrivalNs < cornerData.tt.hold.arrivalNs &&
+          cornerData.tt.hold.arrivalNs < cornerData.ss.hold.arrivalNs;
+        if (!setupMono || !holdMono) {
+          failures.push(
+            `${c.id} (OpenSTA SEQ): corner monotonicity violated (setupMono=${setupMono}, holdMono=${holdMono})`,
+          );
+        }
+        staResults.push({ id: c.id, mode: 'sequential', setupMono, holdMono, corners: cornerData });
+      } else {
+        const monotone =
+          cornerData.ff.arrivalNs < cornerData.tt.arrivalNs &&
+          cornerData.tt.arrivalNs < cornerData.ss.arrivalNs;
+        if (!monotone) {
+          failures.push(
+            `${c.id} (OpenSTA COMB): corner monotonicity violated (FF=${cornerData.ff.arrivalNs}, TT=${cornerData.tt.arrivalNs}, SS=${cornerData.ss.arrivalNs})`,
+          );
+        }
+        staResults.push({ id: c.id, mode: 'combinational', monotone, corners: cornerData });
       }
-      staResults.push({ id: c.id, monotone, corners: cornerArrivals });
     }
   } finally {
     rmSync(workDir, { recursive: true, force: true });
   }
 
   if (failures.length > 0) {
-    throw new Error(`Track 6B live KLayout/OpenSTA audit FAILED:\n  - ${failures.join('\n  - ')}`);
+    throw new Error(`Track 6B-Ext live KLayout/OpenSTA audit FAILED:\n  - ${failures.join('\n  - ')}`);
   }
   console.log(
-    `TRACK6B-SILICON-ORACLE-PASS: ${klayoutResults.length} self-generated GDSII designs verified in live KLayout (${klayoutPy.version}) + ${staResults.length} mapped SKY130A netlist(s) verified across FF/TT/SS in live OpenSTA.`,
+    `TRACK6B-SILICON-ORACLE-PASS: ${klayoutResults.length} self-generated GDSII designs verified (DRC + full LayoutToNetlist/NetlistComparer LVS + LVS negative control) in live KLayout (${klayoutPy.version}) + ${staResults.length} mapped SKY130A netlists (combinational + sequential dfxtp_1 Setup/Hold) verified across FF/TT/SS in live OpenSTA.`,
   );
   return { skipped: false, passed: true, klayoutResults, staResults };
 }

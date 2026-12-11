@@ -607,7 +607,8 @@ fn sanitize_verilog_ident(raw: &str) -> String {
 }
 
 /// Emit a synthesizable/STA-ready structural Verilog-2005 netlist using canonical
-/// SKY130A `sky130_fd_sc_hd` standard-cell instances (`inv_1`, `nand2_1`, `nor2_1`).
+/// SKY130A `sky130_fd_sc_hd` standard-cell instances (`inv_1`, `nand2_1`, `nor2_1`,
+/// and clocked `dfxtp_1` / `dfrtp_1` flip-flops for sequential registers).
 fn emit_mapped_verilog(
     module_name: &str,
     diagram: &LogicDiagram,
@@ -624,6 +625,7 @@ fn emit_mapped_verilog(
         );
     }
     let mut const_ties: HashMap<String, String> = HashMap::new();
+    let mut dff_blocks: BTreeSet<String> = BTreeSet::new();
     for b in &diagram.blocks {
         match b.kind {
             ComponentKind::Const => {
@@ -639,22 +641,29 @@ fn emit_mapped_verilog(
             ComponentKind::In | ComponentKind::Clock => {
                 inputs.push(sanitize_verilog_ident(&b.id));
             }
+            ComponentKind::Dff | ComponentKind::DffRst => {
+                dff_blocks.insert(b.id.clone());
+            }
             _ => {}
         }
     }
+
+    let resolve_sig = |block_id: &str, preferred_ports: &[&str]| -> String {
+        for &p in preferred_ports {
+            if let Some(src) = drivers.get(&(block_id.to_string(), p.to_string())) {
+                return const_ties
+                    .get(src)
+                    .cloned()
+                    .unwrap_or_else(|| sanitize_verilog_ident(src));
+            }
+        }
+        "1'b0".to_string()
+    };
+
     for b in &diagram.blocks {
         if b.kind == ComponentKind::Probe {
             let port_name = sanitize_verilog_ident(&b.id);
-            let mut drv = "1'b0".to_string();
-            for p in ["in", "a", "d"] {
-                if let Some(src) = drivers.get(&(b.id.clone(), p.to_string())) {
-                    drv = const_ties
-                        .get(src)
-                        .cloned()
-                        .unwrap_or_else(|| sanitize_verilog_ident(src));
-                    break;
-                }
-            }
+            let drv = resolve_sig(&b.id, &["in", "a", "d"]);
             outputs.push((port_name, drv));
         }
     }
@@ -677,20 +686,75 @@ fn emit_mapped_verilog(
             sanitize_verilog_ident(raw)
         }
     };
+
+    // Combinational standard cells (excluding DFF proxy cells, which become real SKY130 DFFs).
+    let mut inst_lines: Vec<String> = Vec::new();
     for mc in mapped_cells {
-        for raw in [&mc.pin_a, &mc.pin_y].into_iter().chain(mc.pin_b.iter()) {
-            let n = map_net(raw);
-            if n != "1'b0" && n != "1'b1" && !port_set.contains(&n) {
-                wires.insert(n);
+        if dff_blocks.contains(&mc.source_block) {
+            continue;
+        }
+        let cell_type = mc.kind.std_cell_name();
+        let inst = sanitize_verilog_ident(&mc.inst_name);
+        let net_a = map_net(&mc.pin_a);
+        let net_y = map_net(&mc.pin_y);
+        for n in [&net_a, &net_y] {
+            if n != "1'b0" && n != "1'b1" && !port_set.contains(n) {
+                wires.insert(n.clone());
+            }
+        }
+        if let Some(ref pb) = mc.pin_b {
+            let net_b = map_net(pb);
+            if net_b != "1'b0" && net_b != "1'b1" && !port_set.contains(&net_b) {
+                wires.insert(net_b.clone());
+            }
+            inst_lines.push(format!(
+                "  {cell_type} {inst} (.A({net_a}), .B({net_b}), .Y({net_y}));"
+            ));
+        } else {
+            inst_lines.push(format!("  {cell_type} {inst} (.A({net_a}), .Y({net_y}));"));
+        }
+    }
+
+    // Native SKY130A sequential registers for DFF / DFF_RST blocks.
+    let mut dff_idx = 0usize;
+    for b in &diagram.blocks {
+        if matches!(b.kind, ComponentKind::Dff | ComponentKind::DffRst) {
+            dff_idx += 1;
+            let d_net = resolve_sig(&b.id, &["d", "a"]);
+            let clk_net = resolve_sig(&b.id, &["clk", "c"]);
+            let rst_net = resolve_sig(&b.id, &["rst", "r"]);
+            let q_net = sanitize_verilog_ident(&b.id);
+            for n in [&d_net, &clk_net, &q_net] {
+                if n != "1'b0" && n != "1'b1" && !port_set.contains(n) {
+                    wires.insert(n.clone());
+                }
+            }
+            let inst = format!("DFF_{dff_idx}_{q_net}");
+            if b.kind == ComponentKind::DffRst && rst_net != "1'b0" && rst_net != "1'b1" {
+                let rst_b = format!("n_{inst}_rst_b");
+                if !port_set.contains(&rst_net) {
+                    wires.insert(rst_net.clone());
+                }
+                wires.insert(rst_b.clone());
+                inst_lines.push(format!(
+                    "  sky130_fd_sc_hd__inv_1 INV_{inst}_RST (.A({rst_net}), .Y({rst_b}));"
+                ));
+                inst_lines.push(format!(
+                    "  sky130_fd_sc_hd__dfrtp_1 {inst} (.CLK({clk_net}), .D({d_net}), .RESET_B({rst_b}), .Q({q_net}));"
+                ));
+            } else {
+                inst_lines.push(format!(
+                    "  sky130_fd_sc_hd__dfxtp_1 {inst} (.CLK({clk_net}), .D({d_net}), .Q({q_net}));"
+                ));
             }
         }
     }
+
     for (_, drv) in &outputs {
         if drv != "1'b0" && drv != "1'b1" && !port_set.contains(drv) {
             wires.insert(drv.clone());
         }
     }
-    // Ensure output port names are not redeclared as internal wires.
     for (out_name, _) in &outputs {
         port_set.insert(out_name.clone());
         wires.remove(out_name);
@@ -711,20 +775,7 @@ fn emit_mapped_verilog(
     for w in &wires {
         lines.push(format!("  wire {w};"));
     }
-    for mc in mapped_cells {
-        let cell_type = mc.kind.std_cell_name();
-        let inst = sanitize_verilog_ident(&mc.inst_name);
-        let net_a = map_net(&mc.pin_a);
-        let net_y = map_net(&mc.pin_y);
-        if let Some(ref pb) = mc.pin_b {
-            let net_b = map_net(pb);
-            lines.push(format!(
-                "  {cell_type} {inst} (.A({net_a}), .B({net_b}), .Y({net_y}));"
-            ));
-        } else {
-            lines.push(format!("  {cell_type} {inst} (.A({net_a}), .Y({net_y}));"));
-        }
-    }
+    lines.extend(inst_lines);
     for (out_name, drv) in &outputs {
         if out_name != drv {
             lines.push(format!("  assign {out_name} = {drv};"));

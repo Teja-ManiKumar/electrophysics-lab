@@ -1,4 +1,4 @@
-//! Track 6B — Read-only Self-Generated Silicon Oracle Dump.
+//! Track 6B / 6B-Ext — Read-only Self-Generated Silicon Oracle Dump.
 //!
 //! Compiles real Verilog-2005 designs (`full_adder`, `counter3`, and negative
 //! control `inv_defect`) through `ep_kernel::rtl_to_gds::compile_rtl_to_gds`
@@ -7,8 +7,12 @@
 //! reports as JSON on stdout.
 //!
 //! The external CI verifier (`scripts/v4-oracles/track6b-silicon-oracle.mjs`)
-//! decodes these self-generated artifacts and audits them directly in live
-//! headless KLayout (`klayout -zz`) and live OpenSTA (`sta -no_splash -exit`).
+//! decodes these self-generated artifacts and audits them directly in:
+//!   1. Live KLayout C++ (`klayout.db`): SKY130A DRC + `LayoutToNetlist`
+//!      connectivity extraction + `NetlistComparer` topological LVS isomorphism
+//!      against `spiceNetlist` (plus a fail-closed single-net-swap LVS negative control).
+//!   2. Live OpenSTA (`sta`) across pinned FF/TT/SS SKY130A Liberty files for
+//!      both combinational (`full_adder`) and sequential reg-to-reg Setup + Hold (`counter3`).
 //!
 //! Usage: `cargo run --locked -p ep-kernel --example rtl_to_gds_oracle_dump`
 
@@ -16,6 +20,7 @@ use ep_core::ProvenanceBadge;
 use ep_kernel::rtl_to_gds::compile_rtl_to_gds;
 use serde_json::{json, Value};
 
+#[allow(clippy::too_many_arguments)]
 fn compile_case(
     id: &str,
     title: &str,
@@ -24,6 +29,7 @@ fn compile_case(
     target_rows: usize,
     inject_drc_defect: bool,
     run_opensta: bool,
+    clock_port: Option<&str>,
 ) -> Value {
     let res = compile_rtl_to_gds(
         verilog,
@@ -49,6 +55,7 @@ fn compile_case(
         "expectDrcClean": !inject_drc_defect,
         "expectLvsClean": true,
         "runOpenSta": run_opensta,
+        "clockPort": clock_port,
         "gdsiiSha256": res.gdsii_sha256,
         "gdsiiByteLen": res.gdsii_byte_len,
         "gdsiiBase64": res.gdsii_base64,
@@ -119,6 +126,7 @@ endmodule
             0,
             false,
             true,
+            None,
         ),
         compile_case(
             "sky130-counter3",
@@ -127,7 +135,8 @@ endmodule
             600,
             0,
             false,
-            false,
+            true,
+            Some("CLK_clk"),
         ),
         compile_case(
             "sky130-inv-defect-negctrl",
@@ -137,6 +146,7 @@ endmodule
             1,
             true,
             false,
+            None,
         ),
     ];
 
