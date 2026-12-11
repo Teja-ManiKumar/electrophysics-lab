@@ -1,0 +1,52 @@
+# Track 6D — Live avr-gcc + libsimavr Differential Oracle for `ep-avr`
+#
+# Compiles 3 real ATmega328P C firmware programs with `avr-gcc -mmcu=atmega328p -Os`,
+# extracts Intel HEX with `avr-objcopy`, executes the exact same `.hex` binary in both
+# `ep-avr` (`Atmega328p::load_intel_hex`) and live `libsimavr`, and asserts byte-for-byte
+# agreement across SRAM mailbox, GPIO (including hardware PINB toggle), Timer0 Fast PWM
+# + overflow ISR, and 9600-baud USART0 TX, plus corrupted-HEX fail-closed rejection.
+name: Track 6D live avr-gcc and simavr differential oracle
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  live-avr-simavr-differential:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install live avr-gcc, avr-libc, binutils-avr, and libsimavr-dev (fail-closed)
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list || true
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc gcc-avr avr-libc binutils-avr simavr libsimavr-dev
+          avr-gcc --version | head -n 1
+          avr-objcopy --version | head -n 1
+          test -f /usr/include/simavr/sim_avr.h
+
+      - name: Build ep-avr differential oracle runner
+        run: cargo build --locked -p ep-kernel --example avr_oracle_runner
+
+      - name: Run live avr-gcc + libsimavr vs ep-avr differential oracle (fail-closed)
+        run: >
+          node scripts/v4-oracles/track6d-avr-oracle.mjs
+          --runner target/debug/examples/avr_oracle_runner
+          --require-live
+
+      - name: Run Track 6D harness unit tests
+        run: node --test tests/track6d-avr-oracle.test.mjs

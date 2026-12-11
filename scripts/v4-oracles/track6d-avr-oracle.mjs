@@ -1,0 +1,432 @@
+#!/usr/bin/env node
+/**
+ * Track 6D — Live `avr-gcc` + `simavr` Differential Oracle for `ep-avr`.
+ *
+ * Compiles 3 real ATmega328P C firmware programs with `avr-gcc -mmcu=atmega328p -Os`,
+ * converts them to Intel HEX via `avr-objcopy -O ihex`, executes the identical
+ * `.hex` binary in both `ep-avr` (`avr_oracle_runner`) and live `libsimavr`
+ * (`track6d-simavr-ref`), and asserts byte-for-byte architectural agreement on:
+ *   - 16-byte SRAM result mailbox (0x0400..0x040F)
+ *   - GPIO direction & output registers (DDRB/PORTB/DDRC/PORTC/DDRD/PORTD)
+ *   - Timer0 Fast PWM configuration (TCCR0A/TCCR0B/OCR0A/OCR0B) + overflow ISR
+ *   - USART0 polled TX byte stream (9600 8N1)
+ *   - Fail-closed corrupted Intel HEX checksum negative control
+ *
+ * Usage:
+ *   node scripts/v4-oracles/track6d-avr-oracle.mjs [--runner <path>] [--require-live]
+ */
+
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path, { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(here, '..', '..');
+const SIMAVR_REF_C = join(here, 'track6d-simavr-ref.c');
+
+export const AVR_FIRMWARE_CASES = [
+  {
+    id: 'avr-alu-crc8-sram',
+    title: 'ATmega328P PROGMEM LPM + Hardware MUL + CRC-8 + 16-bit ALU/SRAM Mailbox',
+    maxCycles: 500_000,
+    expectUsartUtf8: '',
+    sourceC: `
+#include <avr/io.h>
+#include <avr/interrupt.h>
+#include <avr/pgmspace.h>
+#include <stdint.h>
+
+static const uint8_t PAYLOAD[16] PROGMEM = {
+    0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38,
+    0x39, 0xA5, 0x5A, 0x10, 0x20, 0x40, 0x80, 0xFF
+};
+
+static uint8_t crc8_poly07(void) {
+    uint8_t crc = 0x00;
+    for (uint8_t i = 0; i < 16; i++) {
+        crc ^= pgm_read_byte(&PAYLOAD[i]);
+        for (uint8_t b = 0; b < 8; b++) {
+            crc = (crc & 0x80) ? (uint8_t)((crc << 1) ^ 0x07) : (uint8_t)(crc << 1);
+        }
+    }
+    return crc;
+}
+
+int main(void) {
+    volatile uint8_t *mb = (volatile uint8_t *)0x0400;
+    for (uint8_t i = 0; i < 16; i++) mb[i] = 0;
+
+    uint8_t crc = crc8_poly07();
+    uint16_t mac = 0;
+    int16_t smac = 0;
+    for (uint8_t i = 0; i < 16; i++) {
+        uint8_t v = pgm_read_byte(&PAYLOAD[i]);
+        mac += (uint16_t)v * (uint16_t)(i + 3);
+        smac += (int16_t)((int8_t)v) * (int16_t)((i & 1) ? -3 : 5);
+    }
+    uint8_t rot = (uint8_t)((crc >> 4) | (crc << 4)); // exercises SWAP / shifts
+    uint8_t inv = (uint8_t)(~crc);
+    uint8_t neg = (uint8_t)(-inv);
+
+    mb[0] = 0xA5;
+    mb[1] = 0x5A;
+    mb[2] = crc;
+    mb[3] = (uint8_t)(mac & 0xFF);
+    mb[4] = (uint8_t)(mac >> 8);
+    mb[5] = (uint8_t)((uint16_t)smac & 0xFF);
+    mb[6] = (uint8_t)((uint16_t)smac >> 8);
+    mb[7] = rot;
+    mb[8] = inv;
+    mb[9] = neg;
+
+    uint8_t xsum = 0;
+    for (uint8_t i = 0; i < 10; i++) xsum ^= mb[i];
+    mb[10] = xsum;
+    mb[15] = 0xEE;
+
+    DDRB = 0xFF;
+    PORTB = crc;
+    DDRD = 0xF0;
+    PORTD = (uint8_t)(xsum & 0xF0);
+
+    SMCR = (1 << SE);
+    cli();
+    __asm__ __volatile__("sleep");
+    for (;;) {}
+}
+`,
+  },
+  {
+    id: 'avr-gpio-timer0-pwm',
+    title: 'ATmega328P Hardware PINB Toggle + Timer0 Fast PWM + Overflow ISR Counter',
+    maxCycles: 500_000,
+    expectUsartUtf8: '',
+    sourceC: `
+#include <avr/io.h>
+#include <avr/interrupt.h>
+#include <stdint.h>
+
+static volatile uint8_t ovf_count = 0;
+static volatile uint8_t isr_trace = 0x11;
+
+ISR(TIMER0_OVF_vect) {
+    ovf_count++;
+    isr_trace = (uint8_t)((isr_trace << 1) ^ 0x1D);
+    PINB = (1 << PB0); // hardware write-1-to-toggle on PINB
+}
+
+int main(void) {
+    volatile uint8_t *mb = (volatile uint8_t *)0x0400;
+    for (uint8_t i = 0; i < 16; i++) mb[i] = 0;
+
+    DDRB = 0x3F;
+    PORTB = 0x15;
+    PINB = 0x05; // toggles bits 0 and 2 -> PORTB becomes 0x10
+
+    DDRD = (uint8_t)((1 << PD6) | (1 << PD5));
+    OCR0A = 191; // ~75% Fast PWM on OC0A (PD6)
+    OCR0B = 63;  // ~25% Fast PWM on OC0B (PD5)
+    TCNT0 = 0;
+    TCCR0A = (uint8_t)((1 << COM0A1) | (1 << COM0B1) | (1 << WGM01) | (1 << WGM00));
+    TIMSK0 = (1 << TOIE0);
+    sei();
+    TCCR0B = (1 << CS01); // prescaler /8 -> 2048 cycles per overflow
+
+    while (ovf_count < 8) {
+        __asm__ __volatile__("nop");
+    }
+    cli();
+
+    mb[0] = 0xB1;
+    mb[1] = ovf_count;
+    mb[2] = isr_trace;
+    mb[3] = PORTB;
+    mb[4] = OCR0A;
+    mb[5] = OCR0B;
+    mb[6] = TCCR0A;
+    mb[7] = TCCR0B;
+    mb[15] = 0x77;
+
+    SMCR = (1 << SE);
+    __asm__ __volatile__("sleep");
+    for (;;) {}
+}
+`,
+  },
+  {
+    id: 'avr-usart0-tx-frame',
+    title: 'ATmega328P 9600-8N1 Polled USART0 TX Frame & Checksum Mailbox',
+    maxCycles: 1_500_000,
+    expectUsartUtf8: 'EP-AVR:OK\n',
+    sourceC: `
+#include <avr/io.h>
+#include <avr/interrupt.h>
+#include <stdint.h>
+
+static void usart0_send_byte(uint8_t b) {
+    while (!(UCSR0A & (1 << UDRE0))) {}
+    UCSR0A = (1 << TXC0);
+    UDR0 = b;
+    while (!(UCSR0A & (1 << TXC0))) {}
+}
+
+int main(void) {
+    volatile uint8_t *mb = (volatile uint8_t *)0x0400;
+    for (uint8_t i = 0; i < 16; i++) mb[i] = 0;
+
+    // 16 MHz / (16 * (103 + 1)) = 9615 baud (0.16% error)
+    UBRR0H = 0;
+    UBRR0L = 103;
+    UCSR0B = (1 << TXEN0);
+    UCSR0C = (uint8_t)((1 << UCSZ01) | (1 << UCSZ00));
+
+    static const char MSG[] = "EP-AVR:OK\\n";
+    uint8_t xsum = 0;
+    uint8_t count = 0;
+    for (uint8_t i = 0; MSG[i] != '\\0'; i++) {
+        uint8_t c = (uint8_t)MSG[i];
+        usart0_send_byte(c);
+        xsum ^= c;
+        count++;
+    }
+
+    DDRB = 0x03;
+    PORTB = 0x01;
+    mb[0] = 0xC3;
+    mb[1] = count;
+    mb[2] = xsum;
+    mb[3] = UBRR0L;
+    mb[15] = 0x99;
+
+    SMCR = (1 << SE);
+    cli();
+    __asm__ __volatile__("sleep");
+    for (;;) {}
+}
+`,
+  },
+];
+
+export function sha256Hex(buf) {
+  return createHash('sha256').update(buf).digest('hex');
+}
+
+export function corruptIntelHexChecksum(hexText) {
+  const lines = hexText.split(/\r?\n/);
+  const idx = lines.findIndex((l) => l.startsWith(':') && l.length >= 11);
+  if (idx < 0) throw new Error('No Intel HEX record found to corrupt');
+  const line = lines[idx];
+  const last = line[line.length - 1];
+  const flipped = last === '0' ? '1' : '0';
+  lines[idx] = line.slice(0, -1) + flipped;
+  return lines.join('\n');
+}
+
+/** Compare an `ep-avr` architectural snapshot against a `simavr` reference snapshot. */
+export function compareAvrSnapshots(caseId, epSnap, simSnap, expectUsartUtf8 = '') {
+  const diffs = [];
+  if (!epSnap?.haltedCleanly) {
+    diffs.push(`${caseId}: ep-avr did not halt cleanly (reason=${epSnap?.haltReason})`);
+  }
+  if (!simSnap?.haltedCleanly) {
+    diffs.push(`${caseId}: simavr did not halt cleanly (reason=${simSnap?.haltReason})`);
+  }
+  if (epSnap?.mailboxHex !== simSnap?.mailboxHex) {
+    diffs.push(`${caseId}: SRAM mailbox mismatch ep=${epSnap?.mailboxHex} simavr=${simSnap?.mailboxHex}`);
+  }
+  for (const reg of ['ddrb', 'portb', 'ddrc', 'portc', 'ddrd', 'portd']) {
+    if (epSnap?.gpio?.[reg] !== simSnap?.gpio?.[reg]) {
+      diffs.push(`${caseId}: GPIO.${reg} mismatch ep=${epSnap?.gpio?.[reg]} simavr=${simSnap?.gpio?.[reg]}`);
+    }
+  }
+  for (const reg of ['tccr0a', 'tccr0b', 'ocr0a', 'ocr0b']) {
+    if (epSnap?.timer0?.[reg] !== simSnap?.timer0?.[reg]) {
+      diffs.push(`${caseId}: Timer0.${reg} mismatch ep=${epSnap?.timer0?.[reg]} simavr=${simSnap?.timer0?.[reg]}`);
+    }
+  }
+  if (epSnap?.usartTxHex !== simSnap?.usartTxHex) {
+    diffs.push(`${caseId}: USART0 TX hex mismatch ep=${epSnap?.usartTxHex} simavr=${simSnap?.usartTxHex}`);
+  }
+  if (expectUsartUtf8 && epSnap?.usartTxUtf8 !== expectUsartUtf8) {
+    diffs.push(`${caseId}: USART0 TX text mismatch got=${JSON.stringify(epSnap?.usartTxUtf8)} expect=${JSON.stringify(expectUsartUtf8)}`);
+  }
+  return { ok: diffs.length === 0, diffs };
+}
+
+function probeCmd(cmd, args) {
+  try {
+    return execFileSync(cmd, args, {
+      encoding: 'utf8',
+      timeout: 10_000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  } catch {
+    return null;
+  }
+}
+
+export function detectLiveAvrToolchain() {
+  const avrGcc = probeCmd('avr-gcc', ['--version'])?.split(/\r?\n/)[0] ?? null;
+  const avrObjcopy = probeCmd('avr-objcopy', ['--version'])?.split(/\r?\n/)[0] ?? null;
+  const hostGcc = probeCmd('gcc', ['--version'])?.split(/\r?\n/)[0] ?? null;
+  const hasSimavrHeader = existsSync('/usr/include/simavr/sim_avr.h');
+  return {
+    ready: Boolean(avrGcc && avrObjcopy && hostGcc && hasSimavrHeader),
+    avrGcc,
+    avrObjcopy,
+    hostGcc,
+    hasSimavrHeader,
+  };
+}
+
+function resolveRunnerCmd(explicitRunner) {
+  if (explicitRunner) return { bin: explicitRunner, prefixArgs: [] };
+  const exe = process.platform === 'win32' ? 'avr_oracle_runner.exe' : 'avr_oracle_runner';
+  const candidate = join(repoRoot, 'target', 'debug', 'examples', exe);
+  if (existsSync(candidate)) return { bin: candidate, prefixArgs: [] };
+  return {
+    bin: 'cargo',
+    prefixArgs: ['run', '--quiet', '--locked', '-p', 'ep-kernel', '--example', 'avr_oracle_runner', '--'],
+  };
+}
+
+export function runTrack6dAvrOracle({ runnerPath = null, requireLive = false } = {}) {
+  const runner = resolveRunnerCmd(runnerPath);
+
+  // 1. Always verify ep-avr built-in self-test + corrupted HEX rejection locally
+  const selfOut = execFileSync(runner.bin, [...runner.prefixArgs, '--self-test'], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    timeout: 120_000,
+  });
+  const selfReport = JSON.parse(selfOut);
+  if (!selfReport.selfTestPass || !selfReport.corruptedHexRejected) {
+    throw new Error(`ep-avr self-test failed: ${selfOut}`);
+  }
+  console.log(
+    `[EP-AVR SELF-TEST PASS=true] portb=0x${selfReport.snapshot.gpio.portb.toString(16)} mailbox=${selfReport.snapshot.mailboxHex.slice(0, 8)} corruptedHexRejected=true`,
+  );
+
+  // 2. Check live avr-gcc + libsimavr availability
+  const tc = detectLiveAvrToolchain();
+  if (!tc.ready) {
+    const missing = [
+      !tc.avrGcc && 'avr-gcc',
+      !tc.avrObjcopy && 'avr-objcopy',
+      !tc.hostGcc && 'gcc',
+      !tc.hasSimavrHeader && 'libsimavr-dev',
+    ]
+      .filter(Boolean)
+      .join(', ');
+    const msg = `TRACK6D-AVR-ORACLE-SKIP: external tool(s) not available: ${missing} (ep-avr built-in Intel HEX self-test & checksum negative control verified locally).`;
+    if (requireLive) {
+      throw new Error(`FAIL-CLOSED (--require-live): ${msg}`);
+    }
+    console.log(msg);
+    console.error(msg);
+    return { skipped: true, passed: false, results: [] };
+  }
+
+  const workDir = mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), 'track6d-avr-'));
+  const failures = [];
+  const results = [];
+
+  try {
+    // 3. Compile independent libsimavr reference binary
+    const simavrBin = join(workDir, 'track6d-simavr-ref');
+    execFileSync('gcc', ['-O2', '-Wall', '-Wextra', SIMAVR_REF_C, '-o', simavrBin, '-lsimavr'], {
+      encoding: 'utf8',
+      timeout: 30_000,
+    });
+
+    // 4. Compile & differentially execute all 3 ATmega328P C firmwares
+    for (const fw of AVR_FIRMWARE_CASES) {
+      const cPath = join(workDir, `${fw.id}.c`);
+      const elfPath = join(workDir, `${fw.id}.elf`);
+      const hexPath = join(workDir, `${fw.id}.hex`);
+      writeFileSync(cPath, fw.sourceC, 'utf8');
+
+      execFileSync(
+        'avr-gcc',
+        ['-mmcu=atmega328p', '-DF_CPU=16000000UL', '-Os', '-Wall', '-Wextra', cPath, '-o', elfPath],
+        { encoding: 'utf8', timeout: 30_000 },
+      );
+      execFileSync('avr-objcopy', ['-O', 'ihex', '-R', '.eeprom', elfPath, hexPath], {
+        encoding: 'utf8',
+        timeout: 15_000,
+      });
+
+      const hexText = readFileSync(hexPath, 'utf8');
+      const hexSha = sha256Hex(Buffer.from(hexText, 'utf8')).slice(0, 12);
+
+      const epJson = execFileSync(
+        runner.bin,
+        [...runner.prefixArgs, '--hex', hexPath, '--max-cycles', String(fw.maxCycles)],
+        { cwd: repoRoot, encoding: 'utf8', timeout: 60_000 },
+      );
+      const epSnap = JSON.parse(epJson);
+
+      const simJson = execFileSync(simavrBin, [hexPath, String(fw.maxCycles)], {
+        encoding: 'utf8',
+        timeout: 60_000,
+      });
+      const simSnap = JSON.parse(simJson);
+
+      const cmp = compareAvrSnapshots(fw.id, epSnap, simSnap, fw.expectUsartUtf8);
+      if (!cmp.ok) {
+        failures.push(...cmp.diffs);
+      }
+
+      results.push({ id: fw.id, hexSha, ok: cmp.ok, epSnap, simSnap });
+      console.log(
+        `[AVR-DIFF PASS=${cmp.ok}] ${fw.id.padEnd(22)} hex=${hexSha} | epCyc=${epSnap.cycles} simCyc=${simSnap.cycles} | mb=${epSnap.mailboxHex} | PORTB=0x${epSnap.gpio.portb.toString(16).padStart(2, '0')} OCR0A=${epSnap.timer0.ocr0a} UART=${JSON.stringify(epSnap.usartTxUtf8)}`,
+      );
+    }
+
+    // 5. Fail-closed corrupted Intel HEX negative control against compiled firmware
+    const badHexPath = join(workDir, 'corrupted_negctrl.hex');
+    const origHex = readFileSync(join(workDir, `${AVR_FIRMWARE_CASES[0].id}.hex`), 'utf8');
+    writeFileSync(badHexPath, corruptIntelHexChecksum(origHex), 'utf8');
+    let rejected = false;
+    try {
+      execFileSync(runner.bin, [...runner.prefixArgs, '--hex', badHexPath], {
+        cwd: repoRoot,
+        encoding: 'utf8',
+        timeout: 15_000,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    } catch {
+      rejected = true;
+    }
+    if (!rejected) {
+      failures.push('corrupted_negctrl: ep-avr failed to reject corrupted Intel HEX checksum');
+    }
+    console.log(`[AVR-NEGCTRL PASS=${rejected}] corrupted-intel-hex-checksum rejected fail-closed by ep-avr`);
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+
+  if (failures.length > 0) {
+    throw new Error(`Track 6D live avr-gcc + simavr differential audit FAILED:\n  - ${failures.join('\n  - ')}`);
+  }
+
+  console.log(
+    `TRACK6D-AVR-ORACLE-PASS: ${results.length} real avr-gcc ATmega328P firmwares matched live libsimavr byte-for-byte on SRAM, GPIO, Timer0 PWM/ISR, and USART0 TX (${tc.avrGcc}).`,
+  );
+  return { skipped: false, passed: true, results };
+}
+
+function main() {
+  const argv = process.argv.slice(2);
+  const requireLive = argv.includes('--require-live');
+  const rIdx = argv.indexOf('--runner');
+  const runnerPath = rIdx >= 0 && rIdx + 1 < argv.length ? argv[rIdx + 1] : null;
+  runTrack6dAvrOracle({ runnerPath, requireLive });
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  main();
+}
