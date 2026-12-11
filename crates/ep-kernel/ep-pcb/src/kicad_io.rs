@@ -479,7 +479,9 @@ pub fn export_kicad_pcb_assembly(assembly: &PcbAssembly) -> String {
     let _ = writeln!(out, "    (pad_to_mask_clearance 0)");
     let _ = writeln!(out, "  )");
 
-    for (name, id) in &nets {
+    let mut nets_by_id: Vec<(usize, &str)> = nets.iter().map(|(n, &id)| (id, n.as_str())).collect();
+    nets_by_id.sort_by_key(|(id, _)| *id);
+    for (id, name) in nets_by_id {
         let _ = writeln!(out, "  (net {id} \"{name}\")");
     }
 

@@ -87,6 +87,7 @@ export function parseKicadDrcReport(drcJson) {
     warningCount: warnings.length,
     unconnectedCount: unconnected.length,
     errorTypes,
+    warningTypes: [...new Set(warnings.map((w) => String(w.type ?? 'unknown')))].sort(),
     errorDetails: errors.slice(0, 5).map((e) => `${e.type ?? 'unknown'}: ${e.description ?? ''}`),
     clean: errors.length === 0 && unconnected.length === 0,
   };
@@ -180,7 +181,7 @@ export function runPcbSipiOracle(dump, { dumpPath = null, requireLive = false } 
 
       execFileSync(
         kicad.bin,
-        ['pcb', 'drc', '--format', 'json', '--severity-error', '--output', drcJsonPath, pcbPath],
+        ['pcb', 'drc', '--format', 'json', '--all-track-errors', '--severity-all', '--output', drcJsonPath, pcbPath],
         { encoding: 'utf8', timeout: 60_000, maxBuffer: 16 * 1024 * 1024 },
       );
 
@@ -221,7 +222,7 @@ export function runPcbSipiOracle(dump, { dumpPath = null, requireLive = false } 
 
       kicadResults.push({ id: c.id, ok: drcOk, ...drcParsed, exportedGerbers, exportedDrills });
       console.log(
-        `[KICAD-CLI PASS=${drcOk}] ${c.id.padEnd(28)} v${drcParsed.kicadVersion} | drcClean=${String(drcParsed.clean).padEnd(5)} err=${drcParsed.errorCount} unconn=${drcParsed.unconnectedCount} types=${JSON.stringify(drcParsed.errorTypes)}${c.runKicadExport ? ` | export=${exportedGerbers}gbr+${exportedDrills}drl` : ''}`,
+        `[KICAD-CLI PASS=${drcOk}] ${c.id.padEnd(28)} v${drcParsed.kicadVersion} | drcClean=${String(drcParsed.clean).padEnd(5)} err=${drcParsed.errorCount} unconn=${drcParsed.unconnectedCount} errTypes=${JSON.stringify(drcParsed.errorTypes)} warn=${drcParsed.warningCount}(${JSON.stringify(drcParsed.warningTypes)})${c.runKicadExport ? ` | export=${exportedGerbers}gbr+${exportedDrills}drl` : ''}`,
       );
     }
   } finally {
