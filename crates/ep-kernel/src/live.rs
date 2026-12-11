@@ -536,6 +536,15 @@ pub enum LivePayload {
         #[serde(rename = "includeZipBase64", default)]
         include_zip_base64: bool,
     },
+    PcbSipiSignoff {
+        assembly: Box<ep_pcb::PcbAssembly>,
+        #[serde(default)]
+        config: Option<Box<ep_pcb::PcbSipiSignoffConfig>>,
+        #[serde(default)]
+        rules: Option<Box<ep_pcb::DrcRules>>,
+        #[serde(rename = "includeZipBase64", default)]
+        include_zip_base64: bool,
+    },
     PcbKicadRoundtrip {
         #[serde(default = "live_v6::default_kicad_mode")]
         mode: String,
@@ -1488,6 +1497,19 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             backend,
             assembly,
             rules.as_ref(),
+            *include_zip_base64,
+        ),
+        LivePayload::PcbSipiSignoff {
+            assembly,
+            config,
+            rules,
+            include_zip_base64,
+        } => live_v6::dispatch_pcb_sipi_signoff(
+            req,
+            backend,
+            assembly.as_ref(),
+            config.as_deref(),
+            rules.as_deref(),
             *include_zip_base64,
         ),
         LivePayload::PcbKicadRoundtrip {

@@ -947,3 +947,41 @@ pub fn dispatch_schematic_erc(
         }),
     )
 }
+
+pub fn dispatch_pcb_sipi_signoff(
+    req: &LiveRequest,
+    backend: &str,
+    assembly: &ep_pcb::PcbAssembly,
+    config: Option<&ep_pcb::PcbSipiSignoffConfig>,
+    rules: Option<&ep_pcb::DrcRules>,
+    include_zip_base64: bool,
+) -> LiveResponse {
+    let default_cfg = ep_pcb::PcbSipiSignoffConfig::default();
+    let active_cfg = config.unwrap_or(&default_cfg);
+    let default_rules = ep_pcb::DrcRules::default();
+    let active_rules = rules.unwrap_or(&default_rules);
+
+    match ep_pcb::run_pcb_sipi_signoff(assembly, active_cfg, active_rules, include_zip_base64) {
+        Ok(report) => LiveResponse::ok(
+            req,
+            backend,
+            ProvenanceBadge::SimulatedPhysicsModel,
+            "ep-pcb/v11-sipi-fab-signoff",
+            None,
+            serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
+        ),
+        Err(err) => {
+            let mut resp = LiveResponse::ok(
+                req,
+                backend,
+                ProvenanceBadge::SimulatedPhysicsModel,
+                "ep-pcb/v11-sipi-fab-signoff",
+                None,
+                serde_json::Value::Null,
+            );
+            resp.admitted = false;
+            resp.reason = Some(err);
+            resp
+        }
+    }
+}

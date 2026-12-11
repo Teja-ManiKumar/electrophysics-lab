@@ -50,6 +50,46 @@ interface FabState {
   pourSummary: Array<{ id: string; net: string; layer: string; planeCapacitancePf: number }>;
 }
 
+interface SipiDiffPairItem {
+  name: string;
+  zDiffOhm: number;
+  targetZDiffOhm: number;
+  skewPs: number;
+  maxSkewPs: number;
+  pass: boolean;
+}
+
+interface SipiReportState {
+  drcClean: boolean;
+  drcViolationCount: number;
+  gerberValid: boolean;
+  excellonValid: boolean;
+  siPass: boolean;
+  piPass: boolean;
+  thermalPass: boolean;
+  overallSignoffPass: boolean;
+  blockingReasons: string[];
+  worstCrosstalkKb: number;
+  worstTempC: number;
+  worstIrDropV: number;
+  channel: {
+    net: string;
+    z0Ohm: number;
+    tPdPs: number;
+    s21At1ghzDb: number;
+    s11At1ghzDb: number;
+    sParams: Array<{ freqMhz: number; s21Db: number; s11Db: number }>;
+  };
+  diffPairs: SipiDiffPairItem[];
+  pdn: {
+    railNet: string;
+    zTargetOhm: number;
+    zPeakOhm: number;
+    zPeakFreqMhz: number;
+    sweep: Array<{ freqKhz: number; zMagOhm: number; zTargetOhm: number }>;
+  };
+}
+
 interface Props {
   schematicNetlist: unknown;
 }
@@ -91,8 +131,9 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
     Courtyard: false,
   });
   const [fab, setFab] = useState<FabState | null>(null);
+  const [sipi, setSipi] = useState<SipiReportState | null>(null);
   const [busy, setBusy] = useState<boolean>(false);
-  const [previewTab, setPreviewTab] = useState<'drc' | 'fcu' | 'paste' | 'drl' | 'bom' | 'cpl'>('drc');
+  const [previewTab, setPreviewTab] = useState<'drc' | 'sipi' | 'fcu' | 'paste' | 'drl' | 'bom' | 'cpl'>('drc');
   const svgRef = useRef<SVGSVGElement | null>(null);
 
   const netClass = useMemo(
@@ -112,6 +153,34 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
       })
     );
   }, [assembly, fab, activeLayer]);
+
+  // Track 5C: Closed-Loop SI/PI (S-Params, Diff Pair, PDN Z(f)) + Fab Signoff
+  const runSipiSignoff = async (targetAsm: PcbAssembly = assembly, notify = true) => {
+    setBusy(true);
+    try {
+      await kernelClient.init();
+      const resp = await kernelClient.dispatch('board', {
+        kind: 'pcbSipiSignoff',
+        assembly: targetAsm as unknown as Record<string, unknown>,
+      });
+      if (!resp.admitted || !resp.data) {
+        flashToast(resp.reason ?? 'SI/PI signoff refused');
+        return;
+      }
+      const data = resp.data as unknown as SipiReportState;
+      setSipi(data);
+      setPreviewTab('sipi');
+      if (notify) {
+        flashToast(
+          data.overallSignoffPass
+            ? 'SI/PI + Fab Signoff: PASS'
+            : `SI/PI Signoff Blocked (${data.blockingReasons.length} issue)`
+        );
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
 
   // Run WASM DRC + Ratsnest + Manufacturing bundle
   const runManufacture = async (targetAsm: PcbAssembly = assembly, notify = true) => {
@@ -955,9 +1024,30 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
               Airwires: {fab.unroutedCount} · SHA: {fab.bundleSha256.slice(0, 10)}
             </span>
           </div>
+          <div style={{ display: 'flex', gap: 4, marginBottom: 5 }}>
+            <button
+              data-testid="pcb-sipi-signoff-btn"
+              disabled={busy}
+              onClick={() => void runSipiSignoff()}
+              style={{
+                flex: 1,
+                background: '#0f2942',
+                border: '1px solid #38bdf8',
+                color: '#bae6fd',
+                borderRadius: 4,
+                padding: '3px 6px',
+                fontSize: 10,
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              {busy ? 'Running SI/PI...' : 'Run SI/PI + Fab Signoff (S-Param / PDN)'}
+            </button>
+          </div>
           <div style={{ display: 'flex', gap: 3, marginBottom: 4 }}>
             {([
               ['drc', `DRC (${fab.violations.length})`],
+              ['sipi', 'SI/PI'],
               ['fcu', 'F.Cu'],
               ['paste', 'F.Paste'],
               ['drl', 'Excellon'],
@@ -966,7 +1056,11 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
             ] as const).map(([tid, lbl]) => (
               <button
                 key={tid}
-                onClick={() => setPreviewTab(tid)}
+                data-testid={`pcb-tab-${tid}`}
+                onClick={() => {
+                  setPreviewTab(tid);
+                  if (tid === 'sipi' && !sipi) void runSipiSignoff(assembly, false);
+                }}
                 style={{
                   flex: 1,
                   background: previewTab === tid ? '#1e3a5f' : '#111827',
@@ -982,6 +1076,40 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
               </button>
             ))}
           </div>
+          {previewTab === 'sipi' ? (
+            <div data-testid="track5c-sipi-charts" style={{ fontFamily: 'monospace', fontSize: 9.5, color: '#cbd5e1', lineHeight: 1.4 }}>
+              {sipi ? (
+                <>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, marginBottom: 3 }}>
+                    <span style={{ color: sipi.overallSignoffPass ? '#4ade80' : '#fca5a5' }}>
+                      {sipi.overallSignoffPass ? 'CLOSED-LOOP SI/PI + FAB: PASS' : 'CLOSED-LOOP SIGN-OFF BLOCKED'}
+                    </span>
+                    <span style={{ color: '#93c5fd' }}>
+                      DRC:{sipi.drcClean ? 'OK' : 'ERR'} SI:{sipi.siPass ? 'OK' : 'ERR'} PI:{sipi.piPass ? 'OK' : 'ERR'} TH:{sipi.thermalPass ? 'OK' : 'ERR'}
+                    </span>
+                  </div>
+                  <div>
+                    Ch {sipi.channel.net}: Z0={sipi.channel.z0Ohm.toFixed(1)}Ω | S21(1GHz)={sipi.channel.s21At1ghzDb.toFixed(2)}dB | S11(1GHz)={sipi.channel.s11At1ghzDb.toFixed(1)}dB | Kb={sipi.worstCrosstalkKb.toFixed(3)}
+                  </div>
+                  <div>
+                    PDN ({sipi.pdn.railNet}): Z_peak={sipi.pdn.zPeakOhm.toFixed(3)}Ω @ {sipi.pdn.zPeakFreqMhz.toFixed(1)}MHz vs Z_tgt={sipi.pdn.zTargetOhm.toFixed(3)}Ω | Tmax={sipi.worstTempC.toFixed(1)}°C
+                  </div>
+                  {sipi.diffPairs.map((dp) => (
+                    <div key={dp.name} style={{ color: dp.pass ? '#86efac' : '#fca5a5' }}>
+                      Diff {dp.name}: Z_diff={dp.zDiffOhm.toFixed(1)}Ω (tgt {dp.targetZDiffOhm}Ω) | Skew={dp.skewPs.toFixed(2)}ps
+                    </div>
+                  ))}
+                  {sipi.blockingReasons.length > 0 && (
+                    <div style={{ color: '#fca5a5', marginTop: 2 }}>
+                      Blocked: {sipi.blockingReasons.join(' ; ')}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div>Click &quot;Run SI/PI + Fab Signoff&quot; to sweep S-parameters &amp; PDN Z(f).</div>
+              )}
+            </div>
+          ) : (
           <pre
             style={{
               margin: 0,
@@ -1008,6 +1136,7 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
                       ? fab.bomCsv
                       : fab.cplCsv}
           </pre>
+          )}
         </div>
       )}
     </div>

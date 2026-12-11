@@ -389,6 +389,13 @@ export type LivePayload =
       includeZipBase64?: boolean;
     }
   | {
+      kind: 'pcbSipiSignoff';
+      assembly: Record<string, unknown>;
+      config?: Record<string, unknown>;
+      rules?: Record<string, unknown>;
+      includeZipBase64?: boolean;
+    }
+  | {
       kind: 'pcbKicadRoundtrip';
       mode: 'export' | 'import';
       assembly?: Record<string, unknown>;

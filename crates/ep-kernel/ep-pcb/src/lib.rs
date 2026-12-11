@@ -14,6 +14,7 @@ pub mod pdn_thermal;
 pub mod pours;
 pub mod router;
 pub mod schematic_erc;
+pub mod sipi;
 pub mod stackup;
 pub mod zip_writer;
 
@@ -46,6 +47,12 @@ pub use router::{
 pub use schematic_erc::{
     run_schematic_erc, SchematicComponent, SchematicErcIssue, SchematicErcReport,
     SchematicErcSeverity,
+};
+pub use sipi::{
+    analyze_diff_pair, analyze_pdn_impedance, compute_channel_sparams_and_tdr,
+    coupled_microstrip_z_diff, run_pcb_sipi_signoff, ChannelSipiAnalysis, DecapSpec,
+    DiffPairAnalysis, DiffPairSpec, PcbSipiSignoffConfig, PcbSipiSignoffReport, PdnAnalysis,
+    PdnImpedancePoint, SParamPoint, TdrPoint,
 };
 pub use stackup::{CopperLayer, PcbBoard, PcbStackup, TraceSegment, Via};
 pub use zip_writer::{build_stored_zip, crc32_ieee, encode_base64};
