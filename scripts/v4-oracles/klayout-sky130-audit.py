@@ -191,11 +191,11 @@ def extract_layout_netlist_klayout(gds_path: str) -> tuple[db.Layout, db.LayoutT
 
     l2n.extract_devices(
         db.DeviceExtractorMOS3Transistor("NMOS"),
-        {"SD": l_nsd, "G": l_ngate, "P": l_poly},
+        {"SD": l_nsd, "G": l_ngate, "P": l_poly, "tS": l_nsd, "tD": l_nsd, "tG": l_poly},
     )
     l2n.extract_devices(
         db.DeviceExtractorMOS3Transistor("PMOS"),
-        {"SD": l_psd, "G": l_pgate, "P": l_poly},
+        {"SD": l_psd, "G": l_pgate, "P": l_poly, "tS": l_psd, "tD": l_psd, "tG": l_poly},
     )
 
     l2n.connect(l_nsd, l_licon)
