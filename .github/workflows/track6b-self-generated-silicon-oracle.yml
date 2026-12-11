@@ -1,0 +1,90 @@
+# Track 6B — Live KLayout DRC/LVS & OpenSTA 3-Corner Audit on Self-Generated Silicon
+#
+# Pipes the actual binary SKY130A `.gds` and mapped `sky130_fd_sc_hd` structural
+# Verilog emitted by `ep-kernel::rtl_to_gds::compile_rtl_to_gds` directly into:
+#   1. Live headless KLayout (`klayout -zz`) for independent SKY130A DRC and
+#      transistor-count LVS extraction (plus fail-closed Poly width negative control)
+#   2. Live OpenSTA (`sta`) across SHA-256-pinned FF / TT / SS SKY130A Liberty files
+#
+# All temporary artifacts remain in $RUNNER_TEMP so the tracked tree stays clean.
+name: Track 6B self-generated silicon oracle (live KLayout DRC/LVS + OpenSTA)
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  self-generated-silicon-live:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install live KLayout and OpenSTA (fail-closed)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends klayout opensta
+          command -v klayout
+          klayout -v
+          command -v sta
+          sta -version
+
+      - name: Fetch & SHA-256 verify pinned SKY130A FF/TT/SS Liberty files
+        env:
+          LIB_DIR: ${{ runner.temp }}/track6b-oracles/libs
+        run: |
+          mkdir -p "$LIB_DIR"
+          UPSTREAM="https://raw.githubusercontent.com/fossi-foundation/skywater-pdk-libs-sky130_fd_sc_hd/9cb2d7cb8ed4619094263614039a61b6b2d22a88/timing"
+          cases=(
+            "ff_n40C_1v95 12918504 fb61d91c55a7f85b1989e8149d040b13ba5e7f5478f5bf0c3c16c5da30720139"
+            "tt_025C_1v80 12841637 8e78e14442062dba34d414fca6490b2f6b96038d4510d1438ca44fee31487135"
+            "ss_100C_1v60 12845260 9b24f0db3967ac67b4cae1f74bb480fd47922d18d0ed577e3c121739b412c361"
+          )
+          for entry in "${cases[@]}"; do
+            read -r corner bytes sha <<< "$entry"
+            lib="$LIB_DIR/sky130_fd_sc_hd__${corner}.lib"
+            curl --fail --location --retry 3 --connect-timeout 20 --max-time 180 \
+              --silent --show-error "$UPSTREAM/sky130_fd_sc_hd__${corner}.lib" -o "$lib"
+            test "$(wc -c < "$lib")" -eq "$bytes"
+            test "$(sha256sum "$lib" | cut -d' ' -f1)" = "$sha"
+            echo "Verified pinned SKY130A $corner Liberty ($bytes bytes)"
+          done
+
+      - name: Build & emit self-generated RTL-to-GDSII silicon dump
+        env:
+          DUMP: ${{ runner.temp }}/track6b-oracles/rtl_to_gds_oracle_dump.json
+        run: |
+          mkdir -p "$(dirname "$DUMP")"
+          cargo build --locked -p ep-kernel --example rtl_to_gds_oracle_dump
+          cargo run --locked -p ep-kernel --example rtl_to_gds_oracle_dump > "$DUMP"
+
+      - name: Audit self-generated GDSII in live KLayout & mapped Verilog in live OpenSTA
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: >
+          node scripts/v4-oracles/track6b-silicon-oracle.mjs
+          --dump "$RUNNER_TEMP/track6b-oracles/rtl_to_gds_oracle_dump.json"
+          --lib-dir "$RUNNER_TEMP/track6b-oracles/libs"
+          --require-live
+
+      - name: Run Track 6B harness unit tests
+        run: node --test tests/track6b-silicon-oracle.test.mjs
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: track6b-self-generated-silicon-oracle-evidence
+          path: ${{ runner.temp }}/track6b-oracles/rtl_to_gds_oracle_dump.json
+          if-no-files-found: error
