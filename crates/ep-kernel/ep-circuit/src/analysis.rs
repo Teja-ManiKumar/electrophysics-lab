@@ -793,8 +793,12 @@ fn parse_v_source_waveform(line: &str) -> VWaveform {
                 .filter_map(|s| parse_spice_value(s).ok())
                 .collect();
             if args.len() >= 2 {
-                let mut pairs: Vec<(f64, f64)> =
-                    args.chunks_exact(2).map(|c| (c[0], c[1])).collect();
+                let mut pairs: Vec<(f64, f64)> = args
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|&[t, v]| (t, v))
+                    .collect();
                 pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
                 return VWaveform::Pwl(pairs);
             }
