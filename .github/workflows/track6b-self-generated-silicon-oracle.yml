@@ -2,7 +2,7 @@
 #
 # Pipes the actual binary SKY130A `.gds` and mapped `sky130_fd_sc_hd` structural
 # Verilog emitted by `ep-kernel::rtl_to_gds::compile_rtl_to_gds` directly into:
-#   1. Live headless KLayout (`klayout -b`) for independent SKY130A DRC and
+#   1. Live KLayout C++ engine (`klayout.db`) for independent SKY130A DRC and
 #      transistor-count LVS extraction (plus fail-closed Poly width negative control)
 #   2. Live OpenSTA (`sta`) across SHA-256-pinned FF / TT / SS SKY130A Liberty files
 #
@@ -25,8 +25,6 @@ jobs:
   self-generated-silicon-live:
     runs-on: ubuntu-22.04
     timeout-minutes: 25
-    env:
-      QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -34,12 +32,13 @@ jobs:
           node-version: '22'
       - uses: dtolnay/rust-toolchain@stable
 
-      - name: Install live KLayout and OpenSTA (fail-closed)
+      - name: Install live KLayout C++ engine (klayout.db) and OpenSTA (fail-closed)
         run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list || true
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends klayout opensta
-          command -v klayout
-          klayout -b -v
+          sudo apt-get install -y --no-install-recommends opensta python3-pip
+          python3 -m pip install --no-cache-dir klayout
+          python3 -c "import klayout, klayout.db; print('KLayout C++ engine:', getattr(klayout, '__version__', 'ok'))"
           command -v sta
           sta -version
 

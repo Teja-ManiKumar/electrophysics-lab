@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
- * Track 6B — Live KLayout + OpenSTA Differential Oracle on Self-Generated Silicon.
+ * Track 6B — Live KLayout (`klayout.db`) + OpenSTA Differential Oracle on Self-Generated Silicon.
  *
  * Decodes the actual binary `.gds` and mapped `sky130_fd_sc_hd` structural
  * Verilog emitted by `ep-kernel::rtl_to_gds::compile_rtl_to_gds`, then audits:
- *   1. Live headless KLayout (`klayout -zz -r klayout-sky130-audit.rb`):
+ *   1. Live KLayout C++ engine (`python3 klayout-sky130-audit.py`):
  *      - Verifies GDSII SHA-256 integrity
  *      - Asserts 0 SKY130A DRC violations on `full_adder` and `counter3`
  *      - Asserts >= 1 `Poly.min_width` DRC violation on `inv_defect` (negative control)
@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 export const TRACK6B_DUMP_FORMAT = 'invention-lab/track6b-self-generated-silicon-oracle/1';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const KLAYOUT_AUDIT_RB = join(here, 'klayout-sky130-audit.rb');
+const KLAYOUT_AUDIT_PY = join(here, 'klayout-sky130-audit.py');
 
 export const SKY130_CORNERS = [
   { id: 'ff', name: 'ff_n40C_1v95', file: 'sky130_fd_sc_hd__ff_n40C_1v95.lib' },
@@ -51,6 +51,23 @@ export function findBinary(name) {
   } catch {
     return null;
   }
+}
+
+export function findKlayoutPython() {
+  const candidates = process.platform === 'win32' ? ['python', 'python3'] : ['python3', 'python'];
+  for (const py of candidates) {
+    try {
+      const ver = execFileSync(
+        py,
+        ['-c', 'import klayout, klayout.db; print(getattr(klayout, "__version__", "ok"))'],
+        { encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'ignore'] },
+      ).trim();
+      if (ver.length > 0) return { python: py, version: ver };
+    } catch {
+      // try next interpreter
+    }
+  }
+  return null;
 }
 
 export function sha256Hex(buf) {
@@ -127,10 +144,10 @@ export function verifyDumpIntegrity(dump) {
 export function runSiliconOracle(dump, { libDir = null, requireLive = false } = {}) {
   verifyDumpIntegrity(dump);
 
-  const klayoutBin = findBinary('klayout');
+  const klayoutPy = findKlayoutPython();
   const staBin = findBinary('sta');
-  if (!klayoutBin || !staBin) {
-    const missing = [!klayoutBin && 'klayout', !staBin && 'sta'].filter(Boolean).join(', ');
+  if (!klayoutPy || !staBin) {
+    const missing = [!klayoutPy && 'klayout.db', !staBin && 'sta'].filter(Boolean).join(', ');
     const msg = `TRACK6B-SILICON-ORACLE-SKIP: external tool(s) not found on PATH: ${missing} (${dump.cases.length} self-generated GDSII/Verilog bundles SHA-256 verified locally).`;
     if (requireLive) {
       throw new Error(`FAIL-CLOSED (--require-live): ${msg}`);
@@ -146,15 +163,15 @@ export function runSiliconOracle(dump, { libDir = null, requireLive = false } = 
   const failures = [];
 
   try {
-    // 1. Live Headless KLayout DRC + Transistor Extraction on every self-generated GDSII
+    // 1. Live KLayout C++ DRC + Transistor Extraction on every self-generated GDSII
     for (const c of dump.cases) {
       const gdsPath = join(workDir, `${c.id}.gds`);
       const outJson = join(workDir, `${c.id}.klayout.json`);
       writeFileSync(gdsPath, Buffer.from(c.gdsiiBase64, 'base64'));
 
       execFileSync(
-        klayoutBin,
-        ['-b', '-r', KLAYOUT_AUDIT_RB, '-rd', `gds=${gdsPath}`, '-rd', `out=${outJson}`],
+        klayoutPy.python,
+        [KLAYOUT_AUDIT_PY, '--gds', gdsPath, '--out', outJson],
         { encoding: 'utf8', timeout: 60_000, maxBuffer: 16 * 1024 * 1024 },
       );
 
@@ -166,12 +183,12 @@ export function runSiliconOracle(dump, { libDir = null, requireLive = false } = 
 
       if (!ok) {
         failures.push(
-          `${c.id} (KLayout): drcClean=${rep.drcClean} (expect ${c.expectDrcClean}, violations=${JSON.stringify(rep.violations)}), NMOS=${rep.extractedNmos}/${c.epKernel.extractedNmos}, PMOS=${rep.extractedPmos}/${c.epKernel.extractedPmos}`,
+          `${c.id} (KLayout ${rep.klayoutVersion}): drcClean=${rep.drcClean} (expect ${c.expectDrcClean}, violations=${JSON.stringify(rep.violations)}), NMOS=${rep.extractedNmos}/${c.epKernel.extractedNmos}, PMOS=${rep.extractedPmos}/${c.epKernel.extractedPmos}`,
         );
       }
       klayoutResults.push({ id: c.id, ok, ...rep });
       console.log(
-        `[KLAYOUT PASS=${ok}] ${c.id.padEnd(28)} drcClean=${String(rep.drcClean).padEnd(5)} violations=${rep.totalViolations} | NMOS=${rep.extractedNmos} PMOS=${rep.extractedPmos}`,
+        `[KLAYOUT PASS=${ok}] ${c.id.padEnd(28)} v${rep.klayoutVersion} | drcClean=${String(rep.drcClean).padEnd(5)} violations=${rep.totalViolations} ${JSON.stringify(rep.violations)} | NMOS=${rep.extractedNmos} PMOS=${rep.extractedPmos}`,
       );
     }
 
@@ -235,7 +252,7 @@ export function runSiliconOracle(dump, { libDir = null, requireLive = false } = 
     throw new Error(`Track 6B live KLayout/OpenSTA audit FAILED:\n  - ${failures.join('\n  - ')}`);
   }
   console.log(
-    `TRACK6B-SILICON-ORACLE-PASS: ${klayoutResults.length} self-generated GDSII designs verified in live KLayout + ${staResults.length} mapped SKY130A netlist(s) verified across FF/TT/SS in live OpenSTA.`,
+    `TRACK6B-SILICON-ORACLE-PASS: ${klayoutResults.length} self-generated GDSII designs verified in live KLayout (${klayoutPy.version}) + ${staResults.length} mapped SKY130A netlist(s) verified across FF/TT/SS in live OpenSTA.`,
   );
   return { skipped: false, passed: true, klayoutResults, staResults };
 }
