@@ -15,8 +15,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Reject simulated gate passes and false silicon validation
@@ -33,7 +33,7 @@ jobs:
           else
             echo "Detailed-route / RC model has not been verified; physical UNKNOWN" >> "$GITHUB_STEP_SUMMARY"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: phase19-actual-sky130-detailroute-openrcx-extracted-spef

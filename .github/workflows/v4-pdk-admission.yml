@@ -27,8 +27,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Unit suite (pinned provenance, refusal ladder, tamper refusal, full-admission schema)
@@ -106,7 +106,7 @@ jobs:
             echo "- default: pinned SkyWater f62031a1… + open_pdks 0c1f8232… + 1.95 V SOA + 4 Q4 decks verified; Level-1 INSUFFICIENT_MODEL_DATA refusal is honest (no statistical PDK on this runner)"
             echo "- fixture: STATISTICAL_PDK_ADMITTED validates the full admission schema (6400-trial yield contract)"
           } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: wp36-pdk-admission-records

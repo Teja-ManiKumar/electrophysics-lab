@@ -13,10 +13,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
       - name: Test published motor endpoints and source battery-wire system equations
@@ -33,7 +33,7 @@ jobs:
           else
             echo "No qualified target motor/fan hardware data; empirical calibration remains unavailable" >> "$GITHUB_STEP_SUMMARY"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: phase45-source-locked-3V-brushed-motor-and-battery-wire-hypothesis

@@ -16,8 +16,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Install actual HDL synthesis/formal and exhaustively simulate tools
@@ -41,7 +41,7 @@ jobs:
             echo "SKY130 actual technology-mapping proof missing — FAIL" >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: phase13-real-sky130-hdl-and-stdcell-mapping-evidence

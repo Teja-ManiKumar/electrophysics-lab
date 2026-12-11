@@ -13,10 +13,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
       - name: Verify source scope and fan-law adversarial tests
@@ -25,7 +25,7 @@ jobs:
         run: |
           node scripts/phase46-run.mjs
           node scripts/phase46-strict.mjs
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: phase46-fan-law-ratio-only-not-a-qualified-impeller

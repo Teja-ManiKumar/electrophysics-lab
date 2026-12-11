@@ -17,10 +17,10 @@ jobs:
     env:
       GITHUB_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
       - name: Full original multi-lab regression and all previous negative controls
@@ -73,7 +73,7 @@ jobs:
           else
             echo "RESEARCH INTEGRATION NOT VERIFIED; real-world silicon status UNKNOWN / product release NO-GO" >> "$GITHUB_STEP_SUMMARY"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: phase30-complete-source-research-candidate-not-silicon-qualification

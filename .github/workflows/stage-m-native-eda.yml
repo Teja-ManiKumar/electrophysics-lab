@@ -20,14 +20,14 @@ jobs:
       actions: write
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Cancel older-head Stage M Actions backlog (preserve current head)
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
           STAGE_M_PRESERVE_SHA: ${{ github.sha }}
         run: bash scripts/stage-m-purge-queued-actions.sh
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Verify Stage M shell scripts parse cleanly
@@ -48,8 +48,8 @@ jobs:
       STAGE_M_ORIGINAL_SKY130_MODELS: /tmp/stage-m-skywater-pr
       LD_LIBRARY_PATH: /home/runner/.cache/stage-m-eda/lib
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Install native Magic, Netgen LVS and ngspice from Ubuntu packages
@@ -86,7 +86,7 @@ jobs:
           dpkg-query -W magic netgen-lvs ngspice
       - name: Restore pinned open_pdks build cache
         id: native-eda-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: /home/runner/.cache/stage-m-eda
           key: ubuntu2404-stage-m-openpdks0c1f8232-prf62031a1-magic4205ad22-v4
@@ -167,7 +167,7 @@ jobs:
           sha256sum -c "$EDA_PREFIX/sky130-lib.sha256"
       - name: Save PDK build cache before physical qualification
         if: steps.native-eda-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: /home/runner/.cache/stage-m-eda
           key: ubuntu2404-stage-m-openpdks0c1f8232-prf62031a1-magic4205ad22-v4
@@ -229,7 +229,7 @@ jobs:
           test -s "$out/phase0-software-acceptance.json"
           test ! -e "$out/native-monte-carlo/passport.json"
           grep -qx 'UNQUALIFIED_NO_GO' <(tail -1 "$out/STATUS.txt")
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: stage-m-real-native-eda-unqualified-evidence

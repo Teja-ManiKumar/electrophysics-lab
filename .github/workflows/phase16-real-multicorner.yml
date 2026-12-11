@@ -15,8 +15,8 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Install genuine external Yosys and OpenSTA
@@ -39,7 +39,7 @@ jobs:
           else
             echo "Three-corner timing has NOT been independently verified; physical UNKNOWN." >> "$GITHUB_STEP_SUMMARY"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: phase16-authentic-tt-ss-ff-sky130-liberty-and-opensta

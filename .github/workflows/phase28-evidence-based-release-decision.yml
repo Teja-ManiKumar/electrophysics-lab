@@ -15,8 +15,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Adversarially reject forged 100 percent success and synthetic perfect results
@@ -39,7 +39,7 @@ jobs:
           else
             echo "Missing verified silicon evidence: manufacturing success UNKNOWN, RELEASE BLOCKED" >> "$GITHUB_STEP_SUMMARY"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: phase28-strict-no-go-real-silicon-evidence-gate
