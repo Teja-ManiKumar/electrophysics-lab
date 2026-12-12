@@ -1,0 +1,60 @@
+# Track 6E — Independent SciPy Thermal PDE, Cryo-Quench & Electromechanical Oracle
+#
+# Audits pure-Rust `ep-thermal` (2D Dirichlet/convection PDE, 2D insulated Neumann
+# energy conservation, Bluefors XLD400 dilution cryostat quench & BCS collapse) and
+# `ep-mech` (symplectic implicit-midpoint DC motor, locked-rotor overtemp negative
+# control, forced/still-air heatsink enclosure) against independent Python/SciPy
+# (`scipy.sparse.linalg.splu`/`spsolve`/`expm_multiply` and `scipy.integrate.solve_ivp`).
+name: Track 6E thermal cryo and electromechanical SciPy oracle
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  thermal-mech-scipy-live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install python3-numpy and python3-scipy (fail-closed)
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list || true
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3 python3-numpy python3-scipy
+          python3 -c "import numpy, scipy; print('NumPy:', numpy.__version__, 'SciPy:', scipy.__version__)"
+
+      - name: Build & emit SHA-256 sealed ep-thermal + ep-mech oracle dump
+        run: |
+          mkdir -p "$RUNNER_TEMP/track6e-oracles"
+          cargo run --locked -p ep-kernel --example thermal_mech_oracle_dump \
+            > "$RUNNER_TEMP/track6e-oracles/thermal_mech_oracle_dump.json"
+
+      - name: Audit thermal PDE, cryo-quench & DC motor trajectories in live SciPy (fail-closed)
+        run: >
+          node scripts/v4-oracles/track6e-thermal-mech-oracle.mjs
+          --dump "$RUNNER_TEMP/track6e-oracles/thermal_mech_oracle_dump.json"
+          --require-live
+
+      - name: Run Track 6E harness unit tests
+        run: node --test tests/track6e-thermal-mech-oracle.test.mjs
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: track6e-thermal-mech-oracle-dump
+          path: ${{ runner.temp }}/track6e-oracles/thermal_mech_oracle_dump.json
+          retention-days: 7
