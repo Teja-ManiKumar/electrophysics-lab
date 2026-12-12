@@ -4,6 +4,15 @@
 
 [Master Plan Index](docs/master-plan/00_INDEX.md) · [57/57 Acceptance Ledger](docs/master-plan/05_ACCEPTANCE_LEDGER.md) · [Desktop Build Guide](docs/planning/DESKTOP_BUILD.md) · [Reference Library (9/9 SHA-256)](data/reference-library/) · [96-Phase Roadmap](ROADMAP.md) · [Verification Status](docs/VERIFICATION_STATUS.md) · [Actions](https://github.com/Teja-ManiKumar/electrophysics-lab/actions)
 
+## Track 6 Live External-Tool Differential Oracles (6A-6D Green, 6E-6G Planned)
+Every major `ep-kernel` hardware domain is now audited fail-closed in GitHub Actions against live external industry tools (95/95 workflows green on `main`):
+- **Track 6A (`ep-circuit`):** Live `ngspice` nonlinear DC sweep and TR-BDF2 transient parity (`f768ba0`).
+- **Track 6B / 6B-Ext (`ep-chip`):** Live **KLayout `0.30.14`** DRC + `LayoutToNetlist` MOS3 LVS and **OpenSTA `2.0.17`** 3-corner (FF/TT/SS) combinational & sequential Setup/Hold STA (`9a8ad3d`, `dd61435`).
+- **Track 6C (`ep-pcb`):** Live **KiCad `8.0.9`** (`kicad-cli` DRC + 12-Gerber/Excellon export) and independent **NumPy `1.26.4`** RF/S-parameter/PDN/JLCPCB-ZIP differential verification (`d0ca6e1`, `244c152`).
+- **Track 6D (`ep-avr`):** Live **`avr-gcc 7.3.0`** + **`libsimavr 1.6`** differential execution of compiled ATmega328P C firmwares with 0-cycle parity on ALU/CRC-8 and Timer0 Fast PWM/ISR plus USART0 TX parity (`565b42f`).
+- **Planned Next (Tracks 6E-6G):** SciPy thermal/cryo/mechanical PDE/ODE oracle (`ep-thermal`/`ep-mech`), NumPy/SciPy quantum/Lindblad/QEC oracle (`ep-quantum`), and live `iverilog`/`vvp` + `ngspice` mixed-signal oracle (`ep-logic`/`ep-mixed`).
+
+See [`docs/TRACK6_EXTERNAL_ORACLE_ROADMAP.md`](docs/TRACK6_EXTERNAL_ORACLE_ROADMAP.md) for the full ledger, verification metrics, and open checklists.
 ## v11.0.0 Release Highlights (Tracks 1-5C + Reproducible Windows Desktop Release)
 
 All `v8.0`, `v9.0`, and `v10.0` independent EDA tracks are merged on `main` with strict TypeScript (`tsc --noEmit`), Rust 1.100 Clippy (`-D warnings`), and 1,356 Node.js verification tests green:

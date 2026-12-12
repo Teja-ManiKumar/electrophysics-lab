@@ -172,3 +172,17 @@ Building every layer natively in Rust (`ep-kernel`) with zero third-party vendor
 6. **Phase 6:** Quantum Pulse Calibration & Multi-Physics Signoff
 
 Full living checklist and exit criteria: [`docs/V8_INDEPENDENT_EDA_ROADMAP.md`](docs/V8_INDEPENDENT_EDA_ROADMAP.md)
+
+---
+
+## Track 6 - Live External-Tool Differential Oracles (Tracks 6A-6G)
+Independently auditing every `ep-kernel` physics solver and manufacturing exporter in CI against live external industry tools (`--require-live`, SHA-256 sealed artifacts, fail-closed negative controls):
+1. **Track 6A (Complete):** `ep-circuit` nonlinear DC/TRAN vs. live `ngspice` (`f768ba0`)
+2. **Track 6B / 6B-Ext (Complete):** `ep-chip` self-generated GDSII/SPICE/Verilog vs. live KLayout `0.30.14` (DRC + LVS) and OpenSTA `2.0.17` 3-corner comb/seq STA (`9a8ad3d`, `dd61435`)
+3. **Track 6C (Complete):** `ep-pcb` 4-layer `.kicad_pcb` & SI/PI vs. live KiCad `8.0.9` (`kicad-cli` DRC + Gerber/drill export) and independent NumPy `1.26.4` RF/PDN/ZIP oracle (`d0ca6e1`, `244c152`)
+4. **Track 6D (Complete):** `ep-avr` ATmega328P vs. live `avr-gcc 7.3.0` + `libsimavr 1.6` compiled C firmware suite (`565b42f`)
+5. **Track 6E (Planned):** `ep-thermal` + `ep-mech` vs. independent SciPy sparse PDE/ODE differential oracle
+6. **Track 6F (Planned):** `ep-quantum` vs. independent NumPy/SciPy statevector, Lindblad, MPS, QEC & cryo-stack oracle
+7. **Track 6G (Planned):** `ep-logic` + `ep-mixed` vs. live `iverilog`/`vvp` + `ngspice` mixed-signal oracle
+
+Full live status, metrics, and exit criteria: [`docs/TRACK6_EXTERNAL_ORACLE_ROADMAP.md`](docs/TRACK6_EXTERNAL_ORACLE_ROADMAP.md)

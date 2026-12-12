@@ -1,0 +1,78 @@
+# Electrophysics Lab - Track 6 Live External-Tool Differential Oracle Roadmap
+
+**Core Principle:** Every pure-Rust solver and exporter inside `ep-kernel` is audited fail-closed in CI against independent external industry tools and numerical reference implementations (`--require-live`, SHA-256 artifact sealing, and mandatory negative controls that must fail closed).
+
+> **Qualification Boundary:** Passing Track 6 software and external-EDA differential oracles proves mathematical and format parity against independent tools, **not** physical hardware qualification. Issues `#74` and `#89` remain open for real physical hardware acquisition, calibration, and independent review.
+
+---
+
+## Live Status Summary (Baseline: `565b42f`, 95/95 CI Workflows Green)
+
+| Track | Domain / Target Crates | External Reference Oracle(s) | CI Workflow | Status | Verified Commit(s) |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Track 6A** | Analog & Nonlinear Circuits (`ep-circuit`) | Live `ngspice` (DC sweep + transient) | `track6a-nonlinear-spice-oracle.yml` | **Complete** | `f768ba0`, `738bfb1` |
+| **Track 6B / 6B-Ext** | RTL-to-GDSII Silicon (`ep-chip`, `rtl_to_gds.rs`) | Live KLayout `0.30.14` (DRC + `LayoutToNetlist` LVS) + OpenSTA `2.0.17` (FF/TT/SS comb + seq Setup/Hold) | `track6b-self-generated-silicon-oracle.yml` | **Complete** | `58f3253`, `9a8ad3d`, `dd61435` |
+| **Track 6C** | 4-Layer PCB & SI/PI (`ep-pcb`) | Live KiCad `8.0.9` (`kicad-cli` DRC + Gerber/drill export) + independent NumPy `1.26.4` RF/S-param/PDN/ZIP oracle | `track6c-self-generated-pcb-sipi-oracle.yml` | **Complete** | `2073464`, `d0ca6e1`, `244c152` |
+| **Track 6D** | ATmega328P MCU & Peripherals (`ep-avr`) | Live `avr-gcc 7.3.0` + `libsimavr 1.6` (real compiled C firmware) | `track6d-live-avr-simavr-oracle.yml` | **Complete** | `565b42f` |
+| **Track 6E** | Thermal PDE, Cryo-Quench & Electromechanics (`ep-thermal`, `ep-mech`) | Independent Python/SciPy sparse PDE & ODE reference solvers | `track6e-thermal-mech-scipy-oracle.yml` *(planned)* | **Planned** | - |
+| **Track 6F** | Quantum Statevector, Noise, QEC & Cryo-Stack (`ep-quantum`) | Independent NumPy/SciPy unitary, Lindblad, MPS, QEC & cryo-line oracle | `track6f-quantum-scipy-oracle.yml` *(planned)* | **Planned** | - |
+| **Track 6G** | Digital Verilog RTL & Mixed-Signal Co-Sim (`ep-logic`, `ep-mixed`) | Live Icarus Verilog (`iverilog`/`vvp`) + `ngspice` mixed-signal oracle | `track6g-logic-mixed-oracle.yml` *(planned)* | **Planned** | - |
+
+---
+
+## Completed Tracks (6A - 6D)
+
+### Track 6A - Nonlinear SPICE Circuit Oracle (`ep-circuit`)
+- [x] Source-stepping / Gmin continuation and TR-BDF2 breakpoint handling in `ep-circuit`
+- [x] Self-generated SPICE dump (`crates/ep-kernel/examples/nonlinear_spice_oracle_dump.rs`)
+- [x] Live `ngspice` differential DC & transient verification (`track6a-nonlinear-spice-oracle.yml`)
+- [x] Fail-closed negative controls and strict Rust `1.100` Clippy compatibility (`738bfb1`)
+
+### Track 6B & 6B-Ext - Self-Generated Silicon Oracle (`ep-chip` + `rtl_to_gds.rs`)
+- [x] Mapped structural Verilog exporter + SKY130 standard-cell GDSII/SPICE generator (`58f3253`)
+- [x] Live KLayout `0.30.14` C++ engine (`klayout.db`) geometric DRC + full `LayoutToNetlist` / `NetlistComparer` MOS3 LVS (`dd06e63`, `4af419e`, `326115d`, `dd61435`)
+- [x] Live OpenSTA `2.0.17` 3-corner (FF/TT/SS) combinational and sequential `dfxtp_1` Setup/Hold timing audit (`9a8ad3d`)
+- [x] Fail-closed DRC/LVS/timing negative controls in `track6b-self-generated-silicon-oracle.yml`
+
+### Track 6C - Self-Generated 4-Layer PCB & SI/PI Oracle (`ep-pcb`)
+- [x] Strict KiCad 8 S-expression assembly exporter with sorted net IDs (`ep-pcb/src/kicad_io.rs`)
+- [x] Live KiCad `8.0.9` (`kicad-cli pcb drc --all-track-errors --severity-all` + production export: 12 Gerbers + 1 Excellon drill)
+- [x] Independent NumPy `1.26.4` differential verification:
+  - Differential pair `Z_diff` relative error: `0.00e+0`
+  - 2-port ABCD -> `S11`/`S21` (25 pts) max error: `1.42e-14 dB` (passivity verified)
+  - Multi-decap PDN `|Z(f)|` (33 pts) max relative error: `1.27e-15`
+  - JLCPCB `.zip` archive CRC-32 + 9 Gerbers + 1 drill check
+- [x] Fail-closed negative controls: copper-short crossing caught by KiCad 8 (`err=3`, `tracks_crossing`), 12 A PDN overload rejected (`Zpk=0.1389 > 0.0138 Ohm`), and SHA-256 tamper detection
+
+### Track 6D - Live `avr-gcc` & `libsimavr` Differential Oracle (`ep-avr`)
+- [x] `ep-avr` Intel HEX differential runner (`crates/ep-kernel/examples/avr_oracle_runner.rs`) + C `libsimavr` driver (`scripts/v4-oracles/track6d-simavr-ref.c`)
+- [x] Live `avr-gcc 7.3.0 -mmcu=atmega328p -Os` + `avr-objcopy -O ihex` compilation of 3 C firmwares executed identically on `ep-avr` and `libsimavr 1.6`:
+  - `avr-alu-crc8-sram`: PROGMEM `LPM`, hardware `MUL`, 16-bit MAC, CRC-8 - exact SRAM/GPIO match & **0-cycle delta** (`2,152` vs `2,152`)
+  - `avr-gpio-timer0-pwm`: Hardware `PINB` write-1-to-toggle + Timer0 Fast PWM (`OCR0A=191`, `OCR0B=63`) + 8 overflow ISRs - exact match & **0-cycle delta** (`16,657` vs `16,657`)
+  - `avr-usart0-tx-frame`: 9600-8N1 polled USART0 TX (`"EP-AVR:OK\n"`) - exact byte stream & mailbox checksum match
+- [x] Fail-closed corrupted Intel HEX checksum rejection & 1-byte divergence unit tests (`tests/track6d-avr-oracle.test.mjs`)
+
+---
+
+## Planned Next Tracks (6E - 6G)
+
+### Track 6E - Thermal PDE, Dilution Cryostat Quench & Electromechanical Oracle (`ep-thermal`, `ep-mech`)
+- [ ] Emit SHA-256-sealed `thermal_mech_oracle_dump.rs` covering 2D/3D thermal conduction/convection (`ep-thermal/src/pde.rs`), blackbody ramp, dilution cryostat quench trajectories (`cryo.rs`), and coupled DC motor + gearbox + heatsink enclosure dynamics (`ep-mech/src/motor.rs`, `drivetrain.rs`, `enclosure.rs`)
+- [ ] Implement independent Python/SciPy (`scipy.sparse.linalg` / `scipy.integrate.solve_ivp`) differential oracle (`scripts/v4-oracles/track6e-thermal-mech-oracle.py` + `.mjs`)
+- [ ] Verify steady-state/transient temperature fields, energy conservation, cryostat coherence collapse thresholds, and motor torque/speed/thermal trajectories within strict numerical tolerances
+- [ ] Add fail-closed negative controls (thermal runaway/SOA breach, quench trigger violation, and tampered dump rejection)
+- [ ] Add unit tests (`tests/track6e-thermal-mech-oracle.test.mjs`) and live Ubuntu CI workflow (`.github/workflows/track6e-thermal-mech-scipy-oracle.yml`)
+
+### Track 6F - Quantum Statevector, Decoherence, QEC & Cryo-Stack Oracle (`ep-quantum`)
+- [ ] Emit SHA-256-sealed `quantum_oracle_dump.rs` covering OpenQASM circuits (`qasm.rs`), Lindblad/Kraus open-system evolution (`lindblad.rs`), MPS truncation parity (`mps.rs`), DRAG pulses (`devices.rs`/`openpulse.rs`), QEC syndrome decoding (`qec.rs`), and cryogenic drive-line Bose-Einstein photon/dispersive decoherence (`cryo_stack.rs`)
+- [ ] Implement independent Python/NumPy+SciPy (`scipy.linalg.expm`) differential oracle (`scripts/v4-oracles/track6f-quantum-oracle.py` + `.mjs`)
+- [ ] Verify statevector probabilities, trace preservation (`Tr(rho)=1`), positive semidefiniteness, QEC logical error correction, and thermal photon attenuation to machine/integration tolerances
+- [ ] Add fail-closed negative controls (non-unitary/trace-violating state, uncorrectable multi-qubit QEC error, excessive cryo thermal photon budget)
+- [ ] Add unit tests (`tests/track6f-quantum-oracle.test.mjs`) and live Ubuntu CI workflow (`.github/workflows/track6f-quantum-scipy-oracle.yml`)
+
+### Track 6G - Digital Verilog RTL & Mixed-Signal Co-Simulation Oracle (`ep-logic`, `ep-mixed`)
+- [ ] Emit SHA-256-sealed `logic_mixed_oracle_dump.rs` exporting synthesized Verilog-2005 modules (`ep-logic/src/verilog_io.rs`, `verilog_synth.rs`), ALU/FSM testbenches, and `ep-mixed` ADC/DAC bridge + SOA-guard transient waveforms (`adc_bridge.rs`, `dac_bridge.rs`, `scheduler.rs`)
+- [ ] Run live Icarus Verilog (`iverilog` + `vvp`) on exported Verilog RTL and compare cycle-by-cycle outputs against `ep-logic`
+- [ ] Cross-check `ep-mixed` analog/digital boundary waveforms against live `ngspice`
+- [ ] Add fail-closed negative controls (setup/hold timing violation, SOA guard trip, and RTL output mismatch)
+- [ ] Add unit tests (`tests/track6g-logic-mixed-oracle.test.mjs`) and live Ubuntu CI workflow (`.github/workflows/track6g-logic-mixed-oracle.yml`)
