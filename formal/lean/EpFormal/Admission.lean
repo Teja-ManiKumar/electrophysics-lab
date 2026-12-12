@@ -25,7 +25,7 @@ def admitOffline (n : Nat) : Bool :=
   decide (1 ≤ n ∧ denseWorkingSetBytes n ≤ ARENA_MAX_BYTES)
 
 def admitMna (nodes voltageSources : Nat) : Bool :=
-  decide (nodes ≤ MNA_MAX_NODES ∧ voltageSources ≤ MNA_MAX_VOLTAGE_SOURCES)
+  decide (1 ≤ nodes ∧ nodes ≤ MNA_MAX_NODES ∧ voltageSources ≤ MNA_MAX_VOLTAGE_SOURCES)
 
 def admitThermalGrid (cols rows : Nat) : Bool :=
   decide (cols ≤ THERMAL_MAX_COLS ∧ rows ≤ THERMAL_MAX_ROWS)
@@ -90,7 +90,7 @@ theorem admitOffline_iff (n : Nat) :
     exact ⟨h1, offline_fits_up_to_11 n h11⟩
 
 theorem admitMna_fail_closed (nodes voltageSources : Nat)
-    (h : nodes > MNA_MAX_NODES ∨ voltageSources > MNA_MAX_VOLTAGE_SOURCES) :
+    (h : nodes = 0 ∨ nodes > MNA_MAX_NODES ∨ voltageSources > MNA_MAX_VOLTAGE_SOURCES) :
     admitMna nodes voltageSources = false := by
   simp only [admitMna, decide_eq_false_iff_not]
   omega

@@ -142,6 +142,50 @@ function detectLake(cwd) {
   }
 }
 
+export function verifyRustLeanConstantParity(repoRoot) {
+  const rustSrc = readFileSync(
+    join(repoRoot, 'crates/ep-kernel/ep-core/src/admission.rs'),
+    'utf8',
+  );
+  const leanSrc = readFileSync(
+    join(repoRoot, 'formal/lean/EpFormal/Admission.lean'),
+    'utf8',
+  );
+  const names = [
+    'QUANTUM_INTERACTIVE_MAX_QUBITS',
+    'MNA_MAX_NODES',
+    'MNA_MAX_VOLTAGE_SOURCES',
+    'THERMAL_MAX_COLS',
+    'THERMAL_MAX_ROWS',
+    'ARENA_MAX_BYTES',
+    'MONTE_CARLO_MAX_TRIALS',
+  ];
+  const parseExpr = (expr) => {
+    const cleaned = expr.replace(/_/g, '').trim();
+    if (/^\d+$/.test(cleaned)) return BigInt(cleaned);
+    const parts = cleaned.split('*').map((p) => p.trim());
+    if (parts.length > 1 && parts.every((p) => /^\d+$/.test(p))) {
+      return parts.reduce((acc, p) => acc * BigInt(p), 1n);
+    }
+    throw new Error(`Unsupported constant expression: ${expr}`);
+  };
+  const mismatches = [];
+  for (const name of names) {
+    const rm = rustSrc.match(new RegExp(`pub const ${name}:\\s*\\w+\\s*=\\s*([^;]+);`));
+    const lm = leanSrc.match(new RegExp(`def ${name}\\s*:\\s*Nat\\s*:=\\s*([^\\n]+)`));
+    if (!rm || !lm) {
+      mismatches.push(`${name}: missing in ${!rm ? 'Rust' : 'Lean'}`);
+      continue;
+    }
+    const rv = parseExpr(rm[1]);
+    const lv = parseExpr(lm[1]);
+    if (rv !== lv) {
+      mismatches.push(`${name}: Rust=${rv} != Lean=${lv}`);
+    }
+  }
+  return { ok: mismatches.length === 0, checked: names.length, mismatches };
+}
+
 export function runTrack7Audit({ leanDir, requireLive = false }) {
   const root = resolve(leanDir);
   const files = walkLeanFiles(root);
@@ -160,6 +204,13 @@ export function runTrack7Audit({ leanDir, requireLive = false }) {
   console.log(
     `[LEAN4-STATIC PASS=true] scanned ${files.length} Lean files: 0 sorry, 0 admit, 0 custom axioms, 0 native_decide`,
   );
+
+  const repoRoot = resolve(root, '../..');
+  const parity = verifyRustLeanConstantParity(repoRoot);
+  if (!parity.ok) {
+    throw new Error(`Rust-to-Lean admission constant drift:\n  - ${parity.mismatches.join('\n  - ')}`);
+  }
+  console.log(`[LEAN4-RUST-PARITY PASS=true] ${parity.checked}/7 admission constants match Rust ep-core`);
 
   const lakeVer = detectLake(root);
   if (!lakeVer) {

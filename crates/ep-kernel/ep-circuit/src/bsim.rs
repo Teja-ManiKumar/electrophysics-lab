@@ -120,6 +120,10 @@ pub struct BsimOp {
     pub cgd: f64,
     pub in_is_drain: bool,
     pub region: Region,
+    /// True when Vgs fell below the characterized table bound (square-law fallback used).
+    pub fallback_used: bool,
+    /// True when Vds or Vgs exceeded the characterized table bound (extrapolation used).
+    pub extrapolated: bool,
 }
 
 /// SOA telemetry for one device bias (SKY130 core ceiling is 1.95 V per the
@@ -554,12 +558,30 @@ fn eval_table(
     let vds1 = table.vds[1];
     let vds_hi = table.vds[nd - 1];
 
-    // --- Vgs below the characterized bound: extracted square-law fallback ---
+    // --- Vgs below the characterized bound: physically consistent triode/sat square-law fallback ---
     if vgs_eff < vgs_lo {
         let q = &p.sh_fallback;
         let drive = (vgs_eff - p.vth_extracted_v).max(0.0);
-        let id = 0.5 * q.kp * drive * drive * (1.0 + q.lambda * vds_eff.max(0.0)) * wl_scale;
-        let gm = q.kp * drive * (1.0 + q.lambda * vds_eff.max(0.0)) * wl_scale;
+        let vds_pos = vds_eff.max(0.0);
+        if drive <= 0.0 || vds_pos <= 0.0 {
+            let gds0 = if drive > 0.0 {
+                q.kp * drive * wl_scale
+            } else {
+                0.0
+            };
+            return (0.0, 0.0, gds0);
+        }
+        if vds_pos < drive {
+            // Triode region: Id = kp * (drive * Vds - 0.5 * Vds^2) * (1 + lambda * Vds) * wl_scale
+            let lam = 1.0 + q.lambda * vds_pos;
+            let base = drive * vds_pos - 0.5 * vds_pos * vds_pos;
+            let id = q.kp * base * lam * wl_scale;
+            let gm = q.kp * vds_pos * lam * wl_scale;
+            let gds = q.kp * ((drive - vds_pos) * lam + base * q.lambda) * wl_scale;
+            return (id, gm, gds);
+        }
+        let id = 0.5 * q.kp * drive * drive * (1.0 + q.lambda * vds_pos) * wl_scale;
+        let gm = q.kp * drive * (1.0 + q.lambda * vds_pos) * wl_scale;
         let gds = 0.5 * q.kp * drive * drive * q.lambda * wl_scale;
         return (id, gm, gds);
     }
@@ -849,6 +871,16 @@ fn eval_eff(
             Region::Saturation
         }
     };
+    let (fallback_used, extrapolated) = if let Some(table) = p.table {
+        let vgs_pos = vgs_eff.max(0.0);
+        let vds_pos = vds_eff.max(0.0);
+        let fb = vgs_eff < table.vgs[0];
+        let ext =
+            vds_pos > table.vds[table.vds.len() - 1] || vgs_pos > table.vgs[table.vgs.len() - 1];
+        (fb, ext)
+    } else {
+        (true, false)
+    };
     Ok(BsimOp {
         i: id,
         gm,
@@ -857,6 +889,8 @@ fn eval_eff(
         cgd,
         in_is_drain: true,
         region,
+        fallback_used,
+        extrapolated,
     })
 }
 
@@ -1498,6 +1532,16 @@ fn eval_eff_at_condition(
         }
     };
 
+    let (fallback_used, extrapolated) = if let Some(table) = p.table {
+        let vgs_pos = vgs_eff.max(0.0);
+        let vds_pos = vds_eff.max(0.0);
+        let fb = vgs_eff < table.vgs[0];
+        let ext =
+            vds_pos > table.vds[table.vds.len() - 1] || vgs_pos > table.vgs[table.vgs.len() - 1];
+        (fb, ext)
+    } else {
+        (true, false)
+    };
     Ok(BsimOp {
         i: id,
         gm,
@@ -1506,6 +1550,8 @@ fn eval_eff_at_condition(
         cgd,
         in_is_drain: true,
         region,
+        fallback_used,
+        extrapolated,
     })
 }
 
@@ -1739,4 +1785,39 @@ pub fn verify_multicorner_anchor(
         eq(&format!("supply_ripple.{k}"), actual, expected)?;
     }
     Ok(vault)
+}
+
+#[cfg(test)]
+mod wave1d_bsim_evidence_tests {
+    use super::*;
+
+    #[test]
+    fn fallback_zero_vds_has_zero_channel_current_and_flags_envelope() {
+        let p = profile(BsimModelId::Sky130aNfet01v8);
+        let table = p.table.expect("sky130 nfet must be characterized");
+        let vgs_below = if table.vgs[0] > 0.0 {
+            table.vgs[0] * 0.5
+        } else {
+            -0.1
+        };
+
+        // At Vds = 0 in the fallback region, channel current must be identically 0.
+        let op_zero = operating_point(p, vgs_below, 0.0, 0.0, p.w_cal_um, p.l_cal_um).unwrap();
+        assert_eq!(op_zero.i, 0.0);
+        assert!(op_zero.fallback_used);
+        assert!(!op_zero.extrapolated);
+
+        // Inside the characterized envelope: neither fallback nor extrapolation.
+        let vgs_mid = 0.5 * (table.vgs[0] + table.vgs[table.vgs.len() - 1]);
+        let vds_mid = 0.5 * (table.vds[1] + table.vds[table.vds.len() - 1]);
+        let op_in = operating_point(p, vgs_mid, vds_mid, 0.0, p.w_cal_um, p.l_cal_um).unwrap();
+        assert!(!op_in.fallback_used);
+        assert!(!op_in.extrapolated);
+
+        // Above characterized Vds bound: extrapolated flag must be set.
+        let vds_over = table.vds[table.vds.len() - 1] + 0.25;
+        let op_ext = operating_point(p, vgs_mid, vds_over, 0.0, p.w_cal_um, p.l_cal_um).unwrap();
+        assert!(!op_ext.fallback_used);
+        assert!(op_ext.extrapolated);
+    }
 }
