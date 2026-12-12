@@ -4,6 +4,8 @@
 
 [Master Plan Index](docs/master-plan/00_INDEX.md) · [57/57 Acceptance Ledger](docs/master-plan/05_ACCEPTANCE_LEDGER.md) · [Desktop Build Guide](docs/planning/DESKTOP_BUILD.md) · [Reference Library (9/9 SHA-256)](data/reference-library/) · [96-Phase Roadmap](ROADMAP.md) · [Verification Status](docs/VERIFICATION_STATUS.md) · [Actions](https://github.com/Teja-ManiKumar/electrophysics-lab/actions)
 
+> **Ultimate Goal & Technical Vision:** Build a complete, zero-vendor-lock-in pure-Rust physics and full-stack hardware lab (analog, silicon GDSII, 4-layer PCB, MCU/SoC, thermal/cryo/mech, quantum) audited fail-closed against live external EDA tools and bounded by honest physical qualification gates. Read [VISION.md](VISION.md).
+
 ## Track 6 Live External-Tool Differential Oracles (6A-6D Green, 6E-6G Planned)
 Every major `ep-kernel` hardware domain is now audited fail-closed in GitHub Actions against live external industry tools (95/95 workflows green on `main`):
 - **Track 6A (`ep-circuit`):** Live `ngspice` nonlinear DC sweep and TR-BDF2 transient parity (`f768ba0`).

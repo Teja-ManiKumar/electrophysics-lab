@@ -186,3 +186,5 @@ Independently auditing every `ep-kernel` physics solver and manufacturing export
 7. **Track 6G (Planned):** `ep-logic` + `ep-mixed` vs. live `iverilog`/`vvp` + `ngspice` mixed-signal oracle
 
 Full live status, metrics, and exit criteria: [`docs/TRACK6_EXTERNAL_ORACLE_ROADMAP.md`](docs/TRACK6_EXTERNAL_ORACLE_ROADMAP.md)
+
+**Ultimate Goal & Vision:** [VISION.md](VISION.md)
