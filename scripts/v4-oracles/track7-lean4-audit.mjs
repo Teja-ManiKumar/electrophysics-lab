@@ -129,9 +129,10 @@ function walkLeanFiles(dir) {
   return results;
 }
 
-function detectLake() {
+function detectLake(cwd) {
   try {
     return execFileSync('lake', ['--version'], {
+      cwd,
       encoding: 'utf8',
       timeout: 15_000,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -160,7 +161,7 @@ export function runTrack7Audit({ leanDir, requireLive = false }) {
     `[LEAN4-STATIC PASS=true] scanned ${files.length} Lean files: 0 sorry, 0 admit, 0 custom axioms, 0 native_decide`,
   );
 
-  const lakeVer = detectLake();
+  const lakeVer = detectLake(root);
   if (!lakeVer) {
     const msg =
       'TRACK7-LEAN4-SKIP: `lake` not on PATH (static zero-sorry/zero-axiom hygiene verified locally).';

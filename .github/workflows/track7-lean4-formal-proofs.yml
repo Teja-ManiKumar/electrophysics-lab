@@ -30,9 +30,11 @@ jobs:
 
       - name: Install elan & Lean 4 pinned toolchain (fail-closed)
         run: |
-          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          TOOLCHAIN="$(tr -d '\r\n' < formal/lean/lean-toolchain)"
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain "$TOOLCHAIN"
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-          "$HOME/.elan/bin/elan" toolchain install "$(cat formal/lean/lean-toolchain)"
+          export PATH="$HOME/.elan/bin:$PATH"
+          (cd formal/lean && lean --version && lake --version)
 
       - name: Build Lean 4 proofs & audit zero-sorry / zero-custom-axiom integrity (fail-closed)
         run: node scripts/v4-oracles/track7-lean4-audit.mjs --dir formal/lean --require-live
