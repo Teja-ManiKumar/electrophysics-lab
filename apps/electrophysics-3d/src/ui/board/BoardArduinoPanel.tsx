@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { kernelClient } from '../../desktop/kernelClient.js';
 import { desktopBridge } from '../../desktop/bridge.js';
-import { flashToast } from '../../state/store.js';
+import { flashToast, store } from '../../state/store.js';
 import {
   DEFAULT_ARDUINO_SKETCH,
   compileArduinoSketchToHex,
@@ -179,7 +179,30 @@ interface Props {
 
 export function BoardArduinoPanel({ supplyV }: Props): React.ReactElement {
   const [boardProfile, setBoardProfile] = useState<'uno_r3' | 'nano' | 'pro_mini_3v3'>('uno_r3');
-  const [sketch, setSketch] = useState(SKETCH_TEMPLATES.live_plotter.code);
+  const [sketch, setSketch] = useState(
+    () => store.get().board.workspaceSources?.arduinoSketch ?? SKETCH_TEMPLATES.live_plotter.code,
+  );
+
+  useEffect(() => {
+    const cur = store.get().board;
+    if (cur.workspaceSources?.arduinoSketch !== sketch) {
+      store.set({
+        board: {
+          ...cur,
+          workspaceSources: { ...(cur.workspaceSources ?? {}), arduinoSketch: sketch },
+        },
+      });
+    }
+  }, [sketch]);
+
+  useEffect(() => {
+    return store.subscribe(() => {
+      const saved = store.get().board.workspaceSources?.arduinoSketch;
+      if (typeof saved === 'string') {
+        setSketch((prev) => (prev === saved ? prev : saved));
+      }
+    });
+  }, []);
   const [subTab, setSubTab] = useState<'serial' | 'io' | 'debug'>('serial');
   const [adcVoltages, setAdcVoltages] = useState<[number, number, number]>([2.5, 1.25, 3.75]);
   const [buttons, setButtons] = useState<{ D2: boolean; D3: boolean; D4: boolean }>({ D2: false, D3: false, D4: false });

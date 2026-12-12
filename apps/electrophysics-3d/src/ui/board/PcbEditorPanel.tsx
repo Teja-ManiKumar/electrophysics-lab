@@ -1,11 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { kernelClient } from '../../desktop/kernelClient.js';
-import { flashToast } from '../../state/store.js';
+import { flashToast, store } from '../../state/store.js';
 import {
   PCB_NET_CLASSES,
   PCB_PACKAGE_CATALOG,
   buildPcbFromSchematicNetlist,
+  computePcbRevisionHash,
   createPlacedFootprint,
+  deriveNetMaxVoltageV,
+  nextUniqueRefdes,
   createUsbMcu4LayerPreset,
   getAbsolutePads,
   makeGroundPour,
@@ -35,6 +38,7 @@ interface DrcViolation {
 }
 
 interface FabState {
+  boardRevision: string;
   signoffPass: boolean;
   unroutedCount: number;
   ratsnest: RatsnestAirwire[];
@@ -60,6 +64,7 @@ interface SipiDiffPairItem {
 }
 
 interface SipiReportState {
+  boardRevision?: string;
   drcClean: boolean;
   drcViolationCount: number;
   gerberValid: boolean;
@@ -108,7 +113,35 @@ function snapMm(val: number, grid: number): number {
 }
 
 export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement {
-  const [assembly, setAssembly] = useState<PcbAssembly>(() => createUsbMcu4LayerPreset());
+  const [assembly, setAssemblyState] = useState<PcbAssembly>(() => {
+    const saved = store.get().board.pcbAssembly as PcbAssembly | null | undefined;
+    return saved && saved.board && Array.isArray(saved.footprints)
+      ? saved
+      : createUsbMcu4LayerPreset();
+  });
+  const assemblyRef = useRef<PcbAssembly>(assembly);
+  assemblyRef.current = assembly;
+  const boardRevision = useMemo(() => computePcbRevisionHash(assembly), [assembly]);
+  const boardRevisionRef = useRef<string>(boardRevision);
+  boardRevisionRef.current = boardRevision;
+  const manufactureReqRef = useRef<number>(0);
+
+  const setAssembly = (nextOrUpdater: PcbAssembly | ((prev: PcbAssembly) => PcbAssembly)) => {
+    const next = typeof nextOrUpdater === 'function'
+      ? (nextOrUpdater as (p: PcbAssembly) => PcbAssembly)(assemblyRef.current)
+      : nextOrUpdater;
+    const nextRev = computePcbRevisionHash(next);
+    assemblyRef.current = next;
+    boardRevisionRef.current = nextRev;
+    setAssemblyState(next);
+    setFab((f) => (f && f.boardRevision === nextRev ? f : null));
+    setSipi((s) => (s && s.boardRevision === nextRev ? s : null));
+    const curBoard = store.get().board;
+    const nextRecord = next as unknown as Record<string, unknown>;
+    if (curBoard.pcbAssembly !== nextRecord) {
+      store.set({ board: { ...curBoard, pcbAssembly: nextRecord } });
+    }
+  };
   const [kicadPreview, setKicadPreview] = useState<string | null>(null);
   const kicadInputRef = useRef<HTMLInputElement | null>(null);
   const [tool, setTool] = useState<PcbTool>('select');
@@ -155,7 +188,8 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
   }, [assembly, fab, activeLayer]);
 
   // Track 5C: Closed-Loop SI/PI (S-Params, Diff Pair, PDN Z(f)) + Fab Signoff
-  const runSipiSignoff = async (targetAsm: PcbAssembly = assembly, notify = true) => {
+  const runSipiSignoff = async (targetAsm: PcbAssembly = assemblyRef.current, notify = true) => {
+    const targetRev = computePcbRevisionHash(targetAsm);
     setBusy(true);
     try {
       await kernelClient.init();
@@ -163,11 +197,12 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
         kind: 'pcbSipiSignoff',
         assembly: targetAsm as unknown as Record<string, unknown>,
       });
+      if (boardRevisionRef.current !== targetRev) return;
       if (!resp.admitted || !resp.data) {
         flashToast(resp.reason ?? 'SI/PI signoff refused');
         return;
       }
-      const data = resp.data as unknown as SipiReportState;
+      const data = { ...(resp.data as unknown as SipiReportState), boardRevision: targetRev };
       setSipi(data);
       setPreviewTab('sipi');
       if (notify) {
@@ -183,7 +218,9 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
   };
 
   // Run WASM DRC + Ratsnest + Manufacturing bundle
-  const runManufacture = async (targetAsm: PcbAssembly = assembly, notify = true) => {
+  const runManufacture = async (targetAsm: PcbAssembly = assemblyRef.current, notify = true) => {
+    const targetRev = computePcbRevisionHash(targetAsm);
+    const reqId = ++manufactureReqRef.current;
     setBusy(true);
     try {
       await kernelClient.init();
@@ -192,6 +229,7 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
         assembly: targetAsm as unknown as Record<string, unknown>,
         includeZipBase64: true,
       });
+      if (reqId !== manufactureReqRef.current || boardRevisionRef.current !== targetRev) return;
       if (!resp.admitted || !resp.data) {
         flashToast(resp.reason ?? 'PCB manufacture refused');
         return;
@@ -217,6 +255,7 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
       }));
 
       const nextFab: FabState = {
+        boardRevision: targetRev,
         signoffPass: Boolean(b.signoffPass),
         unroutedCount: Number(d.unroutedCount ?? 0),
         ratsnest: (d.ratsnest ?? []) as RatsnestAirwire[],
@@ -251,9 +290,26 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
     }
   };
 
-  // Auto-evaluate initial layout once mounted
+  // Auto-evaluate initial layout once mounted and sync with persisted store snapshots
   useEffect(() => {
-    void runManufacture(assembly, false);
+    const curBoard = store.get().board;
+    if (!curBoard.pcbAssembly) {
+      store.set({ board: { ...curBoard, pcbAssembly: assemblyRef.current as unknown as Record<string, unknown> } });
+    }
+    void runManufacture(assemblyRef.current, false);
+    return store.subscribe(() => {
+      const saved = store.get().board.pcbAssembly as PcbAssembly | null | undefined;
+      if (!saved || !saved.board || !Array.isArray(saved.footprints)) return;
+      const savedRev = computePcbRevisionHash(saved);
+      if (savedRev !== boardRevisionRef.current) {
+        assemblyRef.current = saved;
+        boardRevisionRef.current = savedRev;
+        setAssemblyState(saved);
+        setFab(null);
+        setSipi(null);
+        void runManufacture(saved, false);
+      }
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -277,9 +333,9 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
 
     if (tool === 'place') {
       const spec = PCB_PACKAGE_CATALOG.find((p) => p.id === placePkg) ?? PCB_PACKAGE_CATALOG[0];
-      const nextNum = assembly.footprints.filter((f) => f.refdes.startsWith(spec.prefix)).length + 1;
+      const nextRef = nextUniqueRefdes(assembly.footprints, spec.prefix);
       const fp = createPlacedFootprint({
-        refdes: `${spec.prefix}${nextNum}`,
+        refdes: nextRef,
         value: spec.defaultVal,
         mpn: spec.defaultMpn,
         pkg: spec.id,
@@ -329,7 +385,7 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
           layer: activeLayer,
           widthMm: netClass.widthMm,
           isPowerNet: netClass.isPower,
-          maxVoltageV: 5.0,
+          maxVoltageV: deriveNetMaxVoltageV(routeStart.net, assembly, store.get().board.supplyV),
           x1Mm: routeStart.xMm,
           y1Mm: routeStart.yMm,
           x2Mm: pt.xMm,
@@ -368,7 +424,7 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
         layer: activeLayer,
         widthMm: netClass.widthMm,
         isPowerNet: netClass.isPower,
-        maxVoltageV: 5.0,
+        maxVoltageV: deriveNetMaxVoltageV(routeStart.net, assembly, store.get().board.supplyV),
         x1Mm: routeStart.xMm,
         y1Mm: routeStart.yMm,
         x2Mm: xMm,
@@ -405,7 +461,7 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
   const handleCanvasUp = () => {
     if (draggingRef) {
       setDraggingRef(null);
-      void runManufacture(assembly, false);
+      void runManufacture(assemblyRef.current, false);
     }
   };
 
@@ -462,9 +518,11 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
     void runManufacture(next, true);
   };
 
+  const fabIsCurrent = Boolean(fab && fab.boardRevision === boardRevision);
+
   const downloadJlcpcbZip = () => {
-    if (!fab?.zipBase64) {
-      flashToast('Run DRC & Fab first to build the JLCPCB .zip');
+    if (!fab || !fab.zipBase64 || fab.boardRevision !== boardRevision) {
+      flashToast('Board edited since last DRC & Fab — re-run DRC & Build Fab for current revision');
       return;
     }
     const raw = atob(fab.zipBase64);
@@ -552,7 +610,7 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
       {/* Header & Presets */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 4 }}>
         <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.05em', color: '#93c5fd' }}>
-          PCB CAD STUDIO ({assembly.board.stackup.layer_count}L FR-4 · {assembly.board.width_mm}×{assembly.board.height_mm}mm)
+          PCB CAD STUDIO ({assembly.board.stackup.layer_count}L FR-4 · {assembly.board.width_mm}×{assembly.board.height_mm}mm · rev {boardRevision.slice(0, 8)})
         </span>
         <div style={{ display: 'flex', gap: 4 }}>
           <button
@@ -921,7 +979,7 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
         </button>
         <button
           data-testid="pcb-download-jlcpcb-zip"
-          disabled={!fab?.zipBase64}
+          disabled={!fabIsCurrent || !fab?.zipBase64}
           onClick={downloadJlcpcbZip}
           style={{
             flex: 1,
@@ -932,7 +990,7 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
             padding: '5px 6px',
             fontSize: 11,
             fontWeight: 600,
-            cursor: fab?.zipBase64 ? 'pointer' : 'not-allowed',
+            cursor: fabIsCurrent && fab?.zipBase64 ? 'pointer' : 'not-allowed',
           }}
         >
           Download JLCPCB .zip {fab ? `(${(fab.zipBytes / 1024).toFixed(1)} KB)` : ''}

@@ -141,6 +141,8 @@ export function snapshotFromState(state, wires) {
           components: state.board.components,
           jumpers: state.board.jumpers,
           selectedProbeNet: state.board.selectedProbeNet,
+          ...(state.board.pcbAssembly ? { pcbAssembly: state.board.pcbAssembly } : {}),
+          ...(state.board.workspaceSources ? { workspaceSources: state.board.workspaceSources } : {}),
         }
       : null,
     experiments: state.quantumExp && state.quantumExp.bundle ? [state.quantumExp.bundle] : [],
@@ -318,8 +320,26 @@ function requireSealedContainer(json) {
     if (ws.logicCircuit !== undefined && !isPlainObject(ws.logicCircuit)) {
       throw new EplabValidationError(`Open refused: workspace ${ws.id} logicCircuit must be an object`);
     }
-    if (ws.boardCircuit !== undefined && !isPlainObject(ws.boardCircuit)) {
-      throw new EplabValidationError(`Open refused: workspace ${ws.id} boardCircuit must be an object`);
+    if (ws.boardCircuit !== undefined) {
+      if (!isPlainObject(ws.boardCircuit)) {
+        throw new EplabValidationError(`Open refused: workspace ${ws.id} boardCircuit must be an object`);
+      }
+      if (ws.boardCircuit.pcbAssembly !== undefined && ws.boardCircuit.pcbAssembly !== null) {
+        const asm = ws.boardCircuit.pcbAssembly;
+        if (!isPlainObject(asm) || !isPlainObject(asm.board) || !Array.isArray(asm.footprints)) {
+          throw new EplabValidationError(`Open refused: workspace ${ws.id} boardCircuit.pcbAssembly must carry board and footprints[]`);
+        }
+      }
+      if (ws.boardCircuit.workspaceSources !== undefined) {
+        if (!isPlainObject(ws.boardCircuit.workspaceSources)) {
+          throw new EplabValidationError(`Open refused: workspace ${ws.id} boardCircuit.workspaceSources must be a string map`);
+        }
+        for (const [k, v] of Object.entries(ws.boardCircuit.workspaceSources)) {
+          if (typeof v !== 'string') {
+            throw new EplabValidationError(`Open refused: workspace ${ws.id} boardCircuit.workspaceSources["${k}"] must be a string`);
+          }
+        }
+      }
     }
   }
   if (json.experiments !== undefined) {

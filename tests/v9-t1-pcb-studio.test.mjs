@@ -81,3 +81,30 @@ test('v9.0 Track 1 Phase 2: 4-Layer USB-C/QFN24 preset & Schematic->PCB sync pas
   assert.ok(bs.includes('<PcbEditorPanel'));
   assert.ok(bay.includes('syncPcbAssembly') && bay.includes('ep:pcb-layout-sync'));
 });
+
+test('Wave 2B: revision hash invalidates on edit, refdes allocation is collision-safe after deletion, and maxVoltageV derives from net/supply', async () => {
+  const model = await import('../apps/electrophysics-3d/src/bays/board/pcbLayoutModel.mjs');
+  const asm = model.createUsbMcu4LayerPreset();
+
+  // 1. Revision hash is deterministic and changes on any board mutation
+  const rev1 = model.computePcbRevisionHash(asm);
+  const rev1Copy = model.computePcbRevisionHash(structuredClone(asm));
+  assert.equal(rev1, rev1Copy);
+  const edited = structuredClone(asm);
+  edited.footprints[0].x_mm += 0.5;
+  const rev2 = model.computePcbRevisionHash(edited);
+  assert.notEqual(rev1, rev2);
+
+  // 2. Collision-safe refdes after deleting R1 when R2 exists
+  const fps = [{ refdes: 'R2' }, { refdes: 'C1' }];
+  assert.equal(model.nextUniqueRefdes(fps, 'R'), 'R3');
+  assert.equal(model.nextUniqueRefdes(fps, 'C'), 'C2');
+  assert.equal(model.nextUniqueRefdes(fps, 'U'), 'U1');
+
+  // 3. Derived maxVoltageV reflects net rails, existing segments, GND, and board supply
+  assert.equal(model.deriveNetMaxVoltageV('GND', asm, 12.0), 0.0);
+  assert.equal(model.deriveNetMaxVoltageV('3V3', asm, 12.0), 3.3);
+  assert.equal(model.deriveNetMaxVoltageV('VBUS', asm, 12.0), 5.0);
+  assert.equal(model.deriveNetMaxVoltageV('PWR_12V', asm, 3.3), 12.0);
+  assert.equal(model.deriveNetMaxVoltageV('CUSTOM_SIG', asm, 3.3), 3.3);
+});

@@ -304,3 +304,52 @@ test('WP-8.2: legacy v4 4-workspace project verifies under its original seal and
   assert.equal(opened.state.logic.family, 'q4');
   assert.ok(Array.isArray(opened.state.logic.gates) && opened.state.logic.gates.length >= 1);
 });
+
+test('Wave 2B: persists full PCB assembly and workspaceSources in sealed .eplab snapshot and refuses malformed boardCircuit fail-closed', async () => {
+  const snap = baseSnapshot();
+  snap.board = {
+    viewMode: 'pcb',
+    supplyV: 3.3,
+    components: [],
+    jumpers: [],
+    selectedProbeNet: '3V3',
+    pcbAssembly: {
+      board: { name: 'WAVE2B_BOARD', width_mm: 50, height_mm: 40, segments: [], vias: [] },
+      footprints: [{ refdes: 'R1', value: '1k', x_mm: 10, y_mm: 10 }],
+      pours: [],
+    },
+    workspaceSources: {
+      arduinoSketch: 'void setup() { pinMode(13, OUTPUT); }\nvoid loop() {}',
+    },
+  };
+
+  const { project, bytes } = await buildEplabProject(snap, {
+    name: 'wave2b-pcb.eplab',
+    nowIso: NOW,
+    referenceLibraryLockedAt: LIB,
+  });
+  const opened = await openOk(JSON.parse(bytes));
+  assert.equal(opened.state.board.pcbAssembly.board.name, 'WAVE2B_BOARD');
+  assert.equal(opened.state.board.pcbAssembly.footprints[0].refdes, 'R1');
+  assert.equal(opened.state.board.workspaceSources.arduinoSketch, snap.board.workspaceSources.arduinoSketch);
+
+  // Malformed pcbAssembly fails closed even if re-sealed
+  const badSnap = structuredClone(snap);
+  badSnap.board.pcbAssembly = { board: 'not-an-object' };
+  const badBuild = await buildEplabProject(badSnap, {
+    name: 'bad-pcb.eplab',
+    nowIso: NOW,
+    referenceLibraryLockedAt: LIB,
+  });
+  await assert.rejects(() => openOk(badBuild.project), /boardCircuit\.pcbAssembly/);
+
+  // Non-string workspaceSources entry fails closed
+  const badSrcSnap = structuredClone(snap);
+  badSrcSnap.board.workspaceSources = { arduinoSketch: 12345 };
+  const badSrcBuild = await buildEplabProject(badSrcSnap, {
+    name: 'bad-src.eplab',
+    nowIso: NOW,
+    referenceLibraryLockedAt: LIB,
+  });
+  await assert.rejects(() => openOk(badSrcBuild.project), /boardCircuit\.workspaceSources/);
+});

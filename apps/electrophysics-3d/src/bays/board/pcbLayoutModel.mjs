@@ -378,3 +378,94 @@ export function buildPcbFromSchematicNetlist(netlist, boardName = 'EP_SCHEMATIC_
     pours: [makeGroundPour('POUR_GND_BOT', 'gnd', 'BCu', width, height, 0.50)],
   };
 }
+
+/** Deterministic sorted-key JSON for canonical PCB revision hashing. */
+export function canonicalPcbJson(value) {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return '[' + value.map((v) => canonicalPcbJson(v)).join(',') + ']';
+  const keys = Object.keys(value).sort();
+  return '{' + keys.map((k) => JSON.stringify(k) + ':' + canonicalPcbJson(value[k])).join(',') + '}';
+}
+
+/**
+ * Synchronous deterministic 64-bit hex revision digest over a PcbAssembly.
+ * Any edit to footprints, segments, vias, pours, or stackup produces a new revision hash.
+ */
+export function computePcbRevisionHash(assembly) {
+  const s = canonicalPcbJson(assembly ?? {});
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193) >>> 0;
+    h2 ^= (c + ((i & 0xff) << 1));
+    h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
+  }
+  return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+}
+
+/**
+ * Collision-safe reference designator allocator.
+ * Finds the highest existing numeric suffix for `prefix` and returns `${prefix}${max + 1}`.
+ */
+export function nextUniqueRefdes(footprints, prefix) {
+  const list = Array.isArray(footprints) ? footprints : [];
+  const escaped = String(prefix).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`^${escaped}(\\d+)$`);
+  let maxNum = 0;
+  const used = new Set();
+  for (const fp of list) {
+    const ref = typeof fp?.refdes === 'string' ? fp.refdes : '';
+    if (!ref) continue;
+    used.add(ref);
+    const m = re.exec(ref);
+    if (m) {
+      const n = Number.parseInt(m[1], 10);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  }
+  let candidate = maxNum + 1;
+  while (used.has(`${prefix}${candidate}`)) candidate++;
+  return `${prefix}${candidate}`;
+}
+
+/**
+ * Derive a trace's maxVoltageV from existing net segments, explicit rail names, or board supply.
+ */
+export function deriveNetMaxVoltageV(netName, assembly, supplyV = 5.0) {
+  const net = String(netName ?? '').trim();
+  const upper = net.toUpperCase();
+  const fallbackSupply = Number.isFinite(supplyV) && supplyV >= 0 ? Number(supplyV) : 5.0;
+
+  if (upper === 'GND' || upper === 'AGND' || upper === 'DGND' || upper === 'PGND' || upper === 'VSS' || upper === '0V') {
+    return 0.0;
+  }
+
+  // 1. Check existing segments on the same net
+  const segs = Array.isArray(assembly?.board?.segments) ? assembly.board.segments : [];
+  let segMax = null;
+  for (const seg of segs) {
+    if (seg && seg.net === net && typeof seg.max_voltage_v === 'number' && Number.isFinite(seg.max_voltage_v) && seg.max_voltage_v >= 0) {
+      segMax = segMax === null ? seg.max_voltage_v : Math.max(segMax, seg.max_voltage_v);
+    }
+  }
+  if (segMax !== null) return segMax;
+
+  // 2. Parse explicit voltage tokens such as 3V3, 1V8, 5V, 12V, 24V, 3.3V
+  const vNotation = /(?:^|[^A-Z0-9])(\d+)V(\d+)(?:[^A-Z0-9]|$)/.exec(upper);
+  if (vNotation) {
+    const parsed = Number(`${vNotation[1]}.${vNotation[2]}`);
+    if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+  }
+  const vDecimal = /(?:^|[^A-Z0-9])(\d+(?:\.\d+)?)V(?:[^A-Z0-9]|$)/.exec(upper);
+  if (vDecimal) {
+    const parsed = Number(vDecimal[1]);
+    if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+  }
+  if (upper === 'VBUS' || upper.includes('USB_5V')) return 5.0;
+  if (upper === 'VDD' || upper === 'VCC' || upper === 'VIN' || upper === 'VBAT') return fallbackSupply;
+
+  // 3. Default to active board supply voltage
+  return fallbackSupply;
+}

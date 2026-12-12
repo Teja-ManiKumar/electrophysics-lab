@@ -127,6 +127,8 @@ export interface BoardWorkspaceState {
   jumpers: BoardJumperRecord[];
   selectedProbeNet: string;
   probeNet?: string;
+  pcbAssembly?: Record<string, unknown> | null;
+  workspaceSources?: Record<string, string>;
   undoStack: string[];
   redoStack: string[];
 }

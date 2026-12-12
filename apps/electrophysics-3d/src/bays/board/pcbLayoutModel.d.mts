@@ -124,3 +124,8 @@ export declare function makeStackup(layerCount?: number): Record<string, unknown
 export declare function makeGroundPour(id: string, net: string, layer: CopperLayerId, widthMm: number, heightMm: number, insetMm?: number): CopperPour;
 export declare function createUsbMcu4LayerPreset(): PcbAssembly;
 export declare function buildPcbFromSchematicNetlist(netlist: unknown, boardName?: string): PcbAssembly;
+
+export declare function canonicalPcbJson(value: unknown): string;
+export declare function computePcbRevisionHash(assembly: PcbAssembly | Record<string, unknown> | null | undefined): string;
+export declare function nextUniqueRefdes(footprints: ReadonlyArray<{ refdes: string }>, prefix: string): string;
+export declare function deriveNetMaxVoltageV(netName: string, assembly: PcbAssembly | null | undefined, supplyV?: number): number;
