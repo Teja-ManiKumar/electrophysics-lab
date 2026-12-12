@@ -72,7 +72,7 @@ fn phase2c_test3_holdout_device_overlap_fails_closed() {
 }
 
 #[test]
-fn phase2c_test4_authenticated_disjoint_holdout_upgrades_to_tier4() {
+fn phase2c_test4_unauthenticated_disjoint_holdout_caps_below_tier4() {
     let offsets = [
         0.008, 0.011, 0.009, 0.012, 0.010, 0.007, 0.013, 0.009, 0.010, 0.011, 0.008, 0.012, 0.009,
         0.010, 0.011, 0.008, 0.010, 0.012, 0.009, 0.011,
@@ -81,9 +81,15 @@ fn phase2c_test4_authenticated_disjoint_holdout_upgrades_to_tier4() {
     let prov = valid_provenance();
 
     let p = evaluate_hil_calibration(&csv, &sim, &prov, 0.20, 0.05);
-    assert_eq!(p.tier, EvidenceTier::Tier4PhysicallyCalibrated);
-    assert!(p.upgraded_to_tier4);
-    assert!(p.quarantine_reasons.is_empty());
+    assert_eq!(
+        p.tier,
+        EvidenceTier::MeasurementComparisonPassedProvenanceUnverified
+    );
+    assert!(!p.upgraded_to_tier4);
+    assert!(p
+        .quarantine_reasons
+        .iter()
+        .any(|r| r.contains("PROVENANCE_UNVERIFIED")));
     assert_eq!(p.raw_csv_sha256.len(), 64);
     assert_eq!(p.passport_sha256.len(), 64);
     let disc = p.discrepancy.unwrap();
@@ -105,4 +111,32 @@ fn phase2c_test5_large_discrepancy_blocks_tier4_even_with_valid_provenance() {
     assert!(!p.upgraded_to_tier4);
     let disc = p.discrepancy.unwrap();
     assert!(disc.predictive_95_bound > 0.35);
+}
+
+#[test]
+fn phase2c_test6_sample_rate_mismatch_quarantines_capture() {
+    let offsets = [0.005; 20];
+    let (csv, sim) = sample_csv(&offsets); // 10 kHz timestamps
+    let mut prov = valid_provenance();
+    prov.sample_rate_hz = 1_000.0; // declared 1 kHz != 10 kHz CSV
+
+    let p = evaluate_hil_calibration(&csv, &sim, &prov, 0.20, 0.05);
+    assert_eq!(p.tier, EvidenceTier::QuarantinedNoGo);
+    assert!(!p.upgraded_to_tier4);
+    assert!(p
+        .quarantine_reasons
+        .iter()
+        .any(|r| r.contains("SAMPLE_RATE_MISMATCH")));
+}
+
+#[test]
+fn phase2c_test7_single_max_error_spike_blocks_pass() {
+    let mut offsets = [0.001; 20];
+    offsets[10] = 0.08; // exceeds 0.05 target_tolerance
+    let (csv, sim) = sample_csv(&offsets);
+    let prov = valid_provenance();
+
+    let p = evaluate_hil_calibration(&csv, &sim, &prov, 0.20, 0.05);
+    assert_eq!(p.tier, EvidenceTier::Tier3DatasheetBound);
+    assert!(!p.upgraded_to_tier4);
 }

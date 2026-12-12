@@ -194,8 +194,8 @@ test('v6.0 WASM: mechSimulate, quantumCryoStack, and hilCalibrate execute end-to
     },
   });
   assert.equal(hil.admitted, true);
-  assert.equal(hil.data.passport.upgraded_to_tier4, true);
-  assert.equal(hil.data.passport.tier, 'Tier4PhysicallyCalibrated');
+  assert.equal(hil.data.passport.upgraded_to_tier4, false);
+  assert.equal(hil.data.passport.tier, 'MeasurementComparisonPassedProvenanceUnverified');
 });
 
 test('v6.0 WASM Phase 3: ep_wasm_dispatch_binary emits valid zero-JSON EPWF buffer', { skip: !hasWasm }, async () => {

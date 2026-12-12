@@ -21,6 +21,10 @@ pub enum EvidenceTier {
     Tier1Numerical,
     Tier2CrossSolverOracle,
     Tier3DatasheetBound,
+    /// Numerical discrepancy passed against declared metadata, but instrument/reviewer
+    /// provenance is not cryptographically authenticated (cannot qualify physical hardware).
+    MeasurementComparisonPassedProvenanceUnverified,
+    /// Reserved for independently attested, cryptographically authenticated physical holdouts.
     Tier4PhysicallyCalibrated,
 }
 
@@ -257,9 +261,29 @@ pub fn evaluate_hil_calibration(
         ));
     }
 
-    // Gate 3: Parse CSV & compute Bayesian discrepancy
+    if !provenance.sample_rate_hz.is_finite() || provenance.sample_rate_hz <= 0.0 {
+        reasons.push(
+            "QUARANTINE_INVALID_SAMPLE_RATE: sample_rate_hz must be finite and > 0".to_string(),
+        );
+    }
+
+    // Gate 3: Parse CSV, verify timestamp cadence against sample_rate_hz, & compute Bayesian discrepancy
     let discrepancy = match parse_trace_csv(csv_text) {
         Ok((samples, _)) => {
+            if provenance.sample_rate_hz.is_finite() && provenance.sample_rate_hz > 0.0 {
+                let expected_dt = 1.0 / provenance.sample_rate_hz;
+                for w in samples.windows(2) {
+                    let dt = w[1].time_s - w[0].time_s;
+                    let rel_err = (dt - expected_dt).abs() / expected_dt;
+                    if rel_err > 0.05 {
+                        reasons.push(format!(
+                            "SAMPLE_RATE_MISMATCH: observed dt={dt:.6e}s differs from 1/sample_rate_hz={expected_dt:.6e}s by {:.1}%",
+                            rel_err * 100.0
+                        ));
+                        break;
+                    }
+                }
+            }
             match compute_bayesian_discrepancy(
                 &samples,
                 simulated_values,
@@ -280,21 +304,26 @@ pub fn evaluate_hil_calibration(
     };
 
     let mut tier = EvidenceTier::QuarantinedNoGo;
-    let mut upgraded = false;
+    // Fail-closed physical honesty: self-declared metadata can NEVER upgrade to Tier 4.
+    let upgraded = false;
 
     if reasons.is_empty() {
         if let Some(ref disc) = discrepancy {
             if target_tolerance.is_finite()
                 && target_tolerance > 0.0
                 && disc.predictive_95_bound <= target_tolerance
+                && disc.empirical_max_abs_err <= target_tolerance
             {
-                tier = EvidenceTier::Tier4PhysicallyCalibrated;
-                upgraded = true;
+                tier = EvidenceTier::MeasurementComparisonPassedProvenanceUnverified;
+                reasons.push(
+                    "PROVENANCE_UNVERIFIED: numerical comparison passed, but self-declared instrument/reviewer metadata cannot grant Tier4PhysicallyCalibrated without independent cryptographic attestation"
+                        .to_string(),
+                );
             } else {
                 tier = EvidenceTier::Tier3DatasheetBound;
                 reasons.push(format!(
-                    "MODEL_DISCREPANCY_EXCEEDS_TOLERANCE: 95% bound {:.4} > target {:.4}",
-                    disc.predictive_95_bound, target_tolerance
+                    "MODEL_DISCREPANCY_EXCEEDS_TOLERANCE: 95% bound {:.4}, max_abs_err {:.4} vs target {:.4}",
+                    disc.predictive_95_bound, disc.empirical_max_abs_err, target_tolerance
                 ));
             }
         }

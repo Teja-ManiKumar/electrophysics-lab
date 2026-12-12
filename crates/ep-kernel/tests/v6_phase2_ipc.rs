@@ -175,10 +175,10 @@ fn v6_ipc_hil_quarantine_and_tier4_bayesian_passport() {
     let wasm = call("wasm", auth_payload);
 
     assert_eq!(native["admitted"], true);
-    assert_eq!(native["data"]["passport"]["upgraded_to_tier4"], true);
+    assert_eq!(native["data"]["passport"]["upgraded_to_tier4"], false);
     assert_eq!(
         native["data"]["passport"]["tier"],
-        "Tier4PhysicallyCalibrated"
+        "MeasurementComparisonPassedProvenanceUnverified"
     );
     assert_eq!(
         native["data"]["passport"]["passport_sha256"],
