@@ -32,6 +32,9 @@ pub enum DrcViolationKind {
     BoardEdgeKeepout,
     ViaDrillTooSmall,
     ViaAnnularRingTooSmall,
+    ViaToViaClearance,
+    ViaToTraceClearance,
+    InvalidGeometry,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -63,8 +66,60 @@ pub fn ipc2221_min_clearance_mm(peak_voltage_v: f64) -> f64 {
 pub fn run_drc(board: &PcbBoard, rules: &DrcRules) -> Vec<DrcViolation> {
     let mut violations = Vec::new();
 
-    // 1. Per-segment checks (width + board edge keepout)
+    if !board.width_mm.is_finite()
+        || !board.height_mm.is_finite()
+        || board.width_mm <= 0.0
+        || board.height_mm <= 0.0
+    {
+        violations.push(DrcViolation {
+            kind: DrcViolationKind::InvalidGeometry,
+            item_a: board.name.clone(),
+            item_b: None,
+            measured_mm: f64::NAN,
+            required_mm: 0.0,
+            message: format!(
+                "board {} has non-finite or non-positive dimensions ({} x {} mm)",
+                board.name, board.width_mm, board.height_mm
+            ),
+        });
+        return violations;
+    }
+
+    let valid_seg = |s: &crate::stackup::TraceSegment| -> bool {
+        s.x1_mm.is_finite()
+            && s.y1_mm.is_finite()
+            && s.x2_mm.is_finite()
+            && s.y2_mm.is_finite()
+            && s.width_mm.is_finite()
+            && s.width_mm > 0.0
+            && s.max_voltage_v.is_finite()
+    };
+
+    let valid_via = |v: &crate::stackup::Via| -> bool {
+        v.x_mm.is_finite()
+            && v.y_mm.is_finite()
+            && v.drill_mm.is_finite()
+            && v.drill_mm > 0.0
+            && v.pad_diameter_mm.is_finite()
+            && v.pad_diameter_mm > 0.0
+    };
+
+    // 1. Per-segment checks (geometry + width + board edge keepout)
     for seg in &board.segments {
+        if !valid_seg(seg) {
+            violations.push(DrcViolation {
+                kind: DrcViolationKind::InvalidGeometry,
+                item_a: seg.id.clone(),
+                item_b: None,
+                measured_mm: f64::NAN,
+                required_mm: rules.min_trace_width_mm,
+                message: format!(
+                    "trace {} contains non-finite or non-positive geometry",
+                    seg.id
+                ),
+            });
+            continue;
+        }
         if seg.width_mm < rules.min_trace_width_mm {
             violations.push(DrcViolation {
                 kind: DrcViolationKind::TraceWidthTooNarrow,
@@ -105,7 +160,7 @@ pub fn run_drc(board: &PcbBoard, rules: &DrcRules) -> Vec<DrcViolation> {
         for j in (i + 1)..board.segments.len() {
             let a = &board.segments[i];
             let b = &board.segments[j];
-            if a.layer != b.layer || a.net == b.net {
+            if a.layer != b.layer || a.net == b.net || !valid_seg(a) || !valid_seg(b) {
                 continue;
             }
             let center_dist = segment_to_segment_distance(
@@ -143,8 +198,19 @@ pub fn run_drc(board: &PcbBoard, rules: &DrcRules) -> Vec<DrcViolation> {
         }
     }
 
-    // 3. Via drill & annular ring checks
+    // 3. Via geometry, drill, annular ring & board-edge keepout checks
     for v in &board.vias {
+        if !valid_via(v) {
+            violations.push(DrcViolation {
+                kind: DrcViolationKind::InvalidGeometry,
+                item_a: v.id.clone(),
+                item_b: None,
+                measured_mm: f64::NAN,
+                required_mm: rules.min_via_drill_mm,
+                message: format!("via {} contains non-finite or non-positive geometry", v.id),
+            });
+            continue;
+        }
         if v.drill_mm < rules.min_via_drill_mm {
             violations.push(DrcViolation {
                 kind: DrcViolationKind::ViaDrillTooSmall,
@@ -171,6 +237,84 @@ pub fn run_drc(board: &PcbBoard, rules: &DrcRules) -> Vec<DrcViolation> {
                     v.id, ring, rules.min_annular_ring_mm
                 ),
             });
+        }
+        let r = 0.5 * v.pad_diameter_mm;
+        let edge_gap = (v.x_mm - r)
+            .min(v.y_mm - r)
+            .min(board.width_mm - (v.x_mm + r))
+            .min(board.height_mm - (v.y_mm + r));
+        if edge_gap < rules.min_edge_clearance_mm {
+            violations.push(DrcViolation {
+                kind: DrcViolationKind::BoardEdgeKeepout,
+                item_a: v.id.clone(),
+                item_b: None,
+                measured_mm: edge_gap,
+                required_mm: rules.min_edge_clearance_mm,
+                message: format!(
+                    "via {} edge clearance {:.3} mm < min {:.3} mm",
+                    v.id, edge_gap, rules.min_edge_clearance_mm
+                ),
+            });
+        }
+    }
+
+    // 4. Pairwise via-to-via inter-net clearance
+    for i in 0..board.vias.len() {
+        for j in (i + 1)..board.vias.len() {
+            let a = &board.vias[i];
+            let b = &board.vias[j];
+            if a.net == b.net || !valid_via(a) || !valid_via(b) {
+                continue;
+            }
+            let center_dist = (a.x_mm - b.x_mm).hypot(a.y_mm - b.y_mm);
+            let gap = center_dist - 0.5 * (a.pad_diameter_mm + b.pad_diameter_mm);
+            if gap < rules.min_clearance_mm {
+                violations.push(DrcViolation {
+                    kind: DrcViolationKind::ViaToViaClearance,
+                    item_a: a.id.clone(),
+                    item_b: Some(b.id.clone()),
+                    measured_mm: gap,
+                    required_mm: rules.min_clearance_mm,
+                    message: format!(
+                        "via {} ({}) to via {} ({}) clearance {:.3} mm < min {:.3} mm",
+                        a.id, a.net, b.id, b.net, gap, rules.min_clearance_mm
+                    ),
+                });
+            }
+        }
+    }
+
+    // 5. Via-to-trace inter-net clearance (through-hole vias span all copper layers)
+    for v in &board.vias {
+        if !valid_via(v) {
+            continue;
+        }
+        let vr = 0.5 * v.pad_diameter_mm;
+        for seg in &board.segments {
+            if v.net == seg.net || !valid_seg(seg) {
+                continue;
+            }
+            let center_dist = point_to_segment_distance(
+                (v.x_mm, v.y_mm),
+                (seg.x1_mm, seg.y1_mm),
+                (seg.x2_mm, seg.y2_mm),
+            );
+            let gap = center_dist - vr - 0.5 * seg.width_mm;
+            let hv_req = ipc2221_min_clearance_mm(seg.max_voltage_v);
+            let req = rules.min_clearance_mm.max(hv_req);
+            if gap < req {
+                violations.push(DrcViolation {
+                    kind: DrcViolationKind::ViaToTraceClearance,
+                    item_a: v.id.clone(),
+                    item_b: Some(seg.id.clone()),
+                    measured_mm: gap,
+                    required_mm: req,
+                    message: format!(
+                        "via {} ({}) to trace {} ({}) clearance {:.3} mm < required {:.3} mm",
+                        v.id, v.net, seg.id, seg.net, gap, req
+                    ),
+                });
+            }
         }
     }
 
@@ -242,4 +386,101 @@ pub fn segment_to_segment_distance(
         .min(point_to_segment_distance(a2, b1, b2))
         .min(point_to_segment_distance(b1, a1, a2))
         .min(point_to_segment_distance(b2, a1, a2))
+}
+
+#[cfg(test)]
+mod wave1c_drc_hardening_tests {
+    use super::*;
+    use crate::stackup::{CopperLayer, PcbBoard, PcbStackup, TraceSegment, Via};
+
+    fn base_board() -> PcbBoard {
+        PcbBoard {
+            name: "wave1c_test".into(),
+            width_mm: 50.0,
+            height_mm: 50.0,
+            stackup: PcbStackup::fr4_2layer_1oz(),
+            segments: vec![],
+            vias: vec![],
+        }
+    }
+
+    #[test]
+    fn catches_via_to_via_and_via_to_edge_violations() {
+        let mut b = base_board();
+        b.vias.push(Via {
+            id: "V1".into(),
+            net: "VCC".into(),
+            x_mm: 10.0,
+            y_mm: 10.0,
+            drill_mm: 0.3,
+            pad_diameter_mm: 0.6,
+        });
+        b.vias.push(Via {
+            id: "V2".into(),
+            net: "GND".into(),
+            x_mm: 10.65, // edge-to-edge gap = 0.05 mm < 0.15 mm
+            y_mm: 10.0,
+            drill_mm: 0.3,
+            pad_diameter_mm: 0.6,
+        });
+        b.vias.push(Via {
+            id: "V3".into(),
+            net: "SIG".into(),
+            x_mm: 0.4, // edge gap = 0.1 mm < 0.30 mm
+            y_mm: 20.0,
+            drill_mm: 0.3,
+            pad_diameter_mm: 0.6,
+        });
+        let vs = run_drc(&b, &DrcRules::default());
+        assert!(vs
+            .iter()
+            .any(|v| v.kind == DrcViolationKind::ViaToViaClearance));
+        assert!(vs
+            .iter()
+            .any(|v| v.kind == DrcViolationKind::BoardEdgeKeepout));
+    }
+
+    #[test]
+    fn catches_via_to_trace_and_nan_geometry() {
+        let mut b = base_board();
+        b.vias.push(Via {
+            id: "V1".into(),
+            net: "VCC".into(),
+            x_mm: 15.0,
+            y_mm: 15.0,
+            drill_mm: 0.3,
+            pad_diameter_mm: 0.6,
+        });
+        b.segments.push(TraceSegment {
+            id: "T1".into(),
+            net: "GND".into(),
+            layer: CopperLayer::FCu,
+            x1_mm: 10.0,
+            y1_mm: 15.4, // center dist = 0.4, gap = 0.4 - 0.3 - 0.1 = 0.0 < 0.15
+            x2_mm: 20.0,
+            y2_mm: 15.4,
+            width_mm: 0.2,
+            is_power_net: false,
+            max_voltage_v: 3.3,
+        });
+        b.segments.push(TraceSegment {
+            id: "T_NAN".into(),
+            net: "BAD".into(),
+            layer: CopperLayer::FCu,
+            x1_mm: f64::NAN,
+            y1_mm: 5.0,
+            x2_mm: 10.0,
+            y2_mm: 5.0,
+            width_mm: 0.2,
+            is_power_net: false,
+            max_voltage_v: 3.3,
+        });
+        let vs = run_drc(&b, &DrcRules::default());
+        assert!(vs
+            .iter()
+            .any(|v| v.kind == DrcViolationKind::ViaToTraceClearance));
+        assert!(vs
+            .iter()
+            .any(|v| v.kind == DrcViolationKind::InvalidGeometry));
+    }
 }

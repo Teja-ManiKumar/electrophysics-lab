@@ -23,10 +23,12 @@ pub enum AssemblyDrcKind {
     CoreBoardRule,
     PadToPadClearance,
     PadToTraceClearance,
+    ViaToPadClearance,
     PadEdgeKeepout,
     PadAnnularRingTooSmall,
     CourtyardOverlap,
     PourEdgeKeepout,
+    InvalidGeometry,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -64,6 +66,36 @@ fn point_to_segment_dist_mm(px: f64, py: f64, x1: f64, y1: f64, x2: f64, y2: f64
     let cx = x1 + t * dx;
     let cy = y1 + t * dy;
     (px - cx).hypot(py - cy)
+}
+
+/// Exact Euclidean distance from an axis-aligned rectangle `(x0, y0, x1, y1)` to a line segment.
+fn rect_to_segment_dist_mm(rect: (f64, f64, f64, f64), x1: f64, y1: f64, x2: f64, y2: f64) -> f64 {
+    let (rx0, ry0, rx1, ry1) = rect;
+    let in_rect = |x: f64, y: f64| x >= rx0 && x <= rx1 && y >= ry0 && y <= ry1;
+    if in_rect(x1, y1) || in_rect(x2, y2) {
+        return 0.0;
+    }
+    let edges = [
+        ((rx0, ry0), (rx1, ry0)),
+        ((rx1, ry0), (rx1, ry1)),
+        ((rx1, ry1), (rx0, ry1)),
+        ((rx0, ry1), (rx0, ry0)),
+    ];
+    let mut best = f64::INFINITY;
+    for (e1, e2) in edges {
+        let d = crate::drc::segment_to_segment_distance((x1, y1), (x2, y2), e1, e2);
+        if d < best {
+            best = d;
+        }
+    }
+    best = best
+        .min(rect_distance_mm((x1, y1, x1, y1), rect))
+        .min(rect_distance_mm((x2, y2, x2, y2), rect))
+        .min(point_to_segment_dist_mm(rx0, ry0, x1, y1, x2, y2))
+        .min(point_to_segment_dist_mm(rx1, ry0, x1, y1, x2, y2))
+        .min(point_to_segment_dist_mm(rx1, ry1, x1, y1, x2, y2))
+        .min(point_to_segment_dist_mm(rx0, ry1, x1, y1, x2, y2));
+    best
 }
 
 /// Comprehensive assembly DRC covering traces, vias, pads, annular rings, courtyards, and pours.
@@ -163,17 +195,44 @@ pub fn run_assembly_drc(assembly: &PcbAssembly, rules: &DrcRules) -> AssemblyDrc
         }
     }
 
-    // 3. Pad-to-trace inter-net clearance
+    // 3. Pad-to-trace inter-net clearance (exact rectangular pad bbox-to-segment distance)
     for pad in &pads {
-        let pad_r = 0.5 * pad.width_mm.min(pad.height_mm);
+        if !pad.x_mm.is_finite()
+            || !pad.y_mm.is_finite()
+            || !pad.width_mm.is_finite()
+            || !pad.height_mm.is_finite()
+            || pad.width_mm <= 0.0
+            || pad.height_mm <= 0.0
+        {
+            violations.push(AssemblyDrcViolation {
+                kind: AssemblyDrcKind::InvalidGeometry,
+                item_a: pad.id(),
+                item_b: None,
+                measured_mm: f64::NAN,
+                required_mm: rules.min_clearance_mm,
+                message: format!(
+                    "pad {} contains non-finite or non-positive geometry",
+                    pad.id()
+                ),
+            });
+            continue;
+        }
+        let bbox = pad.bbox();
         for seg in &assembly.board.segments {
             if seg.net == pad.net || !pad.on_layer(seg.layer) {
                 continue;
             }
-            let d_center = point_to_segment_dist_mm(
-                pad.x_mm, pad.y_mm, seg.x1_mm, seg.y1_mm, seg.x2_mm, seg.y2_mm,
-            );
-            let gap = d_center - pad_r - 0.5 * seg.width_mm;
+            if !seg.x1_mm.is_finite()
+                || !seg.y1_mm.is_finite()
+                || !seg.x2_mm.is_finite()
+                || !seg.y2_mm.is_finite()
+                || !seg.width_mm.is_finite()
+                || seg.width_mm <= 0.0
+            {
+                continue;
+            }
+            let d_edge = rect_to_segment_dist_mm(bbox, seg.x1_mm, seg.y1_mm, seg.x2_mm, seg.y2_mm);
+            let gap = d_edge - 0.5 * seg.width_mm;
             if gap < rules.min_clearance_mm {
                 violations.push(AssemblyDrcViolation {
                     kind: AssemblyDrcKind::PadToTraceClearance,
@@ -185,6 +244,43 @@ pub fn run_assembly_drc(assembly: &PcbAssembly, rules: &DrcRules) -> AssemblyDrc
                         "pad {} to trace {} clearance {:.3} mm < min {:.3} mm",
                         pad.id(),
                         seg.id,
+                        gap,
+                        rules.min_clearance_mm
+                    ),
+                });
+            }
+        }
+    }
+
+    // 3b. Via-to-pad inter-net clearance (through-hole vias span all copper layers)
+    for via in &assembly.board.vias {
+        if !via.x_mm.is_finite()
+            || !via.y_mm.is_finite()
+            || !via.pad_diameter_mm.is_finite()
+            || via.pad_diameter_mm <= 0.0
+        {
+            continue;
+        }
+        let vr = 0.5 * via.pad_diameter_mm;
+        for pad in &pads {
+            if via.net == pad.net {
+                continue;
+            }
+            let d_edge = rect_distance_mm((via.x_mm, via.y_mm, via.x_mm, via.y_mm), pad.bbox());
+            let gap = d_edge - vr;
+            if gap < rules.min_clearance_mm {
+                violations.push(AssemblyDrcViolation {
+                    kind: AssemblyDrcKind::ViaToPadClearance,
+                    item_a: via.id.clone(),
+                    item_b: Some(pad.id()),
+                    measured_mm: gap,
+                    required_mm: rules.min_clearance_mm,
+                    message: format!(
+                        "via {} ({}) to pad {} ({}) clearance {:.3} mm < min {:.3} mm",
+                        via.id,
+                        via.net,
+                        pad.id(),
+                        pad.net,
                         gap,
                         rules.min_clearance_mm
                     ),
@@ -949,4 +1045,19 @@ pub fn export_jlcpcb_zip(bundle: &PcbManufacturingBundle) -> Vec<u8> {
     ]);
 
     build_stored_zip(&files)
+}
+
+#[cfg(test)]
+mod wave1c_assembly_drc_tests {
+    use super::*;
+
+    #[test]
+    fn rect_to_segment_catches_elongated_pad_clearance_violation() {
+        // Elongated 4.0 mm x 0.6 mm pad centered at (10, 10): x in [8, 12], y in [9.7, 10.3]
+        // Vertical trace at x = 12.15 (width 0.2 -> left edge at 12.05) has gap = 0.05 mm < 0.15 mm.
+        // Old circular min-dim approximation (r = 0.3) would have computed 2.15 - 0.3 - 0.1 = 1.75 mm (false pass!).
+        let d = rect_to_segment_dist_mm((8.0, 9.7, 12.0, 10.3), 12.15, 8.0, 12.15, 12.0);
+        let gap = d - 0.1;
+        assert!((gap - 0.05).abs() < 1e-9, "expected 0.05 mm gap, got {gap}");
+    }
 }
