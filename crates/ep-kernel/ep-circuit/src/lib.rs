@@ -24,6 +24,7 @@ pub mod monte_carlo;
 pub mod mosfet;
 pub mod netlist;
 pub mod solver;
+pub mod sparse;
 pub mod spice_io;
 #[cfg(test)]
 mod tests;
@@ -62,6 +63,7 @@ pub use monte_carlo::{
 };
 pub use mosfet::{mosfet_current, operating_point, MosfetParams, MosfetType, OperatingPoint};
 pub use netlist::{Element, ElementKind, Netlist};
+pub use sparse::{fill_reducing_ordering, SparseCscMatrix, SparseCsrMatrix, SparseLuFactor, SparseTripletBuilder};
 pub use solver::{
     kcl_max_residual, solve_dc, solve_dc_default, solve_dc_warm, validate_dc_topology,
     BsimDeviceTelemetry, SolveError, SolveOptions, SolveResult, TopologyReport,

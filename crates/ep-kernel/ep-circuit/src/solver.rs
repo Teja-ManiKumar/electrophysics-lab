@@ -11,6 +11,7 @@ use crate::bsim::{self, BsimOp, MosfetModel, SoaTelemetry};
 use crate::devices::{bjt_terminal_currents, diode_current};
 use crate::mosfet::operating_point;
 use crate::netlist::{ElementKind, Netlist};
+use crate::sparse::{fill_reducing_ordering, SparseCscMatrix, SparseLuFactor, SparseTripletBuilder};
 use ep_core::admission::{AdmissionController, AdmissionDecision};
 use std::collections::{BTreeMap, VecDeque};
 
@@ -77,48 +78,255 @@ impl std::fmt::Display for SolveError {
     }
 }
 
-/// Gaussian elimination with partial row pivoting. Row swaps do not reorder
-/// unknowns, so back-substitution addresses them directly (ESM parity).
-fn solve_linear_system(a: &[Vec<f64>], b: &[f64], n: usize) -> Vec<f64> {
-    let mut u: Vec<Vec<f64>> = a.iter().map(Clone::clone).collect();
-    let mut y = b.to_vec();
-    for col in 0..n {
-        let mut piv = col;
-        for r in col + 1..n {
-            if u[r][col].abs() > u[piv][col].abs() {
-                piv = r;
-            }
+/// Push unique non-ground node column indices (`node - 1`) into a small fixed array.
+#[inline]
+fn unique_node_cols(nodes: &[usize]) -> ([usize; 4], usize) {
+    let mut cols = [0usize; 4];
+    let mut len = 0usize;
+    for &nd in nodes {
+        if nd == 0 {
+            continue;
         }
-        if u[piv][col].abs() < 1e-300 {
-            continue; // singular row — leave (gmin prevents this)
-        }
-        if piv != col {
-            u.swap(piv, col);
-            y.swap(piv, col);
-        }
-        let pivot_row = u[col].clone();
-        let d = pivot_row[col];
-        for r in col + 1..n {
-            let fct = u[r][col] / d;
-            if fct == 0.0 {
-                continue;
-            }
-            for (cc, u_rc) in u[r].iter_mut().enumerate().skip(col) {
-                *u_rc -= fct * pivot_row[cc];
-            }
-            y[r] -= fct * y[col];
+        let c = nd - 1;
+        if !cols[..len].contains(&c) {
+            cols[len] = c;
+            len += 1;
         }
     }
-    let mut sol = vec![0.0; n];
-    for r in (0..n).rev() {
-        let mut s = y[r];
-        for cc in r + 1..n {
-            s -= u[r][cc] * sol[cc];
+    (cols, len)
+}
+
+/// Assemble the exact MNA Jacobian in Compressed Sparse Column (CSC) format in
+/// O(|E|) element stamps instead of O(n^2) dense allocation and O(n * |E|)
+/// full-residual finite-difference sweeps.
+///
+/// Linear stamps (R, VSource, gmin, pseudo_g) are analytical; nonlinear devices
+/// (MOSFET/BSIM, Diode, BJT, VCVS) compute local central differences over their
+/// deduplicated connected nodes, preserving exact parity with `residual()`.
+fn assemble_sparse_jacobian(
+    ctx: &ResidualContext,
+    x: &[f64],
+    pseudo_g: f64,
+) -> SparseCscMatrix {
+    let netlist = ctx.netlist;
+    let n_nodes = netlist.n_nodes();
+    let n_v = n_nodes - 1;
+    let n = n_v + netlist.v_source_count();
+    let mut builder = SparseTripletBuilder::with_capacity(n, netlist.elements.len() * 6 + n_v);
+
+    let v_at = |idx: usize, pert_col: usize, delta: f64| -> f64 {
+        if idx == 0 {
+            0.0
+        } else {
+            let c = idx - 1;
+            if c == pert_col {
+                x[c] + delta
+            } else {
+                x[c]
+            }
         }
-        let d = u[r][r];
-        sol[r] = if d.abs() < 1e-300 { 0.0 } else { s / d };
+    };
+
+    let mut branch_index = 0usize;
+    for e in &netlist.elements {
+        match e.kind {
+            ElementKind::Resistor => {
+                let g = 1.0 / e.r;
+                let n0 = e.nodes[0];
+                let n1 = e.nodes[1];
+                if n0 != 0 {
+                    builder.add(n0 - 1, n0 - 1, g);
+                }
+                if n1 != 0 {
+                    builder.add(n1 - 1, n1 - 1, g);
+                }
+                if n0 != 0 && n1 != 0 {
+                    builder.add(n0 - 1, n1 - 1, -g);
+                    builder.add(n1 - 1, n0 - 1, -g);
+                }
+            }
+            ElementKind::VSource => {
+                let b = n_v + branch_index;
+                let n0 = e.nodes[0];
+                let n1 = e.nodes[1];
+                if n0 != 0 {
+                    builder.add(n0 - 1, b, 1.0);
+                    builder.add(b, n0 - 1, 1.0);
+                }
+                if n1 != 0 {
+                    builder.add(n1 - 1, b, -1.0);
+                    builder.add(b, n1 - 1, -1.0);
+                }
+                branch_index += 1;
+            }
+            ElementKind::ISource => {}
+            ElementKind::Mosfet => {
+                let q = e.mosfet.as_ref().expect("mosfet params");
+                let gn = e.nodes[0];
+                let dn = e.nodes[1];
+                let sn = e.nodes[2];
+                if e.gate_shorted {
+                    let g_gs = 1.0 / e.gate_short_r;
+                    if gn != 0 {
+                        builder.add(gn - 1, gn - 1, g_gs);
+                    }
+                    if sn != 0 {
+                        builder.add(sn - 1, sn - 1, g_gs);
+                    }
+                    if gn != 0 && sn != 0 {
+                        builder.add(gn - 1, sn - 1, -g_gs);
+                        builder.add(sn - 1, gn - 1, -g_gs);
+                    }
+                }
+                let (cols, col_len) = unique_node_cols(&[gn, dn, sn]);
+                for &col in &cols[..col_len] {
+                    let h = (1e-7_f64).max(x[col].abs() * 1e-7);
+                    let inv_2h = 0.5 / h;
+                    let (ip, dp_in) = mosfet_conduction(
+                        q,
+                        v_at(gn, col, h),
+                        v_at(dn, col, h),
+                        v_at(sn, col, h),
+                        ctx.condition.as_ref(),
+                    );
+                    let (id_p, is_p) = if dp_in { (ip, -ip) } else { (-ip, ip) };
+                    let (im, dm_in) = mosfet_conduction(
+                        q,
+                        v_at(gn, col, -h),
+                        v_at(dn, col, -h),
+                        v_at(sn, col, -h),
+                        ctx.condition.as_ref(),
+                    );
+                    let (id_m, is_m) = if dm_in { (im, -im) } else { (-im, im) };
+                    if dn != 0 {
+                        builder.add(dn - 1, col, (id_p - id_m) * inv_2h);
+                    }
+                    if sn != 0 {
+                        builder.add(sn - 1, col, (is_p - is_m) * inv_2h);
+                    }
+                }
+            }
+            ElementKind::Diode => {
+                let d = e.diode.as_ref().expect("diode params");
+                let pn = e.nodes[0];
+                let nn = e.nodes[1];
+                let (cols, col_len) = unique_node_cols(&[pn, nn]);
+                for &col in &cols[..col_len] {
+                    let h = (1e-7_f64).max(x[col].abs() * 1e-7);
+                    let inv_2h = 0.5 / h;
+                    let ip = diode_current(d, v_at(pn, col, h) - v_at(nn, col, h));
+                    let im = diode_current(d, v_at(pn, col, -h) - v_at(nn, col, -h));
+                    let di = (ip - im) * inv_2h;
+                    if pn != 0 {
+                        builder.add(pn - 1, col, di);
+                    }
+                    if nn != 0 {
+                        builder.add(nn - 1, col, -di);
+                    }
+                }
+            }
+            ElementKind::Bjt => {
+                let bjt = e.bjt.as_ref().expect("bjt params");
+                let bn = e.nodes[0];
+                let cn = e.nodes[1];
+                let en = e.nodes[2];
+                let (cols, col_len) = unique_node_cols(&[bn, cn, en]);
+                for &col in &cols[..col_len] {
+                    let h = (1e-7_f64).max(x[col].abs() * 1e-7);
+                    let inv_2h = 0.5 / h;
+                    let (ib_p, ic_p, ie_p) = bjt_terminal_currents(
+                        bjt,
+                        v_at(bn, col, h),
+                        v_at(cn, col, h),
+                        v_at(en, col, h),
+                    );
+                    let (ib_m, ic_m, ie_m) = bjt_terminal_currents(
+                        bjt,
+                        v_at(bn, col, -h),
+                        v_at(cn, col, -h),
+                        v_at(en, col, -h),
+                    );
+                    if bn != 0 {
+                        builder.add(bn - 1, col, (ib_p - ib_m) * inv_2h);
+                    }
+                    if cn != 0 {
+                        builder.add(cn - 1, col, (ic_p - ic_m) * inv_2h);
+                    }
+                    if en != 0 {
+                        builder.add(en - 1, col, (ie_p - ie_m) * inv_2h);
+                    }
+                }
+            }
+            ElementKind::Vcvs => {
+                let amp = e.vcvs.as_ref().expect("vcvs params");
+                let out_p = e.nodes[0];
+                let out_n = e.nodes[1];
+                let in_p = e.nodes[2];
+                let in_n = e.node4;
+
+                let g_in = 1.0 / amp.r_in_ohm.max(1.0);
+                if in_p != 0 {
+                    builder.add(in_p - 1, in_p - 1, g_in);
+                }
+                if in_n != 0 {
+                    builder.add(in_n - 1, in_n - 1, g_in);
+                }
+                if in_p != 0 && in_n != 0 {
+                    builder.add(in_p - 1, in_n - 1, -g_in);
+                    builder.add(in_n - 1, in_p - 1, -g_in);
+                }
+
+                let r_out = amp.r_out_ohm.max(1e-6);
+                let g_out = 1.0 / r_out;
+                if out_p != 0 {
+                    builder.add(out_p - 1, out_p - 1, g_out);
+                }
+                if out_n != 0 {
+                    builder.add(out_n - 1, out_n - 1, g_out);
+                }
+                if out_p != 0 && out_n != 0 {
+                    builder.add(out_p - 1, out_n - 1, -g_out);
+                    builder.add(out_n - 1, out_p - 1, -g_out);
+                }
+
+                let eff_gain = if ctx.src_scale < 1.0 && amp.gain.abs() > 10.0 {
+                    amp.gain.signum()
+                        * 10.0_f64.powf(1.0 + (amp.gain.abs().log10() - 1.0) * ctx.src_scale)
+                } else {
+                    amp.gain
+                };
+                let (cols, col_len) = unique_node_cols(&[in_p, in_n]);
+                for &col in &cols[..col_len] {
+                    let h = (1e-7_f64).max(x[col].abs() * 1e-7);
+                    let inv_2h = 0.5 / h;
+                    let vt_p = amp.target_voltage_with_gain(
+                        v_at(in_p, col, h) - v_at(in_n, col, h),
+                        eff_gain,
+                    );
+                    let vt_m = amp.target_voltage_with_gain(
+                        v_at(in_p, col, -h) - v_at(in_n, col, -h),
+                        eff_gain,
+                    );
+                    let di_ctrl = -((vt_p - vt_m) * inv_2h) * g_out;
+                    if out_p != 0 {
+                        builder.add(out_p - 1, col, di_ctrl);
+                    }
+                    if out_n != 0 {
+                        builder.add(out_n - 1, col, -di_ctrl);
+                    }
+                }
+            }
+        }
     }
-    sol
+
+    let diag_g = ctx.gmin + pseudo_g;
+    if diag_g != 0.0 {
+        for r in 0..n_v {
+            builder.add(r, r, diag_g);
+        }
+    }
+
+    builder.to_csc()
 }
 
 #[derive(Clone, Copy)]
@@ -325,9 +533,8 @@ fn newton_loop(
     };
     let mut f = vec![0.0; n];
     let mut f2 = vec![0.0; n];
-    let mut f_minus = vec![0.0; n];
-    let mut j_mat = vec![vec![0.0; n]; n];
     let mut x_trial = vec![0.0; n];
+    let mut cached_perm: Option<Vec<usize>> = None;
 
     let norm_of = inf_norm_strict;
 
@@ -338,24 +545,17 @@ fn newton_loop(
         if norm < opts.tolerance {
             return true;
         }
-        // Numeric Jacobian (central differences): cancels O(h) curvature bias so
-        // differential devices (op-amps, BJT/MOSFET diff pairs) keep exact CMRR.
-        for jj in 0..n {
-            let h = (1e-7_f64).max(x[jj].abs() * 1e-7);
-            let orig = x[jj];
-            x[jj] = orig + h;
-            ctx_res(&ctx, x, &mut f2);
-            x[jj] = orig - h;
-            ctx_res(&ctx, x, &mut f_minus);
-            x[jj] = orig;
-            let inv_2h = 0.5 / h;
-            for ii in 0..n {
-                j_mat[ii][jj] = (f2[ii] - f_minus[ii]) * inv_2h;
-            }
-        }
+        // Sparse CSC Jacobian assembly (analytical linear + local central-diff
+        // nonlinear stamps) + cached fill-reducing Minimum-Degree sparse LU.
+        let j_csc = assemble_sparse_jacobian(&ctx, x, 0.0);
+        let perm = cached_perm.get_or_insert_with(|| fill_reducing_ordering(&j_csc));
+        let lu = SparseLuFactor::factorize_with_ordering(&j_csc, perm, 0.1);
         // Damped Newton step with L2-merit backtracking line search (prevents
         // rail-to-rail oscillation on high-gain op-amps and steep diode knees).
-        let dx = solve_linear_system(&j_mat, &f, n);
+        let dx = lu.solve(&f);
+        if dx.iter().any(|v| !v.is_finite()) {
+            return false;
+        }
         let mut worst: f64 = 0.0;
         for d in dx.iter().take(netlist.n_nodes() - 1) {
             worst = worst.max(d.abs());
@@ -915,9 +1115,8 @@ fn newton_loop_continuation(
     };
     let mut f = vec![0.0; n];
     let mut f2 = vec![0.0; n];
-    let mut f_minus = vec![0.0; n];
-    let mut j_mat = vec![vec![0.0; n]; n];
     let mut x_trial = vec![0.0; n];
+    let mut cached_perm: Option<Vec<usize>> = None;
 
     let eval_res = |xv: &[f64], out: &mut [f64]| {
         ctx_res(&ctx, xv, out);
@@ -939,20 +1138,10 @@ fn newton_loop_continuation(
         if norm < opts.tolerance {
             return true;
         }
-        for jj in 0..n {
-            let h = (1e-7_f64).max(x[jj].abs() * 1e-7);
-            let orig = x[jj];
-            x[jj] = orig + h;
-            eval_res(x, &mut f2);
-            x[jj] = orig - h;
-            eval_res(x, &mut f_minus);
-            x[jj] = orig;
-            let inv_2h = 0.5 / h;
-            for ii in 0..n {
-                j_mat[ii][jj] = (f2[ii] - f_minus[ii]) * inv_2h;
-            }
-        }
-        let dx = solve_linear_system(&j_mat, &f, n);
+        let j_csc = assemble_sparse_jacobian(&ctx, x, pseudo_g);
+        let perm = cached_perm.get_or_insert_with(|| fill_reducing_ordering(&j_csc));
+        let lu = SparseLuFactor::factorize_with_ordering(&j_csc, perm, 0.1);
+        let dx = lu.solve(&f);
         if dx.iter().any(|v| !v.is_finite()) {
             return false;
         }
