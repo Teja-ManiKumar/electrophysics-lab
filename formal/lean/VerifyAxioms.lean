@@ -1,0 +1,31 @@
+import EpFormal
+
+#print axioms EpFormal.Admission.admitQuantumInteractive_iff
+#print axioms EpFormal.Admission.admitOffline_iff
+#print axioms EpFormal.Admission.admitMna_fail_closed
+#print axioms EpFormal.Admission.admitThermalGrid_fail_closed
+#print axioms EpFormal.Admission.admitMonteCarlo_fail_closed
+
+#print axioms EpFormal.CliffordSymplectic.hadamard1_involutive
+#print axioms EpFormal.CliffordSymplectic.phase1_involutive_unsigned_frame
+#print axioms EpFormal.CliffordSymplectic.cnot01_involutive
+#print axioms EpFormal.CliffordSymplectic.cz01_involutive
+#print axioms EpFormal.CliffordSymplectic.cz01_eq_h_cnot_h
+#print axioms EpFormal.CliffordSymplectic.cz01_symmetric
+#print axioms EpFormal.CliffordSymplectic.hadamard1_preserves_symp1
+#print axioms EpFormal.CliffordSymplectic.phase1_preserves_symp1
+#print axioms EpFormal.CliffordSymplectic.cnot01_preserves_symp2
+#print axioms EpFormal.CliffordSymplectic.cz01_preserves_symp2
+
+#print axioms EpFormal.QecRepetition.syndromeDecode3_eq_majority3
+#print axioms EpFormal.QecRepetition.decode3_corrects_all_weight_le_1
+#print axioms EpFormal.QecRepetition.decode3_fails_all_weight_ge_2
+#print axioms EpFormal.QecRepetition.decode5_corrects_all_weight_le_2
+#print axioms EpFormal.QecRepetition.decode5_fails_all_weight_ge_3
+
+#print axioms EpFormal.SymplecticEnergy.motor_midpoint_energy_conservation
+#print axioms EpFormal.SymplecticEnergy.locked_rotor_rl_energy_conservation
+
+#print axioms EpFormal.OpcodeDisjoint.avrCoreRules_count
+#print axioms EpFormal.OpcodeDisjoint.avrCoreRules_all_canonical
+#print axioms EpFormal.OpcodeDisjoint.avrCoreRules_pairwise_disjoint

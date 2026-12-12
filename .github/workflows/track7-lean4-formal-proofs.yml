@@ -1,0 +1,41 @@
+# Track 7 — Live Lean 4 Formal Verification (`formal/lean/`)
+#
+# Machine-checks 25 universal kernel theorems across ep-core admission,
+# ep-quantum Clifford/QEC algebra, ep-mech discrete implicit-midpoint energy
+# conservation, and ep-avr 16-bit opcode disjointness (zero Mathlib, zero sorry,
+# zero custom axioms, zero native_decide).
+name: Track 7 Lean 4 machine-checked kernel invariant proofs
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lean4-formal-proofs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Install elan & Lean 4 pinned toolchain (fail-closed)
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat formal/lean/lean-toolchain)"
+
+      - name: Build Lean 4 proofs & audit zero-sorry / zero-custom-axiom integrity (fail-closed)
+        run: node scripts/v4-oracles/track7-lean4-audit.mjs --dir formal/lean --require-live
+
+      - name: Run Track 7 Lean 4 auditor unit tests
+        run: node --test tests/track7-lean4-audit.test.mjs
