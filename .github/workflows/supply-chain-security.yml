@@ -1,0 +1,62 @@
+name: Supply-Chain Security & CycloneDX SBOM
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  sbom-and-npm-audit:
+    name: CycloneDX SBOM & npm audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Run Wave 3B SBOM unit tests
+        run: node --test tests/wave3b-supply-chain-sbom.test.mjs
+
+      - name: Generate CycloneDX 1.5 SBOMs (Rust + Web)
+        run: node scripts/security/generate-cyclonedx-sbom.mjs --out-dir artifacts/sbom
+
+      - name: Run npm audit (apps/electrophysics-3d)
+        working-directory: apps/electrophysics-3d
+        run: npm audit --audit-level=moderate
+
+      - name: Upload CycloneDX 1.5 SBOM artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: cyclonedx-sbom-v1.5
+          path: artifacts/sbom/
+          retention-days: 30
+
+  cargo-audit:
+    name: RustSec cargo audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+
+      - name: Audit root workspace Cargo.lock
+        run: cargo audit -f Cargo.lock
+
+      - name: Audit Tauri desktop Cargo.lock
+        run: cargo audit -f apps/electrophysics-3d/src-tauri/Cargo.lock
