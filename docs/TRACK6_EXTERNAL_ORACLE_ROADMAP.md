@@ -6,7 +6,7 @@
 
 ---
 
-## Live Status Summary (Baseline: `5f7920a`, 97/97 CI Workflows Green)
+## Live Status Summary (Baseline: `fb13b07`, 97/97 CI Workflows Green)
 
 | Track | Domain / Target Crates | External Reference Oracle(s) | CI Workflow | Status | Verified Commit(s) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -16,11 +16,11 @@
 | **Track 6D** | ATmega328P MCU & Peripherals (`ep-avr`) | Live `avr-gcc 7.3.0` + `libsimavr 1.6` (real compiled C firmware) | `track6d-live-avr-simavr-oracle.yml` | **Complete** | `565b42f` |
 | **Track 6E** | Thermal PDE, Cryo-Quench & Electromechanics (`ep-thermal`, `ep-mech`) | Live Python/SciPy `1.11.4` (`splu`/`expm_multiply`/`solve_ivp(Radau)`) + NumPy `1.26.4` | `track6e-thermal-mech-scipy-oracle.yml` | **Complete** | `3d417aa` |
 | **Track 6F** | Quantum Statevector, Noise, QEC & Cryo-Stack (`ep-quantum`) | Live Python/SciPy `1.11.4` (`expm` statevector + 16x16 Lindblad superoperator) + NumPy `1.26.4` | `track6f-quantum-scipy-oracle.yml` | **Complete** | `5f7920a` |
-| **Track 6G** | Digital Verilog RTL & Mixed-Signal Co-Sim (`ep-logic`, `ep-mixed`) | Live Icarus Verilog (`iverilog`/`vvp`) + `ngspice` mixed-signal oracle | `track6g-logic-mixed-oracle.yml` *(planned)* | **Planned** | - |
+| **Track 6G** | Digital RTL, STA/VCD & Mixed-Signal Boundary (`ep-logic`, `ep-mixed`) | Live Icarus Verilog `12.0` (`iverilog`/`vvp`) + `ngspice-42` (`.tran`/`.op`) | `track6g-logic-mixed-oracle.yml` | **Complete** | `fb13b07` |
 
 ---
 
-## Completed Tracks (6A - 6F)
+## Completed Tracks (6A - 6G — All 7 Live Oracles Green)
 
 ### Track 6A - Nonlinear SPICE Circuit Oracle (`ep-circuit`)
 - [x] Source-stepping / Gmin continuation and TR-BDF2 breakpoint handling in `ep-circuit`
@@ -72,13 +72,14 @@
   - `cryo-60dB+iq+purcell`: `0.00e+00` error on `n_mxc`, `T1_eff=22.69 us`, `T2_eff=19.23 us`, `IRR=29.96 dB`
 - [x] Fail-closed SHA-256 tamper unit tests (`tests/track6f-quantum-oracle.test.mjs`) and live Ubuntu CI workflow (`.github/workflows/track6f-quantum-scipy-oracle.yml`, run `48943393049`)
 
----
 
-## Planned Next Track (6G)
-
-### Track 6G - Digital Verilog RTL & Mixed-Signal Co-Simulation Oracle (`ep-logic`, `ep-mixed`)
-- [ ] Emit SHA-256-sealed `logic_mixed_oracle_dump.rs` exporting synthesized Verilog-2005 modules (`ep-logic/src/verilog_io.rs`, `verilog_synth.rs`), ALU/FSM testbenches, and `ep-mixed` ADC/DAC bridge + SOA-guard transient waveforms (`adc_bridge.rs`, `dac_bridge.rs`, `scheduler.rs`)
-- [ ] Run live Icarus Verilog (`iverilog` + `vvp`) on exported Verilog RTL and compare cycle-by-cycle outputs against `ep-logic`
-- [ ] Cross-check `ep-mixed` analog/digital boundary waveforms against live `ngspice`
-- [ ] Add fail-closed negative controls (setup/hold timing violation, SOA guard trip, and RTL output mismatch)
-- [ ] Add unit tests (`tests/track6g-logic-mixed-oracle.test.mjs`) and live Ubuntu CI workflow (`.github/workflows/track6g-logic-mixed-oracle.yml`)
+### Track 6G - Live Icarus Verilog & ngspice Mixed-Signal Oracle (`ep-logic`, `ep-mixed`)
+- [x] SHA-256-sealed `crates/ep-kernel/examples/logic_mixed_oracle_dump.rs` covering synthesized full adder (8/8 exhaustive), 3-bit synchronous counter (STA `crit=95ps` + clean dynamic timing + VCD), multi-radix Q4 counter/inverter, CMOS 5V DAC-to-RC-to-Schmitt ADC bridge, 3-inverter ring oscillator, bus contention SOA fault, and setup/hold/malformed-RTL negative controls (`fb13b07`)
+- [x] Live **Icarus Verilog `12.0` (stable)** (`iverilog`/`vvp`) + **`ngspice-42`** verifier (`scripts/v4-oracles/track6g-logic-mixed-oracle.mjs`):
+  - `logic-full-adder-synth`: 8/8 3-way parity (`ep = iverilog_gate = iverilog_rtl`), 8/8 1-gate corruption caught
+  - `logic-counter3-synth`: `[1,2,3,4,5,6,7,0,1]` 3-way match (`crit=95ps`, STA met, dynamic clean)
+  - `logic-q4-counter-inv`: multi-radix Q4 Verilog-2005 & VCD parity (`iver=[3,2,1,0,3,2,1,0]`)
+  - `mixed-dac-rc-adc-bridge`: `maxVErr=0.287 mV`, ADC crossing `123.42 ns` vs `123.41 ns` (`0.011 ns` err)
+  - `mixed-cmos-ring-osc`: `215.78 ns` vs `215.86 ns` (`0.038%` err), SHA-256 bit-identical determinism
+  - `mixed-bus-contention-soa`: `Vbus=2.5000 V`, `Ihi=100.00 mA` (`0.000 mA` err), `SOA_PIN_OVERCURRENT_FAIL` + contention tripped
+- [x] Fail-closed SHA-256 tamper & parser unit tests (`tests/track6g-logic-mixed-oracle.test.mjs`) and live Ubuntu CI workflow (`.github/workflows/track6g-logic-mixed-oracle.yml`, run `48956094297`)

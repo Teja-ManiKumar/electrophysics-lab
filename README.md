@@ -6,7 +6,7 @@
 
 > **Ultimate Goal & Technical Vision:** Build a complete, zero-vendor-lock-in pure-Rust physics and full-stack hardware lab (analog, silicon GDSII, 4-layer PCB, MCU/SoC, thermal/cryo/mech, quantum) audited fail-closed against live external EDA tools and bounded by honest physical qualification gates. Read [VISION.md](VISION.md).
 
-## Track 6 Live External-Tool Differential Oracles (6A-6F Green, 6G Planned)
+## Track 6 Live External-Tool Differential Oracles (6A-6G Complete — 7/7 Green)
 Every major `ep-kernel` hardware domain is now audited fail-closed in GitHub Actions against live external industry tools (97/97 workflows green on `main`):
 - **Track 6A (`ep-circuit`):** Live `ngspice` nonlinear DC sweep and TR-BDF2 transient parity (`f768ba0`).
 - **Track 6B / 6B-Ext (`ep-chip`):** Live **KLayout `0.30.14`** DRC + `LayoutToNetlist` MOS3 LVS and **OpenSTA `2.0.17`** 3-corner (FF/TT/SS) combinational & sequential Setup/Hold STA (`9a8ad3d`, `dd61435`).
@@ -14,7 +14,7 @@ Every major `ep-kernel` hardware domain is now audited fail-closed in GitHub Act
 - **Track 6D (`ep-avr`):** Live **`avr-gcc 7.3.0`** + **`libsimavr 1.6`** differential execution of compiled ATmega328P C firmwares with 0-cycle parity on ALU/CRC-8 and Timer0 Fast PWM/ISR plus USART0 TX parity (`565b42f`).
 - **Track 6E (`ep-thermal` + `ep-mech`):** Live **SciPy `1.11.4`** (`splu`/`expm_multiply`/`solve_ivp(Radau)`) + **NumPy `1.26.4`** parity on 2D thermal PDEs (`2.10e-12 K`), dilution cryostat quench/BCS collapse (`2.75e-07 K`), and symplectic DC motor/locked-rotor transients (`dE/E=5.85e-14`, `3d417aa`).
 - **Track 6F (`ep-quantum`):** Live **SciPy `1.11.4`** + **NumPy `1.26.4`** parity on 4-qubit SWAP-routed MPS (`1-F=6.66e-16`), 2-qubit Lindblad `expm` superoperator (`TrErr=1.00e-13`), OpenQASM 2.0, GF(2) Clifford/QEC, and 60 dB cryo/Purcell physics (`5f7920a`).
-- **Planned Next (Track 6G):** Live `iverilog`/`vvp` + `ngspice` digital RTL & mixed-signal oracle (`ep-logic`/`ep-mixed`).
+- **Track 6G (`ep-logic` + `ep-mixed`):** Live **Icarus Verilog `12.0`** (`iverilog`/`vvp`) 3-way RTL/gate parity (full adder, 3-bit counter, Q4 counter/inverter) + **`ngspice-42`** mixed-signal parity (`0.287 mV` RC bridge, `0.038%` ring oscillator, `0.000 mA` bus contention SOA, `fb13b07`).
 
 See [`docs/TRACK6_EXTERNAL_ORACLE_ROADMAP.md`](docs/TRACK6_EXTERNAL_ORACLE_ROADMAP.md) for the full ledger, verification metrics, and open checklists.
 ## v11.0.0 Release Highlights (Tracks 1-5C + Reproducible Windows Desktop Release)
