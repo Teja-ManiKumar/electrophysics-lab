@@ -1,0 +1,60 @@
+# Track 6F — Independent NumPy/SciPy Quantum Statevector, Lindblad, QEC & Cryo-Stack Oracle
+#
+# Audits pure-Rust `ep-quantum` (4-qubit SWAP-routed MPS unitary circuits, 2-qubit
+# Lindblad open-system evolution vs exact 16x16 vectorized superoperator `expm`,
+# OpenQASM 2.0 Bell/rotation circuits, PauliFrame Clifford & RepetitionCode QEC,
+# and 60 dB cryogenic drive-line / IQ mixer / Purcell dispersive decoherence)
+# against live Python NumPy + SciPy with fail-closed negative controls.
+name: Track 6F quantum statevector Lindblad QEC and cryo SciPy oracle
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  quantum-scipy-live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install python3-numpy and python3-scipy (fail-closed)
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list || true
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3 python3-numpy python3-scipy
+          python3 -c "import numpy, scipy; print('NumPy:', numpy.__version__, 'SciPy:', scipy.__version__)"
+
+      - name: Build & emit SHA-256 sealed ep-quantum oracle dump
+        run: |
+          mkdir -p "$RUNNER_TEMP/track6f-oracles"
+          cargo run --locked -p ep-kernel --example quantum_oracle_dump \
+            > "$RUNNER_TEMP/track6f-oracles/quantum_oracle_dump.json"
+
+      - name: Audit MPS, Lindblad, OpenQASM, QEC & cryo-stack in live SciPy (fail-closed)
+        run: >
+          node scripts/v4-oracles/track6f-quantum-oracle.mjs
+          --dump "$RUNNER_TEMP/track6f-oracles/quantum_oracle_dump.json"
+          --require-live
+
+      - name: Run Track 6F harness unit tests
+        run: node --test tests/track6f-quantum-oracle.test.mjs
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: track6f-quantum-oracle-dump
+          path: ${{ runner.temp }}/track6f-oracles/quantum_oracle_dump.json
+          retention-days: 7
