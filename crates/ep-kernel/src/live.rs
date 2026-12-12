@@ -2667,6 +2667,7 @@ fn dispatch_yield_report(
         }
 
         records.push(ep_core::TrialDomainRecord {
+            evaluated_domains: Vec::new(),
             trial_index: t.index,
             flags,
         });

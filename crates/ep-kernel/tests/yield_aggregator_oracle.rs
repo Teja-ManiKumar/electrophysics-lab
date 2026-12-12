@@ -103,6 +103,7 @@ fn aggregates_all_seven_failure_modes_without_double_counting_trials() {
             });
         }
         records.push(TrialDomainRecord {
+            evaluated_domains: Vec::new(),
             trial_index: i,
             flags,
         });
@@ -174,6 +175,7 @@ fn uncalibrated_components_return_unknown_fail_closed_and_mismatched_denominator
         .map(|i| TrialDomainRecord {
             trial_index: i,
             flags: Vec::new(),
+            evaluated_domains: Vec::new(),
         })
         .collect();
 

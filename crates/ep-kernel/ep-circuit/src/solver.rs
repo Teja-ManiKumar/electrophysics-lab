@@ -291,6 +291,22 @@ fn residual(ctx: &ResidualContext, x: &[f64], out: &mut [f64]) {
     }
 }
 
+/// Infinity norm that fails closed (`f64::NAN`) on any non-finite element.
+/// Unlike `0.0_f64.max(f64::NAN)` (which evaluates to `0.0`), this guarantees
+/// non-finite residuals can never satisfy `norm < tolerance`.
+fn inf_norm_strict(buf: &[f64]) -> f64 {
+    let mut max_abs = 0.0_f64;
+    for &v in buf {
+        if !v.is_finite() {
+            return f64::NAN;
+        }
+        let a = v.abs();
+        if a > max_abs {
+            max_abs = a;
+        }
+    }
+    max_abs
+}
 /// One Newton loop at a given source scale and gmin. Returns converged?
 fn newton_loop(
     netlist: &Netlist,
@@ -313,8 +329,7 @@ fn newton_loop(
     let mut j_mat = vec![vec![0.0; n]; n];
     let mut x_trial = vec![0.0; n];
 
-    let norm_of =
-        |buf: &[f64]| -> f64 { buf.iter().fold(0.0_f64, |m: f64, v: &f64| m.max(v.abs())) };
+    let norm_of = inf_norm_strict;
 
     for _ in 0..opts.max_newton_steps {
         *iterations += 1;
@@ -633,7 +648,8 @@ fn solve_dc_inner(
     };
     let mut f = vec![0.0; n];
     ctx_res(&ctx, &x, &mut f);
-    let residual_norm = f.iter().fold(0.0_f64, |m: f64, v: &f64| m.max(v.abs()));
+    let residual_norm = inf_norm_strict(&f);
+    let converged = converged && residual_norm.is_finite() && x.iter().all(|v| v.is_finite());
 
     Ok(SolveResult {
         converged,
@@ -753,7 +769,7 @@ pub fn kcl_max_residual(netlist: &Netlist, result: &SolveResult) -> f64 {
             }
         }
     }
-    residuals.iter().fold(0.0_f64, |m, r| m.max(r.abs()))
+    inf_norm_strict(&residuals)
 }
 
 /// Track 6A: Fail-closed DC circuit topology report.
@@ -911,8 +927,7 @@ fn newton_loop_continuation(
             }
         }
     };
-    let norm_of =
-        |buf: &[f64]| -> f64 { buf.iter().fold(0.0_f64, |m: f64, v: &f64| m.max(v.abs())) };
+    let norm_of = inf_norm_strict;
 
     for _ in 0..opts.max_newton_steps {
         *iterations += 1;
@@ -1112,10 +1127,13 @@ fn run_industrial_dc_continuation(
         if newton_loop_continuation(
             netlist, 1.0, opts.gmin, pseudo_g, &x_ptc, &mut trial, &ptc_opts, iterations,
         ) {
-            let delta = trial
-                .iter()
-                .zip(x_ptc.iter())
-                .fold(0.0_f64, |m, (a, b)| m.max((a - b).abs()));
+            let delta = trial.iter().zip(x_ptc.iter()).fold(0.0_f64, |m, (a, b)| {
+                if !m.is_finite() || !a.is_finite() || !b.is_finite() {
+                    f64::NAN
+                } else {
+                    m.max((a - b).abs())
+                }
+            });
             x_ptc = trial;
             dtau = (dtau * 2.0).min(1e9);
             if dtau >= 1e7 || (dtau >= 1e2 && delta < 1e-7) {
@@ -1142,4 +1160,18 @@ fn run_industrial_dc_continuation(
         return true;
     }
     false
+}
+
+#[cfg(test)]
+mod nan_safety_tests {
+    use super::inf_norm_strict;
+
+    #[test]
+    fn inf_norm_strict_rejects_nan_and_inf() {
+        assert_eq!(inf_norm_strict(&[0.0, -2.5, 1.25]), 2.5);
+        assert!(inf_norm_strict(&[0.0, f64::NAN, 0.0]).is_nan());
+        assert!(inf_norm_strict(&[0.0, f64::INFINITY, 0.0]).is_nan());
+        assert!(inf_norm_strict(&[f64::NEG_INFINITY]).is_nan());
+        assert_eq!(inf_norm_strict(&[0.0, f64::NAN]).partial_cmp(&1e-6), None);
+    }
 }

@@ -80,6 +80,10 @@ pub struct TrialFailureFlag {
 pub struct TrialDomainRecord {
     pub trial_index: usize,
     pub flags: Vec<TrialFailureFlag>,
+    /// Explicit per-domain execution receipts for this trial (optional for legacy callers,
+    /// mandatory when using `aggregate_yield_report_with_required_domains`).
+    #[serde(default)]
+    pub evaluated_domains: Vec<FailureDomain>,
 }
 
 /// Exact Wilson score 95% confidence interval for binomial proportion k / n.
@@ -226,6 +230,24 @@ pub fn aggregate_yield_report(
     uncalibrated_components: &[String],
     tested_envelope: TestedEnvelope,
 ) -> Result<YieldReport, String> {
+    aggregate_yield_report_with_required_domains(
+        total_trials,
+        records,
+        &[],
+        uncalibrated_components,
+        tested_envelope,
+    )
+}
+
+/// Strict multi-domain aggregator that also requires every trial record to carry
+/// explicit execution receipts (`evaluated_domains`) for every domain in `required_domains`.
+pub fn aggregate_yield_report_with_required_domains(
+    total_trials: usize,
+    records: &[TrialDomainRecord],
+    required_domains: &[FailureDomain],
+    uncalibrated_components: &[String],
+    tested_envelope: TestedEnvelope,
+) -> Result<YieldReport, String> {
     if total_trials == 0 {
         return Err("yield aggregator: total_trials must be >= 1".into());
     }
@@ -246,11 +268,28 @@ pub fn aggregate_yield_report(
     let mut attr_map: BTreeMap<AttrKey, (usize, String, f64, String)> = BTreeMap::new();
 
     for rec in records {
+        if rec.trial_index >= total_trials {
+            return Err(format!(
+                "out-of-range trial index {} (expected 0..{total_trials})",
+                rec.trial_index
+            ));
+        }
         if !seen_indices.insert(rec.trial_index) {
             return Err(format!(
                 "duplicate trial index {} in yield aggregator input",
                 rec.trial_index
             ));
+        }
+        if !required_domains.is_empty() {
+            for req in required_domains {
+                if !rec.evaluated_domains.contains(req) {
+                    return Err(format!(
+                        "missing execution receipt for required domain '{}' on trial {}",
+                        req.label(),
+                        rec.trial_index
+                    ));
+                }
+            }
         }
         if rec.flags.is_empty() {
             passed_trials += 1;
@@ -301,6 +340,7 @@ pub fn aggregate_yield_report(
                     if shortfall > entry.2 {
                         entry.1 = corner.to_string();
                         entry.2 = shortfall;
+                        entry.3 = unit.to_string();
                     }
                 })
                 .or_insert((1, corner.to_string(), shortfall, unit.to_string()));
@@ -425,5 +465,100 @@ mod tests {
         // Fail-closed on invalid denominators
         assert!(wilson_score_95(0, 0).is_err());
         assert!(wilson_score_95(11, 10).is_err());
+    }
+}
+
+#[cfg(test)]
+mod wave1b_yield_report_fail_closed_tests {
+    use super::*;
+
+    fn env() -> TestedEnvelope {
+        TestedEnvelope {
+            pdk: "sky130".into(),
+            vdd_nominal_v: 1.8,
+            supply_ripple_pct: 5.0,
+            temp_min_c: -40.0,
+            temp_max_c: 125.0,
+            corners: vec!["SS".into(), "TT".into(), "FF".into()],
+            seed: 42,
+        }
+    }
+
+    #[test]
+    fn rejects_out_of_range_trial_index() {
+        let recs = vec![
+            TrialDomainRecord {
+                trial_index: 0,
+                flags: vec![],
+                evaluated_domains: vec![],
+            },
+            TrialDomainRecord {
+                trial_index: 5,
+                flags: vec![],
+                evaluated_domains: vec![],
+            },
+        ];
+        assert!(aggregate_yield_report(2, &recs, &[], env()).is_err());
+    }
+
+    #[test]
+    fn rejects_missing_required_domain_receipt_on_empty_flags() {
+        let recs = vec![TrialDomainRecord {
+            trial_index: 0,
+            flags: vec![],
+            evaluated_domains: vec![FailureDomain::Sky130SoaOverstress],
+        }];
+        let err = aggregate_yield_report_with_required_domains(
+            1,
+            &recs,
+            &[
+                FailureDomain::Sky130SoaOverstress,
+                FailureDomain::CopperFusing,
+            ],
+            &[],
+            env(),
+        )
+        .unwrap_err();
+        assert!(err.contains("missing execution receipt"));
+    }
+
+    #[test]
+    fn updates_unit_when_worst_shortfall_increases() {
+        let recs = vec![
+            TrialDomainRecord {
+                trial_index: 0,
+                flags: vec![TrialFailureFlag {
+                    domain: FailureDomain::CopperFusing,
+                    component_id: "R1".into(),
+                    node_id: "n1".into(),
+                    corner: "TT".into(),
+                    margin_shortfall: 10.0,
+                    unit: "mC".into(),
+                }],
+                evaluated_domains: vec![FailureDomain::CopperFusing],
+            },
+            TrialDomainRecord {
+                trial_index: 1,
+                flags: vec![TrialFailureFlag {
+                    domain: FailureDomain::CopperFusing,
+                    component_id: "R1".into(),
+                    node_id: "n1".into(),
+                    corner: "FF".into(),
+                    margin_shortfall: 25.0,
+                    unit: "C".into(),
+                }],
+                evaluated_domains: vec![FailureDomain::CopperFusing],
+            },
+        ];
+        let rep = aggregate_yield_report_with_required_domains(
+            2,
+            &recs,
+            &[FailureDomain::CopperFusing],
+            &[],
+            env(),
+        )
+        .unwrap();
+        assert_eq!(rep.ranked_failures[0].unit, "C");
+        assert_eq!(rep.ranked_failures[0].max_margin_shortfall, 25.0);
     }
 }
