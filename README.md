@@ -7,7 +7,7 @@
 > **Ultimate Goal & Technical Vision:** Build a complete, zero-vendor-lock-in pure-Rust physics and full-stack hardware lab (analog, silicon GDSII, 4-layer PCB, MCU/SoC, thermal/cryo/mech, quantum) audited fail-closed against live external EDA tools and bounded by honest physical qualification gates. Read [VISION.md](VISION.md).
 
 ## Track 6 Live External-Tool Differential Oracles (6A-6G Complete — 7/7 Green)
-Every major `ep-kernel` hardware domain is now audited fail-closed in GitHub Actions against live external industry tools (97/97 workflows green on `main`):
+Every major `ep-kernel` hardware domain is now audited fail-closed in GitHub Actions against live external industry tools (98/98 main-branch workflows green):
 - **Track 6A (`ep-circuit`):** Live `ngspice` nonlinear DC sweep and TR-BDF2 transient parity (`f768ba0`).
 - **Track 6B / 6B-Ext (`ep-chip`):** Live **KLayout `0.30.14`** DRC + `LayoutToNetlist` MOS3 LVS and **OpenSTA `2.0.17`** 3-corner (FF/TT/SS) combinational & sequential Setup/Hold STA (`9a8ad3d`, `dd61435`).
 - **Track 6C (`ep-pcb`):** Live **KiCad `8.0.9`** (`kicad-cli` DRC + 12-Gerber/Excellon export) and independent **NumPy `1.26.4`** RF/S-parameter/PDN/JLCPCB-ZIP differential verification (`d0ca6e1`, `244c152`).
@@ -15,6 +15,15 @@ Every major `ep-kernel` hardware domain is now audited fail-closed in GitHub Act
 - **Track 6E (`ep-thermal` + `ep-mech`):** Live **SciPy `1.11.4`** (`splu`/`expm_multiply`/`solve_ivp(Radau)`) + **NumPy `1.26.4`** parity on 2D thermal PDEs (`2.10e-12 K`), dilution cryostat quench/BCS collapse (`2.75e-07 K`), and symplectic DC motor/locked-rotor transients (`dE/E=5.85e-14`, `3d417aa`).
 - **Track 6F (`ep-quantum`):** Live **SciPy `1.11.4`** + **NumPy `1.26.4`** parity on 4-qubit SWAP-routed MPS (`1-F=6.66e-16`), 2-qubit Lindblad `expm` superoperator (`TrErr=1.00e-13`), OpenQASM 2.0, GF(2) Clifford/QEC, and 60 dB cryo/Purcell physics (`5f7920a`).
 - **Track 6G (`ep-logic` + `ep-mixed`):** Live **Icarus Verilog `12.0`** (`iverilog`/`vvp`) 3-way RTL/gate parity (full adder, 3-bit counter, Q4 counter/inverter) + **`ngspice-42`** mixed-signal parity (`0.287 mV` RC bridge, `0.038%` ring oscillator, `0.000 mA` bus contention SOA, `fb13b07`).
+
+## Track 7 Lean 4 Formal Verification (`formal/lean/` — 25/25 Theorems Verified)
+
+Every push to `main` compiles and axiom-audits 25 zero-`Mathlib`, zero-`sorry` machine-checked theorems on **Lean `4.14.0`** (`.github/workflows/track7-lean4-formal-proofs.yml`, `6b2746c`, run `48960004997`):
+- **`EpFormal.Admission` (5 theorems):** Exact interactive (`1..6`) and offline 512 MB dense-arena (`1..11`, refusing all `n >= 12`) qubit boundaries, plus fail-closed MNA/thermal/Monte Carlo gates.
+- **`EpFormal.CliffordSymplectic` (10 theorems, zero axioms):** `H`/`S`/`CNOT`/`CZ` involutions, `CZ = H_t · CNOT · H_t`, `CZ` symmetry, and GF(2) symplectic inner-product invariance.
+- **`EpFormal.QecRepetition` (5 theorems):** Distance-3 syndrome = majority, exhaustive weight-1 correction (weight `>= 2` failure), and distance-5 weight-2 correction (weight `>= 3` failure).
+- **`EpFormal.SymplecticEnergy` (2 theorems):** Universal discrete implicit-midpoint brushed DC motor energy conservation for all step sizes `dt`, plus locked-rotor RL conservation.
+- **`EpFormal.OpcodeDisjoint` (3 theorems):** All 44 ATmega328P instruction patterns canonical and pairwise disjoint across all 65,536 `BitVec 16` words.
 
 See [`docs/TRACK6_EXTERNAL_ORACLE_ROADMAP.md`](docs/TRACK6_EXTERNAL_ORACLE_ROADMAP.md) for the full ledger, verification metrics, and open checklists.
 ## v11.0.0 Release Highlights (Tracks 1-5C + Reproducible Windows Desktop Release)

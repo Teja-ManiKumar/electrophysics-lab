@@ -184,6 +184,7 @@ Independently auditing every `ep-kernel` physics solver and manufacturing export
 5. **Track 6E (Complete):** `ep-thermal` + `ep-mech` vs. live SciPy `1.11.4` (`splu`/`expm_multiply`/`solve_ivp`) + NumPy `1.26.4` (`3d417aa`)
 6. **Track 6F (Complete):** `ep-quantum` vs. live SciPy `1.11.4` (`expm` statevector + 16x16 Lindblad superoperator) + NumPy `1.26.4` (`5f7920a`)
 7. **Track 6G (Complete):** `ep-logic` + `ep-mixed` vs. live Icarus Verilog `12.0` (`iverilog`/`vvp`) + `ngspice-42` (`fb13b07`)
+8. **Track 7 (Complete):** `formal/lean/` zero-`Mathlib` Lean `4.14.0` formal proof suite — 25/25 universal kernel invariant theorems audited with zero `sorry` / zero custom axioms (`6b2746c`, run `48960004997`)
 
 Full live status, metrics, and exit criteria: [`docs/TRACK6_EXTERNAL_ORACLE_ROADMAP.md`](docs/TRACK6_EXTERNAL_ORACLE_ROADMAP.md)
 
