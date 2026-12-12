@@ -424,7 +424,27 @@ export function compileArduinoSketchToHex(source, options = {}) {
     defines[k] = v.trim();
     return ' '.repeat(full.length);
   });
-  topSrc = topSrc.replace(/^[ \t]*#include[^\r\n]*/gm, (full) => ' '.repeat(full.length));
+  const SUPPORTED_ARDUINO_INCLUDES = new Set([
+    'Arduino.h',
+    'stdint.h',
+    'stdbool.h',
+    'avr/io.h',
+    'avr/interrupt.h',
+    'SPI.h',
+    'Wire.h',
+  ]);
+  topSrc = topSrc.replace(/^[ \t]*#include[^\r\n]*/gm, (full, offset) => {
+    const ln = lineAt(topSrc, offset);
+    const m = /^[ \t]*#include[ \t]*[<"]([^>"]+)[>"][ \t]*$/.exec(full);
+    if (!m) {
+      diagnostics.push(`Line ${ln}: malformed #include directive '${full.trim()}'`);
+    } else if (!SUPPORTED_ARDUINO_INCLUDES.has(m[1].trim())) {
+      diagnostics.push(
+        `Line ${ln}: unsupported #include '${m[1].trim()}' refused fail-closed (supported: ${Array.from(SUPPORTED_ARDUINO_INCLUDES).join(', ')})`,
+      );
+    }
+    return ' '.repeat(full.length);
+  });
 
   // Parse top-level declarations: functions, ISRs, and global variables/arrays
   const functions = new Map(); // name -> { body, params, line }

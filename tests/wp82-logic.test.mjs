@@ -164,3 +164,42 @@ test('WP-8.2: ALU composer evaluates Binary, Ternary, and Q4 operands and matche
     assert.equal(res.data.radix, radix);
   }
 });
+
+test('Wave 2A: fail-closed unknown gate op, unconnected inputs, and full-topology truth table', () => {
+  // 1. Unknown gate op fails closed
+  const badOp = makeCircuit('binary', 'MYSTERY_GATE', 1, 0);
+  const rOp = L.validateLogicCircuit(badOp);
+  assert.equal(rOp.ok, false);
+  assert.match(rOp.reason, /Unknown gate op/);
+  assert.throws(() => L.evalGateDigit('MYSTERY_GATE', [1, 0], 2), /Unknown gate op/);
+
+  // 2. Unconnected binary gate input B fails closed instead of substituting IN_B
+  const floating = makeCircuit('binary', 'AND', 1, 1);
+  floating.wires = floating.wires.filter((w) => w.port !== 'b');
+  const rFloat = L.validateLogicCircuit(floating);
+  assert.equal(rFloat.ok, false);
+  assert.match(rFloat.reason, /Unconnected input B/);
+
+  // 3. Multi-stage topology (AND -> NOT = NAND) computes full-topology truth table
+  const nandChain = {
+    family: 'binary',
+    customRadix: 5,
+    gates: [
+      { id: 'gate_0', kind: 'AND', label: 'AND_0', radix: 2, position: [0, 0] },
+      { id: 'gate_1', kind: 'NOT', label: 'NOT_1', radix: 2, position: [1, 0] },
+    ],
+    wires: [
+      { from: 'IN_A', to: 'gate_0', port: 'a', fromRadix: 2, toRadix: 2 },
+      { from: 'IN_B', to: 'gate_0', port: 'b', fromRadix: 2, toRadix: 2 },
+      { from: 'gate_0', to: 'gate_1', port: 'a', fromRadix: 2, toRadix: 2 },
+      { from: 'gate_1', to: 'OUT_Y', port: 'y', fromRadix: 2, toRadix: 2 },
+    ],
+    inputs: { a: 1, b: 1 },
+  };
+  const sim = L.simulateLogicCircuit(nandChain);
+  assert.equal(sim.ok, true);
+  assert.equal(sim.outputDigit, 0);
+  assert.equal(sim.truthTable.length, 4);
+  const outputs = sim.truthTable.map((row) => row.output);
+  assert.deepEqual(outputs, [1, 1, 1, 0]);
+});

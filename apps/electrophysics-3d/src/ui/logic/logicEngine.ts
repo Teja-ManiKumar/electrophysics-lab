@@ -87,11 +87,26 @@ export function getRadixSpec(family, customRadix = 5) {
   return RADIX_CONFIGS[family] || RADIX_CONFIGS.q4;
 }
 
+export const UNARY_GATE_KINDS = new Set(['NOT', 'Q4_INV', 'BUF', 'Q4_THRESH_DET']);
+export const BINARY_GATE_KINDS = new Set(['AND', 'OR', 'NAND', 'NOR', 'XOR', 'Q4_HALF_ADDER']);
+export const SUPPORTED_GATE_KINDS = new Set([...UNARY_GATE_KINDS, ...BINARY_GATE_KINDS]);
+
 export function evalGateDigit(kind, inputs, radix) {
   const r = radix;
-  const a = inputs[0] ?? 0;
-  const b = inputs[1] ?? 0;
-  switch (String(kind).toUpperCase()) {
+  const op = String(kind ?? '').toUpperCase();
+  if (!SUPPORTED_GATE_KINDS.has(op)) {
+    throw new Error(`Unknown gate op "${kind}" refused fail-closed`);
+  }
+  const isUnary = UNARY_GATE_KINDS.has(op);
+  if (!Array.isArray(inputs) || inputs.length < (isUnary ? 1 : 2)) {
+    throw new Error(`Gate "${op}" missing required ${isUnary ? 'input' : 'inputs (a, b)'}`);
+  }
+  const a = inputs[0];
+  const b = isUnary ? 0 : inputs[1];
+  if (!Number.isInteger(a) || a < 0 || a >= r || (!isUnary && (!Number.isInteger(b) || b < 0 || b >= r))) {
+    throw new Error(`Gate "${op}" received invalid radix-${r} operand(s)`);
+  }
+  switch (op) {
     case 'AND':
       return Math.min(a, b);
     case 'OR':
@@ -112,7 +127,7 @@ export function evalGateDigit(kind, inputs, radix) {
     case 'Q4_THRESH_DET':
       return Math.max(0, Math.min(r - 1, a));
     default:
-      return a;
+      throw new Error(`Unknown gate op "${kind}" refused fail-closed`);
   }
 }
 
@@ -175,6 +190,10 @@ export function validateLogicCircuit(circuit) {
     if (!g || typeof g.id !== 'string' || !g.id) {
       return { ok: false, reason: 'Gate missing valid id' };
     }
+    const op = String(g.kind ?? '').toUpperCase();
+    if (!SUPPORTED_GATE_KINDS.has(op)) {
+      return { ok: false, reason: `Unknown gate op "${g.kind}" on gate "${g.id}" refused fail-closed` };
+    }
     if (byId.has(g.id)) {
       return { ok: false, reason: `Duplicate gate id "${g.id}"` };
     }
@@ -209,6 +228,44 @@ export function validateLogicCircuit(circuit) {
     }
   }
 
+  for (const g of gates) {
+    const op = String(g.kind).toUpperCase();
+    const isUnary = UNARY_GATE_KINDS.has(op);
+    const incoming = wires.filter((w) => w.to === g.id);
+    const aSrc = incoming.find((w) => w.port === 'a' || w.port === 'in') || incoming[0];
+    if (!aSrc) {
+      return { ok: false, reason: `Unconnected input A on gate "${g.id}" (${op}) refused fail-closed` };
+    }
+    if (!isUnary) {
+      const bSrc = incoming.find((w) => w.port === 'b') || incoming.find((w) => w !== aSrc);
+      if (!bSrc) {
+        return { ok: false, reason: `Unconnected input B on binary gate "${g.id}" (${op}) refused fail-closed` };
+      }
+    }
+  }
+
+  // Verify acyclic topological resolvability (no combinational feedback loops)
+  const resolved = new Set(['IN_A', 'IN_B']);
+  let progressed = true;
+  while (progressed) {
+    progressed = false;
+    for (const g of gates) {
+      if (resolved.has(g.id)) continue;
+      const op = String(g.kind).toUpperCase();
+      const isUnary = UNARY_GATE_KINDS.has(op);
+      const incoming = wires.filter((w) => w.to === g.id);
+      const aSrc = incoming.find((w) => w.port === 'a' || w.port === 'in') || incoming[0];
+      const bSrc = isUnary ? null : (incoming.find((w) => w.port === 'b') || incoming.find((w) => w !== aSrc));
+      if (aSrc && resolved.has(aSrc.from) && (!bSrc || resolved.has(bSrc.from))) {
+        resolved.add(g.id);
+        progressed = true;
+      }
+    }
+  }
+  if (resolved.size < gates.length + 2) {
+    return { ok: false, reason: 'Combinational cycle or unresolved gate input refused fail-closed' };
+  }
+
   const inA = Number(circuit.inputs?.a ?? 0);
   const inB = Number(circuit.inputs?.b ?? 0);
   if (!Number.isInteger(inA) || inA < 0 || inA >= r || !Number.isInteger(inB) || inB < 0 || inB >= r) {
@@ -221,6 +278,34 @@ export function validateLogicCircuit(circuit) {
   return { ok: true, spec };
 }
 
+function evaluateTopologyOnce(gates, wires, r, inA, inB) {
+  const nodeValues = { IN_A: inA, IN_B: inB };
+  for (let pass = 0; pass < gates.length; pass++) {
+    let updated = false;
+    for (const g of gates) {
+      if (Object.prototype.hasOwnProperty.call(nodeValues, g.id)) continue;
+      const op = String(g.kind).toUpperCase();
+      const isUnary = UNARY_GATE_KINDS.has(op);
+      const incoming = wires.filter((w) => w.to === g.id);
+      const aSrc = incoming.find((w) => w.port === 'a' || w.port === 'in') || incoming[0];
+      const bSrc = isUnary ? null : (incoming.find((w) => w.port === 'b') || incoming.find((w) => w !== aSrc));
+      if (!aSrc || !Object.prototype.hasOwnProperty.call(nodeValues, aSrc.from)) continue;
+      if (!isUnary && (!bSrc || !Object.prototype.hasOwnProperty.call(nodeValues, bSrc.from))) continue;
+      const operands = isUnary ? [nodeValues[aSrc.from]] : [nodeValues[aSrc.from], nodeValues[bSrc.from]];
+      nodeValues[g.id] = evalGateDigit(op, operands, r);
+      updated = true;
+    }
+    if (!updated) break;
+  }
+  const outWire = wires.find((w) => w.to === 'OUT_Y');
+  const lastGate = gates[gates.length - 1];
+  const outNode = outWire ? outWire.from : lastGate.id;
+  if (!Object.prototype.hasOwnProperty.call(nodeValues, outNode)) {
+    throw new Error(`Unresolved output node "${outNode}"`);
+  }
+  return { nodeValues, outputDigit: nodeValues[outNode] };
+}
+
 export function simulateLogicCircuit(circuit) {
   const valid = validateLogicCircuit(circuit);
   if (!valid.ok) {
@@ -230,28 +315,60 @@ export function simulateLogicCircuit(circuit) {
   const r = spec.radix;
   const inA = Number(circuit.inputs?.a ?? 0);
   const inB = Number(circuit.inputs?.b ?? 0);
-  const nodeValues = { IN_A: inA, IN_B: inB };
-
-  // Topological evaluation across gates
   const gates = circuit.gates;
   const wires = circuit.wires;
-  for (let pass = 0; pass < gates.length + 1; pass++) {
-    for (const g of gates) {
-      const incoming = wires.filter((w) => w.to === g.id);
-      const aSrc = incoming.find((w) => w.port === 'a' || w.port === 'in') || incoming[0];
-      const bSrc = incoming.find((w) => w.port === 'b') || incoming[1];
-      const aVal = aSrc ? (nodeValues[aSrc.from] ?? inA) : inA;
-      const bVal = bSrc ? (nodeValues[bSrc.from] ?? inB) : inB;
-      nodeValues[g.id] = evalGateDigit(g.kind, [aVal, bVal], r);
-    }
+
+  let evalNow;
+  try {
+    evalNow = evaluateTopologyOnce(gates, wires, r, inA, inB);
+  } catch (err) {
+    return { ok: false, reason: String(err?.message || err) };
   }
 
-  const outWire = wires.find((w) => w.to === 'OUT_Y');
-  const lastGate = gates[gates.length - 1];
-  const outputDigit = outWire ? (nodeValues[outWire.from] ?? nodeValues[lastGate.id]) : nodeValues[lastGate.id];
+  const { nodeValues, outputDigit } = evalNow;
   const outputV = Number(((outputDigit * spec.vddV) / (r - 1)).toFixed(4));
+  const lastGate = gates[gates.length - 1];
   const primaryGate = lastGate?.kind || 'AND';
-  const truthTable = buildTruthTable(primaryGate, r, spec.vddV);
+
+  // Full-topology truth table: unary only if no gate consumes IN_B
+  const usesInB = gates.some((g) => {
+    const op = String(g.kind).toUpperCase();
+    if (UNARY_GATE_KINDS.has(op)) return false;
+    const incoming = wires.filter((w) => w.to === g.id);
+    return incoming.some((w) => w.from === 'IN_B');
+  }) || wires.some((w) => {
+    if (w.from !== 'IN_B') return false;
+    const target = gates.find((g) => g.id === w.to);
+    if (!target) return false;
+    const op = String(target.kind).toUpperCase();
+    if (!UNARY_GATE_KINDS.has(op)) return true;
+    const incoming = wires.filter((x) => x.to === target.id);
+    const aSrc = incoming.find((x) => x.port === 'a' || x.port === 'in') || incoming[0];
+    return aSrc === w;
+  });
+
+  const truthTable = [];
+  if (!usesInB) {
+    for (let a = 0; a < r; a++) {
+      const y = evaluateTopologyOnce(gates, wires, r, a, 0).outputDigit;
+      truthTable.push({
+        inputs: [a],
+        output: y,
+        voltageV: Number(((y * spec.vddV) / (r - 1)).toFixed(4)),
+      });
+    }
+  } else {
+    for (let a = 0; a < r; a++) {
+      for (let b = 0; b < r; b++) {
+        const y = evaluateTopologyOnce(gates, wires, r, a, b).outputDigit;
+        truthTable.push({
+          inputs: [a, b],
+          output: y,
+          voltageV: Number(((y * spec.vddV) / (r - 1)).toFixed(4)),
+        });
+      }
+    }
+  }
 
   return {
     ok: true,

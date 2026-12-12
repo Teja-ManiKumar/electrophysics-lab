@@ -256,7 +256,7 @@ export const ChipStudio = React.memo(function ChipStudio(): React.ReactElement {
       bay?.injectLiveEvents(runner.gpuDispatch(Math.min(8, warpCount)) as never[]);
     }
     bay?.setBusActivity([0.2, 0.1, 0.85, 0.15, 0.55]);
-    physicsClient.setTilePower(Math.min(180, Math.max(8, dynamicPowerW * 12)));
+    if (Number.isFinite(dynamicPowerW)) physicsClient.setTilePower(Math.min(180, Math.max(0, dynamicPowerW)));
     flashToast(`SIMT GPU run #${id}: ${res.data.cycles} cycles, ${divergenceEvents} divergent warps`);
   };
 
@@ -310,7 +310,7 @@ export const ChipStudio = React.memo(function ChipStudio(): React.ReactElement {
     const runner = bay?.ensureLiveRunner();
     if (runner) bay?.injectLiveEvents(runner.systolicDispatch(6));
     bay?.setBusActivity([0.35, 0.85, 0.25, 0.9, 0.5]);
-    physicsClient.setTilePower(Math.min(180, Math.max(12, dynamicPowerW * 10)));
+    if (Number.isFinite(dynamicPowerW)) physicsClient.setTilePower(Math.min(180, Math.max(0, dynamicPowerW)));
     store.set({ soc: { ...store.get().soc, radix: tpuMode } });
     flashToast(`Systolic TPU (${tpuMode.toUpperCase()}) run #${id}: ${res.data.cycles} cycles`);
   };
@@ -478,6 +478,7 @@ export const ChipStudio = React.memo(function ChipStudio(): React.ReactElement {
               <div>run #{gpuRun.runId} · lanes={gpuRun.lanes} · warp={gpuRun.warpWidth} · seed={gpuRun.seed}</div>
               <div>cycles={gpuRun.cycles} · divergenceEvents={gpuRun.divergenceEvents} · occupancy={gpuRun.occupancy.toFixed(3)}</div>
               <div>switchingEvents={gpuRun.switchingEvents} · P_dyn={gpuRun.dynamicPowerW.toFixed(4)} W</div>
+              <div style={{ color: '#7d93ab', fontSize: 9 }}>Thermal solver fed unscaled P_dyn; 3D bus activity overlay is illustrative.</div>
               <div style={{ color: '#9ab1c8', fontSize: 10 }}>out[0..7]: [{gpuRun.sampleValues.join(', ')}]</div>
             </div>
           )}
@@ -516,6 +517,7 @@ export const ChipStudio = React.memo(function ChipStudio(): React.ReactElement {
                 {tpuRun.mode === 'q4' ? ` (compute ${tpuRun.computeCycles} + dequant ${tpuRun.dequantCycles})` : ''} · util={tpuRun.utilization.toFixed(3)}
               </div>
               <div>macOps={tpuRun.macOps} · checksum={tpuRun.checksum} · P_dyn={tpuRun.dynamicPowerW.toFixed(3)} W</div>
+              <div style={{ color: '#7d93ab', fontSize: 9 }}>Thermal solver fed unscaled P_dyn; 3D bus activity overlay is illustrative.</div>
               {tpuRun.mode === 'q4' && tpuRun.sampleDigits && (
                 <div style={{ color: '#cbb4ff', fontSize: 10 }}>
                   Q4 digits[0..7]: [{tpuRun.sampleDigits.join(', ')}] · V[0..3]: [{(tpuRun.sampleVoltagesV ?? []).slice(0, 4).map((v) => v.toFixed(2)).join(', ')}] V

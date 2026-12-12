@@ -96,3 +96,24 @@ test('Priority 4 (v6.1): malformed or unsupported Arduino sketch fails closed wi
   assert.equal(bad.ok, false);
   assert.match(bad.diagnostics[0], /Line 2/);
 });
+
+test('Wave 2A: refuses unknown #include headers fail-closed while allowing supported AVR/Arduino headers', () => {
+  const supported = compileArduinoSketchToHex(`
+    #include <Arduino.h>
+    #include <SPI.h>
+    void setup() { pinMode(13, OUTPUT); }
+    void loop() { digitalWrite(13, HIGH); }
+  `);
+  assert.equal(supported.ok, true, `Expected supported includes to compile, got: ${supported.diagnostics.join('; ')}`);
+
+  const unsupported = compileArduinoSketchToHex(`
+    #include <Servo.h>
+    void setup() { pinMode(13, OUTPUT); }
+    void loop() { digitalWrite(13, HIGH); }
+  `);
+  assert.equal(unsupported.ok, false);
+  assert.ok(
+    unsupported.diagnostics.some((d) => /unsupported #include 'Servo\.h'/i.test(d)),
+    `Expected unsupported #include diagnostic, got: ${unsupported.diagnostics.join('; ')}`,
+  );
+});
