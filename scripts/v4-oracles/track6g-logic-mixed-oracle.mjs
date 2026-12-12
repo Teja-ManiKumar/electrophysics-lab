@@ -446,14 +446,17 @@ quit
   const out = runNgspiceDeck(workDir, 'mixed_bus_contention', deck);
   const vals = parseNgspiceScalars(out);
   const ngBusV = vals['v(bus)'];
-  const ngIHi = -vals['i(vhi)']; // SPICE V-source current enters + terminal
-  const ngILo = -vals['i(vlo)']; // positive flowing out of bus into GND -> pin_lo sinks current (-I)
+  // SPICE 0V ammeter current is positive entering '+' and leaving '-':
+  //   Vhi (vdd -> hi_mid -> bus): +0.100 A sourced into bus
+  //   Vlo (lo_mid -> 0):          +0.100 A into GND (-0.100 A sourced by pin_lo)
+  const ngIHi = vals['i(vhi)'];
+  const ngILo = -vals['i(vlo)'];
   if (!Number.isFinite(ngBusV) || !Number.isFinite(ngIHi) || !Number.isFinite(ngILo)) {
     throw new Error(`ngspice bus contention missing OP values: ${JSON.stringify(vals)}\n${out}`);
   }
   const vErr = Math.abs(bus.epBusV - ngBusV);
   const iHiErr = Math.abs(bus.epIHiA - ngIHi);
-  const iLoErr = Math.abs(bus.epILoA - (-ngILo));
+  const iLoErr = Math.abs(bus.epILoA - ngILo);
   const ok =
     vErr < 1e-3 &&
     iHiErr < 5e-4 &&
