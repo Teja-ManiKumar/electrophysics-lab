@@ -268,7 +268,7 @@ endmodule
 endmodule
 "#;
     let mut cnt3_opts = VerilogSynthOptions {
-        clock_period_ps: 150,
+        clock_period_ps: 200,
         gate_delay_ps: 15,
         t_setup_ps: 10,
         t_hold_ps: 5,
@@ -282,11 +282,11 @@ endmodule
         &cnt3_synth.diagram,
         RunOptions {
             max_events: 20_000,
-            max_ticks: 1_400,
+            max_ticks: 1_900,
         },
     )
     .expect("run counter3");
-    let cnt3_sta = analyze_static_timing(&cnt3_synth.diagram, Some(150));
+    let cnt3_sta = analyze_static_timing(&cnt3_synth.diagram, Some(200));
     let cnt3_dyn = check_dynamic_timing(&cnt3_synth.diagram, &cnt3_run);
     let cnt3_exported_v =
         export_verilog(&cnt3_synth.diagram, "counter3_ep").expect("export counter3");
@@ -298,7 +298,7 @@ endmodule
     let mut cnt3_seq = Vec::new();
     for cycle in 0..9u64 {
         // Sample safely mid-cycle after tco (clock edges at 75, 225, 375, ...)
-        let sample_tick = cycle * 150 + 110;
+        let sample_tick = cycle * 200 + 150;
         let val = sample_probe_at(p_c0, sample_tick)
             | (sample_probe_at(p_c1, sample_tick) << 1)
             | (sample_probe_at(p_c2, sample_tick) << 2);
@@ -620,6 +620,7 @@ endmodule
             "staTimingMet": cnt3_sta.timing_met,
             "staCriticalPathPs": cnt3_sta.critical_path_ps,
             "dynamicClean": cnt3_dyn.clean,
+            "dynamicViolations": cnt3_dyn.violations,
             "epSequence": cnt3_seq,
         },
         "logicQ4CounterInv": {
