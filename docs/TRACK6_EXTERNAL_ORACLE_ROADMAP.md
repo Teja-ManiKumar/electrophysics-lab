@@ -6,7 +6,7 @@
 
 ---
 
-## Live Status Summary (Baseline: `565b42f`, 95/95 CI Workflows Green)
+## Live Status Summary (Baseline: `3d417aa`, 96/96 CI Workflows Green)
 
 | Track | Domain / Target Crates | External Reference Oracle(s) | CI Workflow | Status | Verified Commit(s) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -14,13 +14,13 @@
 | **Track 6B / 6B-Ext** | RTL-to-GDSII Silicon (`ep-chip`, `rtl_to_gds.rs`) | Live KLayout `0.30.14` (DRC + `LayoutToNetlist` LVS) + OpenSTA `2.0.17` (FF/TT/SS comb + seq Setup/Hold) | `track6b-self-generated-silicon-oracle.yml` | **Complete** | `58f3253`, `9a8ad3d`, `dd61435` |
 | **Track 6C** | 4-Layer PCB & SI/PI (`ep-pcb`) | Live KiCad `8.0.9` (`kicad-cli` DRC + Gerber/drill export) + independent NumPy `1.26.4` RF/S-param/PDN/ZIP oracle | `track6c-self-generated-pcb-sipi-oracle.yml` | **Complete** | `2073464`, `d0ca6e1`, `244c152` |
 | **Track 6D** | ATmega328P MCU & Peripherals (`ep-avr`) | Live `avr-gcc 7.3.0` + `libsimavr 1.6` (real compiled C firmware) | `track6d-live-avr-simavr-oracle.yml` | **Complete** | `565b42f` |
-| **Track 6E** | Thermal PDE, Cryo-Quench & Electromechanics (`ep-thermal`, `ep-mech`) | Independent Python/SciPy sparse PDE & ODE reference solvers | `track6e-thermal-mech-scipy-oracle.yml` *(planned)* | **Planned** | - |
+| **Track 6E** | Thermal PDE, Cryo-Quench & Electromechanics (`ep-thermal`, `ep-mech`) | Live Python/SciPy `1.11.4` (`splu`/`expm_multiply`/`solve_ivp(Radau)`) + NumPy `1.26.4` | `track6e-thermal-mech-scipy-oracle.yml` | **Complete** | `3d417aa` |
 | **Track 6F** | Quantum Statevector, Noise, QEC & Cryo-Stack (`ep-quantum`) | Independent NumPy/SciPy unitary, Lindblad, MPS, QEC & cryo-line oracle | `track6f-quantum-scipy-oracle.yml` *(planned)* | **Planned** | - |
 | **Track 6G** | Digital Verilog RTL & Mixed-Signal Co-Sim (`ep-logic`, `ep-mixed`) | Live Icarus Verilog (`iverilog`/`vvp`) + `ngspice` mixed-signal oracle | `track6g-logic-mixed-oracle.yml` *(planned)* | **Planned** | - |
 
 ---
 
-## Completed Tracks (6A - 6D)
+## Completed Tracks (6A - 6E)
 
 ### Track 6A - Nonlinear SPICE Circuit Oracle (`ep-circuit`)
 - [x] Source-stepping / Gmin continuation and TR-BDF2 breakpoint handling in `ep-circuit`
@@ -52,16 +52,19 @@
   - `avr-usart0-tx-frame`: 9600-8N1 polled USART0 TX (`"EP-AVR:OK\n"`) - exact byte stream & mailbox checksum match
 - [x] Fail-closed corrupted Intel HEX checksum rejection & 1-byte divergence unit tests (`tests/track6d-avr-oracle.test.mjs`)
 
+### Track 6E - Thermal PDE, Dilution Cryostat Quench & Electromechanical Oracle (`ep-thermal`, `ep-mech`)
+- [x] SHA-256-sealed `crates/ep-kernel/examples/thermal_mech_oracle_dump.rs` covering 2D Dirichlet/convection PDE, 2D insulated Neumann energy conservation, Bluefors XLD400 dilution cryostat quench/BCS collapse, symplectic DC motor, locked-rotor overtemp, heatsink enclosure, and oversized-grid admission (`3d417aa`)
+- [x] Independent Python/SciPy `1.11.4` (`splu`, `spsolve`, `expm_multiply`, `solve_ivp(Radau)`) + NumPy `1.26.4` verifier (`scripts/v4-oracles/track6e-thermal-mech-oracle.py` + `.mjs`):
+  - `thermal-2d-dirichlet-be`: `spluMaxErr=2.10e-12 K`, `expmContMaxErr=2.98e-05 K` (`Tmax=315.384 K`)
+  - `thermal-2d-insulated-be`: `spluMaxErr=1.76e-12 K`, `dE/E=3.29e-14`
+  - `cryo-nominal-12mW-bound` / `cryo-quench-0.80W-negctrl`: `1.25e-08 K` / `2.75e-07 K`, exact `0.00e+00` BCS collapse (`T1=24.07 us`)
+  - `mech-dc-motor-coupled`: `maxIErr=3.11e-07 A`, `maxWErr=1.48e-04 rad/s`, `dE/E=5.85e-14` (`2408.1 RPM`)
+  - `mech-locked-rotor-negctrl`: `279.35 C` (`err=2.90e-05 C`), `MECH_COIL_OVERTEMP` + `MECH_ROTOR_STALLED` + `UNQUALIFIED_NO_GO`
+- [x] Fail-closed SHA-256 tamper unit tests (`tests/track6e-thermal-mech-oracle.test.mjs`) and live Ubuntu CI workflow (`.github/workflows/track6e-thermal-mech-scipy-oracle.yml`, run `48941442329`)
+
 ---
 
-## Planned Next Tracks (6E - 6G)
-
-### Track 6E - Thermal PDE, Dilution Cryostat Quench & Electromechanical Oracle (`ep-thermal`, `ep-mech`)
-- [ ] Emit SHA-256-sealed `thermal_mech_oracle_dump.rs` covering 2D/3D thermal conduction/convection (`ep-thermal/src/pde.rs`), blackbody ramp, dilution cryostat quench trajectories (`cryo.rs`), and coupled DC motor + gearbox + heatsink enclosure dynamics (`ep-mech/src/motor.rs`, `drivetrain.rs`, `enclosure.rs`)
-- [ ] Implement independent Python/SciPy (`scipy.sparse.linalg` / `scipy.integrate.solve_ivp`) differential oracle (`scripts/v4-oracles/track6e-thermal-mech-oracle.py` + `.mjs`)
-- [ ] Verify steady-state/transient temperature fields, energy conservation, cryostat coherence collapse thresholds, and motor torque/speed/thermal trajectories within strict numerical tolerances
-- [ ] Add fail-closed negative controls (thermal runaway/SOA breach, quench trigger violation, and tampered dump rejection)
-- [ ] Add unit tests (`tests/track6e-thermal-mech-oracle.test.mjs`) and live Ubuntu CI workflow (`.github/workflows/track6e-thermal-mech-scipy-oracle.yml`)
+## Planned Next Tracks (6F - 6G)
 
 ### Track 6F - Quantum Statevector, Decoherence, QEC & Cryo-Stack Oracle (`ep-quantum`)
 - [ ] Emit SHA-256-sealed `quantum_oracle_dump.rs` covering OpenQASM circuits (`qasm.rs`), Lindblad/Kraus open-system evolution (`lindblad.rs`), MPS truncation parity (`mps.rs`), DRAG pulses (`devices.rs`/`openpulse.rs`), QEC syndrome decoding (`qec.rs`), and cryogenic drive-line Bose-Einstein photon/dispersive decoherence (`cryo_stack.rs`)

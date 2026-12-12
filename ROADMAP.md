@@ -181,7 +181,7 @@ Independently auditing every `ep-kernel` physics solver and manufacturing export
 2. **Track 6B / 6B-Ext (Complete):** `ep-chip` self-generated GDSII/SPICE/Verilog vs. live KLayout `0.30.14` (DRC + LVS) and OpenSTA `2.0.17` 3-corner comb/seq STA (`9a8ad3d`, `dd61435`)
 3. **Track 6C (Complete):** `ep-pcb` 4-layer `.kicad_pcb` & SI/PI vs. live KiCad `8.0.9` (`kicad-cli` DRC + Gerber/drill export) and independent NumPy `1.26.4` RF/PDN/ZIP oracle (`d0ca6e1`, `244c152`)
 4. **Track 6D (Complete):** `ep-avr` ATmega328P vs. live `avr-gcc 7.3.0` + `libsimavr 1.6` compiled C firmware suite (`565b42f`)
-5. **Track 6E (Planned):** `ep-thermal` + `ep-mech` vs. independent SciPy sparse PDE/ODE differential oracle
+5. **Track 6E (Complete):** `ep-thermal` + `ep-mech` vs. live SciPy `1.11.4` (`splu`/`expm_multiply`/`solve_ivp`) + NumPy `1.26.4` (`3d417aa`)
 6. **Track 6F (Planned):** `ep-quantum` vs. independent NumPy/SciPy statevector, Lindblad, MPS, QEC & cryo-stack oracle
 7. **Track 6G (Planned):** `ep-logic` + `ep-mixed` vs. live `iverilog`/`vvp` + `ngspice` mixed-signal oracle
 

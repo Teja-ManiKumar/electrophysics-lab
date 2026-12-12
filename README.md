@@ -6,13 +6,14 @@
 
 > **Ultimate Goal & Technical Vision:** Build a complete, zero-vendor-lock-in pure-Rust physics and full-stack hardware lab (analog, silicon GDSII, 4-layer PCB, MCU/SoC, thermal/cryo/mech, quantum) audited fail-closed against live external EDA tools and bounded by honest physical qualification gates. Read [VISION.md](VISION.md).
 
-## Track 6 Live External-Tool Differential Oracles (6A-6D Green, 6E-6G Planned)
-Every major `ep-kernel` hardware domain is now audited fail-closed in GitHub Actions against live external industry tools (95/95 workflows green on `main`):
+## Track 6 Live External-Tool Differential Oracles (6A-6E Green, 6F-6G Planned)
+Every major `ep-kernel` hardware domain is now audited fail-closed in GitHub Actions against live external industry tools (96/96 workflows green on `main`):
 - **Track 6A (`ep-circuit`):** Live `ngspice` nonlinear DC sweep and TR-BDF2 transient parity (`f768ba0`).
 - **Track 6B / 6B-Ext (`ep-chip`):** Live **KLayout `0.30.14`** DRC + `LayoutToNetlist` MOS3 LVS and **OpenSTA `2.0.17`** 3-corner (FF/TT/SS) combinational & sequential Setup/Hold STA (`9a8ad3d`, `dd61435`).
 - **Track 6C (`ep-pcb`):** Live **KiCad `8.0.9`** (`kicad-cli` DRC + 12-Gerber/Excellon export) and independent **NumPy `1.26.4`** RF/S-parameter/PDN/JLCPCB-ZIP differential verification (`d0ca6e1`, `244c152`).
 - **Track 6D (`ep-avr`):** Live **`avr-gcc 7.3.0`** + **`libsimavr 1.6`** differential execution of compiled ATmega328P C firmwares with 0-cycle parity on ALU/CRC-8 and Timer0 Fast PWM/ISR plus USART0 TX parity (`565b42f`).
-- **Planned Next (Tracks 6E-6G):** SciPy thermal/cryo/mechanical PDE/ODE oracle (`ep-thermal`/`ep-mech`), NumPy/SciPy quantum/Lindblad/QEC oracle (`ep-quantum`), and live `iverilog`/`vvp` + `ngspice` mixed-signal oracle (`ep-logic`/`ep-mixed`).
+- **Track 6E (`ep-thermal` + `ep-mech`):** Live **SciPy `1.11.4`** (`splu`/`expm_multiply`/`solve_ivp(Radau)`) + **NumPy `1.26.4`** parity on 2D thermal PDEs (`2.10e-12 K`), dilution cryostat quench/BCS collapse (`2.75e-07 K`), and symplectic DC motor/locked-rotor transients (`dE/E=5.85e-14`, `3d417aa`).
+- **Planned Next (Tracks 6F-6G):** NumPy/SciPy quantum/Lindblad/QEC oracle (`ep-quantum`) and live `iverilog`/`vvp` + `ngspice` mixed-signal oracle (`ep-logic`/`ep-mixed`).
 
 See [`docs/TRACK6_EXTERNAL_ORACLE_ROADMAP.md`](docs/TRACK6_EXTERNAL_ORACLE_ROADMAP.md) for the full ledger, verification metrics, and open checklists.
 ## v11.0.0 Release Highlights (Tracks 1-5C + Reproducible Windows Desktop Release)
