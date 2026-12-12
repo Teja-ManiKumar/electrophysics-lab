@@ -6,7 +6,7 @@
 
 ---
 
-## Live Status Summary (Baseline: `3d417aa`, 96/96 CI Workflows Green)
+## Live Status Summary (Baseline: `5f7920a`, 97/97 CI Workflows Green)
 
 | Track | Domain / Target Crates | External Reference Oracle(s) | CI Workflow | Status | Verified Commit(s) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -15,12 +15,12 @@
 | **Track 6C** | 4-Layer PCB & SI/PI (`ep-pcb`) | Live KiCad `8.0.9` (`kicad-cli` DRC + Gerber/drill export) + independent NumPy `1.26.4` RF/S-param/PDN/ZIP oracle | `track6c-self-generated-pcb-sipi-oracle.yml` | **Complete** | `2073464`, `d0ca6e1`, `244c152` |
 | **Track 6D** | ATmega328P MCU & Peripherals (`ep-avr`) | Live `avr-gcc 7.3.0` + `libsimavr 1.6` (real compiled C firmware) | `track6d-live-avr-simavr-oracle.yml` | **Complete** | `565b42f` |
 | **Track 6E** | Thermal PDE, Cryo-Quench & Electromechanics (`ep-thermal`, `ep-mech`) | Live Python/SciPy `1.11.4` (`splu`/`expm_multiply`/`solve_ivp(Radau)`) + NumPy `1.26.4` | `track6e-thermal-mech-scipy-oracle.yml` | **Complete** | `3d417aa` |
-| **Track 6F** | Quantum Statevector, Noise, QEC & Cryo-Stack (`ep-quantum`) | Independent NumPy/SciPy unitary, Lindblad, MPS, QEC & cryo-line oracle | `track6f-quantum-scipy-oracle.yml` *(planned)* | **Planned** | - |
+| **Track 6F** | Quantum Statevector, Noise, QEC & Cryo-Stack (`ep-quantum`) | Live Python/SciPy `1.11.4` (`expm` statevector + 16x16 Lindblad superoperator) + NumPy `1.26.4` | `track6f-quantum-scipy-oracle.yml` | **Complete** | `5f7920a` |
 | **Track 6G** | Digital Verilog RTL & Mixed-Signal Co-Sim (`ep-logic`, `ep-mixed`) | Live Icarus Verilog (`iverilog`/`vvp`) + `ngspice` mixed-signal oracle | `track6g-logic-mixed-oracle.yml` *(planned)* | **Planned** | - |
 
 ---
 
-## Completed Tracks (6A - 6E)
+## Completed Tracks (6A - 6F)
 
 ### Track 6A - Nonlinear SPICE Circuit Oracle (`ep-circuit`)
 - [x] Source-stepping / Gmin continuation and TR-BDF2 breakpoint handling in `ep-circuit`
@@ -62,16 +62,19 @@
   - `mech-locked-rotor-negctrl`: `279.35 C` (`err=2.90e-05 C`), `MECH_COIL_OVERTEMP` + `MECH_ROTOR_STALLED` + `UNQUALIFIED_NO_GO`
 - [x] Fail-closed SHA-256 tamper unit tests (`tests/track6e-thermal-mech-oracle.test.mjs`) and live Ubuntu CI workflow (`.github/workflows/track6e-thermal-mech-scipy-oracle.yml`, run `48941442329`)
 
+### Track 6F - Quantum Statevector, Decoherence, QEC & Cryo-Stack Oracle (`ep-quantum`)
+- [x] SHA-256-sealed `crates/ep-kernel/examples/quantum_oracle_dump.rs` covering 4-qubit SWAP-routed MPS circuits, 2-qubit Lindblad open-system evolution, OpenQASM 2.0 Bell/rotation execution, `PauliFrame` Clifford + `RepetitionCode` (`d=3, 5`), 60 dB cryogenic drive-line / IQ mixer / Purcell decoherence, and 4 fail-closed negative controls (`5f7920a`)
+- [x] Independent Python/SciPy `1.11.4` (`scipy.linalg.expm` Kronecker statevector + 16x16 vectorized Lindblad superoperator) + NumPy `1.26.4` verifier (`scripts/v4-oracles/track6f-quantum-oracle.py` + `.mjs`):
+  - `mps-unitary-4q-swap`: `1-F=6.66e-16`, `probErr=3.33e-16`, `expZErr=4.44e-16`, `bonds=[2,2,2]`
+  - `lindblad-2q-zz-t1t2`: `expmFrobErr=4.15e-04`, `blochErr=4.44e-04`, `TrErr=1.00e-13`, `minEig=4.31e-05`
+  - `qasm-bell-and-rot1q`: `bellMarginalErr=3.24e-03`, `rot1qBlochErr=2.30e-04`, `bellPurity=0.99288`
+  - `qec-clifford+rep-d3-d5`: exact GF(2) symplectic match, `fail(d3)=1/250`, `fail(d5)=0/250`
+  - `cryo-60dB+iq+purcell`: `0.00e+00` error on `n_mxc`, `T1_eff=22.69 us`, `T2_eff=19.23 us`, `IRR=29.96 dB`
+- [x] Fail-closed SHA-256 tamper unit tests (`tests/track6f-quantum-oracle.test.mjs`) and live Ubuntu CI workflow (`.github/workflows/track6f-quantum-scipy-oracle.yml`, run `48943393049`)
+
 ---
 
-## Planned Next Tracks (6F - 6G)
-
-### Track 6F - Quantum Statevector, Decoherence, QEC & Cryo-Stack Oracle (`ep-quantum`)
-- [ ] Emit SHA-256-sealed `quantum_oracle_dump.rs` covering OpenQASM circuits (`qasm.rs`), Lindblad/Kraus open-system evolution (`lindblad.rs`), MPS truncation parity (`mps.rs`), DRAG pulses (`devices.rs`/`openpulse.rs`), QEC syndrome decoding (`qec.rs`), and cryogenic drive-line Bose-Einstein photon/dispersive decoherence (`cryo_stack.rs`)
-- [ ] Implement independent Python/NumPy+SciPy (`scipy.linalg.expm`) differential oracle (`scripts/v4-oracles/track6f-quantum-oracle.py` + `.mjs`)
-- [ ] Verify statevector probabilities, trace preservation (`Tr(rho)=1`), positive semidefiniteness, QEC logical error correction, and thermal photon attenuation to machine/integration tolerances
-- [ ] Add fail-closed negative controls (non-unitary/trace-violating state, uncorrectable multi-qubit QEC error, excessive cryo thermal photon budget)
-- [ ] Add unit tests (`tests/track6f-quantum-oracle.test.mjs`) and live Ubuntu CI workflow (`.github/workflows/track6f-quantum-scipy-oracle.yml`)
+## Planned Next Track (6G)
 
 ### Track 6G - Digital Verilog RTL & Mixed-Signal Co-Simulation Oracle (`ep-logic`, `ep-mixed`)
 - [ ] Emit SHA-256-sealed `logic_mixed_oracle_dump.rs` exporting synthesized Verilog-2005 modules (`ep-logic/src/verilog_io.rs`, `verilog_synth.rs`), ALU/FSM testbenches, and `ep-mixed` ADC/DAC bridge + SOA-guard transient waveforms (`adc_bridge.rs`, `dac_bridge.rs`, `scheduler.rs`)
