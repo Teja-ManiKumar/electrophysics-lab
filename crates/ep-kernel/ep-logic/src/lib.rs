@@ -26,10 +26,13 @@
 //! propagates, bus contention warns (last-write-wins by event order), and
 //! oscillation aborts with the oracle's explicit event-storm error.
 
+pub mod algebra7;
 pub mod alu;
 pub mod characterize;
 pub mod components;
+pub mod custom_algebra;
 pub mod engine;
+pub mod equivalence;
 pub mod packager;
 pub mod queue;
 pub mod radix;
@@ -42,6 +45,10 @@ pub mod verilog_synth;
 #[cfg(test)]
 mod tests;
 
+pub use algebra7::{
+    eval_gate7, resolve_bus, resolve_multiradix_bus, simulate_7state_network, BusResolution,
+    DriveStrength, Gate7Spec, Logic7, MultiRadixState, Network7Result,
+};
 pub use characterize::{
     characterize_cell_arcs, half_adder_binary_cell, inv1_cell, nand2_cell, noise_margins,
     q4_level_margins_v, run_arc, sweep_vtc, worst_leakage_w, ArcProvenance, ArcRow, ArcRun,
@@ -50,9 +57,17 @@ pub use characterize::{
     L_UM,
 };
 pub use components::FsmTransition;
+pub use custom_algebra::{
+    analyze_operator_laws, builtin_algebra_preset, compile_custom_operator, eval_custom_dag,
+    CompiledOperator, CustomAlphabet, CustomDagGate, CustomOperatorSpec, OperatorDef, OperatorLaws,
+};
 pub use engine::{
     run_logic, Block, CallbackTag, EventRecord, InputTag, LogicDiagram, PortRef, ProbeRecord,
     RunError, RunOptions, RunResult, RunStats, Wire,
+};
+pub use equivalence::{
+    check_symbolic_equivalence, CounterexampleWitness, EquivalenceReport, MddManager,
+    OutputEquivalence, SymbolicCircuit, SymbolicGate,
 };
 pub use queue::{EventPayload, EventQueue};
 pub use radix::{radix_economy, radix_economy_log2, Radix, RadixConstants};

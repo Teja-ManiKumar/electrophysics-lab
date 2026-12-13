@@ -45,6 +45,8 @@ mod live_avr_session;
 mod live_cosim;
 #[path = "live_logic_silicon.rs"]
 mod live_logic_silicon;
+#[path = "live_logic_wave5.rs"]
+mod live_logic_wave5;
 #[path = "live_spice.rs"]
 mod live_spice;
 #[path = "live_v6.rs"]
@@ -479,6 +481,33 @@ pub enum LivePayload {
         l_nm: i32,
         #[serde(rename = "injectDrcDefect", default)]
         inject_drc_defect: bool,
+    },
+    Logic7State {
+        #[serde(default)]
+        inputs: std::collections::BTreeMap<String, ep_logic::algebra7::Logic7>,
+        #[serde(default)]
+        gates: Vec<ep_logic::algebra7::Gate7Spec>,
+    },
+    LogicCustomAlgebra {
+        #[serde(default)]
+        preset: Option<String>,
+        #[serde(default)]
+        alphabet: Option<ep_logic::custom_algebra::CustomAlphabet>,
+        #[serde(default)]
+        operators: Vec<ep_logic::custom_algebra::CustomOperatorSpec>,
+        #[serde(default)]
+        gates: Vec<ep_logic::custom_algebra::CustomDagGate>,
+        #[serde(default)]
+        inputs: std::collections::BTreeMap<String, u8>,
+    },
+    LogicEquivalence {
+        radix: usize,
+        lhs: ep_logic::equivalence::SymbolicCircuit,
+        rhs: ep_logic::equivalence::SymbolicCircuit,
+        #[serde(default)]
+        alphabet: Option<ep_logic::custom_algebra::CustomAlphabet>,
+        #[serde(rename = "customOperators", default)]
+        custom_operators: Vec<ep_logic::custom_algebra::CustomOperatorSpec>,
     },
     MixedSignalCosim {
         #[serde(rename = "driverKind", default = "live_cosim::default_driver_kind")]
@@ -1431,6 +1460,39 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             *w_p_nm,
             *l_nm,
             *inject_drc_defect,
+        ),
+        LivePayload::Logic7State { inputs, gates } => {
+            live_logic_wave5::dispatch_logic_7state(req, backend, inputs, gates)
+        }
+        LivePayload::LogicCustomAlgebra {
+            preset,
+            alphabet,
+            operators,
+            gates,
+            inputs,
+        } => live_logic_wave5::dispatch_logic_custom_algebra(
+            req,
+            backend,
+            preset.as_deref(),
+            alphabet.as_ref(),
+            operators,
+            gates,
+            inputs,
+        ),
+        LivePayload::LogicEquivalence {
+            radix,
+            lhs,
+            rhs,
+            alphabet,
+            custom_operators,
+        } => live_logic_wave5::dispatch_logic_equivalence(
+            req,
+            backend,
+            *radix,
+            lhs,
+            rhs,
+            alphabet.as_ref(),
+            custom_operators,
         ),
         LivePayload::MixedSignalCosim {
             driver_kind,
