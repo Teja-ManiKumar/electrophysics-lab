@@ -10,6 +10,9 @@ use crate::bsim::{self, MosfetModel, OperatingCondition};
 use crate::mosfet::operating_point;
 use crate::netlist::{ElementKind, Netlist};
 use crate::solver::{solve_dc, SolveError, SolveOptions};
+use crate::sparse::{
+    fill_reducing_ordering, SparseCscMatrix, SparseLuFactor, SparseTripletBuilder,
+};
 use ep_core::admission::{AdmissionController, AdmissionDecision};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -933,6 +936,238 @@ impl TransientCircuit {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn assemble_sparse_jacobian(
+        &self,
+        x: &[f64],
+        cap_comp: &[CompanionEntry],
+        ind_comp: &[CompanionEntry],
+        stamps: &[RailNortonStamp],
+        thermal_c: &BTreeMap<String, f64>,
+        opts: &TransientOptions,
+    ) -> SparseCscMatrix {
+        let n_nodes = self.netlist.n_nodes();
+        let n_v = n_nodes - 1;
+        let n = x.len();
+        let est_nnz = (self.netlist.elements.len()
+            + self.capacitors.len()
+            + self.inductors.len()
+            + self.clamp_diodes.len()
+            + stamps.len())
+            * 6
+            + n_v;
+        let mut builder = SparseTripletBuilder::with_capacity(n, est_nnz);
+
+        let v_at = |idx: usize, pert_col: usize, delta: f64| -> f64 {
+            if idx == 0 {
+                0.0
+            } else {
+                let c = idx - 1;
+                if c == pert_col {
+                    x[c] + delta
+                } else {
+                    x[c]
+                }
+            }
+        };
+
+        let stamp_conductance = |b: &mut SparseTripletBuilder, n0: usize, n1: usize, g: f64| {
+            if g == 0.0 {
+                return;
+            }
+            if n0 != 0 {
+                b.add(n0 - 1, n0 - 1, g);
+            }
+            if n1 != 0 {
+                b.add(n1 - 1, n1 - 1, g);
+            }
+            if n0 != 0 && n1 != 0 {
+                b.add(n0 - 1, n1 - 1, -g);
+                b.add(n1 - 1, n0 - 1, -g);
+            }
+        };
+
+        let mut branch_index = 0usize;
+        for e in &self.netlist.elements {
+            match e.kind {
+                ElementKind::Resistor => {
+                    let r_eff = self.element_effective_resistance(&e.label, e.r, thermal_c);
+                    stamp_conductance(&mut builder, e.nodes[0], e.nodes[1], 1.0 / r_eff);
+                }
+                ElementKind::VSource => {
+                    let b = n_v + branch_index;
+                    let n0 = e.nodes[0];
+                    let n1 = e.nodes[1];
+                    if n0 != 0 {
+                        builder.add(n0 - 1, b, 1.0);
+                        builder.add(b, n0 - 1, 1.0);
+                    }
+                    if n1 != 0 {
+                        builder.add(n1 - 1, b, -1.0);
+                        builder.add(b, n1 - 1, -1.0);
+                    }
+                    branch_index += 1;
+                }
+                ElementKind::ISource => {}
+                ElementKind::Mosfet => {
+                    let q = e.mosfet.as_ref().expect("mosfet params");
+                    let gn = e.nodes[0];
+                    let dn = e.nodes[1];
+                    let sn = e.nodes[2];
+                    if e.gate_shorted {
+                        stamp_conductance(&mut builder, gn, sn, 1.0 / e.gate_short_r);
+                    }
+                    let mob_scale = self.element_mobility_scale(&e.label, thermal_c);
+                    let (cols, col_len) = unique_node_cols(&[gn, dn, sn]);
+                    for &col in &cols[..col_len] {
+                        let h = 1e-7 * x[col].abs().max(1.0);
+                        let inv_2h = 0.5 / h;
+                        let (ip_b, dp_in) = mosfet_i(
+                            q,
+                            v_at(gn, col, h),
+                            v_at(dn, col, h),
+                            v_at(sn, col, h),
+                            opts.condition.as_ref(),
+                        );
+                        let ip = ip_b * mob_scale;
+                        let (id_p, is_p) = if dp_in { (ip, -ip) } else { (-ip, ip) };
+                        let (im_b, dm_in) = mosfet_i(
+                            q,
+                            v_at(gn, col, -h),
+                            v_at(dn, col, -h),
+                            v_at(sn, col, -h),
+                            opts.condition.as_ref(),
+                        );
+                        let im = im_b * mob_scale;
+                        let (id_m, is_m) = if dm_in { (im, -im) } else { (-im, im) };
+                        if dn != 0 {
+                            builder.add(dn - 1, col, (id_p - id_m) * inv_2h);
+                        }
+                        if sn != 0 {
+                            builder.add(sn - 1, col, (is_p - is_m) * inv_2h);
+                        }
+                    }
+                }
+                ElementKind::Diode => {
+                    let d = e.diode.as_ref().expect("diode params");
+                    let pn = e.nodes[0];
+                    let nn = e.nodes[1];
+                    let (cols, col_len) = unique_node_cols(&[pn, nn]);
+                    for &col in &cols[..col_len] {
+                        let h = 1e-7 * x[col].abs().max(1.0);
+                        let inv_2h = 0.5 / h;
+                        let ip =
+                            crate::devices::diode_current(d, v_at(pn, col, h) - v_at(nn, col, h));
+                        let im =
+                            crate::devices::diode_current(d, v_at(pn, col, -h) - v_at(nn, col, -h));
+                        let di = (ip - im) * inv_2h;
+                        if pn != 0 {
+                            builder.add(pn - 1, col, di);
+                        }
+                        if nn != 0 {
+                            builder.add(nn - 1, col, -di);
+                        }
+                    }
+                }
+                ElementKind::Bjt => {
+                    let bjt = e.bjt.as_ref().expect("bjt params");
+                    let bn = e.nodes[0];
+                    let cn = e.nodes[1];
+                    let en = e.nodes[2];
+                    let (cols, col_len) = unique_node_cols(&[bn, cn, en]);
+                    for &col in &cols[..col_len] {
+                        let h = 1e-7 * x[col].abs().max(1.0);
+                        let inv_2h = 0.5 / h;
+                        let (ib_p, ic_p, ie_p) = crate::devices::bjt_terminal_currents(
+                            bjt,
+                            v_at(bn, col, h),
+                            v_at(cn, col, h),
+                            v_at(en, col, h),
+                        );
+                        let (ib_m, ic_m, ie_m) = crate::devices::bjt_terminal_currents(
+                            bjt,
+                            v_at(bn, col, -h),
+                            v_at(cn, col, -h),
+                            v_at(en, col, -h),
+                        );
+                        if bn != 0 {
+                            builder.add(bn - 1, col, (ib_p - ib_m) * inv_2h);
+                        }
+                        if cn != 0 {
+                            builder.add(cn - 1, col, (ic_p - ic_m) * inv_2h);
+                        }
+                        if en != 0 {
+                            builder.add(en - 1, col, (ie_p - ie_m) * inv_2h);
+                        }
+                    }
+                }
+                ElementKind::Vcvs => {
+                    let amp = e.vcvs.as_ref().expect("vcvs params");
+                    let out_p = e.nodes[0];
+                    let out_n = e.nodes[1];
+                    let in_p = e.nodes[2];
+                    let in_n = e.node4;
+                    stamp_conductance(&mut builder, in_p, in_n, 1.0 / amp.r_in_ohm.max(1.0));
+                    let g_out = 1.0 / amp.r_out_ohm.max(1e-6);
+                    stamp_conductance(&mut builder, out_p, out_n, g_out);
+                    let (cols, col_len) = unique_node_cols(&[in_p, in_n]);
+                    for &col in &cols[..col_len] {
+                        let h = 1e-7 * x[col].abs().max(1.0);
+                        let inv_2h = 0.5 / h;
+                        let vt_p = amp.target_voltage(v_at(in_p, col, h) - v_at(in_n, col, h));
+                        let vt_m = amp.target_voltage(v_at(in_p, col, -h) - v_at(in_n, col, -h));
+                        let di_ctrl = -((vt_p - vt_m) * inv_2h) * g_out;
+                        if out_p != 0 {
+                            builder.add(out_p - 1, col, di_ctrl);
+                        }
+                        if out_n != 0 {
+                            builder.add(out_n - 1, col, -di_ctrl);
+                        }
+                    }
+                }
+            }
+        }
+
+        for (c, comp) in self.capacitors.iter().zip(cap_comp.iter()) {
+            stamp_conductance(&mut builder, c.node_a, c.node_b, comp.g_eq);
+        }
+
+        for (ind, comp) in self.inductors.iter().zip(ind_comp.iter()) {
+            stamp_conductance(&mut builder, ind.node_a, ind.node_b, comp.g_eq);
+        }
+
+        for d in &self.clamp_diodes {
+            let (cols, col_len) = unique_node_cols(&[d.anode, d.cathode]);
+            for &col in &cols[..col_len] {
+                let h = 1e-7 * x[col].abs().max(1.0);
+                let inv_2h = 0.5 / h;
+                let ip = clamp_diode_current(d, v_at(d.anode, col, h), v_at(d.cathode, col, h));
+                let im = clamp_diode_current(d, v_at(d.anode, col, -h), v_at(d.cathode, col, -h));
+                let di = (ip - im) * inv_2h;
+                if d.anode != 0 {
+                    builder.add(d.anode - 1, col, di);
+                }
+                if d.cathode != 0 {
+                    builder.add(d.cathode - 1, col, -di);
+                }
+            }
+        }
+
+        for s in stamps {
+            stamp_conductance(&mut builder, s.pin_node, s.vdd_node, s.g_pu);
+            stamp_conductance(&mut builder, s.pin_node, s.vss_node, s.g_pd + s.g_leak);
+        }
+
+        if opts.gmin != 0.0 {
+            for r in 0..n_v {
+                builder.add(r, r, opts.gmin);
+            }
+        }
+
+        builder.to_csc()
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn solve_newton(
         &self,
         x: &mut [f64],
@@ -944,10 +1179,9 @@ impl TransientCircuit {
     ) -> (usize, f64, bool) {
         let n = x.len();
         let mut f = vec![0.0; n];
-        let mut f_pert = vec![0.0; n];
-        let mut jac = vec![vec![0.0; n]; n];
         let mut x_try = vec![0.0; n];
         let mut f_try = vec![0.0; n];
+        let mut cached_perm: Option<Vec<usize>> = None;
 
         let mut res_norm = f64::INFINITY;
         for iter in 1..=opts.max_newton_steps {
@@ -960,19 +1194,12 @@ impl TransientCircuit {
                 return (iter, res_norm, true);
             }
 
-            for j in 0..n {
-                let x_orig = x[j];
-                let eps = 1e-7 * x_orig.abs().max(1.0);
-                x[j] = x_orig + eps;
-                self.eval_residual(x, cap_comp, ind_comp, stamps, thermal_c, opts, &mut f_pert);
-                x[j] = x_orig;
-                for i in 0..n {
-                    jac[i][j] = (f_pert[i] - f[i]) / eps;
-                }
-            }
-
+            let j_csc =
+                self.assemble_sparse_jacobian(x, cap_comp, ind_comp, stamps, thermal_c, opts);
+            let perm = cached_perm.get_or_insert_with(|| fill_reducing_ordering(&j_csc));
+            let lu = SparseLuFactor::factorize_with_ordering(&j_csc, perm, 0.1);
             let neg_f: Vec<f64> = f.iter().map(|v| -v).collect();
-            let mut dx = solve_linear_system(&jac, &neg_f, n);
+            let mut dx = lu.solve(&neg_f);
 
             let max_dx = dx.iter().map(|v| v.abs()).fold(0.0_f64, f64::max);
             if !max_dx.is_finite() {
@@ -1063,46 +1290,21 @@ fn mosfet_i(
     }
 }
 
-fn solve_linear_system(a: &[Vec<f64>], b: &[f64], n: usize) -> Vec<f64> {
-    let mut u: Vec<Vec<f64>> = a.to_vec();
-    let mut y = b.to_vec();
-    for col in 0..n {
-        let mut piv = col;
-        for r in (col + 1)..n {
-            if u[r][col].abs() > u[piv][col].abs() {
-                piv = r;
-            }
-        }
-        if u[piv][col].abs() < 1e-300 {
+#[inline]
+fn unique_node_cols(nodes: &[usize]) -> ([usize; 4], usize) {
+    let mut cols = [0usize; 4];
+    let mut len = 0usize;
+    for &nd in nodes {
+        if nd == 0 {
             continue;
         }
-        if piv != col {
-            u.swap(piv, col);
-            y.swap(piv, col);
-        }
-        let pivot_row = u[col].clone();
-        let d = pivot_row[col];
-        for r in (col + 1)..n {
-            let fct = u[r][col] / d;
-            if fct == 0.0 {
-                continue;
-            }
-            for (cc, u_rc) in u[r].iter_mut().enumerate().skip(col) {
-                *u_rc -= fct * pivot_row[cc];
-            }
-            y[r] -= fct * y[col];
+        let c = nd - 1;
+        if !cols[..len].contains(&c) {
+            cols[len] = c;
+            len += 1;
         }
     }
-    let mut sol = vec![0.0; n];
-    for r in (0..n).rev() {
-        let mut s = y[r];
-        for cc in (r + 1)..n {
-            s -= u[r][cc] * sol[cc];
-        }
-        let d = u[r][r];
-        sol[r] = if d.abs() < 1e-300 { 0.0 } else { s / d };
-    }
-    sol
+    (cols, len)
 }
 
 #[cfg(test)]
@@ -1189,5 +1391,81 @@ mod transient_tests {
             t_final > 70.0 && t_final < 130.0,
             "expected coupled self-limiting Joule rise, got {t_final:.2} C"
         );
+    }
+    #[test]
+    fn wave4a_sparse_transient_solves_over_500_node_rc_diode_ladder() {
+        use crate::devices::DiodeParams;
+        use ep_core::admission::{AdmissionBudgets, AdmissionController};
+        use std::time::Instant;
+
+        let n_stages = 550usize;
+        let mut nl = Netlist::new(&["gnd"]);
+        for k in 1..=n_stages {
+            nl.ensure_node(&format!("n{k}"));
+        }
+        nl.add_v_source("n1", "gnd", 3.3, "V_IN");
+        for k in 1..n_stages {
+            nl.add_resistor(
+                &format!("n{k}"),
+                &format!("n{}", k + 1),
+                50.0,
+                &format!("R_{k}"),
+            );
+            if k % 25 == 0 {
+                nl.add_diode(
+                    &format!("n{}", k + 1),
+                    "gnd",
+                    DiodeParams::default(),
+                    &format!("D_{k}"),
+                );
+            }
+        }
+        nl.add_resistor(&format!("n{n_stages}"), "gnd", 1000.0, "R_END");
+
+        let mut tc = TransientCircuit::new(nl);
+        for k in (10..=n_stages).step_by(10) {
+            tc.add_capacitor(
+                &format!("n{k}"),
+                "gnd",
+                10e-12,
+                Some(0.0),
+                &format!("C_{k}"),
+            )
+            .unwrap();
+        }
+
+        let ctrl = AdmissionController {
+            budgets: AdmissionBudgets {
+                mna_max_nodes: 2048,
+                mna_max_voltage_sources: 64,
+                ..AdmissionBudgets::default()
+            },
+        };
+        let opts = TransientOptions::default();
+        let t0 = Instant::now();
+        let mut state = tc
+            .initialize(&[], &opts, &ctrl)
+            .expect("550-node transient initialized");
+        for _ in 0..10 {
+            let rep = tc
+                .step(&mut state, 5e-9, &[], &opts)
+                .expect("550-node transient step");
+            assert!(
+                rep.newton_iterations > 0,
+                "expected at least one Newton iteration"
+            );
+            assert!(
+                rep.residual_norm.is_finite() && rep.residual_norm < 1e-7,
+                "high KCL residual: {}",
+                rep.residual_norm
+            );
+        }
+        let elapsed = t0.elapsed();
+        let v_mid = TransientCircuit::node_voltage(&state, tc.node_index("n250").unwrap());
+        assert!(
+            v_mid.is_finite() && v_mid > 0.0 && v_mid < 3.3,
+            "unexpected mid voltage {v_mid}"
+        );
+        eprintln!("[Wave 4A Sparse Transient] 550-node nonlinear RC+diode ladder (init + 10 TR-BDF2 steps): {:?}, V(n250)={:.4}V", elapsed, v_mid);
     }
 }
