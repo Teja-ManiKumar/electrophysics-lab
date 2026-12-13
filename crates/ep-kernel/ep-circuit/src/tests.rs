@@ -231,7 +231,9 @@ fn wave3a_sparse_mna_solves_over_500_node_nonlinear_ladder_and_mesh() {
 
     // 1. 600-node nonlinear resistor + shunt diode ladder
     let mut ladder = Netlist::new(&["gnd"]);
-    for k in 1..=600usize { ladder.ensure_node(&format!("n{k}")); }
+    for k in 1..=600usize {
+        ladder.ensure_node(&format!("n{k}"));
+    }
     ladder.add_v_source("n1", "gnd", 5.0, "V_IN");
     for k in 1..600usize {
         let a = format!("n{k}");
@@ -248,9 +250,15 @@ fn wave3a_sparse_mna_solves_over_500_node_nonlinear_ladder_and_mesh() {
     let res_ladder = solve_dc(&ladder, &SolveOptions::default(), &ctrl)
         .expect("600-node nonlinear ladder admitted and solved");
     let dt_ladder = t0.elapsed();
-    assert!(res_ladder.converged, "600-node nonlinear ladder failed to converge");
+    assert!(
+        res_ladder.converged,
+        "600-node nonlinear ladder failed to converge"
+    );
     let kcl_ladder = kcl_max_residual(&ladder, &res_ladder);
-    assert!(kcl_ladder < 1e-9, "600-node ladder KCL residual too large: {kcl_ladder:e}");
+    assert!(
+        kcl_ladder < 1e-9,
+        "600-node ladder KCL residual too large: {kcl_ladder:e}"
+    );
     assert!(
         res_ladder.node_voltages[ladder.node_index("n1").unwrap()] > 4.99
             && res_ladder.node_voltages[ladder.node_index("n600").unwrap()] > 0.0,
@@ -260,17 +268,31 @@ fn wave3a_sparse_mna_solves_over_500_node_nonlinear_ladder_and_mesh() {
     // 2. 25x25 = 625-node 2D resistor + NMOS load mesh
     let side = 25usize;
     let mut mesh = Netlist::new(&["gnd"]);
-    for r in 0..side { for c in 0..side { mesh.ensure_node(&format!("m_{r}_{c}")); } }
+    for r in 0..side {
+        for c in 0..side {
+            mesh.ensure_node(&format!("m_{r}_{c}"));
+        }
+    }
     mesh.add_v_source("m_0_0", "gnd", 3.3, "V_DD");
     let nmos = MosfetParams::square_law(MosfetType::N, 0.7, 2e-4, 0.02);
     for r in 0..side {
         for c in 0..side {
             let u = format!("m_{r}_{c}");
             if c + 1 < side {
-                mesh.add_resistor(&u, &format!("m_{r}_{}", c + 1), 200.0, &format!("RH_{r}_{c}"));
+                mesh.add_resistor(
+                    &u,
+                    &format!("m_{r}_{}", c + 1),
+                    200.0,
+                    &format!("RH_{r}_{c}"),
+                );
             }
             if r + 1 < side {
-                mesh.add_resistor(&u, &format!("m_{}_{c}", r + 1), 200.0, &format!("RV_{r}_{c}"));
+                mesh.add_resistor(
+                    &u,
+                    &format!("m_{}_{c}", r + 1),
+                    200.0,
+                    &format!("RV_{r}_{c}"),
+                );
             }
             // Diode-connected NMOS load along the bottom boundary
             if r == side - 1 && c % 4 == 0 {
@@ -278,7 +300,12 @@ fn wave3a_sparse_mna_solves_over_500_node_nonlinear_ladder_and_mesh() {
             }
         }
     }
-    mesh.add_resistor(&format!("m_{}_{}", side - 1, side - 1), "gnd", 500.0, "R_SINK");
+    mesh.add_resistor(
+        &format!("m_{}_{}", side - 1, side - 1),
+        "gnd",
+        500.0,
+        "R_SINK",
+    );
     assert!(mesh.n_nodes() > 600, "2D mesh must exceed 600 nodes");
 
     let t1 = Instant::now();
@@ -287,7 +314,10 @@ fn wave3a_sparse_mna_solves_over_500_node_nonlinear_ladder_and_mesh() {
     let dt_mesh = t1.elapsed();
     assert!(res_mesh.converged, "625-node 2D mesh failed to converge");
     let kcl_mesh = kcl_max_residual(&mesh, &res_mesh);
-    assert!(kcl_mesh < 1e-9, "625-node 2D mesh KCL residual too large: {kcl_mesh:e}");
+    assert!(
+        kcl_mesh < 1e-9,
+        "625-node 2D mesh KCL residual too large: {kcl_mesh:e}"
+    );
 
     eprintln!(
         "[Wave 3A Sparse MNA Benchmark] 600-node nonlinear ladder: {:?} ({} iters, KCL={:.2e}) | 625-node 2D MOSFET mesh: {:?} ({} iters, KCL={:.2e})",

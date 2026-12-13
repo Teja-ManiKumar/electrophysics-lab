@@ -11,7 +11,9 @@ use crate::bsim::{self, BsimOp, MosfetModel, SoaTelemetry};
 use crate::devices::{bjt_terminal_currents, diode_current};
 use crate::mosfet::operating_point;
 use crate::netlist::{ElementKind, Netlist};
-use crate::sparse::{fill_reducing_ordering, SparseCscMatrix, SparseLuFactor, SparseTripletBuilder};
+use crate::sparse::{
+    fill_reducing_ordering, SparseCscMatrix, SparseLuFactor, SparseTripletBuilder,
+};
 use ep_core::admission::{AdmissionController, AdmissionDecision};
 use std::collections::{BTreeMap, VecDeque};
 
@@ -103,11 +105,7 @@ fn unique_node_cols(nodes: &[usize]) -> ([usize; 4], usize) {
 /// Linear stamps (R, VSource, gmin, pseudo_g) are analytical; nonlinear devices
 /// (MOSFET/BSIM, Diode, BJT, VCVS) compute local central differences over their
 /// deduplicated connected nodes, preserving exact parity with `residual()`.
-fn assemble_sparse_jacobian(
-    ctx: &ResidualContext,
-    x: &[f64],
-    pseudo_g: f64,
-) -> SparseCscMatrix {
+fn assemble_sparse_jacobian(ctx: &ResidualContext, x: &[f64], pseudo_g: f64) -> SparseCscMatrix {
     let netlist = ctx.netlist;
     let n_nodes = netlist.n_nodes();
     let n_v = n_nodes - 1;

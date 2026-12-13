@@ -383,11 +383,7 @@ impl SparseLuFactor {
 
     /// Factorize `a` reusing a precomputed fill-reducing ordering `perm` and
     /// threshold partial pivoting tolerance `pivot_tol` in `(0.0, 1.0]`.
-    pub fn factorize_with_ordering(
-        a: &SparseCscMatrix,
-        perm: &[usize],
-        pivot_tol: f64,
-    ) -> Self {
+    pub fn factorize_with_ordering(a: &SparseCscMatrix, perm: &[usize], pivot_tol: f64) -> Self {
         let n = a.n;
         if n == 0 {
             return Self {
@@ -629,7 +625,11 @@ impl SparseLuFactor {
             } else {
                 0.0
             };
-            let xk = if diag.abs() < 1e-300 { 0.0 } else { z[k] / diag };
+            let xk = if diag.abs() < 1e-300 {
+                0.0
+            } else {
+                z[k] / diag
+            };
             z[k] = xk;
             if xk != 0.0 && end > start + 1 {
                 for idx in start..(end - 1) {
