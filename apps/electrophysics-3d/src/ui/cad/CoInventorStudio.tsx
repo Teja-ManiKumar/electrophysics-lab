@@ -132,14 +132,39 @@ function TraceChart({ result }: { result: CoInventorResult }): React.ReactElemen
 export function CoInventorStudio(): React.ReactElement {
   const state = useSyncExternalStore(subscribeStore, getStore);
   const activeWs = state.workspace;
+  const savedCi = store.get().studioConfigs?.coInventor;
   const [domain, setDomain] = useState<CoInventorDomain>(
-    isCoInventorDomain(activeWs) ? activeWs : 'quantum',
+    savedCi?.domain ?? (isCoInventorDomain(activeWs) ? activeWs : 'quantum'),
   );
-  const [seed, setSeed] = useState<number>(2024);
-  const [spsaIterations, setSpsaIterations] = useState<number>(16);
-  const [nmIterations, setNmIterations] = useState<number>(35);
-  const [evalBudget, setEvalBudget] = useState<number>(240);
-  const [initialParams, setInitialParams] = useState<number[]>(() => [...DOMAIN_PRESETS.quantum.defaultParams]);
+  const [seed, setSeed] = useState<number>(savedCi?.seed ?? 2024);
+  const [spsaIterations, setSpsaIterations] = useState<number>(savedCi?.spsaIterations ?? 16);
+  const [nmIterations, setNmIterations] = useState<number>(savedCi?.nmIterations ?? 35);
+  const [evalBudget, setEvalBudget] = useState<number>(savedCi?.evalBudget ?? 240);
+  const [initialParams, setInitialParams] = useState<number[]>(() =>
+    savedCi?.initialParams ? [...savedCi.initialParams] : [...DOMAIN_PRESETS.quantum.defaultParams]
+  );
+  const ciOpenedSeqRef = useRef<number>(store.get().projectStatus?.seq ?? 0);
+  useEffect(() => {
+    const nextCfg = { domain, seed, spsaIterations, nmIterations, evalBudget, initialParams };
+    const cur = store.get().studioConfigs ?? {};
+    if (JSON.stringify(cur.coInventor) !== JSON.stringify(nextCfg)) {
+      store.set({ studioConfigs: { ...cur, coInventor: nextCfg } });
+    }
+  }, [domain, seed, spsaIterations, nmIterations, evalBudget, initialParams]);
+  useEffect(() => store.subscribe(() => {
+    const st = store.get();
+    if (st.projectStatus?.kind === 'opened' && st.projectStatus.seq !== ciOpenedSeqRef.current) {
+      ciOpenedSeqRef.current = st.projectStatus.seq;
+      const cfg = st.studioConfigs?.coInventor;
+      if (!cfg) return;
+      setDomain(cfg.domain);
+      setSeed(cfg.seed);
+      setSpsaIterations(cfg.spsaIterations);
+      setNmIterations(cfg.nmIterations);
+      setEvalBudget(cfg.evalBudget);
+      setInitialParams([...cfg.initialParams]);
+    }
+  }), []);
 
   const [running, setRunning] = useState<boolean>(false);
   const [statusText, setStatusText] = useState<string>('Idle — select domain, fixed seed & bounded budget.');

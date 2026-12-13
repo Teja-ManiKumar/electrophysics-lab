@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { kernelClient } from '../../desktop/kernelClient.js';
 import { publishLiveTelemetry } from '../../engine/liveTelemetry.js';
 import { store, flashToast } from '../../state/store.js';
@@ -51,17 +51,45 @@ interface CosimResult {
 }
 
 export function MixedSignalCosimPanel({ supplyV }: Props): React.ReactElement {
-  const [presetId, setPresetId] = useState<string>('avr_pwm_rc');
-  const [driverKind, setDriverKind] = useState<'avr_pwm' | 'verilog_rtl'>('avr_pwm');
-  const [loadTopology, setLoadTopology] = useState<'rc_lowpass' | 'rc_divider' | 'rl_inductive'>('rc_lowpass');
-  const [pwmDuty, setPwmDuty] = useState<number>(127);
-  const [rOhm, setROhm] = useState<number>(1000);
-  const [cNf, setCNf] = useState<number>(47);
-  const [lUh, setLUh] = useState<number>(100);
-  const [vddV, setVddV] = useState<number>(supplyV > 0 ? supplyV : 5.0);
-  const [rThetaCW, setRThetaCW] = useState<number>(65);
-  const [verilogSource, setVerilogSource] = useState<string>(COSIM_PRESETS[2].verilogSource);
-  const [rtlOutputPin, setRtlOutputPin] = useState<string>('q');
+  const savedMs = store.get().studioConfigs?.mixedSignal;
+  const [presetId, setPresetId] = useState<string>(savedMs?.presetId ?? 'avr_pwm_rc');
+  const [driverKind, setDriverKind] = useState<'avr_pwm' | 'verilog_rtl'>(savedMs?.driverKind ?? 'avr_pwm');
+  const [loadTopology, setLoadTopology] = useState<'rc_lowpass' | 'rc_divider' | 'rl_inductive'>(savedMs?.loadTopology ?? 'rc_lowpass');
+  const [pwmDuty, setPwmDuty] = useState<number>(savedMs?.pwmDuty ?? 127);
+  const [rOhm, setROhm] = useState<number>(savedMs?.rOhm ?? 1000);
+  const [cNf, setCNf] = useState<number>(savedMs?.cNf ?? 47);
+  const [lUh, setLUh] = useState<number>(savedMs?.lUh ?? 100);
+  const [vddV, setVddV] = useState<number>(savedMs?.vddV ?? (supplyV > 0 ? supplyV : 5.0));
+  const [rThetaCW, setRThetaCW] = useState<number>(savedMs?.rThetaCW ?? 65);
+  const [verilogSource, setVerilogSource] = useState<string>(savedMs?.verilogSource ?? COSIM_PRESETS[2].verilogSource);
+  const [rtlOutputPin, setRtlOutputPin] = useState<string>(savedMs?.rtlOutputPin ?? 'q');
+  const msOpenedSeqRef = useRef<number>(store.get().projectStatus?.seq ?? 0);
+  useEffect(() => {
+    const nextCfg = { presetId, driverKind, loadTopology, pwmDuty, rOhm, cNf, lUh, vddV, rThetaCW, verilogSource, rtlOutputPin };
+    const cur = store.get().studioConfigs ?? {};
+    if (JSON.stringify(cur.mixedSignal) !== JSON.stringify(nextCfg)) {
+      store.set({ studioConfigs: { ...cur, mixedSignal: nextCfg } });
+    }
+  }, [presetId, driverKind, loadTopology, pwmDuty, rOhm, cNf, lUh, vddV, rThetaCW, verilogSource, rtlOutputPin]);
+  useEffect(() => store.subscribe(() => {
+    const st = store.get();
+    if (st.projectStatus?.kind === 'opened' && st.projectStatus.seq !== msOpenedSeqRef.current) {
+      msOpenedSeqRef.current = st.projectStatus.seq;
+      const cfg = st.studioConfigs?.mixedSignal;
+      if (!cfg) return;
+      setPresetId(cfg.presetId);
+      setDriverKind(cfg.driverKind);
+      setLoadTopology(cfg.loadTopology);
+      setPwmDuty(cfg.pwmDuty);
+      setROhm(cfg.rOhm);
+      setCNf(cfg.cNf);
+      setLUh(cfg.lUh);
+      setVddV(cfg.vddV);
+      setRThetaCW(cfg.rThetaCW);
+      setVerilogSource(cfg.verilogSource);
+      setRtlOutputPin(cfg.rtlOutputPin);
+    }
+  }), []);
   const [showThermalOverlay, setShowThermalOverlay] = useState<boolean>(true);
   const [running, setRunning] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);

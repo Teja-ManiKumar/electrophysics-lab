@@ -133,7 +133,10 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
           return;
         }
         const nodes = (resp.data as { nodes?: Record<string, number> }).nodes ?? {};
-        setNodeVoltages({ gnd: 0, ...nodes });
+        const mergedVoltages = { gnd: 0, ...nodes };
+        setNodeVoltages(mergedVoltages);
+        const curB = store.get().board;
+        store.set({ board: { ...curB, simulatedNetVoltages: mergedVoltages } });
       } catch (err) {
         if (!cancelled) setSolveError(err instanceof Error ? err.message : String(err));
       }
@@ -149,10 +152,17 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
   };
 
   const handlePlaceComponent = () => {
-    const idx = board.components.length + 1;
     const prefix = partKind === 'resistor' ? 'r' : partKind === 'led' ? 'led' : partKind === 'capacitor' ? 'c' : 'sw';
-    const id = `${prefix}${idx}_${Date.now() % 1000}`;
-    const label = `${prefix.toUpperCase()}${idx}`;
+    const upperPrefix = prefix.toUpperCase();
+    const re = new RegExp(`^${upperPrefix}(\\d+)$`);
+    let maxNum = 0;
+    for (const c of board.components) {
+      const m = re.exec(c.label);
+      if (m) maxNum = Math.max(maxNum, Number.parseInt(m[1], 10));
+    }
+    const idx = maxNum + 1;
+    const id = `${prefix}${idx}_${Date.now().toString(36)}`;
+    const label = `${upperPrefix}${idx}`;
     const nextComp =
       partKind === 'resistor'
         ? {

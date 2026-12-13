@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { worldRef } from '../../worldRef.js';
 import { kernelClient } from '../../desktop/kernelClient.js';
 import { physicsClient } from '../../physics/physicsClient.js';
@@ -74,13 +74,14 @@ function rv32ProgramWords(kind: 'asm' | 'cbinary'): number[] {
 }
 
 export const ChipStudio = React.memo(function ChipStudio(): React.ReactElement {
-  const [tab, setTab] = useState<StudioTab>('cpu');
+  const savedChip = store.get().studioConfigs?.chip;
+  const [tab, setTab] = useState<StudioTab>(savedChip?.tab ?? 'cpu');
   const [runCounter, setRunCounter] = useState(0);
   const [refusal, setRefusal] = useState<string | null>(null);
 
   // RV32IM CPU state
-  const [cpuProg, setCpuProg] = useState<'asm' | 'cbinary'>('asm');
-  const [cpuMaxCycles, setCpuMaxCycles] = useState('128');
+  const [cpuProg, setCpuProg] = useState<'asm' | 'cbinary'>(savedChip?.cpuProg ?? 'asm');
+  const [cpuMaxCycles, setCpuMaxCycles] = useState(savedChip?.cpuMaxCycles ?? '128');
   const [cpuRun, setCpuRun] = useState<{
     runId: number;
     program: string;
@@ -92,10 +93,10 @@ export const ChipStudio = React.memo(function ChipStudio(): React.ReactElement {
   } | null>(null);
 
   // SIMT GPU state
-  const [gpuLanes, setGpuLanes] = useState('64');
-  const [gpuWarpWidth, setGpuWarpWidth] = useState('32');
-  const [gpuSeed, setGpuSeed] = useState('42');
-  const [gpuDivMod, setGpuDivMod] = useState('2');
+  const [gpuLanes, setGpuLanes] = useState(savedChip?.gpuLanes ?? '64');
+  const [gpuWarpWidth, setGpuWarpWidth] = useState(savedChip?.gpuWarpWidth ?? '32');
+  const [gpuSeed, setGpuSeed] = useState(savedChip?.gpuSeed ?? '42');
+  const [gpuDivMod, setGpuDivMod] = useState(savedChip?.gpuDivMod ?? '2');
   const [gpuRun, setGpuRun] = useState<{
     runId: number;
     lanes: number;
@@ -111,11 +112,11 @@ export const ChipStudio = React.memo(function ChipStudio(): React.ReactElement {
   } | null>(null);
 
   // Systolic TPU state
-  const [tpuMode, setTpuMode] = useState<'int8' | 'q4'>('int8');
-  const [tpuM, setTpuM] = useState('16');
-  const [tpuN, setTpuN] = useState('16');
-  const [tpuK, setTpuK] = useState('16');
-  const [tpuGridP, setTpuGridP] = useState('8');
+  const [tpuMode, setTpuMode] = useState<'int8' | 'q4'>(savedChip?.tpuMode ?? 'int8');
+  const [tpuM, setTpuM] = useState(savedChip?.tpuM ?? '16');
+  const [tpuN, setTpuN] = useState(savedChip?.tpuN ?? '16');
+  const [tpuK, setTpuK] = useState(savedChip?.tpuK ?? '16');
+  const [tpuGridP, setTpuGridP] = useState(savedChip?.tpuGridP ?? '8');
   const [tpuRun, setTpuRun] = useState<{
     runId: number;
     mode: 'int8' | 'q4';
@@ -135,9 +136,40 @@ export const ChipStudio = React.memo(function ChipStudio(): React.ReactElement {
   } | null>(null);
 
   // NoC & DVFS state
-  const [nocArch, setNocArch] = useState<'unified' | 'discrete'>('unified');
-  const [nocDim, setNocDim] = useState('32');
-  const [dvfsTempC, setDvfsTempC] = useState('65');
+  const [nocArch, setNocArch] = useState<'unified' | 'discrete'>(savedChip?.nocArch ?? 'unified');
+  const [nocDim, setNocDim] = useState(savedChip?.nocDim ?? '32');
+  const [dvfsTempC, setDvfsTempC] = useState(savedChip?.dvfsTempC ?? '65');
+  const chipOpenedSeqRef = useRef<number>(store.get().projectStatus?.seq ?? 0);
+  useEffect(() => {
+    const nextCfg = { tab, cpuProg, cpuMaxCycles, gpuLanes, gpuWarpWidth, gpuSeed, gpuDivMod, tpuMode, tpuM, tpuN, tpuK, tpuGridP, nocArch, nocDim, dvfsTempC };
+    const cur = store.get().studioConfigs ?? {};
+    if (JSON.stringify(cur.chip) !== JSON.stringify(nextCfg)) {
+      store.set({ studioConfigs: { ...cur, chip: nextCfg } });
+    }
+  }, [tab, cpuProg, cpuMaxCycles, gpuLanes, gpuWarpWidth, gpuSeed, gpuDivMod, tpuMode, tpuM, tpuN, tpuK, tpuGridP, nocArch, nocDim, dvfsTempC]);
+  useEffect(() => store.subscribe(() => {
+    const st = store.get();
+    if (st.projectStatus?.kind === 'opened' && st.projectStatus.seq !== chipOpenedSeqRef.current) {
+      chipOpenedSeqRef.current = st.projectStatus.seq;
+      const cfg = st.studioConfigs?.chip;
+      if (!cfg) return;
+      setTab(cfg.tab);
+      setCpuProg(cfg.cpuProg);
+      setCpuMaxCycles(cfg.cpuMaxCycles);
+      setGpuLanes(cfg.gpuLanes);
+      setGpuWarpWidth(cfg.gpuWarpWidth);
+      setGpuSeed(cfg.gpuSeed);
+      setGpuDivMod(cfg.gpuDivMod);
+      setTpuMode(cfg.tpuMode);
+      setTpuM(cfg.tpuM);
+      setTpuN(cfg.tpuN);
+      setTpuK(cfg.tpuK);
+      setTpuGridP(cfg.tpuGridP);
+      setNocArch(cfg.nocArch);
+      setNocDim(cfg.nocDim);
+      setDvfsTempC(cfg.dvfsTempC);
+    }
+  }), []);
   const [nocRun, setNocRun] = useState<{
     runId: number;
     arch: 'unified' | 'discrete';

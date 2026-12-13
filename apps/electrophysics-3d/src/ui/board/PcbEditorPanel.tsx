@@ -9,6 +9,8 @@ import {
   createPlacedFootprint,
   deriveNetMaxVoltageV,
   nextUniqueRefdes,
+  ensurePcbUuids,
+  createCadUuid,
   createUsbMcu4LayerPreset,
   getAbsolutePads,
   makeGroundPour,
@@ -115,9 +117,11 @@ function snapMm(val: number, grid: number): number {
 export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement {
   const [assembly, setAssemblyState] = useState<PcbAssembly>(() => {
     const saved = store.get().board.pcbAssembly as PcbAssembly | null | undefined;
-    return saved && saved.board && Array.isArray(saved.footprints)
-      ? saved
-      : createUsbMcu4LayerPreset();
+    return ensurePcbUuids(
+      saved && saved.board && Array.isArray(saved.footprints)
+        ? saved
+        : createUsbMcu4LayerPreset()
+    );
   });
   const assemblyRef = useRef<PcbAssembly>(assembly);
   assemblyRef.current = assembly;
@@ -127,9 +131,10 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
   const manufactureReqRef = useRef<number>(0);
 
   const setAssembly = (nextOrUpdater: PcbAssembly | ((prev: PcbAssembly) => PcbAssembly)) => {
-    const next = typeof nextOrUpdater === 'function'
+    const rawNext = typeof nextOrUpdater === 'function'
       ? (nextOrUpdater as (p: PcbAssembly) => PcbAssembly)(assemblyRef.current)
       : nextOrUpdater;
+    const next = ensurePcbUuids(rawNext);
     const nextRev = computePcbRevisionHash(next);
     assemblyRef.current = next;
     boardRevisionRef.current = nextRev;
@@ -353,6 +358,7 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
 
     if (tool === 'via') {
       const via = {
+        uuid: createCadUuid('via'),
         id: `V_${assembly.board.vias.length + 1}`,
         net: activeNet,
         x_mm: pt.xMm,
@@ -385,7 +391,7 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
           layer: activeLayer,
           widthMm: netClass.widthMm,
           isPowerNet: netClass.isPower,
-          maxVoltageV: deriveNetMaxVoltageV(routeStart.net, assembly, store.get().board.supplyV),
+          maxVoltageV: deriveNetMaxVoltageV(routeStart.net, assembly, store.get().board.supplyV, store.get().board.simulatedNetVoltages),
           x1Mm: routeStart.xMm,
           y1Mm: routeStart.yMm,
           x2Mm: pt.xMm,
@@ -424,7 +430,7 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
         layer: activeLayer,
         widthMm: netClass.widthMm,
         isPowerNet: netClass.isPower,
-        maxVoltageV: deriveNetMaxVoltageV(routeStart.net, assembly, store.get().board.supplyV),
+        maxVoltageV: deriveNetMaxVoltageV(routeStart.net, assembly, store.get().board.supplyV, store.get().board.simulatedNetVoltages),
         x1Mm: routeStart.xMm,
         y1Mm: routeStart.yMm,
         x2Mm: xMm,

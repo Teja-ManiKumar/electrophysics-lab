@@ -178,10 +178,27 @@ interface Props {
 }
 
 export function BoardArduinoPanel({ supplyV }: Props): React.ReactElement {
-  const [boardProfile, setBoardProfile] = useState<'uno_r3' | 'nano' | 'pro_mini_3v3'>('uno_r3');
+  const [boardProfile, setBoardProfile] = useState<'uno_r3' | 'nano' | 'pro_mini_3v3'>(
+    () => store.get().studioConfigs?.arduino?.boardProfile ?? 'uno_r3',
+  );
   const [sketch, setSketch] = useState(
     () => store.get().board.workspaceSources?.arduinoSketch ?? SKETCH_TEMPLATES.live_plotter.code,
   );
+  const ardOpenedSeqRef = useRef<number>(store.get().projectStatus?.seq ?? 0);
+  useEffect(() => {
+    const cur = store.get().studioConfigs ?? {};
+    if (cur.arduino?.boardProfile !== boardProfile) {
+      store.set({ studioConfigs: { ...cur, arduino: { boardProfile } } });
+    }
+  }, [boardProfile]);
+  useEffect(() => store.subscribe(() => {
+    const st = store.get();
+    if (st.projectStatus?.kind === 'opened' && st.projectStatus.seq !== ardOpenedSeqRef.current) {
+      ardOpenedSeqRef.current = st.projectStatus.seq;
+      if (st.studioConfigs?.arduino?.boardProfile) setBoardProfile(st.studioConfigs.arduino.boardProfile);
+      if (typeof st.board.workspaceSources?.arduinoSketch === 'string') setSketch(st.board.workspaceSources.arduinoSketch);
+    }
+  }), []);
 
   useEffect(() => {
     const cur = store.get().board;

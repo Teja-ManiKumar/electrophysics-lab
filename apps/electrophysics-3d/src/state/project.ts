@@ -143,8 +143,14 @@ export function snapshotFromState(state, wires) {
           selectedProbeNet: state.board.selectedProbeNet,
           ...(state.board.pcbAssembly ? { pcbAssembly: state.board.pcbAssembly } : {}),
           ...(state.board.workspaceSources ? { workspaceSources: state.board.workspaceSources } : {}),
+          ...(state.board.schematicPositions && Object.keys(state.board.schematicPositions).length > 0
+            ? { schematicPositions: state.board.schematicPositions }
+            : {}),
         }
       : null,
+    ...(state.studioConfigs && Object.keys(state.studioConfigs).length > 0
+      ? { studioConfigs: state.studioConfigs }
+      : {}),
     experiments: state.quantumExp && state.quantumExp.bundle ? [state.quantumExp.bundle] : [],
     session: {
       workspace: state.workspace,
@@ -213,6 +219,26 @@ export async function buildEplabProject(snapshot, opts) {
     ...(id === 'quantum' ? { quantumCircuit: snapshot.quantum } : {}),
     ...(id === 'logic' && snapshot.logic ? { logicCircuit: snapshot.logic } : {}),
     ...(id === 'board' && snapshot.board ? { boardCircuit: snapshot.board } : {}),
+    ...(id === 'quantum' && snapshot.studioConfigs && snapshot.studioConfigs.quantum
+      ? { studioConfig: snapshot.studioConfigs.quantum }
+      : {}),
+    ...(id === 'silicon' && snapshot.studioConfigs && snapshot.studioConfigs.tapeout
+      ? { studioConfig: snapshot.studioConfigs.tapeout }
+      : {}),
+    ...(id === 'soc' && snapshot.studioConfigs && snapshot.studioConfigs.chip
+      ? { studioConfig: snapshot.studioConfigs.chip }
+      : {}),
+    ...(id === 'board' && snapshot.studioConfigs && (snapshot.studioConfigs.arduino || snapshot.studioConfigs.mixedSignal)
+      ? {
+          studioConfig: {
+            ...(snapshot.studioConfigs.arduino ? { arduino: snapshot.studioConfigs.arduino } : {}),
+            ...(snapshot.studioConfigs.mixedSignal ? { mixedSignal: snapshot.studioConfigs.mixedSignal } : {}),
+          },
+        }
+      : {}),
+    ...(id === 'library' && snapshot.studioConfigs && snapshot.studioConfigs.coInventor
+      ? { studioConfig: snapshot.studioConfigs.coInventor }
+      : {}),
   }));
 
   const project = {
@@ -284,7 +310,7 @@ function requireSealedContainer(json) {
   const seen = [];
   for (const ws of json.workspaces) {
     if (!isPlainObject(ws)) throw new EplabValidationError('Open refused: workspace entries must be objects');
-    requireClosedProps(ws, ['id', 'components', 'wires', 'probes', 'quantumCircuit', 'logicCircuit', 'boardCircuit'], 'workspace');
+    requireClosedProps(ws, ['id', 'components', 'wires', 'probes', 'quantumCircuit', 'logicCircuit', 'boardCircuit', 'studioConfig'], 'workspace');
     if (!WORKSPACE_IDS.includes(ws.id)) throw new EplabValidationError(`Open refused: unknown workspace id "${String(ws.id)}"`);
     if (seen.includes(ws.id)) throw new EplabValidationError(`Open refused: duplicate workspace "${ws.id}"`);
     seen.push(ws.id);
@@ -340,6 +366,19 @@ function requireSealedContainer(json) {
           }
         }
       }
+      if (ws.boardCircuit.schematicPositions !== undefined) {
+        if (!isPlainObject(ws.boardCircuit.schematicPositions)) {
+          throw new EplabValidationError(`Open refused: workspace ${ws.id} boardCircuit.schematicPositions must be a coordinate map`);
+        }
+        for (const [k, pt] of Object.entries(ws.boardCircuit.schematicPositions)) {
+          if (!isPlainObject(pt) || typeof pt.x !== 'number' || !Number.isFinite(pt.x) || typeof pt.y !== 'number' || !Number.isFinite(pt.y)) {
+            throw new EplabValidationError(`Open refused: workspace ${ws.id} boardCircuit.schematicPositions["${k}"] must carry finite {x, y}`);
+          }
+        }
+      }
+    }
+    if (ws.studioConfig !== undefined && !isPlainObject(ws.studioConfig)) {
+      throw new EplabValidationError(`Open refused: workspace ${ws.id} studioConfig must be an object`);
     }
   }
   if (json.experiments !== undefined) {
@@ -453,6 +492,18 @@ export async function validateEplabProject(json, expected) {
   });
   const circuit = quantum.quantumCircuit || { pulses: { amplitude: 25, sigmaNs: 7.5, beta: 0 }, modality: 'fridge' };
 
+  const socWs = json.workspaces.find((w) => w.id === 'soc');
+  const libWs = json.workspaces.find((w) => w.id === 'library');
+  const restoredStudioConfigs = {};
+  if (quantum && quantum.studioConfig) restoredStudioConfigs.quantum = quantum.studioConfig;
+  if (silicon && silicon.studioConfig) restoredStudioConfigs.tapeout = silicon.studioConfig;
+  if (socWs && socWs.studioConfig) restoredStudioConfigs.chip = socWs.studioConfig;
+  if (boardWs && boardWs.studioConfig) {
+    if (boardWs.studioConfig.arduino) restoredStudioConfigs.arduino = boardWs.studioConfig.arduino;
+    if (boardWs.studioConfig.mixedSignal) restoredStudioConfigs.mixedSignal = boardWs.studioConfig.mixedSignal;
+  }
+  if (libWs && libWs.studioConfig) restoredStudioConfigs.coInventor = libWs.studioConfig;
+
   const state = {
     sandboxComponents: silicon.components,
     probes,
@@ -467,6 +518,7 @@ export async function validateEplabProject(json, expected) {
     pulseParams: { ...circuit.pulses },
     logic: logicWs && logicWs.logicCircuit ? { ...defaultLogic, ...logicWs.logicCircuit, lastRefusal: null, undoStack: [], redoStack: [] } : defaultLogic,
     board: boardWs && boardWs.boardCircuit ? { ...defaultBoard, ...boardWs.boardCircuit, undoStack: [], redoStack: [] } : defaultBoard,
+    ...(Object.keys(restoredStudioConfigs).length > 0 ? { studioConfigs: restoredStudioConfigs } : {}),
   };
   return { state, wires: silicon.wires, name: json.name, payloadSHA256: json.integrity.payloadSHA256 };
 }

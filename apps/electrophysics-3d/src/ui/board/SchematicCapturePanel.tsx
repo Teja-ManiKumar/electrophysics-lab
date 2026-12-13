@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { kernelClient } from '../../desktop/kernelClient.js';
-import { flashToast } from '../../state/store.js';
+import { flashToast, store } from '../../state/store.js';
 import {
   SCHEMATIC_GRID,
   buildSchematicErcPayload,
@@ -49,7 +49,25 @@ export function SchematicCapturePanel({
 }: Props): React.ReactElement {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [tool, setTool] = useState<'select' | 'wire'>('select');
-  const [positions, setPositions] = useState<Record<string, SchematicPoint>>({});
+  const [positions, setPositionsState] = useState<Record<string, SchematicPoint>>(
+    () => ({ ...(store.get().board.schematicPositions ?? {}) })
+  );
+  const lastOpenedSeqRef = useRef<number>(store.get().projectStatus?.seq ?? 0);
+  const setPositions: React.Dispatch<React.SetStateAction<Record<string, SchematicPoint>>> = (nextOrUpdater) => {
+    setPositionsState((prev) => {
+      const next = typeof nextOrUpdater === 'function' ? nextOrUpdater(prev) : nextOrUpdater;
+      const curBoard = store.get().board;
+      store.set({ board: { ...curBoard, schematicPositions: next } });
+      return next;
+    });
+  };
+  useEffect(() => store.subscribe(() => {
+    const st = store.get();
+    if (st.projectStatus?.kind === 'opened' && st.projectStatus.seq !== lastOpenedSeqRef.current) {
+      lastOpenedSeqRef.current = st.projectStatus.seq;
+      setPositionsState({ ...(st.board.schematicPositions ?? {}) });
+    }
+  }), []);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [wireStart, setWireStart] = useState<{ hole: string; label: string } | null>(null);
   const [erc, setErc] = useState<ErcReport | null>(null);

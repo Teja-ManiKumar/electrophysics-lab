@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { kernelClient } from '../../desktop/kernelClient.js';
-import { flashToast } from '../../state/store.js';
+import { flashToast, store } from '../../state/store.js';
 import {
   SKY130_CELL_CATALOG,
   SKY130_LAYER_GROUPS,
@@ -146,13 +146,37 @@ const LAYER_COLORS: Record<string, string> = {
 
 export function SiliconTapeoutPanel(): React.ReactElement {
   const defaultRtl = VERILOG_RTL_PRESETS.find((p) => p.id === 'full_adder_rtl') ?? VERILOG_RTL_PRESETS[0];
-  const [flowMode, setFlowMode] = useState<TapeoutFlowMode>('stdcell');
-  const [cellKind, setCellKind] = useState<Sky130CellId>('sky130_and2');
-  const [rtlPresetId, setRtlPresetId] = useState<string>(defaultRtl.id);
-  const [verilogSource, setVerilogSource] = useState<string>(defaultRtl.source);
-  const [clockPeriodPs, setClockPeriodPs] = useState<number>(500);
-  const [wNNm, setWNNm] = useState<number>(420);
-  const [wPNm, setWPNm] = useState<number>(840);
+  const savedTp = store.get().studioConfigs?.tapeout;
+  const [flowMode, setFlowMode] = useState<TapeoutFlowMode>(savedTp?.flowMode ?? 'stdcell');
+  const [cellKind, setCellKind] = useState<Sky130CellId>((savedTp?.cellKind as Sky130CellId) ?? 'sky130_and2');
+  const [rtlPresetId, setRtlPresetId] = useState<string>(savedTp?.rtlPresetId ?? defaultRtl.id);
+  const [verilogSource, setVerilogSource] = useState<string>(savedTp?.verilogSource ?? defaultRtl.source);
+  const [clockPeriodPs, setClockPeriodPs] = useState<number>(savedTp?.clockPeriodPs ?? 500);
+  const [wNNm, setWNNm] = useState<number>(savedTp?.wNNm ?? 420);
+  const [wPNm, setWPNm] = useState<number>(savedTp?.wPNm ?? 840);
+  const tpOpenedSeqRef = useRef<number>(store.get().projectStatus?.seq ?? 0);
+  useEffect(() => {
+    const nextCfg = { flowMode, cellKind, rtlPresetId, verilogSource, clockPeriodPs, wNNm, wPNm };
+    const cur = store.get().studioConfigs ?? {};
+    if (JSON.stringify(cur.tapeout) !== JSON.stringify(nextCfg)) {
+      store.set({ studioConfigs: { ...cur, tapeout: nextCfg } });
+    }
+  }, [flowMode, cellKind, rtlPresetId, verilogSource, clockPeriodPs, wNNm, wPNm]);
+  useEffect(() => store.subscribe(() => {
+    const st = store.get();
+    if (st.projectStatus?.kind === 'opened' && st.projectStatus.seq !== tpOpenedSeqRef.current) {
+      tpOpenedSeqRef.current = st.projectStatus.seq;
+      const cfg = st.studioConfigs?.tapeout;
+      if (!cfg) return;
+      setFlowMode(cfg.flowMode);
+      setCellKind(cfg.cellKind as Sky130CellId);
+      setRtlPresetId(cfg.rtlPresetId);
+      setVerilogSource(cfg.verilogSource);
+      setClockPeriodPs(cfg.clockPeriodPs);
+      setWNNm(cfg.wNNm);
+      setWPNm(cfg.wPNm);
+    }
+  }), []);
   const [lNm, setLNm] = useState<number>(150);
   const [injectDrc, setInjectDrc] = useState<boolean>(false);
   const [injectLvs, setInjectLvs] = useState<boolean>(false);

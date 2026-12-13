@@ -19,6 +19,7 @@ export interface SilkLine {
 }
 
 export interface PlacedFootprint {
+  uuid?: string;
   refdes: string;
   value: string;
   mpn: string;
@@ -41,6 +42,7 @@ export interface AbsolutePad extends LocalPad {
 }
 
 export interface TraceSegment {
+  uuid?: string;
   id: string;
   net: string;
   layer: CopperLayerId;
@@ -54,6 +56,7 @@ export interface TraceSegment {
 }
 
 export interface PcbVia {
+  uuid?: string;
   id: string;
   net: string;
   x_mm: number;
@@ -63,6 +66,7 @@ export interface PcbVia {
 }
 
 export interface CopperPour {
+  uuid?: string;
   id: string;
   net: string;
   layer: CopperLayerId;
@@ -108,6 +112,7 @@ export declare const PCB_PACKAGE_CATALOG: readonly {
 }[];
 
 export declare function createPlacedFootprint(args: {
+  uuid?: string;
   refdes: string;
   value: string;
   mpn: string;
@@ -128,4 +133,24 @@ export declare function buildPcbFromSchematicNetlist(netlist: unknown, boardName
 export declare function canonicalPcbJson(value: unknown): string;
 export declare function computePcbRevisionHash(assembly: PcbAssembly | Record<string, unknown> | null | undefined): string;
 export declare function nextUniqueRefdes(footprints: ReadonlyArray<{ refdes: string }>, prefix: string): string;
-export declare function deriveNetMaxVoltageV(netName: string, assembly: PcbAssembly | null | undefined, supplyV?: number): number;
+export declare function deriveNetMaxVoltageV(netName: string, assembly?: PcbAssembly | null, supplyV?: number, simulatedNetVoltages?: Record<string, number> | null): number;
+
+export declare const PCB_MAX_SUPPORTED_STANDARD_FR4_VOLTAGE_V: number;
+export declare function createCadUuid(prefix?: string): string;
+export declare function ensurePcbUuids(assembly: PcbAssembly): PcbAssembly;
+export declare function renameFootprintRefdes(footprints: PlacedFootprint[], targetUuid: string, nextRefdes: string): PlacedFootprint[];
+export declare function deriveNetVoltageEnvelope(
+  netName: string,
+  assembly?: PcbAssembly | null,
+  supplyV?: number,
+  simulatedNetVoltages?: Record<string, number> | null
+): { maxVoltageV: number; source: string; unsupportedOvervoltage: boolean };
+export declare function createPcbManufactureRevisionGuard(initialAssembly: PcbAssembly): {
+  getCurrentRevision(): string;
+  getCachedFab(): (Record<string, unknown> & { boardRevision: string }) | null;
+  onBoardMutated(nextAssembly: PcbAssembly): string;
+  beginRequest(targetAssembly: PcbAssembly): { reqId: number; targetRevision: string };
+  commitResult(reqId: number, targetRevision: string, fabPayload: Record<string, unknown>): { accepted: boolean; reason: string | null };
+  recordFailure(reqId: number, targetRevision: string): void;
+  canExportZip(assembly: PcbAssembly): boolean;
+};

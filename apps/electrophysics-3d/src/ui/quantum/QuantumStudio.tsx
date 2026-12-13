@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { worldRef } from '../../worldRef.js';
 import { kernelClient, type KernelStatus, type LiveResponse } from '../../desktop/kernelClient.js';
 import {
@@ -6,7 +6,7 @@ import {
   type MpsProgressUpdate,
   type QuantumModality,
 } from '../../physics/quantumClient.js';
-import { flashToast } from '../../state/store.js';
+import { flashToast, store } from '../../state/store.js';
 
 type QuantumStudioTab = 'qasm' | 'hybrid' | 'qec' | 'mps';
 
@@ -113,43 +113,92 @@ function formatBytes(bytes: number): string {
 }
 
 export function QuantumStudio() {
-  const [tab, setTab] = useState<QuantumStudioTab>('qasm');
-  const [modality, setModality] = useState<QuantumModality>('fridge');
+  const savedQ = store.get().studioConfigs?.quantum;
+  const [tab, setTab] = useState<QuantumStudioTab>(savedQ?.tab ?? 'qasm');
+  const [modality, setModality] = useState<QuantumModality>(savedQ?.modality ?? 'fridge');
   const [kernelStatus, setKernelStatus] = useState<KernelStatus>(() => kernelClient.getStatus());
 
   // Tab 1: OpenQASM 2/3 + DRAG IDE
-  const [qasmPreset, setQasmPreset] = useState<string>('bell');
-  const [qasmSource, setQasmSource] = useState<string>(QASM_PRESETS.bell.qasm);
-  const [qasmSeed, setQasmSeed] = useState<number>(7);
-  const [qasmFidelity, setQasmFidelity] = useState<number>(1.0);
+  const [qasmPreset, setQasmPreset] = useState<string>(savedQ?.qasmPreset ?? 'bell');
+  const [qasmSource, setQasmSource] = useState<string>(savedQ?.qasmSource ?? QASM_PRESETS.bell.qasm);
+  const [qasmSeed, setQasmSeed] = useState<number>(savedQ?.qasmSeed ?? 7);
+  const [qasmFidelity, setQasmFidelity] = useState<number>(savedQ?.qasmFidelity ?? 1.0);
   const [qasmResp, setQasmResp] = useState<LiveResponse | null>(null);
   const [qasmBusy, setQasmBusy] = useState<boolean>(false);
 
   // Tab 2: Hybrid RV32IM Feedback
-  const [hybridProgram, setHybridProgram] = useState<'feedback' | 'bell' | 'ghz'>('feedback');
-  const [hybridQubits, setHybridQubits] = useState<number>(2);
-  const [hybridClockMhz, setHybridClockMhz] = useState<number>(500);
-  const [hybridDriveUw, setHybridDriveUw] = useState<number>(1.0);
-  const [hybridSeed, setHybridSeed] = useState<number>(0);
+  const [hybridProgram, setHybridProgram] = useState<'feedback' | 'bell' | 'ghz'>(savedQ?.hybridProgram ?? 'feedback');
+  const [hybridQubits, setHybridQubits] = useState<number>(savedQ?.hybridQubits ?? 2);
+  const [hybridClockMhz, setHybridClockMhz] = useState<number>(savedQ?.hybridClockMhz ?? 500);
+  const [hybridDriveUw, setHybridDriveUw] = useState<number>(savedQ?.hybridDriveUw ?? 1.0);
+  const [hybridSeed, setHybridSeed] = useState<number>(savedQ?.hybridSeed ?? 0);
   const [hybridResp, setHybridResp] = useState<LiveResponse | null>(null);
   const [hybridBusy, setHybridBusy] = useState<boolean>(false);
 
   // Tab 3: 500-Qubit Surface-Code QEC
-  const [qecDistance, setQecDistance] = useState<number>(5);
-  const [qecFrameQubits, setQecFrameQubits] = useState<number>(500);
-  const [qecDecoder, setQecDecoder] = useState<'mwpm' | 'union_find' | 'lookup'>('mwpm');
-  const [qecP, setQecP] = useState<number>(0.02);
-  const [qecTrials, setQecTrials] = useState<number>(64);
-  const [qecSeed, setQecSeed] = useState<number>(7);
+  const [qecDistance, setQecDistance] = useState<number>(savedQ?.qecDistance ?? 5);
+  const [qecFrameQubits, setQecFrameQubits] = useState<number>(savedQ?.qecFrameQubits ?? 500);
+  const [qecDecoder, setQecDecoder] = useState<'mwpm' | 'union_find' | 'lookup'>(savedQ?.qecDecoder ?? 'mwpm');
+  const [qecP, setQecP] = useState<number>(savedQ?.qecP ?? 0.02);
+  const [qecTrials, setQecTrials] = useState<number>(savedQ?.qecTrials ?? 64);
+  const [qecSeed, setQecSeed] = useState<number>(savedQ?.qecSeed ?? 7);
   const [qecResp, setQecResp] = useState<LiveResponse | null>(null);
   const [qecBusy, setQecBusy] = useState<boolean>(false);
 
   // Tab 4: Offline MPS
-  const [mpsQubits, setMpsQubits] = useState<number>(20);
-  const [mpsChiMax, setMpsChiMax] = useState<number>(4);
-  const [mpsCircuit, setMpsCircuit] = useState<'ghz' | 'random' | 'product'>('ghz');
-  const [mpsLayers, setMpsLayers] = useState<number>(2);
-  const [mpsSeed, setMpsSeed] = useState<number>(7);
+  const [mpsQubits, setMpsQubits] = useState<number>(savedQ?.mpsQubits ?? 20);
+  const [mpsChiMax, setMpsChiMax] = useState<number>(savedQ?.mpsChiMax ?? 4);
+  const [mpsCircuit, setMpsCircuit] = useState<'ghz' | 'random' | 'product'>(savedQ?.mpsCircuit ?? 'ghz');
+  const [mpsLayers, setMpsLayers] = useState<number>(savedQ?.mpsLayers ?? 2);
+  const [mpsSeed, setMpsSeed] = useState<number>(savedQ?.mpsSeed ?? 7);
+  const qOpenedSeqRef = useRef<number>(store.get().projectStatus?.seq ?? 0);
+  useEffect(() => {
+    const nextCfg = {
+      tab, modality, qasmPreset, qasmSource, qasmSeed, qasmFidelity,
+      hybridProgram, hybridQubits, hybridClockMhz, hybridDriveUw, hybridSeed,
+      qecDistance, qecFrameQubits, qecDecoder, qecP, qecTrials, qecSeed,
+      mpsQubits, mpsChiMax, mpsCircuit, mpsLayers, mpsSeed,
+    };
+    const cur = store.get().studioConfigs ?? {};
+    if (JSON.stringify(cur.quantum) !== JSON.stringify(nextCfg)) {
+      store.set({ studioConfigs: { ...cur, quantum: nextCfg } });
+    }
+  }, [
+    tab, modality, qasmPreset, qasmSource, qasmSeed, qasmFidelity,
+    hybridProgram, hybridQubits, hybridClockMhz, hybridDriveUw, hybridSeed,
+    qecDistance, qecFrameQubits, qecDecoder, qecP, qecTrials, qecSeed,
+    mpsQubits, mpsChiMax, mpsCircuit, mpsLayers, mpsSeed,
+  ]);
+  useEffect(() => store.subscribe(() => {
+    const st = store.get();
+    if (st.projectStatus?.kind === 'opened' && st.projectStatus.seq !== qOpenedSeqRef.current) {
+      qOpenedSeqRef.current = st.projectStatus.seq;
+      const cfg = st.studioConfigs?.quantum;
+      if (!cfg) return;
+      setTab(cfg.tab);
+      setModality(cfg.modality);
+      setQasmPreset(cfg.qasmPreset);
+      setQasmSource(cfg.qasmSource);
+      setQasmSeed(cfg.qasmSeed);
+      setQasmFidelity(cfg.qasmFidelity);
+      setHybridProgram(cfg.hybridProgram);
+      setHybridQubits(cfg.hybridQubits);
+      setHybridClockMhz(cfg.hybridClockMhz);
+      setHybridDriveUw(cfg.hybridDriveUw);
+      setHybridSeed(cfg.hybridSeed);
+      setQecDistance(cfg.qecDistance);
+      setQecFrameQubits(cfg.qecFrameQubits);
+      setQecDecoder(cfg.qecDecoder);
+      setQecP(cfg.qecP);
+      setQecTrials(cfg.qecTrials);
+      setQecSeed(cfg.qecSeed);
+      setMpsQubits(cfg.mpsQubits);
+      setMpsChiMax(cfg.mpsChiMax);
+      setMpsCircuit(cfg.mpsCircuit);
+      setMpsLayers(cfg.mpsLayers);
+      setMpsSeed(cfg.mpsSeed);
+    }
+  }), []);
   const [mpsProgress, setMpsProgress] = useState<MpsProgressUpdate | null>(null);
   const [mpsResp, setMpsResp] = useState<LiveResponse | null>(null);
   const [mpsBusy, setMpsBusy] = useState<boolean>(false);

@@ -129,6 +129,8 @@ export interface BoardWorkspaceState {
   probeNet?: string;
   pcbAssembly?: Record<string, unknown> | null;
   workspaceSources?: Record<string, string>;
+  schematicPositions?: Record<string, { x: number; y: number }>;
+  simulatedNetVoltages?: Record<string, number>;
   undoStack: string[];
   redoStack: string[];
 }
@@ -157,6 +159,83 @@ export interface LogicWorkspaceState {
   redoStack: string[];
 }
 
+export interface StudioConfigsState {
+  arduino?: {
+    boardProfile: 'uno_r3' | 'nano' | 'pro_mini_3v3';
+  };
+  mixedSignal?: {
+    presetId: string;
+    driverKind: 'avr_pwm' | 'verilog_rtl';
+    loadTopology: 'rc_lowpass' | 'rc_divider' | 'rl_inductive';
+    pwmDuty: number;
+    rOhm: number;
+    cNf: number;
+    lUh: number;
+    vddV: number;
+    rThetaCW: number;
+    verilogSource: string;
+    rtlOutputPin: string;
+  };
+  tapeout?: {
+    flowMode: 'stdcell' | 'rtl2gds';
+    cellKind: string;
+    rtlPresetId: string;
+    verilogSource: string;
+    clockPeriodPs: number;
+    wNNm: number;
+    wPNm: number;
+  };
+  chip?: {
+    tab: 'cpu' | 'gpu' | 'tpu' | 'noc' | 'tapeout';
+    cpuProg: 'asm' | 'cbinary';
+    cpuMaxCycles: string;
+    gpuLanes: string;
+    gpuWarpWidth: string;
+    gpuSeed: string;
+    gpuDivMod: string;
+    tpuMode: 'int8' | 'q4';
+    tpuM: string;
+    tpuN: string;
+    tpuK: string;
+    tpuGridP: string;
+    nocArch: 'unified' | 'discrete';
+    nocDim: string;
+    dvfsTempC: string;
+  };
+  quantum?: {
+    tab: 'qasm' | 'hybrid' | 'qec' | 'mps';
+    modality: 'fridge' | 'mzi' | 'tweezer';
+    qasmPreset: string;
+    qasmSource: string;
+    qasmSeed: number;
+    qasmFidelity: number;
+    hybridProgram: 'feedback' | 'bell' | 'ghz';
+    hybridQubits: number;
+    hybridClockMhz: number;
+    hybridDriveUw: number;
+    hybridSeed: number;
+    qecDistance: number;
+    qecFrameQubits: number;
+    qecDecoder: 'mwpm' | 'union_find' | 'lookup';
+    qecP: number;
+    qecTrials: number;
+    qecSeed: number;
+    mpsQubits: number;
+    mpsChiMax: number;
+    mpsCircuit: 'ghz' | 'random' | 'product';
+    mpsLayers: number;
+    mpsSeed: number;
+  };
+  coInventor?: {
+    domain: 'quantum' | 'silicon' | 'soc';
+    seed: number;
+    spsaIterations: number;
+    nmIterations: number;
+    evalBudget: number;
+    initialParams: number[];
+  };
+}
+
 export interface ProjectStatusRecord {
   seq: number;
   kind: 'saved' | 'opened' | 'refused';
@@ -182,6 +261,7 @@ export interface LabState {
   workspace: 'quantum' | 'silicon' | 'logic' | 'soc' | 'board' | 'library';
   logic: LogicWorkspaceState;
   board: BoardWorkspaceState;
+  studioConfigs?: StudioConfigsState;
   blochOverlay: boolean;
   soc: SocExec;
   sandboxOpen: boolean;

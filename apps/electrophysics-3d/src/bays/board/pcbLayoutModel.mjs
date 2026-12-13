@@ -4,6 +4,71 @@
  * and `pcbRoute45`, plus geometric pad transforms for synchronized 2D SVG & 3D Three.js views.
  */
 
+let _cadUuidCounter = 0;
+
+/**
+ * Generate an immutable internal CAD object identifier decoupled from user-editable refdes.
+ */
+export function createCadUuid(prefix = 'cad') {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return `${prefix}_${globalThis.crypto.randomUUID()}`;
+  }
+  _cadUuidCounter += 1;
+  return `${prefix}_${Date.now().toString(36)}_${_cadUuidCounter.toString(36)}`;
+}
+
+/**
+ * Ensure every footprint, segment, via, and copper pour in a PcbAssembly has an immutable `uuid`.
+ */
+export function ensurePcbUuids(assembly) {
+  if (!assembly || !assembly.board) return assembly;
+  let changed = false;
+  const footprints = (Array.isArray(assembly.footprints) ? assembly.footprints : []).map((fp) => {
+    if (fp && typeof fp.uuid === 'string' && fp.uuid.length > 0) return fp;
+    changed = true;
+    return { ...fp, uuid: createCadUuid('fp') };
+  });
+  const segments = (Array.isArray(assembly.board.segments) ? assembly.board.segments : []).map((seg) => {
+    if (seg && typeof seg.uuid === 'string' && seg.uuid.length > 0) return seg;
+    changed = true;
+    return { ...seg, uuid: createCadUuid('seg') };
+  });
+  const vias = (Array.isArray(assembly.board.vias) ? assembly.board.vias : []).map((v) => {
+    if (v && typeof v.uuid === 'string' && v.uuid.length > 0) return v;
+    changed = true;
+    return { ...v, uuid: createCadUuid('via') };
+  });
+  const pours = (Array.isArray(assembly.pours) ? assembly.pours : []).map((p) => {
+    if (p && typeof p.uuid === 'string' && p.uuid.length > 0) return p;
+    changed = true;
+    return { ...p, uuid: createCadUuid('pour') };
+  });
+  if (!changed) return assembly;
+  return {
+    ...assembly,
+    board: { ...assembly.board, segments, vias },
+    footprints,
+    pours,
+  };
+}
+
+/**
+ * Collision-safe reference designator rename bound to immutable footprint `uuid`.
+ * Fails closed (throws Error) if the target refdes is empty or collides with another part.
+ */
+export function renameFootprintRefdes(footprints, targetUuid, nextRefdes) {
+  const clean = String(nextRefdes ?? '').trim();
+  if (!clean) throw new Error('Reference designator cannot be empty');
+  const list = Array.isArray(footprints) ? footprints : [];
+  const target = list.find((f) => f && f.uuid === targetUuid);
+  if (!target) throw new Error(`Footprint uuid "${String(targetUuid)}" not found`);
+  const collision = list.find((f) => f && f.uuid !== targetUuid && f.refdes === clean);
+  if (collision) {
+    throw new Error(`Reference designator collision: "${clean}" is already assigned to ${collision.uuid}`);
+  }
+  return list.map((f) => (f && f.uuid === targetUuid ? { ...f, refdes: clean } : f));
+}
+
 export const PCB_NET_CLASSES = Object.freeze([
   { id: 'Default', label: 'Signal (0.20mm)', widthMm: 0.20, clearanceMm: 0.15, viaDiamMm: 0.60, viaDrillMm: 0.30, isPower: false },
   { id: 'Power', label: 'Power (0.50mm)', widthMm: 0.50, clearanceMm: 0.25, viaDiamMm: 0.80, viaDrillMm: 0.40, isPower: true },
@@ -151,6 +216,7 @@ function buildGeometry(pkg) {
 }
 
 export function createPlacedFootprint({
+  uuid,
   refdes,
   value,
   mpn,
@@ -163,6 +229,7 @@ export function createPlacedFootprint({
 }) {
   const g = buildGeometry(pkg);
   return {
+    uuid: typeof uuid === 'string' && uuid.length > 0 ? uuid : createCadUuid('fp'),
     refdes,
     value,
     mpn,
@@ -430,19 +497,37 @@ export function nextUniqueRefdes(footprints, prefix) {
   return `${prefix}${candidate}`;
 }
 
+export const PCB_MAX_SUPPORTED_STANDARD_FR4_VOLTAGE_V = 60.0;
+
 /**
- * Derive a trace's maxVoltageV from existing net segments, explicit rail names, or board supply.
+ * Resolve a net's worst-case voltage envelope from:
+ *   1) live DC/transient simulation node voltages (worst-case |V|, capturing boost/inductive spikes),
+ *   2) existing routed segments on the same net,
+ *   3) explicit rail-name tokens (3V3, 1V8, 5V, 12V, 24V, 48V, VBUS),
+ *   4) active board supply fallback.
+ * Flags `unsupportedOvervoltage` when peak voltage exceeds standard FR-4 clearance assumptions (> 60 V).
  */
-export function deriveNetMaxVoltageV(netName, assembly, supplyV = 5.0) {
+export function deriveNetVoltageEnvelope(netName, assembly, supplyV = 5.0, simulatedNetVoltages = null) {
   const net = String(netName ?? '').trim();
   const upper = net.toUpperCase();
   const fallbackSupply = Number.isFinite(supplyV) && supplyV >= 0 ? Number(supplyV) : 5.0;
 
   if (upper === 'GND' || upper === 'AGND' || upper === 'DGND' || upper === 'PGND' || upper === 'VSS' || upper === '0V') {
-    return 0.0;
+    return { maxVoltageV: 0.0, source: 'ground_reference', unsupportedOvervoltage: false };
   }
 
-  // 1. Check existing segments on the same net
+  let simPeak = null;
+  if (simulatedNetVoltages && typeof simulatedNetVoltages === 'object') {
+    for (const [k, v] of Object.entries(simulatedNetVoltages)) {
+      if (typeof v !== 'number' || !Number.isFinite(v)) continue;
+      const ku = String(k).trim().toUpperCase();
+      if (ku === upper || (upper === 'VCC' && ku === 'VDD') || (upper === 'VBUS' && ku === 'VDD')) {
+        const mag = Math.abs(v);
+        simPeak = simPeak === null ? mag : Math.max(simPeak, mag);
+      }
+    }
+  }
+
   const segs = Array.isArray(assembly?.board?.segments) ? assembly.board.segments : [];
   let segMax = null;
   for (const seg of segs) {
@@ -450,22 +535,104 @@ export function deriveNetMaxVoltageV(netName, assembly, supplyV = 5.0) {
       segMax = segMax === null ? seg.max_voltage_v : Math.max(segMax, seg.max_voltage_v);
     }
   }
-  if (segMax !== null) return segMax;
 
-  // 2. Parse explicit voltage tokens such as 3V3, 1V8, 5V, 12V, 24V, 3.3V
+  let railV = null;
   const vNotation = /(?:^|[^A-Z0-9])(\d+)V(\d+)(?:[^A-Z0-9]|$)/.exec(upper);
   if (vNotation) {
     const parsed = Number(`${vNotation[1]}.${vNotation[2]}`);
-    if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+    if (Number.isFinite(parsed) && parsed >= 0) railV = parsed;
   }
-  const vDecimal = /(?:^|[^A-Z0-9])(\d+(?:\.\d+)?)V(?:[^A-Z0-9]|$)/.exec(upper);
-  if (vDecimal) {
-    const parsed = Number(vDecimal[1]);
-    if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+  if (railV === null) {
+    const vDecimal = /(?:^|[^A-Z0-9])(\d+(?:\.\d+)?)V(?:[^A-Z0-9]|$)/.exec(upper);
+    if (vDecimal) {
+      const parsed = Number(vDecimal[1]);
+      if (Number.isFinite(parsed) && parsed >= 0) railV = parsed;
+    }
   }
-  if (upper === 'VBUS' || upper.includes('USB_5V')) return 5.0;
-  if (upper === 'VDD' || upper === 'VCC' || upper === 'VIN' || upper === 'VBAT') return fallbackSupply;
+  if (railV === null && (upper === 'VBUS' || upper.includes('USB_5V'))) railV = 5.0;
+  if (railV === null && (upper === 'VDD' || upper === 'VCC' || upper === 'VIN' || upper === 'VBAT')) railV = fallbackSupply;
 
-  // 3. Default to active board supply voltage
-  return fallbackSupply;
+  if (simPeak !== null) {
+    const envelopeV = Math.max(simPeak, segMax ?? 0, railV ?? 0);
+    return {
+      maxVoltageV: Number(envelopeV.toFixed(4)),
+      source: simPeak >= (segMax ?? 0) && simPeak >= (railV ?? 0) ? 'simulation' : (segMax !== null && segMax >= (railV ?? 0) ? 'segment' : 'rail_name'),
+      unsupportedOvervoltage: envelopeV > PCB_MAX_SUPPORTED_STANDARD_FR4_VOLTAGE_V,
+    };
+  }
+  if (segMax !== null) {
+    return {
+      maxVoltageV: segMax,
+      source: 'segment',
+      unsupportedOvervoltage: segMax > PCB_MAX_SUPPORTED_STANDARD_FR4_VOLTAGE_V,
+    };
+  }
+  if (railV !== null) {
+    return {
+      maxVoltageV: railV,
+      source: 'rail_name',
+      unsupportedOvervoltage: railV > PCB_MAX_SUPPORTED_STANDARD_FR4_VOLTAGE_V,
+    };
+  }
+  return {
+    maxVoltageV: fallbackSupply,
+    source: 'supply_fallback',
+    unsupportedOvervoltage: fallbackSupply > PCB_MAX_SUPPORTED_STANDARD_FR4_VOLTAGE_V,
+  };
+}
+
+/**
+ * Derive a trace's maxVoltageV from simulation peaks, existing net segments, explicit rail names, or board supply.
+ */
+export function deriveNetMaxVoltageV(netName, assembly, supplyV = 5.0, simulatedNetVoltages = null) {
+  return deriveNetVoltageEnvelope(netName, assembly, supplyV, simulatedNetVoltages).maxVoltageV;
+}
+
+/**
+ * Fail-closed asynchronous PCB manufacturing revision guard.
+ * Guarantees that out-of-order async DRC/fab results or failed recalculations can never
+ * leave an obsolete manufacturing ZIP exportable for a modified board.
+ */
+export function createPcbManufactureRevisionGuard(initialAssembly) {
+  let currentRevision = computePcbRevisionHash(initialAssembly);
+  let latestReqId = 0;
+  let cachedFab = null;
+
+  return {
+    getCurrentRevision() {
+      return currentRevision;
+    },
+    getCachedFab() {
+      return cachedFab && cachedFab.boardRevision === currentRevision ? cachedFab : null;
+    },
+    onBoardMutated(nextAssembly) {
+      const nextRev = computePcbRevisionHash(nextAssembly);
+      currentRevision = nextRev;
+      if (cachedFab && cachedFab.boardRevision !== nextRev) {
+        cachedFab = null;
+      }
+      return nextRev;
+    },
+    beginRequest(targetAssembly) {
+      const targetRevision = computePcbRevisionHash(targetAssembly);
+      latestReqId += 1;
+      return { reqId: latestReqId, targetRevision };
+    },
+    commitResult(reqId, targetRevision, fabPayload) {
+      if (reqId !== latestReqId || targetRevision !== currentRevision) {
+        return { accepted: false, reason: 'stale_or_superseded_revision' };
+      }
+      cachedFab = { ...fabPayload, boardRevision: targetRevision };
+      return { accepted: true, reason: null };
+    },
+    recordFailure(reqId, targetRevision) {
+      if (reqId === latestReqId && targetRevision === currentRevision) {
+        cachedFab = null;
+      }
+    },
+    canExportZip(assembly) {
+      const rev = computePcbRevisionHash(assembly);
+      return Boolean(cachedFab && cachedFab.zipBase64 && cachedFab.boardRevision === rev && rev === currentRevision);
+    },
+  };
 }
