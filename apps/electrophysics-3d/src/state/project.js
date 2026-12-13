@@ -127,6 +127,10 @@ export function snapshotFromState(state, wires) {
       ? {
           family: state.logic.family,
           customRadix: state.logic.customRadix,
+          ...(state.logic.customAlphabet ? { customAlphabet: state.logic.customAlphabet } : {}),
+          ...(Array.isArray(state.logic.customOperators) && state.logic.customOperators.length > 0
+            ? { customOperators: state.logic.customOperators }
+            : {}),
           gates: state.logic.gates,
           wires: state.logic.wires,
           inputs: state.logic.inputs,

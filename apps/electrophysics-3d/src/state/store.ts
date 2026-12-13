@@ -76,6 +76,7 @@ export interface LogicGateNode {
   label: string;
   radix: number;
   position: [number, number];
+  subIcId?: string;
 }
 
 export interface LogicWireEdge {
@@ -135,9 +136,24 @@ export interface BoardWorkspaceState {
   redoStack: string[];
 }
 
+export interface CustomAlphabetRecord {
+  name: string;
+  symbols: string[];
+  voltagesV?: number[];
+}
+
+export interface CustomOperatorRecord {
+  name: string;
+  arity: number;
+  table: number[];
+  expr?: string;
+}
+
 export interface LogicWorkspaceState {
   family: string;
   customRadix: number;
+  customAlphabet?: CustomAlphabetRecord | null;
+  customOperators?: CustomOperatorRecord[];
   gates: LogicGateNode[];
   wires: LogicWireEdge[];
   inputs: { a: number; b: number };

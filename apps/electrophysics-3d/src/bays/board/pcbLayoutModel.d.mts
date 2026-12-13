@@ -154,3 +154,14 @@ export declare function createPcbManufactureRevisionGuard(initialAssembly: PcbAs
   recordFailure(reqId: number, targetRevision: string): void;
   canExportZip(assembly: PcbAssembly): boolean;
 };
+
+export declare function customIcToPcbFootprint(
+  pkg: Record<string, any>,
+  opts?: { refdes?: string; xMm?: number; yMm?: number; rotationDeg?: number; pinNetOverrides?: Record<string, string> },
+): PcbPlacedFootprint;
+
+export declare function placeCustomIcOnPcb(
+  assembly: PcbAssembly | null | undefined,
+  pkg: Record<string, any>,
+  opts?: { refdes?: string; xMm?: number; yMm?: number; rotationDeg?: number; pinNetOverrides?: Record<string, string> },
+): PcbAssembly;

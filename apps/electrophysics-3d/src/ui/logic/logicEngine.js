@@ -67,10 +67,34 @@ export const RADIX_CONFIGS = {
   },
 };
 
-/** @param {string} family @param {number} [customRadix=5] */
-export function getRadixSpec(family, customRadix = 5) {
+export const MAX_HIERARCHY_DEPTH = 8;
+
+/**
+ * @param {string} family
+ * @param {number} [customRadix=5]
+ * @param {{ name?: string, symbols?: string[], voltagesV?: number[] } | null} [customAlphabet=null]
+ */
+export function getRadixSpec(family, customRadix = 5, customAlphabet = null) {
+  if (customAlphabet && Array.isArray(customAlphabet.symbols) && customAlphabet.symbols.length >= 2 && customAlphabet.symbols.length <= 16) {
+    const r = customAlphabet.symbols.length;
+    const vddV = 1.8;
+    const levelsV = Array.isArray(customAlphabet.voltagesV) && customAlphabet.voltagesV.length === r
+      ? customAlphabet.voltagesV.map((v) => Number(v))
+      : Array.from({ length: r }, (_, k) => Number(((k * vddV) / (r - 1)).toFixed(4)));
+    return {
+      id: 'custom',
+      label: customAlphabet.name || `Custom Alphabet (R=${r})`,
+      radix: r,
+      vddV,
+      levelsV,
+      digitLabels: customAlphabet.symbols.map((s) => String(s)),
+      noiseMarginV: Number((vddV / (2 * (r - 1))).toFixed(4)),
+      radixEconomy: r / Math.log(r),
+      domain: r === 2 ? 'binary' : r === 3 ? 'ternary' : r === 4 ? 'quaternary' : 'mixed',
+    };
+  }
   if (family === 'custom') {
-    const r = Math.max(2, Math.min(8, Math.floor(Number(customRadix) || 5)));
+    const r = Math.max(2, Math.min(16, Math.floor(Number(customRadix) || 5)));
     const vddV = 1.8;
     const levelsV = Array.from({ length: r }, (_, k) => Number(((k * vddV) / (r - 1)).toFixed(4)));
     return {
@@ -86,6 +110,114 @@ export function getRadixSpec(family, customRadix = 5) {
     };
   }
   return /** @type {Record<string, typeof RADIX_CONFIGS.q4>} */ (RADIX_CONFIGS)[family] || RADIX_CONFIGS.q4;
+}
+
+/** @param {any} customIcs @returns {Map<string, any>} */
+function buildIcRegistryMap(customIcs) {
+  /** @type {Map<string, any>} */
+  const map = new Map();
+  if (customIcs instanceof Map) {
+    for (const [k, v] of customIcs.entries()) map.set(k, v);
+  } else if (Array.isArray(customIcs)) {
+    for (const ic of customIcs) {
+      if (ic && typeof ic.icId === 'string') map.set(ic.icId, ic);
+    }
+  }
+  return map;
+}
+
+/** @param {any} customOperators @returns {Map<string, { name: string, arity: number, table: number[] }>} */
+function buildCustomOpMap(customOperators) {
+  /** @type {Map<string, { name: string, arity: number, table: number[] }>} */
+  const map = new Map();
+  if (Array.isArray(customOperators)) {
+    for (const op of customOperators) {
+      if (op && typeof op.name === 'string' && Array.isArray(op.table)) {
+        map.set(op.name.toUpperCase(), {
+          name: op.name,
+          arity: Number(op.arity) === 1 ? 1 : 2,
+          table: op.table.map((/** @type {any} */ d) => Number(d)),
+        });
+      }
+    }
+  }
+  return map;
+}
+
+/** @param {any} pkg @returns {number} */
+function inferPackageRadix(pkg) {
+  const sigPin = Array.isArray(pkg?.pins)
+    ? pkg.pins.find((/** @type {any} */ p) => (p.direction === 'input' || p.direction === 'output') && Array.isArray(p.voltageLevelsV) && p.voltageLevelsV.length >= 2)
+    : null;
+  if (sigPin) return sigPin.voltageLevelsV.length;
+  if (pkg?.radixDomain === 'binary') return 2;
+  if (pkg?.radixDomain === 'ternary') return 3;
+  if (pkg?.radixDomain === 'quaternary') return 4;
+  return 4;
+}
+
+/**
+ * Verify that a Custom IC and all transitive `subICs` dependencies form a valid,
+ * cycle-free DAG whose `dependencySeals` match the registry (fail-closed).
+ * @param {any} registry
+ * @param {string} rootIcId
+ * @returns {{ ok: true, depth: number, orderedDeps: string[] } | { ok: false, reason: string }}
+ */
+export function validateCustomIcDag(registry, rootIcId) {
+  const reg = buildIcRegistryMap(registry);
+  if (!reg.has(rootIcId)) {
+    return { ok: false, reason: `Sub-IC "${rootIcId}" not found in registry` };
+  }
+  /** @type {Set<string>} */
+  const visiting = new Set();
+  /** @type {Set<string>} */
+  const visited = new Set();
+  /** @type {string[]} */
+  const orderedDeps = [];
+  let maxDepth = 0;
+
+  /** @param {string} id @param {number} depth @returns {string | null} */
+  function dfs(id, depth) {
+    if (depth > MAX_HIERARCHY_DEPTH) {
+      return `Hierarchical Custom IC depth exceeds ${MAX_HIERARCHY_DEPTH} at "${id}"`;
+    }
+    if (visiting.has(id)) {
+      return `Cyclic Sub-IC dependency detected involving "${id}" (refused fail-closed)`;
+    }
+    if (visited.has(id)) return null;
+    const pkg = reg.get(id);
+    if (!pkg) {
+      return `Missing Sub-IC dependency "${id}"`;
+    }
+    visiting.add(id);
+    if (depth > maxDepth) maxDepth = depth;
+    if (pkg.implementation?.kind === 'subICs') {
+      const children = Array.isArray(pkg.implementation.subICs) ? pkg.implementation.subICs : [];
+      const seals = pkg.implementation.dependencySeals || null;
+      for (const childId of children) {
+        if (childId === id) {
+          return `Self-referential Sub-IC "${id}" refused fail-closed`;
+        }
+        const child = reg.get(childId);
+        if (!child) {
+          return `Parent IC "${id}" references missing child Sub-IC "${childId}"`;
+        }
+        if (seals && typeof seals[childId] === 'string' && child.contentSeal !== seals[childId]) {
+          return `Parent IC "${id}" dependencySeal mismatch for child "${childId}" (child modified or tampered)`;
+        }
+        const err = dfs(childId, depth + 1);
+        if (err) return err;
+      }
+    }
+    visiting.delete(id);
+    visited.add(id);
+    orderedDeps.push(id);
+    return null;
+  }
+
+  const err = dfs(rootIcId, 0);
+  if (err) return { ok: false, reason: err };
+  return { ok: true, depth: maxDepth, orderedDeps };
 }
 
 export const UNARY_GATE_KINDS = new Set(['NOT', 'Q4_INV', 'BUF', 'Q4_THRESH_DET']);
@@ -175,10 +307,12 @@ export function validateLogicCircuit(circuit) {
   if (!circuit || typeof circuit !== 'object') {
     return { ok: false, reason: 'Invalid circuit payload' };
   }
-  const spec = getRadixSpec(circuit.family, circuit.customRadix);
+  const spec = getRadixSpec(circuit.family, circuit.customRadix, circuit.customAlphabet || null);
   const r = spec.radix;
   const gates = Array.isArray(circuit.gates) ? circuit.gates : [];
   const wires = Array.isArray(circuit.wires) ? circuit.wires : [];
+  const customOps = buildCustomOpMap(circuit.customOperators);
+  const icRegistry = buildIcRegistryMap(circuit.customIcs);
 
   if (gates.length === 0) {
     return { ok: false, reason: 'Circuit must contain at least one gate' };
@@ -190,13 +324,46 @@ export function validateLogicCircuit(circuit) {
     return { ok: false, reason: `Admission refused: ${wires.length} wires exceeds ${LOGIC_BUDGET_MAX_WIRES}-wire interactive budget` };
   }
 
+  /** @param {any} g @returns {boolean} */
+  function isGateUnary(g) {
+    const op = String(g.kind ?? '').toUpperCase();
+    if (op === 'SUB_IC') {
+      const pkg = icRegistry.get(g.subIcId);
+      const inPins = Array.isArray(pkg?.pins) ? pkg.pins.filter((/** @type {any} */ p) => p.direction === 'input') : [];
+      return inPins.length === 1;
+    }
+    const cop = customOps.get(op);
+    if (cop) return cop.arity === 1;
+    return UNARY_GATE_KINDS.has(op);
+  }
+
   const byId = new Map();
   for (const g of gates) {
     if (!g || typeof g.id !== 'string' || !g.id) {
       return { ok: false, reason: 'Gate missing valid id' };
     }
     const op = String(g.kind ?? '').toUpperCase();
-    if (!SUPPORTED_GATE_KINDS.has(op)) {
+    if (op === 'SUB_IC') {
+      if (typeof g.subIcId !== 'string' || !icRegistry.has(g.subIcId)) {
+        return { ok: false, reason: `Sub-IC gate "${g.id}" references unknown Custom IC "${String(g.subIcId)}"` };
+      }
+      const dag = validateCustomIcDag(icRegistry, g.subIcId);
+      if (!dag.ok) return { ok: false, reason: dag.reason };
+      const childPkg = icRegistry.get(g.subIcId);
+      const childRadix = inferPackageRadix(childPkg);
+      if (childRadix !== r) {
+        return {
+          ok: false,
+          reason: `Radix mismatch refused: Sub-IC "${g.subIcId}" uses radix-${childRadix} inside a radix-${r} (${spec.label}) circuit`,
+        };
+      }
+    } else if (customOps.has(op)) {
+      const cop = /** @type {{ name: string, arity: number, table: number[] }} */ (customOps.get(op));
+      const expectedLen = Math.pow(r, cop.arity);
+      if (cop.table.length !== expectedLen || cop.table.some((d) => !Number.isInteger(d) || d < 0 || d >= r)) {
+        return { ok: false, reason: `Custom operator "${cop.name}" truth table invalid for radix-${r}` };
+      }
+    } else if (!SUPPORTED_GATE_KINDS.has(op)) {
       return { ok: false, reason: `Unknown gate op "${g.kind}" on gate "${g.id}" refused fail-closed` };
     }
     if (byId.has(g.id)) {
@@ -235,7 +402,7 @@ export function validateLogicCircuit(circuit) {
 
   for (const g of gates) {
     const op = String(g.kind).toUpperCase();
-    const isUnary = UNARY_GATE_KINDS.has(op);
+    const isUnary = isGateUnary(g);
     const incoming = wires.filter((/** @type {any} */ w) => w.to === g.id);
     const aSrc = incoming.find((/** @type {any} */ w) => w.port === 'a' || w.port === 'in') || incoming[0];
     if (!aSrc) {
@@ -256,8 +423,7 @@ export function validateLogicCircuit(circuit) {
     progressed = false;
     for (const g of gates) {
       if (resolved.has(g.id)) continue;
-      const op = String(g.kind).toUpperCase();
-      const isUnary = UNARY_GATE_KINDS.has(op);
+      const isUnary = isGateUnary(g);
       const incoming = wires.filter((/** @type {any} */ w) => w.to === g.id);
       const aSrc = incoming.find((/** @type {any} */ w) => w.port === 'a' || w.port === 'in') || incoming[0];
       const bSrc = isUnary ? null : (incoming.find((/** @type {any} */ w) => w.port === 'b') || incoming.find((/** @type {any} */ w) => w !== aSrc));
@@ -283,8 +449,46 @@ export function validateLogicCircuit(circuit) {
   return { ok: true, spec };
 }
 
-/** @param {any[]} gates @param {any[]} wires @param {number} r @param {number} inA @param {number} inB */
-function evaluateTopologyOnce(gates, wires, r, inA, inB) {
+/**
+ * Recursively evaluate a packaged Custom IC (`netlist` or hierarchical `subICs`).
+ * @param {any} pkg
+ * @param {number[]} operands
+ * @param {Map<string, any>} icRegistry
+ * @param {number} [depth=0]
+ * @returns {number}
+ */
+export function evaluateCustomIcPackage(pkg, operands, icRegistry, depth = 0) {
+  if (depth > MAX_HIERARCHY_DEPTH) {
+    throw new Error(`Custom IC evaluation exceeded max hierarchy depth (${MAX_HIERARCHY_DEPTH})`);
+  }
+  const impl = pkg?.implementation;
+  if (!impl || !Array.isArray(impl.components) || !Array.isArray(impl.wires)) {
+    throw new Error(`Custom IC "${String(pkg?.icId)}" missing executable implementation netlist`);
+  }
+  const r = inferPackageRadix(pkg);
+  const childOps = buildCustomOpMap(impl.customOperators);
+  const inA = operands[0] ?? 0;
+  const inB = operands.length > 1 ? operands[1] : 0;
+  const res = evaluateTopologyOnce(impl.components, impl.wires, r, inA, inB, {
+    customOps: childOps,
+    icRegistry,
+    depth: depth + 1,
+  });
+  return res.outputDigit;
+}
+
+/**
+ * @param {any[]} gates
+ * @param {any[]} wires
+ * @param {number} r
+ * @param {number} inA
+ * @param {number} inB
+ * @param {{ customOps?: Map<string, { name: string, arity: number, table: number[] }>, icRegistry?: Map<string, any>, depth?: number }} [ctx]
+ */
+function evaluateTopologyOnce(gates, wires, r, inA, inB, ctx = {}) {
+  const customOps = ctx.customOps || new Map();
+  const icRegistry = ctx.icRegistry || new Map();
+  const depth = ctx.depth || 0;
   /** @type {Record<string, number>} */
   const nodeValues = { IN_A: inA, IN_B: inB };
   for (let pass = 0; pass < gates.length; pass++) {
@@ -292,14 +496,31 @@ function evaluateTopologyOnce(gates, wires, r, inA, inB) {
     for (const g of gates) {
       if (Object.prototype.hasOwnProperty.call(nodeValues, g.id)) continue;
       const op = String(g.kind).toUpperCase();
-      const isUnary = UNARY_GATE_KINDS.has(op);
+      let isUnary = UNARY_GATE_KINDS.has(op);
+      if (op === 'SUB_IC') {
+        const pkg = icRegistry.get(g.subIcId);
+        const inPins = Array.isArray(pkg?.pins) ? pkg.pins.filter((/** @type {any} */ p) => p.direction === 'input') : [];
+        isUnary = inPins.length === 1;
+      } else if (customOps.has(op)) {
+        isUnary = /** @type {{ arity: number }} */ (customOps.get(op)).arity === 1;
+      }
       const incoming = wires.filter((/** @type {any} */ w) => w.to === g.id);
       const aSrc = incoming.find((/** @type {any} */ w) => w.port === 'a' || w.port === 'in') || incoming[0];
       const bSrc = isUnary ? null : (incoming.find((/** @type {any} */ w) => w.port === 'b') || incoming.find((/** @type {any} */ w) => w !== aSrc));
       if (!aSrc || !Object.prototype.hasOwnProperty.call(nodeValues, aSrc.from)) continue;
       if (!isUnary && (!bSrc || !Object.prototype.hasOwnProperty.call(nodeValues, bSrc.from))) continue;
       const operands = isUnary ? [nodeValues[aSrc.from]] : [nodeValues[aSrc.from], nodeValues[bSrc.from]];
-      nodeValues[g.id] = evalGateDigit(op, operands, r);
+      if (op === 'SUB_IC') {
+        const pkg = icRegistry.get(g.subIcId);
+        if (!pkg) throw new Error(`Missing Sub-IC "${String(g.subIcId)}" during evaluation`);
+        nodeValues[g.id] = evaluateCustomIcPackage(pkg, operands, icRegistry, depth);
+      } else if (customOps.has(op)) {
+        const cop = /** @type {{ name: string, arity: number, table: number[] }} */ (customOps.get(op));
+        const idx = cop.arity === 1 ? operands[0] : operands[0] * r + operands[1];
+        nodeValues[g.id] = cop.table[idx];
+      } else {
+        nodeValues[g.id] = evalGateDigit(op, operands, r);
+      }
       updated = true;
     }
     if (!updated) break;
@@ -326,9 +547,14 @@ export function simulateLogicCircuit(circuit) {
   const gates = circuit.gates;
   const wires = circuit.wires;
 
+  const evalCtx = {
+    customOps: buildCustomOpMap(circuit.customOperators),
+    icRegistry: buildIcRegistryMap(circuit.customIcs),
+    depth: 0,
+  };
   let evalNow;
   try {
-    evalNow = evaluateTopologyOnce(gates, wires, r, inA, inB);
+    evalNow = evaluateTopologyOnce(gates, wires, r, inA, inB, evalCtx);
   } catch (err) {
     return { ok: /** @type {const} */ (false), reason: err instanceof Error ? err.message : String(err) };
   }
@@ -338,18 +564,30 @@ export function simulateLogicCircuit(circuit) {
   const lastGate = gates[gates.length - 1];
   const primaryGate = lastGate?.kind || 'AND';
 
+  /** @param {any} g @returns {boolean} */
+  const isUnaryForTable = (g) => {
+    const op = String(g.kind).toUpperCase();
+    if (op === 'SUB_IC') {
+      const pkg = evalCtx.icRegistry.get(g.subIcId);
+      const inPins = Array.isArray(pkg?.pins) ? pkg.pins.filter((/** @type {any} */ p) => p.direction === 'input') : [];
+      return inPins.length === 1;
+    }
+    if (evalCtx.customOps.has(op)) {
+      return /** @type {{ arity: number }} */ (evalCtx.customOps.get(op)).arity === 1;
+    }
+    return UNARY_GATE_KINDS.has(op);
+  };
+
   // Full-topology truth table: unary only if no gate consumes IN_B
   const usesInB = gates.some((/** @type {any} */ g) => {
-    const op = String(g.kind).toUpperCase();
-    if (UNARY_GATE_KINDS.has(op)) return false;
+    if (isUnaryForTable(g)) return false;
     const incoming = wires.filter((/** @type {any} */ w) => w.to === g.id);
     return incoming.some((/** @type {any} */ w) => w.from === 'IN_B');
   }) || wires.some((/** @type {any} */ w) => {
     if (w.from !== 'IN_B') return false;
     const target = gates.find((/** @type {any} */ g) => g.id === w.to);
     if (!target) return false;
-    const op = String(target.kind).toUpperCase();
-    if (!UNARY_GATE_KINDS.has(op)) return true;
+    if (!isUnaryForTable(target)) return true;
     const incoming = wires.filter((/** @type {any} */ x) => x.to === target.id);
     const aSrc = incoming.find((/** @type {any} */ x) => x.port === 'a' || x.port === 'in') || incoming[0];
     return aSrc === w;
@@ -359,7 +597,7 @@ export function simulateLogicCircuit(circuit) {
   const truthTable = [];
   if (!usesInB) {
     for (let a = 0; a < r; a++) {
-      const y = evaluateTopologyOnce(gates, wires, r, a, 0).outputDigit;
+      const y = evaluateTopologyOnce(gates, wires, r, a, 0, evalCtx).outputDigit;
       truthTable.push({
         inputs: [a],
         output: y,
@@ -369,7 +607,7 @@ export function simulateLogicCircuit(circuit) {
   } else {
     for (let a = 0; a < r; a++) {
       for (let b = 0; b < r; b++) {
-        const y = evaluateTopologyOnce(gates, wires, r, a, b).outputDigit;
+        const y = evaluateTopologyOnce(gates, wires, r, a, b, evalCtx).outputDigit;
         truthTable.push({
           inputs: [a, b],
           output: y,
@@ -460,7 +698,7 @@ export async function packageCustomIc(circuit, opts = {}) {
   if (!sim.ok) {
     throw new Error(`Cannot package invalid circuit: ${sim.reason}`);
   }
-  const spec = getRadixSpec(circuit.family, circuit.customRadix);
+  const spec = getRadixSpec(circuit.family, circuit.customRadix, circuit.customAlphabet || null);
   const rawId = String(opts.icId || `custom_${spec.id.replace(/[^a-z0-9]/g, '_')}_${sim.primaryGate.toLowerCase()}`)
     .toLowerCase()
     .replace(/[^a-z0-9_-]/g, '_');
@@ -469,9 +707,72 @@ export async function packageCustomIc(circuit, opts = {}) {
   }
   const label = String(opts.label || `${spec.label} ${sim.primaryGate} Macro`).slice(0, 120);
   const pinRadix = spec.domain === 'mixed' ? 'quaternary' : spec.domain;
-  const gateCount = circuit.gates.length;
-  const delayNs = Number((0.042 * gateCount * (1 + (spec.radix - 2) * 0.15)).toFixed(4));
-  const wattsPerToggle = Number((1.4e-6 * gateCount * (spec.radix / 2)).toExponential(4));
+  const icRegistry = buildIcRegistryMap(circuit.customIcs);
+
+  const subIcGates = circuit.gates.filter((/** @type {any} */ g) => String(g.kind).toUpperCase() === 'SUB_IC');
+  const isHierarchical = subIcGates.length > 0;
+  /** @type {string[]} */
+  const uniqueSubIcIds = [];
+  /** @type {Record<string, string>} */
+  const dependencySeals = {};
+  let childDelayNs = 0;
+  let childWatts = 0;
+  let childWidthUm = 0;
+  let childHeightUm = 0;
+
+  if (isHierarchical) {
+    for (const g of subIcGates) {
+      const cid = String(g.subIcId || '');
+      if (cid === rawId) {
+        throw new Error(`Cannot package self-referential Sub-IC "${rawId}"`);
+      }
+      const child = icRegistry.get(cid);
+      if (!child || typeof child.contentSeal !== 'string') {
+        throw new Error(`Cannot package hierarchical IC: missing sealed child Sub-IC "${cid}"`);
+      }
+      const dag = validateCustomIcDag(icRegistry, cid);
+      if (!dag.ok) throw new Error(dag.reason);
+      if (!uniqueSubIcIds.includes(cid)) {
+        uniqueSubIcIds.push(cid);
+        dependencySeals[cid] = child.contentSeal;
+      }
+      const cArcs = Array.isArray(child.macroModel?.timingArcs) ? child.macroModel.timingArcs : [];
+      const cMaxDelay = cArcs.reduce((/** @type {number} */ m, /** @type {any} */ a) => Math.max(m, Number(a.delayNs || 0)), 0.042);
+      childDelayNs += cMaxDelay;
+      childWatts += Number(child.macroModel?.dynamicPower?.wattsPerToggle || 1.4e-6);
+      childWidthUm += Number(child.footprint?.dimensionsUm?.w || 8.0);
+      childHeightUm = Math.max(childHeightUm, Number(child.footprint?.dimensionsUm?.h || 6.4));
+    }
+  }
+
+  const primitiveCount = circuit.gates.length - subIcGates.length;
+  const delayNs = Number((childDelayNs + 0.042 * primitiveCount * (1 + (spec.radix - 2) * 0.15)).toFixed(4));
+  const wattsPerToggle = Number((childWatts + 1.4e-6 * primitiveCount * (spec.radix / 2)).toExponential(4));
+  const dimW = Number((isHierarchical ? Math.max(12.0, childWidthUm + primitiveCount * 3.5) : 8.0 + circuit.gates.length * 3.5).toFixed(2));
+  const dimH = Number((isHierarchical ? Math.max(8.0, childHeightUm + primitiveCount * 2.2) : 6.4 + circuit.gates.length * 2.2).toFixed(2));
+
+  const customExtras = {
+    ...(circuit.customAlphabet ? { customAlphabet: circuit.customAlphabet } : {}),
+    ...(Array.isArray(circuit.customOperators) && circuit.customOperators.length > 0
+      ? { customOperators: circuit.customOperators }
+      : {}),
+  };
+
+  const implementation = isHierarchical
+    ? {
+        kind: 'subICs',
+        subICs: uniqueSubIcIds,
+        dependencySeals,
+        components: circuit.gates.map((/** @type {any} */ g) => ({ ...g })),
+        wires: circuit.wires.map((/** @type {any} */ w) => ({ ...w })),
+        ...customExtras,
+      }
+    : {
+        kind: 'netlist',
+        components: circuit.gates.map((/** @type {any} */ g) => ({ ...g })),
+        wires: circuit.wires.map((/** @type {any} */ w) => ({ ...w })),
+        ...customExtras,
+      };
 
   const pkgUnsigned = {
     format: CUSTOM_IC_FORMAT,
@@ -485,11 +786,7 @@ export async function packageCustomIc(circuit, opts = {}) {
       { name: 'Y', direction: 'output', radix: pinRadix, voltageLevelsV: spec.levelsV },
     ],
     radixDomain: spec.domain,
-    implementation: {
-      kind: 'netlist',
-      components: circuit.gates.map((/** @type {any} */ g) => ({ ...g })),
-      wires: circuit.wires.map((/** @type {any} */ w) => ({ ...w })),
-    },
+    implementation,
     macroModel: {
       timingArcs: [
         { from: 'A', to: 'Y', delayNs, tolerancePct: 5 },
@@ -503,8 +800,8 @@ export async function packageCustomIc(circuit, opts = {}) {
     footprint: {
       kind: spec.radix === 2 || spec.radix === 4 ? 'sky130_hd' : 'custom_rect',
       dimensionsUm: {
-        w: Number((8.0 + gateCount * 3.5).toFixed(2)),
-        h: Number((6.4 + gateCount * 2.2).toFixed(2)),
+        w: dimW,
+        h: dimH,
       },
       parametricSpecRef: 'data/cad-specs/01_sky130a_standard_cells.json',
     },
@@ -521,10 +818,10 @@ export async function packageCustomIc(circuit, opts = {}) {
 
 /**
  * Fail-closed validator for imported Custom IC JSON packages.
- * Rejects schema violations, non-verified status, or tampered contentSeal bytes.
+ * Rejects schema violations, non-verified status, cyclic subICs, or tampered contentSeal bytes.
  */
-/** @param {any} raw */
-export async function validateCustomIcPackage(raw) {
+/** @param {any} raw @param {any} [registry=null] */
+export async function validateCustomIcPackage(raw, registry = null) {
   let obj = raw;
   if (typeof raw === 'string') {
     try {
@@ -559,6 +856,14 @@ export async function validateCustomIcPackage(raw) {
   if (!obj.implementation || !['netlist', 'subICs'].includes(obj.implementation.kind)) {
     throw new Error('Custom IC import refused: implementation.kind must be netlist or subICs');
   }
+  if (obj.implementation.kind === 'subICs') {
+    if (!Array.isArray(obj.implementation.subICs) || obj.implementation.subICs.length < 1) {
+      throw new Error('Custom IC import refused: implementation.subICs must be a non-empty array of child icIds');
+    }
+    if (obj.implementation.subICs.includes(obj.icId)) {
+      throw new Error(`Custom IC import refused: self-referential subIC "${obj.icId}"`);
+    }
+  }
   if (!obj.macroModel || !Array.isArray(obj.macroModel.timingArcs) || !obj.macroModel.dynamicPower) {
     throw new Error('Custom IC import refused: missing macroModel timingArcs or dynamicPower');
   }
@@ -576,5 +881,228 @@ export async function validateCustomIcPackage(raw) {
   if (computed !== contentSeal) {
     throw new Error(`Custom IC import refused: SHA-256 contentSeal mismatch (expected ${contentSeal}, got ${computed}). Package was tampered with.`);
   }
+  if (obj.implementation.kind === 'subICs' && registry) {
+    const merged = buildIcRegistryMap(registry);
+    merged.set(obj.icId, obj);
+    const dag = validateCustomIcDag(merged, obj.icId);
+    if (!dag.ok) {
+      throw new Error(`Custom IC import refused: ${dag.reason}`);
+    }
+  }
   return obj;
+}
+
+/**
+ * Flatten a Logic Studio circuit (including hierarchical `SUB_IC` gates) into
+ * the exact `SymbolicCircuit` JSON shape accepted by Rust WASM `logicEquivalence`.
+ * @param {any} circuit
+ * @param {any} [customIcsOverride=null]
+ */
+export function circuitToSymbolicSpec(circuit, customIcsOverride = null) {
+  const icReg = buildIcRegistryMap(customIcsOverride || circuit.customIcs);
+  const spec = getRadixSpec(circuit.family, circuit.customRadix, circuit.customAlphabet || null);
+  /** @type {Array<{ id: string, op: string, inputs: string[] }>} */
+  const flatGates = [];
+  /** @type {Map<string, any>} */
+  const collectedCustomOps = new Map();
+  if (Array.isArray(circuit.customOperators)) {
+    for (const cop of circuit.customOperators) {
+      if (cop && typeof cop.name === 'string') collectedCustomOps.set(cop.name, cop);
+    }
+  }
+
+  /**
+   * @param {any[]} gates
+   * @param {any[]} wires
+   * @param {string} prefix
+   * @param {string} sigA
+   * @param {string} sigB
+   * @param {number} depth
+   * @returns {string}
+   */
+  function expand(gates, wires, prefix, sigA, sigB, depth) {
+    if (depth > MAX_HIERARCHY_DEPTH) {
+      throw new Error(`Symbolic flattening exceeded max hierarchy depth (${MAX_HIERARCHY_DEPTH})`);
+    }
+    /** @type {Record<string, string>} */
+    const sigMap = { IN_A: sigA, IN_B: sigB };
+    for (let pass = 0; pass < gates.length; pass++) {
+      let progressed = false;
+      for (const g of gates) {
+        if (Object.prototype.hasOwnProperty.call(sigMap, g.id)) continue;
+        const op = String(g.kind).toUpperCase();
+        const incoming = wires.filter((/** @type {any} */ w) => w.to === g.id);
+        const aSrc = incoming.find((/** @type {any} */ w) => w.port === 'a' || w.port === 'in') || incoming[0];
+        let isUnary = UNARY_GATE_KINDS.has(op);
+        if (op === 'SUB_IC') {
+          const pkg = icReg.get(g.subIcId);
+          const inPins = Array.isArray(pkg?.pins) ? pkg.pins.filter((/** @type {any} */ p) => p.direction === 'input') : [];
+          isUnary = inPins.length === 1;
+        } else if (collectedCustomOps.has(g.kind) || collectedCustomOps.has(op)) {
+          const cop = collectedCustomOps.get(g.kind) || collectedCustomOps.get(op);
+          isUnary = Number(cop.arity) === 1;
+        }
+        const bSrc = isUnary ? null : (incoming.find((/** @type {any} */ w) => w.port === 'b') || incoming.find((/** @type {any} */ w) => w !== aSrc));
+        if (!aSrc || !Object.prototype.hasOwnProperty.call(sigMap, aSrc.from)) continue;
+        if (!isUnary && (!bSrc || !Object.prototype.hasOwnProperty.call(sigMap, bSrc.from))) continue;
+
+        const outId = `${prefix}${g.id}`;
+        if (op === 'SUB_IC') {
+          const child = icReg.get(g.subIcId);
+          if (!child?.implementation?.components) {
+            throw new Error(`Cannot flatten missing Sub-IC "${String(g.subIcId)}"`);
+          }
+          if (Array.isArray(child.implementation.customOperators)) {
+            for (const cop of child.implementation.customOperators) {
+              if (cop && typeof cop.name === 'string') collectedCustomOps.set(cop.name, cop);
+            }
+          }
+          const childOut = expand(
+            child.implementation.components,
+            child.implementation.wires,
+            `${outId}__`,
+            sigMap[aSrc.from],
+            bSrc ? sigMap[bSrc.from] : sigMap[aSrc.from],
+            depth + 1
+          );
+          sigMap[g.id] = childOut;
+        } else {
+          flatGates.push({
+            id: outId,
+            op: g.kind,
+            inputs: isUnary ? [sigMap[aSrc.from]] : [sigMap[aSrc.from], sigMap[bSrc.from]],
+          });
+          sigMap[g.id] = outId;
+        }
+        progressed = true;
+      }
+      if (!progressed) break;
+    }
+    const outWire = wires.find((/** @type {any} */ w) => w.to === 'OUT_Y');
+    const lastGate = gates[gates.length - 1];
+    const outKey = outWire ? outWire.from : lastGate.id;
+    return sigMap[outKey];
+  }
+
+  const finalOut = expand(circuit.gates, circuit.wires, '', 'a', 'b', 0);
+  const customOperators = Array.from(collectedCustomOps.values()).map((cop) => ({
+    name: cop.name,
+    arity: Number(cop.arity) === 1 ? 1 : 2,
+    definition: { kind: 'table', outputs: cop.table.map((/** @type {any} */ d) => Number(d)) },
+  }));
+
+  return {
+    radix: spec.radix,
+    circuit: {
+      inputs: ['a', 'b'],
+      gates: flatGates,
+      outputs: { y: finalOut },
+    },
+    ...(circuit.customAlphabet ? { alphabet: circuit.customAlphabet } : {}),
+    customOperators,
+  };
+}
+
+/**
+ * Export a sealed Custom IC package (leaf or hierarchical `subICs`) as a
+ * synthesizable Verilog-2005 module for Chip / Silicon `rtlToGds` reuse.
+ * @param {any} pkg
+ * @param {any} [registry=[]]
+ * @param {{ strictBinary?: boolean }} [opts={}]
+ */
+export function exportCustomIcToVerilog(pkg, registry = [], opts = {}) {
+  if (!pkg || typeof pkg.icId !== 'string' || !pkg.implementation) {
+    throw new Error('Cannot export Verilog: invalid Custom IC package');
+  }
+  const r = inferPackageRadix(pkg);
+  if (opts.strictBinary && r !== 2) {
+    throw new Error(`Strict binary RTL-to-GDS synthesis requires radix-2 Custom IC (got radix-${r} "${pkg.icId}")`);
+  }
+  const reg = buildIcRegistryMap(registry);
+  reg.set(pkg.icId, pkg);
+  const flat = circuitToSymbolicSpec(
+    {
+      family: r === 2 ? 'binary' : r === 3 ? 'ternary-unbalanced' : r === 4 ? 'q4' : 'custom',
+      customRadix: r,
+      gates: pkg.implementation.components || [],
+      wires: pkg.implementation.wires || [],
+      customIcs: Array.from(reg.values()),
+      customAlphabet: pkg.implementation.customAlphabet || null,
+      customOperators: pkg.implementation.customOperators || [],
+    },
+    reg
+  );
+  const modName = pkg.icId.replace(/[^a-zA-Z0-9_]/g, '_');
+  const widthDecl = r === 2 ? '' : r <= 4 ? '[1:0] ' : r <= 8 ? '[2:0] ' : '[3:0] ';
+  const lines = [
+    `// Synthesizable Verilog-2005 exported from Custom IC "${pkg.icId}" (radix=${r}, seal=${String(pkg.contentSeal || '').slice(0, 12)})`,
+    `module ${modName} (`,
+    `  input ${widthDecl}a,`,
+    `  input ${widthDecl}b,`,
+    `  output ${widthDecl}y`,
+    `);`,
+  ];
+  for (const g of flat.circuit.gates) {
+    const wName = g.id.replace(/[^a-zA-Z0-9_]/g, '_');
+    const op = String(g.op).toUpperCase();
+    const a = g.inputs[0].replace(/[^a-zA-Z0-9_]/g, '_');
+    const b = (g.inputs[1] || a).replace(/[^a-zA-Z0-9_]/g, '_');
+    if (r === 2) {
+      if (op === 'AND') {
+        lines.push(`  wire ${wName};`);
+        lines.push(`  assign ${wName} = ${a} & ${b};`);
+      } else if (op === 'OR') {
+        lines.push(`  wire ${wName};`);
+        lines.push(`  assign ${wName} = ${a} | ${b};`);
+      } else if (op === 'XOR') {
+        lines.push(`  wire ${wName};`);
+        lines.push(`  assign ${wName} = ${a} ^ ${b};`);
+      } else if (op === 'NAND') {
+        lines.push(`  wire ${wName}_raw;`);
+        lines.push(`  wire ${wName};`);
+        lines.push(`  assign ${wName}_raw = ${a} & ${b};`);
+        lines.push(`  assign ${wName} = ~${wName}_raw;`);
+      } else if (op === 'NOR') {
+        lines.push(`  wire ${wName}_raw;`);
+        lines.push(`  wire ${wName};`);
+        lines.push(`  assign ${wName}_raw = ${a} | ${b};`);
+        lines.push(`  assign ${wName} = ~${wName}_raw;`);
+      } else if (op === 'XNOR') {
+        lines.push(`  wire ${wName}_raw;`);
+        lines.push(`  wire ${wName};`);
+        lines.push(`  assign ${wName}_raw = ${a} ^ ${b};`);
+        lines.push(`  assign ${wName} = ~${wName}_raw;`);
+      } else if (op === 'NOT') {
+        lines.push(`  wire ${wName};`);
+        lines.push(`  assign ${wName} = ~${a};`);
+      } else if (op === 'BUF') {
+        lines.push(`  wire ${wName};`);
+        lines.push(`  assign ${wName} = ${a};`);
+      } else {
+        throw new Error(`Verilog export refused: binary operator "${op}" is not directly synthesizable`);
+      }
+    } else {
+      const top = r - 1;
+      lines.push(`  wire ${widthDecl}${wName};`);
+      /** @type {Record<string, string>} */
+      const mvExprs = {
+        AND: `((${a} < ${b}) ? ${a} : ${b})`,
+        OR: `((${a} > ${b}) ? ${a} : ${b})`,
+        NAND: `(${top} - ((${a} < ${b}) ? ${a} : ${b}))`,
+        NOR: `(${top} - ((${a} > ${b}) ? ${a} : ${b}))`,
+        XOR: `((${a} + ${b}) % ${r})`,
+        NOT: `(${top} - ${a})`,
+        Q4_INV: `(3 - ${a})`,
+        Q4_HALF_ADDER: `((${a} + ${b}) % 4)`,
+        Q4_THRESH_DET: `${a}`,
+        BUF: `${a}`,
+      };
+      const expr = mvExprs[op] || `${a}`;
+      lines.push(`  assign ${wName} = ${expr};`);
+    }
+  }
+  const outWire = flat.circuit.outputs.y.replace(/[^a-zA-Z0-9_]/g, '_');
+  lines.push(`  assign y = ${outWire};`);
+  lines.push('endmodule');
+  return lines.join('\n') + '\n';
 }

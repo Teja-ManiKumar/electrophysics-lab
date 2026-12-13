@@ -636,3 +636,76 @@ export function createPcbManufactureRevisionGuard(initialAssembly) {
     },
   };
 }
+
+/**
+ * Wave 5B (Audit 3.8) — Map a sealed Logic Studio Custom IC package onto an
+ * ep-pcb-compatible footprint (SOIC-8 for <=8 pins, QFN-24 for 9..24 pins)
+ * with immutable CAD UUID, collision-safe refdes, and deterministic pin-to-net mapping.
+ */
+export function customIcToPcbFootprint(pkg, opts = {}) {
+  if (!pkg || typeof pkg.icId !== 'string' || !Array.isArray(pkg.pins) || pkg.pins.length < 1) {
+    throw new Error('Cannot place Custom IC on PCB: invalid Custom IC package');
+  }
+  if (typeof pkg.contentSeal !== 'string' || !/^[a-f0-9]{64}$/.test(pkg.contentSeal)) {
+    throw new Error(`Cannot place unsealed Custom IC "${pkg.icId}" on PCB`);
+  }
+  if (pkg.pins.length > 24) {
+    throw new Error(`Custom IC "${pkg.icId}" pin count (${pkg.pins.length}) exceeds 24-pin PCB QFN-24 bridge limit`);
+  }
+  const pkgType = pkg.pins.length <= 8 ? 'Soic8' : 'Qfn24';
+  const refdes = typeof opts.refdes === 'string' && opts.refdes.trim() ? opts.refdes.trim() : 'U1';
+  const overrides = opts.pinNetOverrides && typeof opts.pinNetOverrides === 'object' ? opts.pinNetOverrides : {};
+  const pinNets = {};
+  pkg.pins.forEach((pin, idx) => {
+    const padKey = String(idx + 1);
+    const pName = String(pin.name || `P${idx + 1}`);
+    if (overrides[pName]) {
+      pinNets[padKey] = String(overrides[pName]);
+    } else if (pin.direction === 'power' || pName.toUpperCase() === 'VDD') {
+      pinNets[padKey] = 'VDD_1V8';
+    } else if (pin.direction === 'ground' || pName.toUpperCase() === 'VSS' || pName.toUpperCase() === 'GND') {
+      pinNets[padKey] = 'GND';
+    } else {
+      pinNets[padKey] = `${refdes}_${pName}`;
+    }
+  });
+  return createPlacedFootprint({
+    refdes,
+    value: String(pkg.label || pkg.icId).slice(0, 32),
+    mpn: `EP-CUSTOM-${pkg.icId.toUpperCase().slice(0, 20)}`,
+    pkg: pkgType,
+    xMm: Number.isFinite(opts.xMm) ? Number(opts.xMm) : 32.0,
+    yMm: Number.isFinite(opts.yMm) ? Number(opts.yMm) : 22.0,
+    rotationDeg: Number.isFinite(opts.rotationDeg) ? Number(opts.rotationDeg) : 0,
+    pinNets,
+  });
+}
+
+/**
+ * Place a sealed Custom IC package onto an existing PcbAssembly with
+ * collision-safe refdes allocation and non-overlapping default placement.
+ */
+export function placeCustomIcOnPcb(assembly, pkg, opts = {}) {
+  const base = ensurePcbUuids(assembly || buildPcbFromSchematicNetlist({ components: [] }, 'EP_CUSTOM_IC_2L'));
+  const refdes = typeof opts.refdes === 'string' && opts.refdes.trim()
+    ? opts.refdes.trim()
+    : nextUniqueRefdes(base.footprints, 'U');
+  if (base.footprints.some((fp) => fp.refdes === refdes)) {
+    throw new Error(`PCB refdes collision: "${refdes}" already exists on board`);
+  }
+  const boardW = Number(base.board?.width_mm || 64);
+  const boardH = Number(base.board?.height_mm || 42);
+  const idx = base.footprints.length;
+  const defaultX = Math.min(boardW - 10, 14 + (idx % 4) * 14);
+  const defaultY = Math.min(boardH - 10, 12 + Math.floor(idx / 4) * 12);
+  const fp = customIcToPcbFootprint(pkg, {
+    ...opts,
+    refdes,
+    xMm: Number.isFinite(opts.xMm) ? opts.xMm : defaultX,
+    yMm: Number.isFinite(opts.yMm) ? opts.yMm : defaultY,
+  });
+  return {
+    ...base,
+    footprints: [...base.footprints, fp],
+  };
+}
