@@ -8,9 +8,9 @@ import path from 'node:path';
  * WP-2.6 — forensic-loop unit tests: the event adapter that binds every
  * visual failure effect to the `invention-lab/forensic-autopsy/1` contract.
  *
- * The adapter (`apps/electrophysics-3d/src/physics/forensicEvents.ts`) is
+ * The adapter (`apps/electrophysics-3d/src/physics/forensicEvents.js`) is
  * import-free pure JavaScript (JSDoc types) — imported here via the same
- * data-URL contract as project.ts/history.ts so the app and the tests can
+ * data-URL contract as project.ts/history.js so the app and the tests can
  * never drift. Zero dependencies: the CI `npm test` job installs nothing.
  *
  * The core honesty property under test: WITHOUT a real threshold-event
@@ -20,10 +20,10 @@ import path from 'node:path';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
-const ADAPTER_TS = path.join(root, 'apps', 'electrophysics-3d', 'src', 'physics', 'forensicEvents.ts');
+const ADAPTER_TS = path.join(root, 'apps', 'electrophysics-3d', 'src', 'physics', 'forensicEvents.js');
 const source = readFileSync(ADAPTER_TS, 'utf8');
 
-assert.ok(!/^\s*import\s/m.test(source), 'forensicEvents.ts must remain import-free (pure JS + JSDoc) for the Node CI unit-test path');
+assert.ok(!/^\s*import\s/m.test(source), 'forensicEvents.js must remain import-free (pure JS + JSDoc) for the Node CI unit-test path');
 
 const FE = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 const {

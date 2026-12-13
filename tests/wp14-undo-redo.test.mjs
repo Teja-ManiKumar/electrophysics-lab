@@ -9,7 +9,7 @@ import path from 'node:path';
  * parity, LRU eviction, per-workspace isolation, committed-head contract).
  *
  * Same import contract as tests/wp13-eplab-project.test.mjs: the
- * implementation lives in `apps/electrophysics-3d/src/state/history.ts` as
+ * implementation lives in `apps/electrophysics-3d/src/state/history.js` as
  * import-free pure JavaScript with JSDoc types (Node CI cannot parse TS), and
  * the test loads the EXACT FILE BYTES through a data-URL module — app and
  * tests cannot drift. Zero dependencies: the CI `npm test` job installs
@@ -18,11 +18,11 @@ import path from 'node:path';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
-const HISTORY_TS = path.join(root, 'apps', 'electrophysics-3d', 'src', 'state', 'history.ts');
+const HISTORY_TS = path.join(root, 'apps', 'electrophysics-3d', 'src', 'state', 'history.js');
 const source = readFileSync(HISTORY_TS, 'utf8');
 
 // Enforce the import-free contract itself so a future TS-ism fails loudly.
-assert.ok(!/^\s*import\s/m.test(source), 'history.ts must remain import-free (pure JS + JSDoc) for the Node CI unit-test path');
+assert.ok(!/^\s*import\s/m.test(source), 'history.js must remain import-free (pure JS + JSDoc) for the Node CI unit-test path');
 
 const H = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 const {

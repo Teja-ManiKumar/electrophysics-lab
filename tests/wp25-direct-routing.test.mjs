@@ -7,7 +7,7 @@
 //   - `packages/physics-engine/src/sandbox.mjs` + `mna.mjs` — the actual
 //     compiler + DC solver the bench feeds (proving routed wires + parasitics
 //     enter the solve).
-//   - `apps/electrophysics-3d/src/state/history.ts` — the WP-1.4 command
+//   - `apps/electrophysics-3d/src/state/history.js` — the WP-1.4 command
 //     stack (import-free, data-URL contract) with the enhanced ctx semantics
 //     the WP-2.5 controller installs (real `setWires` on undo/redo).
 // Constants are read from the SHA-256-sealed reference vault exactly like the
@@ -41,9 +41,9 @@ const { compileSandbox, traceResistance } = await import('../packages/physics-en
 const { solveDC } = await import('../packages/physics-engine/src/mna.mjs');
 
 // WP-1.4 history — import-free TS module loaded via the data-URL contract.
-const HISTORY_TS = join(ROOT, 'apps', 'electrophysics-3d', 'src', 'state', 'history.ts');
+const HISTORY_TS = join(ROOT, 'apps', 'electrophysics-3d', 'src', 'state', 'history.js');
 const historySource = readFileSync(HISTORY_TS, 'utf8');
-assert.ok(!/^\s*import\s/m.test(historySource), 'history.ts must remain import-free (WP-1.4 contract)');
+assert.ok(!/^\s*import\s/m.test(historySource), 'history.js must remain import-free (WP-1.4 contract)');
 const H = await import('data:text/javascript;base64,' + Buffer.from(historySource).toString('base64'));
 
 test('WP-2.5: reference constants validate (fail-closed on missing fields)', () => {

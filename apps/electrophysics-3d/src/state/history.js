@@ -1,4 +1,28 @@
-// @ts-nocheck
+// @ts-check
+/**
+ * @typedef {{ id: string, kind?: string, params?: Record<string, unknown>, nodes?: string[], position?: number[], [k: string]: unknown }} HistoryComponent
+ * @typedef {{ from: string, to: string, [k: string]: unknown }} HistoryWire
+ * @typedef {{
+ *   getComponents?: () => any[],
+ *   setComponents?: (c: any[]) => void,
+ *   getWires?: () => HistoryWire[],
+ *   setWires?: (w: HistoryWire[]) => void,
+ *   addTraceMesh?: (from: string, to: string) => void,
+ *   removeTraceMesh?: (from: string, to: string) => void,
+ *   setParam?: (key: string, value: unknown) => void,
+ *   snapshot?: () => any,
+ *   workspace?: string,
+ * }} HistoryContext
+ * @typedef {{
+ *   type: string,
+ *   workspace: string,
+ *   label: string,
+ *   payload: Record<string, unknown>,
+ *   memBytes: number,
+ *   apply: (ctx: HistoryContext) => void,
+ *   revert: (ctx: HistoryContext) => void,
+ * }} Command
+ */
 /**
  * WP-1.4 — Command-pattern Undo/Redo for the CAD workbench
  * (`docs/master-plan/phases/PHASE_01_DESKTOP_CAD_AND_RUST_CORE.md` → WP-1.4).
@@ -66,6 +90,7 @@ export function stateHash(state) {
 }
 
 /** Approximate memory footprint of a command payload (bytes, UTF-16 counted as 2). */
+/** @param {unknown} payload @returns {number} */
 function payloadBytes(payload) {
   try {
     return JSON.stringify(payload ?? {}).length * 2;
@@ -81,6 +106,7 @@ function payloadBytes(payload) {
  * pass an in-memory mock with the same primitive surface.
  */
 
+/** @param {string} workspace @param {HistoryComponent} component @returns {Command} */
 export function makePlaceComponent(workspace, component) {
   return {
     type: COMMAND_TYPES.PlaceComponent,
@@ -88,17 +114,20 @@ export function makePlaceComponent(workspace, component) {
     label: 'Place ' + component.id,
     payload: { component },
     memBytes: payloadBytes({ component }),
+    /** @param {HistoryContext} ctx */
     apply(ctx) {
-      const comps = ctx.getComponents();
+      const comps = (ctx.getComponents?.() ?? []);
       if (comps.some((c) => c.id === component.id)) return;
-      ctx.setComponents([...comps, component]);
+      ctx.setComponents?.([...comps, component]);
     },
+    /** @param {HistoryContext} ctx */
     revert(ctx) {
-      ctx.setComponents(ctx.getComponents().filter((c) => c.id !== component.id));
+      ctx.setComponents?.((ctx.getComponents?.() ?? []).filter((c) => c.id !== component.id));
     },
   };
 }
 
+/** @param {string} workspace @param {HistoryComponent} component @returns {Command} */
 export function makeDeleteComponent(workspace, component) {
   return {
     type: COMMAND_TYPES.DeleteComponent,
@@ -106,17 +135,20 @@ export function makeDeleteComponent(workspace, component) {
     label: 'Delete ' + component.id,
     payload: { component },
     memBytes: payloadBytes({ component }),
+    /** @param {HistoryContext} ctx */
     apply(ctx) {
-      ctx.setComponents(ctx.getComponents().filter((c) => c.id !== component.id));
+      ctx.setComponents?.((ctx.getComponents?.() ?? []).filter((c) => c.id !== component.id));
     },
+    /** @param {HistoryContext} ctx */
     revert(ctx) {
-      const comps = ctx.getComponents();
+      const comps = (ctx.getComponents?.() ?? []);
       if (comps.some((c) => c.id === component.id)) return;
-      ctx.setComponents([...comps, component]);
+      ctx.setComponents?.([...comps, component]);
     },
   };
 }
 
+/** @param {string} workspace @param {HistoryWire} wire @returns {Command} */
 export function makeRouteWire(workspace, wire) {
   return {
     type: COMMAND_TYPES.RouteWire,
@@ -124,19 +156,22 @@ export function makeRouteWire(workspace, wire) {
     label: 'Wire ' + wire.from + ' → ' + wire.to,
     payload: { wire },
     memBytes: payloadBytes({ wire }),
+    /** @param {HistoryContext} ctx */
     apply(ctx) {
-      const wires = ctx.getWires();
+      const wires = (ctx.getWires?.() ?? []);
       if (wires.some((w) => w.from === wire.from && w.to === wire.to)) return;
-      ctx.setWires([...wires, wire]);
+      ctx.setWires?.([...wires, wire]);
       if (ctx.addTraceMesh) ctx.addTraceMesh(wire.from, wire.to);
     },
+    /** @param {HistoryContext} ctx */
     revert(ctx) {
-      ctx.setWires(ctx.getWires().filter((w) => !(w.from === wire.from && w.to === wire.to)));
+      ctx.setWires?.((ctx.getWires?.() ?? []).filter((w) => !(w.from === wire.from && w.to === wire.to)));
       if (ctx.removeTraceMesh) ctx.removeTraceMesh(wire.from, wire.to);
     },
   };
 }
 
+/** @param {string} workspace @param {string} id @param {number[]} from @param {number[]} to @returns {Command} */
 export function makeMoveComponent(workspace, id, from, to) {
   return {
     type: COMMAND_TYPES.MoveComponent,
@@ -144,15 +179,18 @@ export function makeMoveComponent(workspace, id, from, to) {
     label: 'Move ' + id,
     payload: { id, from, to },
     memBytes: payloadBytes({ id, from, to }),
+    /** @param {HistoryContext} ctx */
     apply(ctx) {
-      ctx.setComponents(ctx.getComponents().map((c) => (c.id === id ? { ...c, position: to.slice() } : c)));
+      ctx.setComponents?.((ctx.getComponents?.() ?? []).map((c) => (c.id === id ? { ...c, position: to.slice() } : c)));
     },
+    /** @param {HistoryContext} ctx */
     revert(ctx) {
-      ctx.setComponents(ctx.getComponents().map((c) => (c.id === id ? { ...c, position: from.slice() } : c)));
+      ctx.setComponents?.((ctx.getComponents?.() ?? []).map((c) => (c.id === id ? { ...c, position: from.slice() } : c)));
     },
   };
 }
 
+/** @param {string} workspace @param {string} key @param {unknown} from @param {unknown} to @returns {Command} */
 export function makeSetParam(workspace, key, from, to) {
   return {
     type: COMMAND_TYPES.SetParam,
@@ -160,11 +198,13 @@ export function makeSetParam(workspace, key, from, to) {
     label: 'Set ' + key,
     payload: { key, from, to },
     memBytes: payloadBytes({ key, from, to }),
+    /** @param {HistoryContext} ctx */
     apply(ctx) {
-      ctx.setParam(key, to);
+      ctx.setParam?.(key, to);
     },
+    /** @param {HistoryContext} ctx */
     revert(ctx) {
-      ctx.setParam(key, from);
+      ctx.setParam?.(key, from);
     },
   };
 }
@@ -189,6 +229,7 @@ export class HistoryStack {
   }
 
   /** Record an already-applied command (caller applied it through ctx). */
+  /** @param {Command} command */
   record(command) {
     this.undoStack.push(command);
     this.memoryBytes += command.memBytes;
@@ -197,6 +238,7 @@ export class HistoryStack {
   }
 
   /** Apply + record in one call (returns the command for label display). */
+  /** @param {Command} command @param {HistoryContext} ctx */
   push(command, ctx) {
     command.apply(ctx);
     this.record(command);
@@ -207,12 +249,12 @@ export class HistoryStack {
     // Depth bound: oldest undo entries fall out of the undo range.
     while (this.undoStack.length > this.depth) {
       const evicted = this.undoStack.shift();
-      this.memoryBytes -= evicted.memBytes;
+      if (evicted) this.memoryBytes -= evicted.memBytes;
     }
     // LRU memory bound: evict oldest until under budget.
     while (this.memoryBytes > this.memoryBudgetBytes && this.undoStack.length > 0) {
       const evicted = this.undoStack.shift();
-      this.memoryBytes -= evicted.memBytes;
+      if (evicted) this.memoryBytes -= evicted.memBytes;
     }
     if (this.undoStack.length === 0) {
       this.memoryBytes = 0;
@@ -236,6 +278,7 @@ export class HistoryStack {
   }
 
   /** Revert the newest applied command (Ctrl+Z). */
+  /** @param {HistoryContext} ctx @returns {Command | null} */
   undo(ctx) {
     const command = this.undoStack.pop();
     if (!command) return null;
@@ -245,6 +288,7 @@ export class HistoryStack {
   }
 
   /** Re-apply the newest reverted command (Ctrl+Y / Ctrl+Shift+Z). */
+  /** @param {HistoryContext} ctx @returns {Command | null} */
   redo(ctx) {
     const command = this.redoStack.pop();
     if (!command) return null;
@@ -256,8 +300,9 @@ export class HistoryStack {
   }
 
   /** Committed history head hash (parity check / auto-save guard). */
+  /** @param {HistoryContext} ctx @returns {string} */
   headHash(ctx) {
-    return stateHash(ctx.snapshot());
+    return stateHash(ctx.snapshot ? ctx.snapshot() : {});
   }
 
   clear() {
@@ -272,6 +317,7 @@ export class HistoryStack {
  * Silicon CAD edits never touch the Quantum stack (and vice versa).
  */
 export class HistoryManager {
+  /** @param {{ depth?: number, memoryBudgetBytes?: number }} [options] */
   constructor(options = {}) {
     this.options = options ?? {};
     /** @type {Map<string, HistoryStack>} */
@@ -281,6 +327,7 @@ export class HistoryManager {
     this.recording = true;
   }
 
+  /** @param {string} workspace @returns {HistoryStack} */
   stackFor(workspace) {
     let stack = this.stacks.get(workspace);
     if (!stack) {
@@ -293,6 +340,7 @@ export class HistoryManager {
   /** Apply + record a command on its workspace stack. The apply mutates the
    *  store with recording suppressed (the App subscription must not re-record
    *  command-driven changes). */
+  /** @param {Command} command @param {HistoryContext} ctx */
   push(command, ctx) {
     const prev = this.recording;
     this.recording = false;
@@ -304,6 +352,7 @@ export class HistoryManager {
     return this.stackFor(command.workspace).record(command);
   }
 
+  /** @param {string} workspace @param {HistoryContext} ctx @returns {Command | null} */
   undo(workspace, ctx) {
     const prev = this.recording;
     this.recording = false;
@@ -314,6 +363,7 @@ export class HistoryManager {
     }
   }
 
+  /** @param {string} workspace @param {HistoryContext} ctx @returns {Command | null} */
   redo(workspace, ctx) {
     const prev = this.recording;
     this.recording = false;
@@ -324,22 +374,27 @@ export class HistoryManager {
     }
   }
 
+  /** @param {string} workspace */
   canUndo(workspace) {
     return this.stackFor(workspace).canUndo();
   }
 
+  /** @param {string} workspace */
   canRedo(workspace) {
     return this.stackFor(workspace).canRedo();
   }
 
+  /** @param {string} workspace */
   undoDepth(workspace) {
     return this.stackFor(workspace).undoDepth();
   }
 
+  /** @param {string} workspace */
   redoDepth(workspace) {
     return this.stackFor(workspace).redoDepth();
   }
 
+  /** @param {string} workspace */
   clearWorkspace(workspace) {
     this.stackFor(workspace).clear();
   }
@@ -356,7 +411,7 @@ export const historyManager = new HistoryManager();
  * Sanctioned auto-save entry point: the committed history head snapshot.
  * Auto-save (WP-1.3) MUST call this — never a speculative redo state.
  *
- * @param {{ workspace: string, snapshot: () => object }} ctx
+ * @param {{ workspace?: string, snapshot: () => any }} ctx
  */
 export function committedHeadSnapshot(ctx) {
   return ctx.snapshot();

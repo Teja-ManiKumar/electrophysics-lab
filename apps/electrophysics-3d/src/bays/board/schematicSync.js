@@ -1,4 +1,4 @@
-// @ts-nocheck
+// @ts-check
 /**
  * WP-10.1 — Canonical Breadboard / 2D Schematic / 3D PCB netlist & tie-strip engine.
  * Import-free so Node 20 tests and the browser workbench execute identical logic.
@@ -40,6 +40,7 @@ export const UNO_HEADER_PINS = Object.freeze([
 ]);
 
 const UNO_PIN_BY_ID = new Map(UNO_HEADER_PINS.map((p) => [p.id, p]));
+/** @param {unknown} holeId @returns {boolean} */
 export function isUnoPin(holeId) {
   return typeof holeId === 'string' && UNO_PIN_BY_ID.has(holeId.trim().toUpperCase());
 }
@@ -96,6 +97,7 @@ export const DEFAULT_BOARD_STATE = {
 };
 
 /** Parse a breadboard hole or rail id into its internal conductive tie-strip id. */
+/** @param {unknown} holeId @returns {string | null} */
 export function tieStripForHole(holeId) {
   if (typeof holeId !== 'string') return null;
   const h = holeId.trim();
@@ -114,6 +116,7 @@ export function tieStripForHole(holeId) {
 }
 
 /** Convert a breadboard hole/rail into normalized board coordinates in mm (x in [-42..42], z in [-24..24]). */
+/** @param {unknown} holeId */
 export function holeCoordsMm(holeId) {
   const pitch = 2.54;
   if (holeId === 'top+') return { x: -34, z: -21.5, row: 'top+', col: 2 };
@@ -138,29 +141,33 @@ export function holeCoordsMm(holeId) {
 
 class UnionFind {
   constructor() {
+    /** @type {Map<string, string>} */
     this.parent = new Map();
   }
+  /** @param {string} x */
   add(x) {
     if (!this.parent.has(x)) this.parent.set(x, x);
   }
+  /** @param {string} x @returns {string} */
   find(x) {
     this.add(x);
     let r = x;
-    while (this.parent.get(r) !== r) r = this.parent.get(r);
+    while (this.parent.get(r) !== r) r = /** @type {string} */ (this.parent.get(r));
     let cur = x;
     while (this.parent.get(cur) !== r) {
-      const nxt = this.parent.get(cur);
+      const nxt = /** @type {string} */ (this.parent.get(cur));
       this.parent.set(cur, r);
       cur = nxt;
     }
     return r;
   }
+  /** @param {string} a @param {string} b */
   union(a, b) {
     const ra = this.find(a);
     const rb = this.find(b);
     if (ra === rb) return;
     // Canonical deterministic representative: gnd < vdd < lexicographic
-    const rank = (k) => (k === 'rail_top-' || k === 'rail_bot-' ? 0 : k === 'rail_top+' || k === 'rail_bot+' ? 1 : 2);
+    const rank = (/** @type {string} */ k) => (k === 'rail_top-' || k === 'rail_bot-' ? 0 : k === 'rail_top+' || k === 'rail_bot+' ? 1 : 2);
     const ka = rank(ra);
     const kb = rank(rb);
     if (ka < kb || (ka === kb && ra < rb)) this.parent.set(rb, ra);
@@ -172,6 +179,7 @@ class UnionFind {
  * Resolve one canonical electrical netlist from board components and jumpers.
  * Guarantees Breadboard, 2D Schematic, and 3D PCB read the exact same net graph.
  */
+/** @param {any} board */
 export function buildCanonicalBoardNetlist(board) {
   const uf = new UnionFind();
   // Always register top power rails; tie bottom rails only when jumped or populated.
@@ -199,20 +207,20 @@ export function buildCanonicalBoardNetlist(board) {
   const vddRoot = uf.find('rail_top+');
   const powerRailShort = gndRoot === vddRoot;
 
-  const netNameForStrip = (strip) => {
+  const netNameForStrip = (/** @type {string} */ strip) => {
     const r = uf.find(strip);
     if (r === gndRoot) return 'gnd';
     if (r === vddRoot) return 'vdd';
     return r;
   };
 
-  const netNameForHole = (hole) => {
+  const netNameForHole = (/** @type {unknown} */ hole) => {
     const strip = tieStripForHole(hole);
     return strip ? netNameForStrip(strip) : 'nc';
   };
 
   const netSet = new Set(['gnd', 'vdd']);
-  const resolvedComponents = components.map((c) => {
+  const resolvedComponents = components.map((/** @type {any} */ c) => {
     const netA = netNameForHole(c.pinA);
     const netB = netNameForHole(c.pinB);
     if (netA !== 'nc') netSet.add(netA);
@@ -224,7 +232,7 @@ export function buildCanonicalBoardNetlist(board) {
     };
   });
 
-  const resolvedJumpers = jumpers.map((j) => ({
+  const resolvedJumpers = jumpers.map((/** @type {any} */ j) => ({
     ...j,
     net: netNameForHole(j.from),
   }));
@@ -239,8 +247,8 @@ export function buildCanonicalBoardNetlist(board) {
 
   // Deterministic canonical netlist signature shared by Breadboard, Schematic, and PCB views.
   const canonicalEdges = [
-    ...resolvedComponents.map((c) => `${c.id}:${c.kind}:${c.netA}->${c.netB}:${c.valueOhm ?? c.forwardV ?? 0}`),
-    ...resolvedJumpers.map((j) => `wire:${j.from}-${j.to}=${j.net}`),
+    ...resolvedComponents.map((/** @type {any} */ c) => `${c.id}:${c.kind}:${c.netA}->${c.netB}:${c.valueOhm ?? c.forwardV ?? 0}`),
+    ...resolvedJumpers.map((/** @type {any} */ j) => `wire:${j.from}-${j.to}=${j.net}`),
   ].sort();
 
   const fingerprint = fnv1aHex(JSON.stringify({
@@ -251,6 +259,7 @@ export function buildCanonicalBoardNetlist(board) {
 
   // Build ep-kernel MNA `circuitDc` payload (zero external simulators).
   const supplyV = Math.max(0.5, Math.min(12.0, Number(board?.supplyV ?? 5.0)));
+  /** @type {Array<{ kind: string, a: string, b: string, v?: number, r?: number, label: string }>} */
   const mnaElements = [
     { kind: 'vSource', a: 'vdd', b: 'gnd', v: supplyV, label: 'V_BOARD' },
   ];
@@ -327,7 +336,9 @@ export function buildCanonicalBoardNetlist(board) {
 }
 
 /** Compute per-component branch currents (mA) and LED brightness from solved node voltages. */
+/** @param {any} netlist @param {Record<string, number> | null | undefined} nodeVoltages */
 export function deriveBranchTelemetry(netlist, nodeVoltages) {
+  /** @type {Record<string, { id: string, label: string, netA: string, netB: string, vA: number, vB: number, vDrop: number, currentMa: number, lit: boolean }>} */
   const branches = {};
   for (const c of netlist.components) {
     const va = Number(nodeVoltages?.[c.netA] ?? 0);
@@ -362,6 +373,7 @@ export function deriveBranchTelemetry(netlist, nodeVoltages) {
 }
 
 /** Push a reversible board edit onto the board undo stack (max 50 entries). */
+/** @param {any} currentBoard @param {Record<string, unknown>} nextPatch */
 export function commitBoardEdit(currentBoard, nextPatch) {
   const snapshot = JSON.stringify({
     viewMode: currentBoard.viewMode,
@@ -379,6 +391,7 @@ export function commitBoardEdit(currentBoard, nextPatch) {
   };
 }
 
+/** @param {any} currentBoard */
 export function undoBoardEdit(currentBoard) {
   const undoStack = [...(currentBoard.undoStack ?? [])];
   if (undoStack.length === 0) return null;
@@ -399,6 +412,7 @@ export function undoBoardEdit(currentBoard) {
   };
 }
 
+/** @param {any} currentBoard */
 export function redoBoardEdit(currentBoard) {
   const redoStack = [...(currentBoard.redoStack ?? [])];
   if (redoStack.length === 0) return null;
@@ -419,6 +433,7 @@ export function redoBoardEdit(currentBoard) {
   };
 }
 
+/** @param {string} str @returns {string} */
 function fnv1aHex(str) {
   let h1 = 0x811c9dc5;
   let h2 = 0x01000193;

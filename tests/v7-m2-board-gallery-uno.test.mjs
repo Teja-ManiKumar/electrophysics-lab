@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync as _readSync } from 'node:fs';
 const _syncSrc = _readSync(
-  new URL('../apps/electrophysics-3d/src/bays/board/schematicSync.ts', import.meta.url),
+  new URL('../apps/electrophysics-3d/src/bays/board/schematicSync.js', import.meta.url),
   'utf8',
 );
 const {

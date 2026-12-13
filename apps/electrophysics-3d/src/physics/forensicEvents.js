@@ -1,4 +1,21 @@
-// @ts-nocheck
+// @ts-check
+/**
+ * @typedef {{ grid: string, u: number, v: number, label: string }} FailingAnchor
+ * @typedef {{
+ *   format: string,
+ *   kind: string,
+ *   severity: string,
+ *   value: number,
+ *   threshold: number,
+ *   node: string | null,
+ *   governingEquation: string,
+ *   note: string,
+ *   anchor: FailingAnchor,
+ *   bench: { x: number, y: number, z: number },
+ *   meta: Record<string, unknown>,
+ *   fxKind: string | null,
+ * }} ForensicEvent
+ */
 /**
  * WP-2.6 — forensic event adapter.
  *
@@ -76,7 +93,7 @@ export function benchFromAnchor(anchor) {
   if (!anchor || typeof anchor.u !== 'number' || typeof anchor.v !== 'number') {
     throw new Error('forensicEvents: anchor missing kernel coordinates');
   }
-  const clamp01 = (x) => Math.min(1, Math.max(0, x));
+  const clamp01 = (/** @type {number} */ x) => Math.min(1, Math.max(0, x));
   const u = clamp01(anchor.u);
   const v = clamp01(anchor.v);
   switch (anchor.grid) {
@@ -100,9 +117,9 @@ export function benchFromAnchor(anchor) {
  * FAIL-CLOSED: refuses to fabricate an event from anything but a real
  * `invention-lab/forensic-autopsy/1` report.
  *
- * @param {object} report autopsy report (worker `failure` message)
- * @param {{ kind?: string, node?: string, value?: number, anchor?: object }} [fx]
- * @returns {object} normalized forensic event with anchor + bench position
+ * @param {any} report autopsy report (worker `failure` message)
+ * @param {{ kind?: string, node?: string, value?: number, anchor?: any }} [fx]
+ * @returns {ForensicEvent} normalized forensic event with anchor + bench position
  */
 export function normalizeForensicEvent(report, fx) {
   if (!report || report.format !== AUTOPSY_FORMAT) {
@@ -135,7 +152,7 @@ export function normalizeForensicEvent(report, fx) {
 /**
  * Verified provenance badges for the autopsy + fix (Law 5: every surface
  * carries its provenance).
- * @param {object} report autopsy report
+ * @param {any} report autopsy report
  * @param {{ source?: string, title?: string } | null} [fix]
  * @returns {Array<{ label: string, why: string }>}
  */
@@ -166,6 +183,7 @@ export function provenanceBadges(report, fix) {
 export class SlowMoController {
   constructor() {
     this.playing = false;
+    /** @type {Array<Record<string, unknown>>} */
     this.frames = [];
     this.index = 0;
     this.nextDueAt = 0;
@@ -173,7 +191,7 @@ export class SlowMoController {
 
   /**
    * Start playback over the recorded window.
-   * @param {Array<object>} frames recorded ring frames (kernel samples)
+   * @param {Array<Record<string, unknown>>} frames recorded ring frames (kernel samples)
    * @param {number} nowMs clock now (ms)
    * @returns {object | null} the first frame envelope, or null when there is nothing to replay
    */
@@ -197,10 +215,12 @@ export class SlowMoController {
    * @returns {Array<object>}
    */
   tick(nowMs) {
+    /** @type {Array<object>} */
     const due = [];
     if (!this.playing) return due;
     while (this.nextDueAt <= nowMs && this.playing) {
-      due.push(this.envelope());
+      const env = this.envelope();
+      if (env) due.push(env);
       this.index += 1;
       this.nextDueAt += SLOW_MO_CADENCE_MS;
       if (this.index >= this.frames.length) {
