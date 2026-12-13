@@ -259,8 +259,7 @@ pub fn fill_reducing_ordering(a: &SparseCscMatrix) -> Vec<usize> {
     // Build symmetric undirected adjacency lists of A + A^T (without self-loops).
     let mut adj: Vec<Vec<usize>> = vec![Vec::new(); n];
     for c in 0..n {
-        for k in a.col_ptr[c]..a.col_ptr[c + 1] {
-            let r = a.row_idx[k];
+        for &r in &a.row_idx[a.col_ptr[c]..a.col_ptr[c + 1]] {
             if r != c {
                 adj[c].push(r);
                 adj[r].push(c);
