@@ -1,4 +1,4 @@
-// @ts-nocheck
+// @ts-check
 /**
  * WP-8.2 — Multi-radix logic builder, simulator, Custom 3D IC packager, and
  * ALU composer logic (pure JS + JSDoc, zero external imports so Node 20+ CI
@@ -67,6 +67,7 @@ export const RADIX_CONFIGS = {
   },
 };
 
+/** @param {string} family @param {number} [customRadix=5] */
 export function getRadixSpec(family, customRadix = 5) {
   if (family === 'custom') {
     const r = Math.max(2, Math.min(8, Math.floor(Number(customRadix) || 5)));
@@ -84,13 +85,14 @@ export function getRadixSpec(family, customRadix = 5) {
       domain: r === 2 ? 'binary' : r === 3 ? 'ternary' : r === 4 ? 'quaternary' : 'mixed',
     };
   }
-  return RADIX_CONFIGS[family] || RADIX_CONFIGS.q4;
+  return /** @type {Record<string, typeof RADIX_CONFIGS.q4>} */ (RADIX_CONFIGS)[family] || RADIX_CONFIGS.q4;
 }
 
 export const UNARY_GATE_KINDS = new Set(['NOT', 'Q4_INV', 'BUF', 'Q4_THRESH_DET']);
 export const BINARY_GATE_KINDS = new Set(['AND', 'OR', 'NAND', 'NOR', 'XOR', 'Q4_HALF_ADDER']);
 export const SUPPORTED_GATE_KINDS = new Set([...UNARY_GATE_KINDS, ...BINARY_GATE_KINDS]);
 
+/** @param {string} kind @param {number[]} inputs @param {number} radix @returns {number} */
 export function evalGateDigit(kind, inputs, radix) {
   const r = radix;
   const op = String(kind ?? '').toUpperCase();
@@ -131,8 +133,10 @@ export function evalGateDigit(kind, inputs, radix) {
   }
 }
 
+/** @param {string} gateKind @param {number} radix @param {number} [vddV=1.8] */
 export function buildTruthTable(gateKind, radix, vddV = 1.8) {
   const isUnary = ['NOT', 'Q4_INV', 'BUF', 'Q4_THRESH_DET'].includes(String(gateKind).toUpperCase());
+  /** @type {Array<{ inputs: number[], output: number, voltageV: number }>} */
   const rows = [];
   if (isUnary) {
     for (let a = 0; a < radix; a++) {
@@ -166,6 +170,7 @@ export function buildTruthTable(gateKind, radix, vddV = 1.8) {
  *  - Out-of-range stimulus digits
  *  - Unknown endpoints / dangling wires
  */
+/** @param {any} circuit @returns {{ ok: true, spec: ReturnType<typeof getRadixSpec> } | { ok: false, reason: string }} */
 export function validateLogicCircuit(circuit) {
   if (!circuit || typeof circuit !== 'object') {
     return { ok: false, reason: 'Invalid circuit payload' };
@@ -231,13 +236,13 @@ export function validateLogicCircuit(circuit) {
   for (const g of gates) {
     const op = String(g.kind).toUpperCase();
     const isUnary = UNARY_GATE_KINDS.has(op);
-    const incoming = wires.filter((w) => w.to === g.id);
-    const aSrc = incoming.find((w) => w.port === 'a' || w.port === 'in') || incoming[0];
+    const incoming = wires.filter((/** @type {any} */ w) => w.to === g.id);
+    const aSrc = incoming.find((/** @type {any} */ w) => w.port === 'a' || w.port === 'in') || incoming[0];
     if (!aSrc) {
       return { ok: false, reason: `Unconnected input A on gate "${g.id}" (${op}) refused fail-closed` };
     }
     if (!isUnary) {
-      const bSrc = incoming.find((w) => w.port === 'b') || incoming.find((w) => w !== aSrc);
+      const bSrc = incoming.find((/** @type {any} */ w) => w.port === 'b') || incoming.find((/** @type {any} */ w) => w !== aSrc);
       if (!bSrc) {
         return { ok: false, reason: `Unconnected input B on binary gate "${g.id}" (${op}) refused fail-closed` };
       }
@@ -253,9 +258,9 @@ export function validateLogicCircuit(circuit) {
       if (resolved.has(g.id)) continue;
       const op = String(g.kind).toUpperCase();
       const isUnary = UNARY_GATE_KINDS.has(op);
-      const incoming = wires.filter((w) => w.to === g.id);
-      const aSrc = incoming.find((w) => w.port === 'a' || w.port === 'in') || incoming[0];
-      const bSrc = isUnary ? null : (incoming.find((w) => w.port === 'b') || incoming.find((w) => w !== aSrc));
+      const incoming = wires.filter((/** @type {any} */ w) => w.to === g.id);
+      const aSrc = incoming.find((/** @type {any} */ w) => w.port === 'a' || w.port === 'in') || incoming[0];
+      const bSrc = isUnary ? null : (incoming.find((/** @type {any} */ w) => w.port === 'b') || incoming.find((/** @type {any} */ w) => w !== aSrc));
       if (aSrc && resolved.has(aSrc.from) && (!bSrc || resolved.has(bSrc.from))) {
         resolved.add(g.id);
         progressed = true;
@@ -278,7 +283,9 @@ export function validateLogicCircuit(circuit) {
   return { ok: true, spec };
 }
 
+/** @param {any[]} gates @param {any[]} wires @param {number} r @param {number} inA @param {number} inB */
 function evaluateTopologyOnce(gates, wires, r, inA, inB) {
+  /** @type {Record<string, number>} */
   const nodeValues = { IN_A: inA, IN_B: inB };
   for (let pass = 0; pass < gates.length; pass++) {
     let updated = false;
@@ -286,9 +293,9 @@ function evaluateTopologyOnce(gates, wires, r, inA, inB) {
       if (Object.prototype.hasOwnProperty.call(nodeValues, g.id)) continue;
       const op = String(g.kind).toUpperCase();
       const isUnary = UNARY_GATE_KINDS.has(op);
-      const incoming = wires.filter((w) => w.to === g.id);
-      const aSrc = incoming.find((w) => w.port === 'a' || w.port === 'in') || incoming[0];
-      const bSrc = isUnary ? null : (incoming.find((w) => w.port === 'b') || incoming.find((w) => w !== aSrc));
+      const incoming = wires.filter((/** @type {any} */ w) => w.to === g.id);
+      const aSrc = incoming.find((/** @type {any} */ w) => w.port === 'a' || w.port === 'in') || incoming[0];
+      const bSrc = isUnary ? null : (incoming.find((/** @type {any} */ w) => w.port === 'b') || incoming.find((/** @type {any} */ w) => w !== aSrc));
       if (!aSrc || !Object.prototype.hasOwnProperty.call(nodeValues, aSrc.from)) continue;
       if (!isUnary && (!bSrc || !Object.prototype.hasOwnProperty.call(nodeValues, bSrc.from))) continue;
       const operands = isUnary ? [nodeValues[aSrc.from]] : [nodeValues[aSrc.from], nodeValues[bSrc.from]];
@@ -297,7 +304,7 @@ function evaluateTopologyOnce(gates, wires, r, inA, inB) {
     }
     if (!updated) break;
   }
-  const outWire = wires.find((w) => w.to === 'OUT_Y');
+  const outWire = wires.find((/** @type {any} */ w) => w.to === 'OUT_Y');
   const lastGate = gates[gates.length - 1];
   const outNode = outWire ? outWire.from : lastGate.id;
   if (!Object.prototype.hasOwnProperty.call(nodeValues, outNode)) {
@@ -306,10 +313,11 @@ function evaluateTopologyOnce(gates, wires, r, inA, inB) {
   return { nodeValues, outputDigit: nodeValues[outNode] };
 }
 
+/** @param {any} circuit */
 export function simulateLogicCircuit(circuit) {
   const valid = validateLogicCircuit(circuit);
   if (!valid.ok) {
-    return { ok: false, reason: valid.reason };
+    return { ok: /** @type {const} */ (false), reason: valid.reason };
   }
   const { spec } = valid;
   const r = spec.radix;
@@ -322,7 +330,7 @@ export function simulateLogicCircuit(circuit) {
   try {
     evalNow = evaluateTopologyOnce(gates, wires, r, inA, inB);
   } catch (err) {
-    return { ok: false, reason: String(err?.message || err) };
+    return { ok: /** @type {const} */ (false), reason: err instanceof Error ? err.message : String(err) };
   }
 
   const { nodeValues, outputDigit } = evalNow;
@@ -331,22 +339,23 @@ export function simulateLogicCircuit(circuit) {
   const primaryGate = lastGate?.kind || 'AND';
 
   // Full-topology truth table: unary only if no gate consumes IN_B
-  const usesInB = gates.some((g) => {
+  const usesInB = gates.some((/** @type {any} */ g) => {
     const op = String(g.kind).toUpperCase();
     if (UNARY_GATE_KINDS.has(op)) return false;
-    const incoming = wires.filter((w) => w.to === g.id);
-    return incoming.some((w) => w.from === 'IN_B');
-  }) || wires.some((w) => {
+    const incoming = wires.filter((/** @type {any} */ w) => w.to === g.id);
+    return incoming.some((/** @type {any} */ w) => w.from === 'IN_B');
+  }) || wires.some((/** @type {any} */ w) => {
     if (w.from !== 'IN_B') return false;
-    const target = gates.find((g) => g.id === w.to);
+    const target = gates.find((/** @type {any} */ g) => g.id === w.to);
     if (!target) return false;
     const op = String(target.kind).toUpperCase();
     if (!UNARY_GATE_KINDS.has(op)) return true;
-    const incoming = wires.filter((x) => x.to === target.id);
-    const aSrc = incoming.find((x) => x.port === 'a' || x.port === 'in') || incoming[0];
+    const incoming = wires.filter((/** @type {any} */ x) => x.to === target.id);
+    const aSrc = incoming.find((/** @type {any} */ x) => x.port === 'a' || x.port === 'in') || incoming[0];
     return aSrc === w;
   });
 
+  /** @type {Array<{ inputs: number[], output: number, voltageV: number }>} */
   const truthTable = [];
   if (!usesInB) {
     for (let a = 0; a < r; a++) {
@@ -371,7 +380,7 @@ export function simulateLogicCircuit(circuit) {
   }
 
   return {
-    ok: true,
+    ok: /** @type {const} */ (true),
     radix: r,
     family: spec.id,
     label: spec.label,
@@ -387,6 +396,7 @@ export function simulateLogicCircuit(circuit) {
   };
 }
 
+/** @param {string} family @param {string} opcode @param {number} opA @param {number} opB */
 export function evaluateAluModel(family, opcode, opA, opB) {
   const spec = getRadixSpec(family === 'ternary' ? 'ternary-balanced' : family);
   const r = spec.radix;
@@ -421,13 +431,15 @@ export function evaluateAluModel(family, opcode, opA, opB) {
   };
 }
 
+/** @param {unknown} value @returns {string} */
 export function canonicalJsonLogic(value) {
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
   if (Array.isArray(value)) return '[' + value.map((v) => canonicalJsonLogic(v)).join(',') + ']';
   const keys = Object.keys(value).sort();
-  return '{' + keys.map((k) => JSON.stringify(k) + ':' + canonicalJsonLogic(value[k])).join(',') + '}';
+  return '{' + keys.map((k) => JSON.stringify(k) + ':' + canonicalJsonLogic(/** @type {Record<string, unknown>} */ (value)[k])).join(',') + '}';
 }
 
+/** @param {string} text @returns {Promise<string>} */
 export async function sha256HexLogic(text) {
   const subtle = globalThis.crypto && globalThis.crypto.subtle;
   if (!subtle) throw new Error('SHA-256 unavailable in this runtime');
@@ -442,6 +454,7 @@ export async function sha256HexLogic(text) {
  * Package the active logic circuit into a schema-valid Custom 3D IC
  * conforming to docs/master-plan/schemas/custom-ic.schema.json + SHA-256 contentSeal.
  */
+/** @param {any} circuit @param {{ icId?: string, label?: string, checkedAtIso?: string }} [opts] */
 export async function packageCustomIc(circuit, opts = {}) {
   const sim = simulateLogicCircuit(circuit);
   if (!sim.ok) {
@@ -474,8 +487,8 @@ export async function packageCustomIc(circuit, opts = {}) {
     radixDomain: spec.domain,
     implementation: {
       kind: 'netlist',
-      components: circuit.gates.map((g) => ({ ...g })),
-      wires: circuit.wires.map((w) => ({ ...w })),
+      components: circuit.gates.map((/** @type {any} */ g) => ({ ...g })),
+      wires: circuit.wires.map((/** @type {any} */ w) => ({ ...w })),
     },
     macroModel: {
       timingArcs: [
@@ -510,6 +523,7 @@ export async function packageCustomIc(circuit, opts = {}) {
  * Fail-closed validator for imported Custom IC JSON packages.
  * Rejects schema violations, non-verified status, or tampered contentSeal bytes.
  */
+/** @param {any} raw */
 export async function validateCustomIcPackage(raw) {
   let obj = raw;
   if (typeof raw === 'string') {

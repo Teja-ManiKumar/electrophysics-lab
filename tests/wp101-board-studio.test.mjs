@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SYNC_PATH = path.join(ROOT, 'apps', 'electrophysics-3d', 'src', 'bays', 'board', 'schematicSync.js');
-const PROJ_PATH = path.join(ROOT, 'apps', 'electrophysics-3d', 'src', 'state', 'project.ts');
+const PROJ_PATH = path.join(ROOT, 'apps', 'electrophysics-3d', 'src', 'state', 'project.js');
 const WASM_PATH = path.join(ROOT, 'apps', 'electrophysics-3d', 'public', 'wasm', 'ep_kernel_wasm.wasm');
 
 async function importDataModule(filePath) {

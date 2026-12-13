@@ -6,10 +6,10 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
-const ENGINE_TS = path.join(root, 'apps', 'electrophysics-3d', 'src', 'ui', 'logic', 'logicEngine.ts');
+const ENGINE_TS = path.join(root, 'apps', 'electrophysics-3d', 'src', 'ui', 'logic', 'logicEngine.js');
 const source = readFileSync(ENGINE_TS, 'utf8');
 
-assert.ok(!/^\s*import\s/m.test(source), 'logicEngine.ts must remain import-free for Node CI');
+assert.ok(!/^\s*import\s/m.test(source), 'logicEngine.js must remain import-free for Node CI');
 const L = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 
 function makeCircuit(family, kind, a, b, customRadix = 5) {

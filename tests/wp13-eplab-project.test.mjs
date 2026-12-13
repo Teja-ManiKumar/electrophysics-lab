@@ -8,7 +8,7 @@ import path from 'node:path';
  * WP-1.3 — `.eplab` Save/Open/Auto-save unit tests (schema validation +
  * tampered-seal refusal, fail-closed).
  *
- * The implementation lives in `apps/electrophysics-3d/src/state/project.ts`
+ * The implementation lives in `apps/electrophysics-3d/src/state/project.js`
  * as import-free pure JavaScript with JSDoc types (it must typecheck for the
  * vite bundle AND run under Node 20/22/24 in the CI matrix, which cannot
  * parse TS). The test therefore imports the EXACT FILE BYTES through a
@@ -18,12 +18,12 @@ import path from 'node:path';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
-const PROJECT_TS = path.join(root, 'apps', 'electrophysics-3d', 'src', 'state', 'project.ts');
+const PROJECT_TS = path.join(root, 'apps', 'electrophysics-3d', 'src', 'state', 'project.js');
 const source = readFileSync(PROJECT_TS, 'utf8');
 
 // The file must stay import-free pure JS for this import path to work —
 // enforce the contract itself so a future TS-ism fails loudly here.
-assert.ok(!/^\s*import\s/m.test(source), 'project.ts must remain import-free (pure JS + JSDoc) for the Node CI unit-test path');
+assert.ok(!/^\s*import\s/m.test(source), 'project.js must remain import-free (pure JS + JSDoc) for the Node CI unit-test path');
 
 const P = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 const {

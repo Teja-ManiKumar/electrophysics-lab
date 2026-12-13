@@ -1,4 +1,4 @@
-// @ts-nocheck
+// @ts-check
 /**
  * WP-1.3 — `.eplab` project persistence (Save / Open / Auto-save).
  *
@@ -52,6 +52,7 @@ export const LEGACY_V4_WORKSPACE_IDS = ['quantum', 'silicon', 'soc', 'library'];
  * The `message` is the precise fail-closed reason shown in the UI.
  */
 export class EplabValidationError extends Error {
+  /** @param {string} message */
   constructor(message) {
     super(message);
     this.name = 'EplabValidationError';
@@ -69,7 +70,7 @@ export function canonicalJson(value) {
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
   if (Array.isArray(value)) return '[' + value.map((v) => canonicalJson(v)).join(',') + ']';
   const keys = Object.keys(value).sort();
-  return '{' + keys.map((k) => JSON.stringify(k) + ':' + canonicalJson(value[k])).join(',') + '}';
+  return '{' + keys.map((k) => JSON.stringify(k) + ':' + canonicalJson(/** @type {Record<string, unknown>} */ (value)[k])).join(',') + '}';
 }
 
 /**
@@ -108,11 +109,12 @@ export function sealPayloadOf(project) {
 }
 
 /** PBR-free committed-state snapshot handed to `buildEplabProject`. */
+/** @param {any} state @param {Array<{ from: string, to: string }>} wires */
 export function snapshotFromState(state, wires) {
   return {
     components: state.sandboxComponents,
     wires,
-    probes: state.probes.map((p) => ({ targetId: p.targetId, color: p.color })),
+    probes: state.probes.map((/** @type {any} */ p) => ({ targetId: p.targetId, color: p.color })),
     quantum: {
       pulses: {
         amplitude: state.pulseParams.amplitude,
@@ -169,11 +171,12 @@ export function snapshotFromState(state, wires) {
  * Extract the Manhattan traces from the rendered sandbox group — trace mesh
  * names are `trace-<fromId>-<toId>` (world.ts `addManhattanTrace`).
  * Accepts any object with `getObjectByName` (a THREE.Group in the app).
- * @param {{ getObjectByName?: (name: string) => { name?: string } | undefined }} group
+ * @param {{ getObjectByName?: (name: string) => { name?: string, children?: Array<{ name?: string }> } | undefined } | null | undefined} group
  * @returns {Array<{ from: string, to: string }>}
  */
 export function wiresFromSandboxGroup(group) {
   const sandbox = group && typeof group.getObjectByName === 'function' ? group.getObjectByName('sandbox-group') : null;
+  /** @type {Array<{ from: string, to: string }>} */
   const wires = [];
   const seen = new Set();
   if (!sandbox || !Array.isArray(sandbox.children)) return wires;
@@ -215,7 +218,7 @@ export async function buildEplabProject(snapshot, opts) {
     id,
     components: id === 'silicon' ? components : [],
     wires: id === 'silicon' ? (snapshot.wires || []) : [],
-    probes: id === 'silicon' ? snapshot.probes.map((p) => p.targetId + '|' + p.color) : [],
+    probes: id === 'silicon' ? snapshot.probes.map((/** @type {{ targetId: string, color: string }} */ p) => p.targetId + '|' + p.color) : [],
     ...(id === 'quantum' ? { quantumCircuit: snapshot.quantum } : {}),
     ...(id === 'logic' && snapshot.logic ? { logicCircuit: snapshot.logic } : {}),
     ...(id === 'board' && snapshot.board ? { boardCircuit: snapshot.board } : {}),
@@ -251,7 +254,7 @@ export async function buildEplabProject(snapshot, opts) {
     experiments: Array.isArray(snapshot.experiments) ? snapshot.experiments : [],
     autoSave: opts.autoSave !== false,
     session: snapshot.session,
-    integrity: null,
+    integrity: /** @type {{ payloadSHA256: string, algorithm: string, referenceLibraryLockedAt: string } | null} */ (null),
   };
   const payload = sealPayloadOf(project);
   const payloadSHA256 = await sha256Hex(canonicalJson(payload));
@@ -269,22 +272,26 @@ export async function buildEplabProject(snapshot, opts) {
 // `additionalProperties`, so the seal covers every byte of meaning.)
 // ---------------------------------------------------------------------------
 
+/** @param {unknown} v @returns {v is Record<string, any>} */
 function isPlainObject(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
+/** @param {Record<string, unknown>} obj @param {string[]} allowed @param {string} where */
 function requireClosedProps(obj, allowed, where) {
   for (const k of Object.keys(obj)) {
     if (!allowed.includes(k)) throw new EplabValidationError(`${where}: unexpected property "${k}" (closed container contract)`);
   }
 }
 
+/** @param {unknown} value @param {string} where */
 function requireIsoDate(value, where) {
   if (typeof value !== 'string' || Number.isNaN(Date.parse(value)) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(value)) {
     throw new EplabValidationError(`${where}: not an ISO date-time string`);
   }
 }
 
+/** @param {any} json */
 function requireSealedContainer(json) {
   if (!isPlainObject(json)) throw new EplabValidationError('Open refused: file is not a JSON object');
   requireClosedProps(json, ['format', 'formatVersion', 'createdAt', 'modifiedAt', 'name', 'workspaces', 'experiments', 'autoSave', 'session', 'integrity'], 'container');
@@ -307,6 +314,7 @@ function requireSealedContainer(json) {
   ) {
     throw new EplabValidationError(`Open refused: workspaces must list ${WORKSPACE_IDS.length} workspaces (or ${LEGACY_V5_WORKSPACE_IDS.length}/${LEGACY_V4_WORKSPACE_IDS.length} legacy workspaces)`);
   }
+  /** @type {string[]} */
   const seen = [];
   for (const ws of json.workspaces) {
     if (!isPlainObject(ws)) throw new EplabValidationError('Open refused: workspace entries must be objects');
@@ -323,10 +331,10 @@ function requireSealedContainer(json) {
       }
       if (typeof c.kind !== 'string' || c.kind.length === 0) throw new EplabValidationError(`Open refused: component ${c.id} has no kind`);
       if (c.params !== undefined && !isPlainObject(c.params)) throw new EplabValidationError(`Open refused: component ${c.id} params must be an object`);
-      if (!Array.isArray(c.nodes) || c.nodes.some((n) => typeof n !== 'string')) {
+      if (!Array.isArray(c.nodes) || c.nodes.some((/** @type {unknown} */ n) => typeof n !== 'string')) {
         throw new EplabValidationError(`Open refused: component ${c.id} nodes must be an array of strings`);
       }
-      if (!Array.isArray(c.position) || c.position.length < 2 || c.position.length > 3 || c.position.some((n) => typeof n !== 'number' || !Number.isFinite(n))) {
+      if (!Array.isArray(c.position) || c.position.length < 2 || c.position.length > 3 || c.position.some((/** @type {unknown} */ n) => typeof n !== 'number' || !Number.isFinite(n))) {
         throw new EplabValidationError(`Open refused: component ${c.id} position must be 2–3 finite numbers`);
       }
       if (c.label !== undefined && typeof c.label !== 'string') throw new EplabValidationError(`Open refused: component ${c.id} label must be a string`);
@@ -337,7 +345,7 @@ function requireSealedContainer(json) {
         throw new EplabValidationError(`Open refused: workspace ${ws.id} wires must be {from,to} string pairs`);
       }
     }
-    if (!Array.isArray(ws.probes) || ws.probes.some((p) => typeof p !== 'string')) {
+    if (!Array.isArray(ws.probes) || ws.probes.some((/** @type {unknown} */ p) => typeof p !== 'string')) {
       throw new EplabValidationError(`Open refused: workspace ${ws.id} probes must be an array of strings`);
     }
     if (ws.quantumCircuit !== undefined && !isPlainObject(ws.quantumCircuit)) {
@@ -431,7 +439,7 @@ function requireSealedContainer(json) {
  * describes. FAIL-CLOSED: any schema, seal, or reference-library mismatch
  * throws `EplabValidationError` — callers must not touch state afterwards.
  *
- * @param {unknown} json parsed `.eplab` contents
+ * @param {any} json parsed `.eplab` contents
  * @param {{ referenceLibraryLockedAt: string }} expected current MANIFEST generatedAt
  * @returns {Promise<{ state: Record<string, unknown>, wires: Array<{ from: string, to: string }>, name: string, payloadSHA256: string }>}
  */
@@ -450,10 +458,10 @@ export async function validateEplabProject(json, expected) {
     );
   }
 
-  const silicon = json.workspaces.find((w) => w.id === 'silicon');
-  const quantum = json.workspaces.find((w) => w.id === 'quantum');
-  const logicWs = json.workspaces.find((w) => w.id === 'logic');
-  const boardWs = json.workspaces.find((w) => w.id === 'board');
+  const silicon = json.workspaces.find((/** @type {any} */ w) => w.id === 'silicon');
+  const quantum = json.workspaces.find((/** @type {any} */ w) => w.id === 'quantum');
+  const logicWs = json.workspaces.find((/** @type {any} */ w) => w.id === 'logic');
+  const boardWs = json.workspaces.find((/** @type {any} */ w) => w.id === 'board');
   const defaultBoard = {
     viewMode: 'breadboard',
     supplyV: 5.0,
@@ -485,15 +493,16 @@ export async function validateEplabProject(json, expected) {
     undoStack: [],
     redoStack: [],
   };
-  const probes = silicon.probes.map((entry, i) => {
+  const probes = silicon.probes.map((/** @type {string} */ entry, /** @type {number} */ i) => {
     const sep = entry.lastIndexOf('|');
     if (sep <= 0) throw new EplabValidationError(`Open refused: probe entry ${i} "${entry}" must be "<targetId>|<color>"`);
     return { id: (Date.now() % 100000) + i, targetId: entry.slice(0, sep), color: entry.slice(sep + 1), samples: [] };
   });
   const circuit = quantum.quantumCircuit || { pulses: { amplitude: 25, sigmaNs: 7.5, beta: 0 }, modality: 'fridge' };
 
-  const socWs = json.workspaces.find((w) => w.id === 'soc');
-  const libWs = json.workspaces.find((w) => w.id === 'library');
+  const socWs = json.workspaces.find((/** @type {any} */ w) => w.id === 'soc');
+  const libWs = json.workspaces.find((/** @type {any} */ w) => w.id === 'library');
+  /** @type {Record<string, unknown>} */
   const restoredStudioConfigs = {};
   if (quantum && quantum.studioConfig) restoredStudioConfigs.quantum = quantum.studioConfig;
   if (silicon && silicon.studioConfig) restoredStudioConfigs.tapeout = silicon.studioConfig;
@@ -565,7 +574,7 @@ export function readProjectFileViaInput() {
     input.accept = '.eplab,application/json';
     input.style.display = 'none';
     let settled = false;
-    const finish = (value) => {
+    const finish = (/** @type {{ name: string, text: string } | null} */ value) => {
       if (settled) return;
       settled = true;
       input.remove();
@@ -602,7 +611,11 @@ export function readProjectFileViaInput() {
  * with the returned reason surfaced honestly.
  *
  * @param {{ bytes: string }} sealed result of `buildEplabProject`
- * @param {{ openNativeFileDialog?: (opts?: unknown) => Promise<{ available: boolean, accepted: boolean, path: string | null, cancelled: boolean, reason: string | null }> }} desktop the WP-1.1 bridge (duck-typed)
+ * @param {{
+ *   openNativeFileDialog?: (opts?: any) => Promise<{ available: boolean, accepted: boolean, path: string | null, cancelled: boolean, reason: string | null }>,
+ *   writeProjectFile?: (path: string, contents: string) => Promise<{ ok: boolean, path?: string | null, reason?: string | null }>,
+ *   readProjectFile?: (path: string) => Promise<{ ok: boolean, name?: string, text: string, reason?: string | null }>,
+ * }} desktop the WP-1.1 bridge (duck-typed)
  * @param {string} suggestedName
  * @returns {Promise<{ ok: boolean, mode: string, path: string | null, reason: string | null }>}
  */
@@ -624,7 +637,7 @@ export async function saveProjectViaDesktop(sealed, desktop, suggestedName) {
     if (res.ok) return { ok: true, mode: 'desktop', path: res.path || dialog.path, reason: null };
     return { ok: false, mode: 'desktop', path: dialog.path, reason: res.reason || 'native project write failed' };
   }
-  const tauri = /** @type {{ fs?: { writeTextFile?: (path: string, data: string) => Promise<unknown> } }} */ (globalThis).__TAURI__;
+  const tauri = /** @type {{ __TAURI__?: { fs?: { writeTextFile?: (path: string, data: string) => Promise<unknown> } } }} */ (globalThis).__TAURI__;
   if (!tauri || !tauri.fs || typeof tauri.fs.writeTextFile !== 'function') {
     return { ok: false, mode: 'desktop', path: dialog.path, reason: 'native dialog accepted, but this shell does not expose an fs write surface yet — falling back to browser persistence' };
   }
@@ -640,7 +653,11 @@ export async function saveProjectViaDesktop(sealed, desktop, suggestedName) {
  * Desktop transport: pick + read a project through the native dialog and the
  * feature-detected `__TAURI__.fs` read surface.
  *
- * @param {{ openNativeFileDialog?: (opts?: unknown) => Promise<{ available: boolean, accepted: boolean, path: string | null, cancelled: boolean, reason: string | null }> }} desktop the WP-1.1 bridge (duck-typed)
+ * @param {{
+ *   openNativeFileDialog?: (opts?: any) => Promise<{ available: boolean, accepted: boolean, path: string | null, cancelled: boolean, reason: string | null }>,
+ *   writeProjectFile?: (path: string, contents: string) => Promise<{ ok: boolean, path?: string | null, reason?: string | null }>,
+ *   readProjectFile?: (path: string) => Promise<{ ok: boolean, name?: string, text: string, reason?: string | null }>,
+ * }} desktop the WP-1.1 bridge (duck-typed)
  * @returns {Promise<{ ok: boolean, name: string, text: string, reason: string | null }>}
  */
 export async function openProjectViaDesktop(desktop) {
@@ -660,7 +677,7 @@ export async function openProjectViaDesktop(desktop) {
     if (res.ok) return { ok: true, name: res.name || 'project.eplab', text: res.text, reason: null };
     return { ok: false, name: '', text: '', reason: res.reason || 'native project read failed' };
   }
-  const tauri = /** @type {{ fs?: { readTextFile?: (path: string) => Promise<string> } }} */ (globalThis).__TAURI__;
+  const tauri = /** @type {{ __TAURI__?: { fs?: { readTextFile?: (path: string) => Promise<string> } } }} */ (globalThis).__TAURI__;
   if (!tauri || !tauri.fs || typeof tauri.fs.readTextFile !== 'function') {
     return { ok: false, name: '', text: '', reason: 'native dialog accepted, but this shell does not expose an fs read surface yet — falling back to the browser file picker' };
   }
@@ -738,6 +755,6 @@ export async function restoreAutosave(expected) {
  */
 export function defaultProjectName() {
   const d = new Date();
-  const p = (n) => String(n).padStart(2, '0');
+  const p = (/** @type {number} */ n) => String(n).padStart(2, '0');
   return `experiment-${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}-${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}.eplab`;
 }

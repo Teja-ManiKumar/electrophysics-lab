@@ -10,7 +10,7 @@ import path from 'node:path';
  *
  * The adapter (`apps/electrophysics-3d/src/physics/forensicEvents.js`) is
  * import-free pure JavaScript (JSDoc types) — imported here via the same
- * data-URL contract as project.ts/history.js so the app and the tests can
+ * data-URL contract as project.js/history.js so the app and the tests can
  * never drift. Zero dependencies: the CI `npm test` job installs nothing.
  *
  * The core honesty property under test: WITHOUT a real threshold-event

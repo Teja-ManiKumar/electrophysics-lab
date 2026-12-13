@@ -16,7 +16,7 @@ import {
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..');
-const projSrc = readFileSync(path.join(repoRoot, 'apps', 'electrophysics-3d', 'src', 'state', 'project.ts'), 'utf8');
+const projSrc = readFileSync(path.join(repoRoot, 'apps', 'electrophysics-3d', 'src', 'state', 'project.js'), 'utf8');
 const P = await import('data:text/javascript;base64,' + Buffer.from(projSrc, 'utf8').toString('base64'));
 const { snapshotFromState, buildEplabProject, validateEplabProject } = P;
 
