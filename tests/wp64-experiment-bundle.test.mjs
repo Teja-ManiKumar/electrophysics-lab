@@ -8,7 +8,7 @@ import { evaluateThresholds } from '../packages/physics-engine/src/thresholds.mj
 import { buildForensicReport } from '../packages/physics-engine/src/forensics.mjs';
 
 globalThis.crypto ??= webcrypto;
-const source = readFileSync(new URL('../apps/electrophysics-3d/src/state/experimentBundle.ts', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../apps/electrophysics-3d/src/state/experimentBundle.js', import.meta.url), 'utf8');
 assert.doesNotMatch(source, /^\s*import\s/m);
 const core = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 const {

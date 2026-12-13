@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const EB_PATH = path.join(ROOT, 'apps', 'electrophysics-3d', 'src', 'state', 'experimentBundle.ts');
+const EB_PATH = path.join(ROOT, 'apps', 'electrophysics-3d', 'src', 'state', 'experimentBundle.js');
 const WASM_PATH = path.join(ROOT, 'apps', 'electrophysics-3d', 'public', 'wasm', 'ep_kernel_wasm.wasm');
 
 async function loadExperimentBundleModule() {

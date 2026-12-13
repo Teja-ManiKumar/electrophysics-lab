@@ -1,4 +1,4 @@
-// @ts-nocheck
+// @ts-check
 /**
  * WP-6.4 bundle wire format and replay recipes. This module is import-free
  * JavaScript so Node 20 and the browser execute the same code. Callers
@@ -33,46 +33,53 @@ const SOURCES = {
 };
 
 /** @typedef {'quantum'|'silicon'|'soc'} Domain */
-/** @typedef {{domain: Domain, seed: number, inputs: object}} BundleRequest */
-/** @typedef {{schema: object, references: Record<string,{sha256:string, document:object}>, engines: object, curriculum?: {sha256:string, document:object}}} Runtime */
+/** @typedef {{domain: Domain, seed: number, inputs: any}} BundleRequest */
+/** @typedef {{schema: any, references: Record<string,{sha256:string, document:any}>, engines: any, curriculum?: {sha256:string, document:any}}} Runtime */
 
 class BundleError extends Error {
+  /** @param {string} path @param {string} reason */
   constructor(path, reason) {
     super('Experiment bundle ' + path + ' — ' + reason);
     this.name = 'BundleError';
   }
 }
 
+/** @param {unknown} condition @param {string} path @param {string} reason */
 function requireField(condition, path, reason) {
   if (!condition) throw new BundleError(path, reason);
 }
 
+/** @param {unknown} value @returns {value is Record<string, any>} */
 function record(value) {
   return value !== null && typeof value === 'object'
     && [Object.prototype, null].includes(Object.getPrototypeOf(value));
 }
 
+/** @param {unknown} value @returns {value is string} */
 function nonempty(value) {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
+/** @param {unknown} value @param {string} path @returns {number} */
 function finite(value, path) {
   requireField(typeof value === 'number' && Number.isFinite(value), path, 'expected a finite number');
-  return value;
+  return /** @type {number} */ (value);
 }
 
 /** Canonical UTF-8 JSON with sorted keys, finite numbers and bounded nesting. */
+/** @param {unknown} value @param {number} [depth=0] @returns {string} */
 export function canonicalBundleJson(value, depth = 0) {
   requireField(depth <= 24, '$', 'JSON nesting exceeds the bundle limit');
   if (value === null || typeof value === 'boolean' || typeof value === 'string'
       || (typeof value === 'number' && Number.isFinite(value))) return JSON.stringify(value);
   if (Array.isArray(value)) {
-    return '[' + Array.from(value, item => canonicalBundleJson(item, depth + 1)).join(',') + ']';
+    return '[' + Array.from(value, (/** @type {unknown} */ item) => canonicalBundleJson(item, depth + 1)).join(',') + ']';
   }
   requireField(record(value), '$', 'only JSON values are admitted');
-  return '{' + Object.keys(value).sort().map(key => {
+  const obj = /** @type {Record<string, unknown>} */ (value);
+  return '{' + Object.keys(obj).sort().map((key) => {
     requireField(!['__proto__', 'constructor', 'prototype'].includes(key), '$', 'reserved JSON key ' + key);
-    return JSON.stringify(key) + ':' + canonicalBundleJson(value[key], depth + 1);
+    return JSON.stringify(key) + ':' + canonicalBundleJson(obj[key], depth + 1);
   }).join(',') + '}';
 }
 
@@ -83,10 +90,12 @@ export async function sha256BundleText(text) {
   return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
+/** @param {unknown} left @param {unknown} right @returns {boolean} */
 function equal(left, right) {
   return canonicalBundleJson(left) === canonicalBundleJson(right);
 }
 
+/** @param {any} value @returns {boolean} */
 function validDateTime(value) {
   const match = /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:[Zz]|[+-](\d{2}):(\d{2}))$/.exec(value);
   if (!match) return false;
@@ -99,11 +108,13 @@ function validDateTime(value) {
 }
 
 /** Apply the keywords used by the locked experiment-bundle JSON schema. */
+/** @param {any} value @param {any} schema @param {string} [path='$'] */
 export function validateBundleSchema(value, schema, path = '$') {
+  /** @type {Record<string, (item: unknown) => boolean>} */
   const types = {
     object: record,
-    string: item => typeof item === 'string',
-    number: item => typeof item === 'number' && Number.isFinite(item),
+    string: (/** @type {unknown} */ item) => typeof item === 'string',
+    number: (/** @type {unknown} */ item) => typeof item === 'number' && Number.isFinite(item),
     integer: Number.isInteger,
   };
   if (schema.type) requireField(types[schema.type]?.(value), path, 'schema expects ' + schema.type);
@@ -125,27 +136,30 @@ export function validateBundleSchema(value, schema, path = '$') {
   }
 }
 
+/** @param {any} document @param {any} schema */
 function checkSchema(document, schema) {
   requireField(schema?.$id === 'invention-lab/experiment-bundle.schema.json', '$', 'locked schema is unavailable');
   validateBundleSchema(document, schema);
 }
 
+/** @param {string} domain */
 function sourceFor(domain) {
   requireField(typeof domain === 'string' && Object.hasOwn(SOURCES, domain), '$.domain', 'no replay recipe for this workspace');
-  return SOURCES[domain];
+  return /** @type {Record<string, typeof SOURCES.quantum>} */ (SOURCES)[domain];
 }
 
 /** @param {Domain} domain @param {Runtime} runtime */
 function provenanceFor(domain, runtime) {
   const source = sourceFor(domain);
-  const references = source.files.map(file => {
+  const references = source.files.map((/** @type {string} */ file) => {
     const reference = runtime.references[file];
     requireField(reference && SHA256.test(reference.sha256 ?? ''), '$.references', 'verified vault file unavailable: ' + file);
     const citation = reference.document?.source_citation;
     requireField(nonempty(citation), '$.citation', 'vault citation missing for ' + file);
     return { file, sha256: reference.sha256, citation };
   });
-  const documents = source.files.map(file => runtime.references[file].document);
+  const documents = source.files.map((/** @type {string} */ file) => runtime.references[file].document);
+  /** @type {Record<string, any>} */
   let noise;
   if (domain === 'quantum') {
     const m = documents[0].parameters.superconducting_transmon;
@@ -174,7 +188,7 @@ function provenanceFor(domain, runtime) {
     };
   }
   for (const [key, value] of Object.entries(noise)) finite(value, '$.noise.' + key);
-  return { references, noise, citation: references.map(ref => ref.file + ': ' + ref.citation).join('\n') };
+  return { references, noise, citation: references.map((/** @type {{ file: string, citation: string }} */ ref) => ref.file + ': ' + ref.citation).join('\n') };
 }
 
 const SILICON_STRESS = {
@@ -184,50 +198,58 @@ const SILICON_STRESS = {
   si_thermal_runaway: ['junctionC', '°C'],
 };
 
+/** @param {Domain} domain @param {any} inputs @param {Runtime} runtime */
 function academyEvidence(domain, inputs, runtime) {
   // The dock has no mission-progress state. These links associate actual
   // solver evidence with declared curriculum checks without assigning grades.
+  /** @type {string | undefined} */
   let missionId;
+  /** @type {string[] | undefined} */
   let checks;
   if (domain === 'soc') {
     missionId = 'M6-TPU-GEMM';
     checks = ['exact_output', 'cycle_model'];
   } else if (domain === 'silicon') {
-    const mission = {
+    /** @type {Record<string, string>} */
+    const missionMap = {
       gate_oxide_breakdown: 'M2-OXIDE-SOA',
       trace_fusing: 'M3-CU-FUSING',
-    }[inputs.failureType];
+    };
+    const mission = missionMap[inputs.failureType];
     if (mission) {
       missionId = mission;
       checks = ['failure_event', 'forensic_report'];
     }
   }
-  if (!missionId) return null;
+  if (!missionId || !checks) return null;
   const reference = runtime.curriculum;
-  const mission = reference?.document?.missions?.find(item => item.id === missionId && item.workspace === domain);
+  const mission = reference?.document?.missions?.find((/** @type {any} */ item) => item.id === missionId && item.workspace === domain);
   requireField(SHA256.test(reference?.sha256 ?? '') && nonempty(reference?.document?.source_citation)
-    && mission && checks.every(check => mission.pass_criteria.some(item => item.check === check)),
+    && mission && checks.every((check) => mission.pass_criteria.some((/** @type {any} */ item) => item.check === check)),
   '$.academyEvidence', 'verified curriculum criteria unavailable');
+  const validRef = /** @type {{ sha256: string, document: any }} */ (reference);
   return {
     missionId,
     title: mission.title,
     evidenceFor: checks,
     reference: {
-      file: '01_academy_missions.json', sha256: reference.sha256, citation: reference.document.source_citation,
+      file: '01_academy_missions.json', sha256: validRef.sha256, citation: validRef.document.source_citation,
     },
   };
 }
 
+/** @param {any} snapshots */
 function traceFromSnapshots(snapshots) {
   requireField(Array.isArray(snapshots) && snapshots.length >= 1 && snapshots.length <= 240,
     '$.replay.inputs.trace', 'expected 1–240 captured solver samples');
-  return snapshots.map((s, i) => {
+  return snapshots.map((/** @type {any} */ s, /** @type {number} */ i) => {
     const p = '$.replay.inputs.trace[' + i + ']';
     requireField(record(s) && record(s.temps) && record(s.nodes), p, 'expected a solver snapshot');
     const t = finite(s.t, p + '.t');
     requireField(t >= 0 && (!i || t > snapshots[i - 1].t), p + '.t', 'solver times must increase');
     requireField(s.vgsMaxNode === null || (nonempty(s.vgsMaxNode) && s.vgsMaxNode.length <= 96),
       p + '.vgsMaxNode', 'expected a bounded solver node name or null');
+    /** @type {Record<string, number>} */
     const nodes = {};
     for (const name of ['vout_q4', 'vout_bin', 'vdd_rail']) {
       if (Object.hasOwn(s.nodes, name)) nodes[name] = finite(s.nodes[name], p + '.nodes.' + name);
@@ -245,6 +267,7 @@ function traceFromSnapshots(snapshots) {
   });
 }
 
+/** @param {Domain} domain @param {number} seed @param {any} inputs @param {any} noise */
 function admittedInputs(domain, seed, inputs, noise) {
   requireField(Number.isSafeInteger(seed) && seed >= 0 && seed <= 0xffff_ffff, '$.seed', 'expected an unsigned 32-bit seed');
   requireField(record(inputs), '$.replay.inputs', 'expected a replay input record');
@@ -271,14 +294,15 @@ function admittedInputs(domain, seed, inputs, noise) {
   return normalized;
 }
 
+/** @param {any} inputs @param {any} noise @param {number} seed @param {any} engines */
 function runQuantum(inputs, noise, seed, { TransmonDevice, spsa, nelderMead }) {
-  const device = ([amplitude, sigmaNs, beta]) => {
+  const device = (/** @type {number[]} */ [amplitude, sigmaNs, beta]) => {
     const dev = new TransmonDevice({ nQubits: 2, t1Us: noise.t1Us, t2Us: noise.t2Us, zzKhz: noise.zzKhz,
       anharmonicityMHz: noise.anharmonicityMHz, seed: 99 });
     dev.runPulse({ qubit: 0, amplitude, sigmaNs, beta, durationNs: inputs.durationNs });
     return dev.sim.rho;
   };
-  const loss = pulse => {
+  const loss = (/** @type {number[]} */ pulse) => {
     const rho = device(pulse);
     return (1 - rho.population(0)) + 0.5 * rho.population(1);
   };
@@ -303,35 +327,41 @@ function runQuantum(inputs, noise, seed, { TransmonDevice, spsa, nelderMead }) {
   };
 }
 
+/** @param {any[]} trace */
 function spiceTrace(trace) {
-  const columns = [['vdd', s => s.vdd], ...['vout_q4', 'vout_bin', 'vdd_rail'].map(name => [name, s => s.nodes[name]])]
-    .filter(([, read]) => trace.every(sample => Number.isFinite(read(sample))));
+  /** @type {Array<[string, (s: any) => number]>} */
+  const rawColumns = [
+    ['vdd', (/** @type {any} */ s) => s.vdd],
+    ...['vout_q4', 'vout_bin', 'vdd_rail'].map((name) => /** @type {[string, (s: any) => number]} */ ([name, (/** @type {any} */ s) => s.nodes[name]])),
+  ];
+  const columns = rawColumns.filter(([, read]) => trace.every((/** @type {any} */ sample) => Number.isFinite(read(sample))));
   const origin = trace[0].t;
   const stop = trace[trace.length - 1].t - origin;
   const lines = ['* Silicon forensic capture: recorded voltages as independent sources'];
   for (const [name, read] of columns) {
     const voltage = stop === 0 ? String(read(trace[0]))
-      : 'PWL(' + trace.map(sample => (sample.t - origin) + ' ' + read(sample)).join(' ') + ')';
+      : 'PWL(' + trace.map((/** @type {any} */ sample) => (sample.t - origin) + ' ' + read(sample)).join(' ') + ')';
     lines.push('V_' + name + ' ' + name + ' 0 ' + voltage);
   }
   const analysis = stop === 0 ? '.op' : '.tran ' + (stop / (trace.length - 1)) + ' ' + stop;
   return [...lines, analysis, '.end', ''].join('\n');
 }
 
+/** @param {any} inputs @param {any} noise @param {any} engines */
 function runSilicon(inputs, noise, { evaluateThresholds, buildForensicReport }) {
   const { trace, failureType } = inputs;
   const terminal = trace[trace.length - 1];
   const event = evaluateThresholds({
     vgsMaxV: terminal.vgsMax, vgsMaxNode: terminal.vgsMaxNode,
     traceTempC: terminal.temps.traceC, pcbTempC: terminal.temps.pcbC, junctionTempC: terminal.temps.junctionC,
-  }, noise).find(item => item.type === failureType);
+  }, noise).find((/** @type {any} */ item) => item.type === failureType);
   requireField(event, '$.replay.inputs.trace', 'terminal solver sample does not reproduce the cited failure');
   const report = buildForensicReport({ event, samples: trace, thresholds: noise });
-  const [channel, unit] = SILICON_STRESS[failureType];
-  const read = sample => channel === 'vgsMax' ? sample.vgsMax : sample.temps[channel];
+  const [channel, unit] = /** @type {Record<string, string[]>} */ (SILICON_STRESS)[failureType];
+  const read = (/** @type {any} */ sample) => channel === 'vgsMax' ? sample.vgsMax : sample.temps[channel];
   // Normalize temperatures to Kelvin before taking ratios of absolute stress.
   const scale = unit === '°C' ? 273.15 : 0;
-  const compliance = stress => Math.min(1, (event.threshold + scale) / Math.max(event.threshold + scale, stress + scale));
+  const compliance = (/** @type {number} */ stress) => Math.min(1, (event.threshold + scale) / Math.max(event.threshold + scale, stress + scale));
   return {
     initialFidelity: compliance(read(trace[0])), optimizedFidelity: compliance(read(terminal)),
     metrics: {
@@ -343,9 +373,10 @@ function runSilicon(inputs, noise, { evaluateThresholds, buildForensicReport }) 
   };
 }
 
+/** @param {any} inputs @param {any} noise @param {any} engines */
 async function runSoc(inputs, noise, { systolicMatmul, compareArchitectures }) {
   // Input generator and hardware settings used by the live inspector workload.
-  const matrix = sample => Array.from({ length: 32 }, (_, i) => Array.from({ length: 32 }, (_, j) => sample(i, j)));
+  const matrix = (/** @type {(i: number, j: number) => number} */ sample) => Array.from({ length: 32 }, (_, i) => Array.from({ length: 32 }, (_, j) => sample(i, j)));
   const A = matrix((i, k) => ((i * 7 + k * 13) % 120) - 60);
   const B = matrix((k, j) => ((k * 5 + j * 3) % 120) - 60);
   const options = { gridSize: 8, clockMHz: 700, vdd: 0.8 };
@@ -368,6 +399,7 @@ async function runSoc(inputs, noise, { systolicMatmul, compareArchitectures }) {
   };
 }
 
+/** @param {Domain} domain @param {any} calculated @param {any} observed */
 function checkObserved(domain, calculated, observed) {
   if (!observed) return;
   if (domain === 'quantum') {
@@ -384,6 +416,7 @@ function checkObserved(domain, calculated, observed) {
 }
 
 /** Select only reproducible inputs from a completed workbench experiment. */
+/** @param {any} state @param {Runtime} runtime */
 export function requestFromWorkbench(state, runtime) {
   const domain = state.workspace;
   const { noise } = provenanceFor(domain, runtime);
@@ -412,13 +445,14 @@ export function requestFromWorkbench(state, runtime) {
   return { request: { domain, seed: 0, inputs: { arch: observed.arch, radix: observed.radix } }, observed };
 }
 
-/** @param {BundleRequest} request @param {Runtime} runtime */
+/** @param {BundleRequest} request @param {Runtime} runtime @param {any} [observed] */
 export async function buildExperimentBundle(request, runtime, observed) {
   const { domain, seed, inputs } = request;
   const source = sourceFor(domain);
   const provenance = provenanceFor(domain, runtime);
   const admitted = admittedInputs(domain, seed, inputs, provenance.noise);
   const academy = academyEvidence(domain, admitted, runtime);
+  /** @type {any} */
   let calculated;
   if (domain === 'quantum') calculated = runQuantum(admitted, provenance.noise, seed, runtime.engines);
   else if (domain === 'silicon') calculated = runSilicon(admitted, provenance.noise, runtime.engines);
@@ -441,12 +475,14 @@ export async function buildExperimentBundle(request, runtime, observed) {
 }
 
 /** The exact wire form. Rejecting other encodings also detects whitespace, duplicates and BOM changes. */
+/** @param {any} bundle @returns {string} */
 export function serializeExperimentBundle(bundle) {
   const text = canonicalBundleJson(bundle);
   requireField(ENCODER.encode(text).byteLength <= BUNDLE_MAX_BYTES, '$', 'bundle exceeds the 512 KiB limit');
   return text;
 }
 
+/** @param {any} bundle @param {Runtime} runtime */
 async function verifyDocument(bundle, runtime) {
   checkSchema(bundle, runtime.schema);
   requireField(nonempty(bundle.citation), '$.citation', 'reference citation is missing');
@@ -487,6 +523,7 @@ export async function importExperimentBundle(bytes, runtime) {
 }
 
 /** Recompute the eligible solver/trace recipe and require exact metrics and seal parity. */
+/** @param {any} bundle @param {Runtime} runtime */
 export async function replayExperimentBundle(bundle, runtime) {
   // Snapshot before awaiting verification so a caller cannot mutate an admitted record mid-replay.
   const verified = await importExperimentBundle(serializeExperimentBundle(bundle), runtime);
@@ -502,6 +539,7 @@ export async function replayExperimentBundle(bundle, runtime) {
 
 
 /** Verify a SHA-256-sealed bundle emitted by the Rust ep-kernel Co-Inventor (WP-8.5). */
+/** @param {any} bundle */
 export async function verifyKernelCoInventorBundle(bundle) {
   requireField(record(bundle), '$', 'expected a JSON object');
   requireField(typeof bundle.sha256 === 'string' && SHA256.test(bundle.sha256), '$.sha256', 'integrity seal is missing or invalid');
@@ -522,6 +560,7 @@ export const YIELD_BUNDLE_FORMAT = 'invention-lab/yield-evidence-bundle/1';
  * Refuses UNKNOWN/uncalibrated yields, mismatched trial counts, or any attempt
  * to claim physical hardware qualification without an authenticated digest.
  */
+/** @param {{ report: any, workspace: string, designParams: Record<string, unknown>, notes?: string }} args */
 export async function buildYieldEvidenceBundle({ report, workspace, designParams, notes = '' }) {
   requireField(record(report), '$.report', 'yield report object required');
   requireField(report.format === 'invention-lab/yield-report/1', '$.report.format', 'unsupported yield report format');
@@ -567,6 +606,7 @@ export async function buildYieldEvidenceBundle({ report, workspace, designParams
  * Rejects tampered bytes, invalid SHA-256 seals, uncalibrated yields,
  * or non-canonical JSON.
  */
+/** @param {string | Uint8Array} bytes */
 export async function importYieldEvidenceBundle(bytes) {
   const raw = typeof bytes === 'string' ? ENCODER.encode(bytes) : bytes;
   requireField(raw instanceof Uint8Array && raw.byteLength <= BUNDLE_MAX_BYTES, '$',
