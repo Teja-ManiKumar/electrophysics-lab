@@ -3,9 +3,12 @@ import { store, flashToast, type LogicWorkspaceState } from '../../state/store.j
 import { COMMAND_TYPES, historyManager } from '../../state/history.js';
 import { kernelClient } from '../../desktop/kernelClient.js';
 import { LogicHdlTimingPanel } from './LogicHdlTimingPanel.js';
+import { Wave5LogicPanel } from './Wave5LogicPanel.js';
+import { placeCustomIcOnPcb } from '../../bays/board/pcbLayoutModel.mjs';
 import {
   RADIX_CONFIGS,
   evaluateAluModel,
+  exportCustomIcToVerilog,
   getRadixSpec,
   packageCustomIc,
   simulateLogicCircuit,
@@ -58,7 +61,7 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
   const snap = useSyncExternalStore(subscribeStore, getStore);
   const logic = snap.logic;
 
-  const [tab, setTab] = useState<'builder' | 'packager' | 'alu' | 'hdl'>('builder');
+  const [tab, setTab] = useState<'builder' | 'packager' | 'alu' | 'hdl' | 'wave5'>('builder');
   const [icIdInput, setIcIdInput] = useState('q4_and_macro');
   const [icLabelInput, setIcLabelInput] = useState('Q4 AND Macro');
   const [importText, setImportText] = useState('');
@@ -66,7 +69,7 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
   const [kernelMarginV, setKernelMarginV] = useState<number | null>(null);
   const [kernelAluInfo, setKernelAluInfo] = useState<{ icId: string; radix: number; width: number; radixEconomy: number } | null>(null);
 
-  const spec = useMemo(() => getRadixSpec(logic.family, logic.customRadix), [logic.family, logic.customRadix]);
+  const spec = useMemo(() => getRadixSpec(logic.family, logic.customRadix, logic.customAlphabet ?? null), [logic.family, logic.customRadix, logic.customAlphabet]);
   const sim = useMemo(() => simulateLogicCircuit(logic), [logic]);
   const aluEval = useMemo(
     () => evaluateAluModel(logic.alu.family, logic.alu.opcode, logic.alu.operandA, logic.alu.operandB),
@@ -176,17 +179,98 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
     setIcIdInput(`${nextFamily.replace(/[^a-z0-9]/g, '_')}_${(nextGates[nextGates.length - 1]?.kind ?? 'and').toLowerCase()}`);
     setIcLabelInput(`${nextSpec.label} Macro`);
     applyValidatedLogic(
-      { ...logic, family: nextFamily, gates: nextGates, wires: nextWires, inputs: { a: nextA, b: nextB } },
+      {
+        ...logic,
+        family: nextFamily,
+        customAlphabet: nextFamily === 'custom' ? logic.customAlphabet ?? null : null,
+        gates: nextGates,
+        wires: nextWires,
+        inputs: { a: nextA, b: nextB },
+      },
       `Switched to ${nextSpec.label}`
     );
   };
 
   const handleGateKindChange = (kind: string) => {
-    const nextGates = logic.gates.map((g, idx) =>
-      idx === logic.gates.length - 1 ? { ...g, kind, label: `${kind}_0` } : g
-    );
+    const nextGates = logic.gates.map((g, idx) => {
+      if (idx !== logic.gates.length - 1) return g;
+      const updated = { ...g, kind, label: `${kind}_${idx}` };
+      delete updated.subIcId;
+      return updated;
+    });
     setIcIdInput(`${logic.family.replace(/[^a-z0-9]/g, '_')}_${kind.toLowerCase()}`);
     applyValidatedLogic({ ...logic, gates: nextGates }, `Gate updated to ${kind}`);
+  };
+
+  const handleUseSubIcInCircuit = (icId: string) => {
+    const pkg = logic.customIcs.find((c) => c.icId === icId);
+    if (!pkg) return;
+    const r = spec.radix;
+    const isReplacingSingle = logic.gates.length === 1 && logic.gates[0].kind !== 'SUB_IC';
+    if (isReplacingSingle) {
+      const nextGates = [
+        { id: 'gate_0', kind: 'SUB_IC', subIcId: pkg.icId, label: `IC:${pkg.icId}`, radix: r, position: [0, 0] as [number, number] },
+      ];
+      const nextWires = [
+        { from: 'IN_A', to: 'gate_0', port: 'a', fromRadix: r, toRadix: r },
+        { from: 'IN_B', to: 'gate_0', port: 'b', fromRadix: r, toRadix: r },
+        { from: 'gate_0', to: 'OUT_Y', port: 'y', fromRadix: r, toRadix: r },
+      ];
+      applyValidatedLogic({ ...logic, gates: nextGates, wires: nextWires }, `Loaded Sub-IC "${pkg.icId}" into circuit`);
+      setTab('builder');
+      return;
+    }
+    const idx = logic.gates.length;
+    const prevId = logic.gates[idx - 1].id;
+    const newId = `gate_${idx}`;
+    const nextGates = [
+      ...logic.gates,
+      { id: newId, kind: 'SUB_IC', subIcId: pkg.icId, label: `IC:${pkg.icId}`, radix: r, position: [0.4 * idx, 0] as [number, number] },
+    ];
+    const nextWires = logic.wires
+      .filter((w) => w.to !== 'OUT_Y')
+      .concat([
+        { from: prevId, to: newId, port: 'a', fromRadix: r, toRadix: r },
+        { from: 'IN_B', to: newId, port: 'b', fromRadix: r, toRadix: r },
+        { from: newId, to: 'OUT_Y', port: 'y', fromRadix: r, toRadix: r },
+      ]);
+    applyValidatedLogic({ ...logic, gates: nextGates, wires: nextWires }, `Chained Sub-IC "${pkg.icId}" as ${newId}`);
+    setTab('builder');
+  };
+
+  const handlePlaceIcOnPcb = (icId: string) => {
+    const pkg = logic.customIcs.find((c) => c.icId === icId);
+    if (!pkg) return;
+    try {
+      const nextPcb = placeCustomIcOnPcb(snap.board.pcbAssembly as any, pkg);
+      const placed = nextPcb.footprints[nextPcb.footprints.length - 1];
+      store.set({
+        board: {
+          ...snap.board,
+          viewMode: 'pcb',
+          pcbAssembly: nextPcb as unknown as Record<string, unknown>,
+        },
+      });
+      flashToast(`Placed Custom IC "${pkg.icId}" on PCB as ${placed.refdes} (${placed.package})`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      store.set({ logic: { ...logic, lastRefusal: msg } });
+      flashToast(msg);
+    }
+  };
+
+  const handleExportIcVerilog = (icId: string) => {
+    const pkg = logic.customIcs.find((c) => c.icId === icId);
+    if (!pkg) return;
+    try {
+      const verilog = exportCustomIcToVerilog(pkg, logic.customIcs);
+      setImportText(verilog);
+      flashToast(`Exported Verilog-2005 for "${pkg.icId}" (ready for Silicon RTL-to-GDS)`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      store.set({ logic: { ...logic, lastRefusal: msg } });
+      flashToast(msg);
+    }
   };
 
   const handleAddStageGate = () => {
@@ -290,7 +374,7 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
 
   const handleImportIc = async () => {
     try {
-      const pkg = await validateCustomIcPackage(importText);
+      const pkg = await validateCustomIcPackage(importText, logic.customIcs);
       const filtered = logic.customIcs.filter((c) => c.icId !== pkg.icId);
       store.set({
         logic: {
@@ -394,14 +478,15 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
       </div>
 
       {/* Studio mode tabs */}
-      <div style={{ display: 'flex', gap: 6 }}>
+      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
         {(
           [
-            ['builder', 'Circuit & Truth Table'],
-            ['packager', 'Custom 3D ICs'],
-            ['alu', 'Hierarchical ALU'],
-            ['hdl', 'HDL / STA / VCD'],
-          ] as Array<['builder' | 'packager' | 'alu' | 'hdl', string]>
+            ['builder', 'Circuit'],
+            ['packager', 'Custom ICs'],
+            ['wave5', '7-State & Equiv'],
+            ['alu', 'ALU'],
+            ['hdl', 'HDL / STA'],
+          ] as Array<['builder' | 'packager' | 'alu' | 'hdl' | 'wave5', string]>
         ).map(([id, title]) => (
           <button
             key={id}
@@ -473,34 +558,51 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
                     {g}
                   </option>
                 ))}
+                {Array.isArray(logic.customOperators) && logic.customOperators.length > 0 && (
+                  <optgroup label="Custom Operators">
+                    {logic.customOperators.map((op) => (
+                      <option key={op.name} value={op.name}>
+                        {op.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </label>
           </div>
 
           {logic.family === 'custom' && (
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ color: '#8fa0b4', fontSize: 11 }}>Custom Radix R (2..8):</span>
-              <input
-                data-testid="logic-custom-radix-input"
-                type="number"
-                min={2}
-                max={8}
-                value={logic.customRadix}
-                onChange={(e) => {
-                  const r = Math.max(2, Math.min(8, Math.floor(Number(e.target.value) || 5)));
-                  const nextGates = logic.gates.map((g) => ({ ...g, radix: r }));
-                  const nextWires = logic.wires.map((w) => ({ ...w, fromRadix: r, toRadix: r }));
-                  applyValidatedLogic({
-                    ...logic,
-                    customRadix: r,
-                    gates: nextGates,
-                    wires: nextWires,
-                    inputs: { a: Math.min(r - 1, logic.inputs.a), b: Math.min(r - 1, logic.inputs.b) },
-                  });
-                }}
-                style={{ ...selectStyle, width: 70 }}
-              />
-            </label>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ color: '#8fa0b4', fontSize: 11 }}>Custom Radix R (2..16):</span>
+                <input
+                  data-testid="logic-custom-radix-input"
+                  type="number"
+                  min={2}
+                  max={16}
+                  value={logic.customRadix}
+                  onChange={(e) => {
+                    const r = Math.max(2, Math.min(16, Math.floor(Number(e.target.value) || 5)));
+                    const nextGates = logic.gates.map((g) => ({ ...g, radix: r }));
+                    const nextWires = logic.wires.map((w) => ({ ...w, fromRadix: r, toRadix: r }));
+                    applyValidatedLogic({
+                      ...logic,
+                      customRadix: r,
+                      customAlphabet: null,
+                      gates: nextGates,
+                      wires: nextWires,
+                      inputs: { a: Math.min(r - 1, logic.inputs.a), b: Math.min(r - 1, logic.inputs.b) },
+                    });
+                  }}
+                  style={{ ...selectStyle, width: 70 }}
+                />
+              </label>
+              {logic.customAlphabet && (
+                <span style={{ fontSize: 10.5, color: '#8ef0b2', fontFamily: 'monospace' }}>
+                  Alphabet: {logic.customAlphabet.name}
+                </span>
+              )}
+            </div>
           )}
 
           {/* Stimulus controls */}
@@ -661,15 +763,41 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
                     fontSize: 11,
                   }}
                 >
-                  <div>
-                    <b>{ic.icId}</b> ({ic.radixDomain}, {ic.pins.length} pins)
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <div>
+                      <b>{ic.icId}</b> ({ic.radixDomain}, {ic.pins.length} pins
+                      {(ic.implementation as Record<string, unknown>)?.kind === 'subICs' ? ', hierarchical' : ''})
+                    </div>
                   </div>
-                  <button
-                    onClick={() => handleInstantiateIc(ic.icId)}
-                    style={{ ...miniBtn, fontSize: 10.5 }}
-                  >
-                    Instantiate 3D
-                  </button>
+                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                    <button
+                      data-testid={`custom-ic-use-sub-${ic.icId}`}
+                      onClick={() => handleUseSubIcInCircuit(ic.icId)}
+                      style={{ ...miniBtn, fontSize: 10 }}
+                    >
+                      Use Sub-IC
+                    </button>
+                    <button
+                      data-testid={`custom-ic-pcb-${ic.icId}`}
+                      onClick={() => handlePlaceIcOnPcb(ic.icId)}
+                      style={{ ...miniBtn, fontSize: 10 }}
+                    >
+                      Place PCB
+                    </button>
+                    <button
+                      data-testid={`custom-ic-verilog-${ic.icId}`}
+                      onClick={() => handleExportIcVerilog(ic.icId)}
+                      style={{ ...miniBtn, fontSize: 10 }}
+                    >
+                      Verilog
+                    </button>
+                    <button
+                      onClick={() => handleInstantiateIc(ic.icId)}
+                      style={{ ...miniBtn, fontSize: 10 }}
+                    >
+                      Instantiate 3D
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -806,6 +934,7 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
         </div>
       )}
       {tab === 'hdl' && <LogicHdlTimingPanel />}
+      {tab === 'wave5' && <Wave5LogicPanel />}
     </div>
   );
 }

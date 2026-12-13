@@ -474,6 +474,43 @@ export type LivePayload =
       points?: number;
       state?: number;
       params?: Record<string, number>;
+    }
+  | {
+      kind: 'logic7State';
+      inputs?: Record<string, string>;
+      gates?: Array<{ id: string; op: string; inputs: string[]; outputNet: string }>;
+    }
+  | {
+      kind: 'logicCustomAlgebra';
+      preset?: string;
+      alphabet?: { name: string; symbols: string[]; voltagesV?: number[]; order?: number[] };
+      operators?: Array<{
+        name: string;
+        arity: number;
+        definition: { kind: 'table'; outputs: number[] } | { kind: 'expr'; source: string };
+      }>;
+      gates?: Array<{ id: string; op: string; inputs: string[] }>;
+      inputs?: Record<string, number>;
+    }
+  | {
+      kind: 'logicEquivalence';
+      radix: number;
+      lhs: {
+        inputs: string[];
+        gates: Array<{ id: string; op: string; inputs: string[]; constValue?: number }>;
+        outputs: Record<string, string>;
+      };
+      rhs: {
+        inputs: string[];
+        gates: Array<{ id: string; op: string; inputs: string[]; constValue?: number }>;
+        outputs: Record<string, string>;
+      };
+      alphabet?: { name: string; symbols: string[]; voltagesV?: number[]; order?: number[] };
+      customOperators?: Array<{
+        name: string;
+        arity: number;
+        definition: { kind: 'table'; outputs: number[] } | { kind: 'expr'; source: string };
+      }>;
     };
 
 export interface SensorEvalResultData {
