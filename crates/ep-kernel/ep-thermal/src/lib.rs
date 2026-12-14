@@ -31,6 +31,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod aging;
 pub mod blackbody;
 pub mod cryo;
 pub mod forensics;
@@ -49,6 +50,11 @@ pub fn admission() -> &'static AdmissionController {
     ADMISSION.get_or_init(AdmissionController::new)
 }
 
+pub use aging::{
+    black_em_mttf_hours, simulate_progressive_aging, tddb_mttf_hours, AgingComponentSpec,
+    AgingMechanism, FaultCascadeEvent, FaultCoupling, FaultEdgeSpec, ProgressiveAgingReport,
+    ProgressiveAgingRequest,
+};
 pub use blackbody::{blackbody_rgb, BlackbodyRamp};
 pub use forensics::{
     build_autopsy, ForensicMeta, ForensicReport, ForensicRingBuffer, SampleRecord,

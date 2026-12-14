@@ -20,6 +20,7 @@ mod bsim_tests;
 pub mod devices;
 pub mod expr_device;
 pub mod industrial;
+pub mod invention_engine;
 pub mod monte_carlo;
 pub mod mosfet;
 pub mod netlist;
@@ -55,6 +56,10 @@ pub use industrial::{
     compute_bode_meas, compute_tran_meas, extract_step_directive, resolve_spice_params,
     run_spice_fourier, run_spice_noise, run_spice_step, BodeMeas, FourierReport, HarmonicBin,
     NoiseContributor, NoisePoint, NoiseReport, StepCornerRun, StepSweepReport, TranMeas,
+};
+pub use invention_engine::{
+    run_component_invention, AlgebraicDecl, ComponentInventionReport, ComponentInventionRequest,
+    Dim, DriveWaveformSpec, InventionComponentSpec, ParamDecl, StateDecl,
 };
 pub use monte_carlo::{
     inv_normal_cdf, run_monte_carlo, run_monte_carlo_range, CornerSweepMode, FailureBreakdown,

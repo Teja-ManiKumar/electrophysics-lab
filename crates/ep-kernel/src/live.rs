@@ -55,6 +55,8 @@ mod live_spice;
 mod live_v6;
 #[path = "live_v6_phase2.rs"]
 mod live_v6_phase2;
+#[path = "live_wave7.rs"]
+mod live_wave7;
 
 pub const KERNEL_PROTOCOL_VERSION: &str = "ep-kernel/live/1";
 pub const MAX_RESPONSE_BYTES: usize = 1024 * 1024; // 1 MiB frame/response bound
@@ -732,6 +734,14 @@ pub enum LivePayload {
             default = "live_mcu_cosim::default_cycles_per_window"
         )]
         cycles_per_window: u64,
+    },
+    ComponentInventionSim {
+        #[serde(flatten)]
+        request: Box<ep_circuit::ComponentInventionRequest>,
+    },
+    ProgressiveAgingSim {
+        #[serde(flatten)]
+        request: Box<ep_thermal::ProgressiveAgingRequest>,
     },
 }
 
@@ -1768,6 +1778,12 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             *window_count,
             *cycles_per_window,
         ),
+        LivePayload::ComponentInventionSim { request } => {
+            live_wave7::dispatch_component_invention(req, backend, request)
+        }
+        LivePayload::ProgressiveAgingSim { request } => {
+            live_wave7::dispatch_progressive_aging(req, backend, request)
+        }
     }
 }
 
