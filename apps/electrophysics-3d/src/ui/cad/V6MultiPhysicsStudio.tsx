@@ -3,12 +3,13 @@ import { kernelClient } from '../../desktop/kernelClient.js';
 import type { EpwfDecoded } from '../../desktop/binaryFrame.js';
 import type { LiveResponse } from '../../desktop/contracts.js';
 import { V6Instruments } from './V6Instruments.js';
+import { ComponentInventionStudioPanel } from './ComponentInventionStudioPanel.js';
 import { desktopBridge } from '../../desktop/bridge.js';
 import { DEFAULT_ARDUINO_SKETCH, compileArduinoSketchToHex } from '../../bays/board/arduinoSketchCompiler.mjs';
 import { worldRef } from '../../worldRef.js';
 import { buildMechOverlayFromResponse, buildPcbOverlayFromResponse } from '../../bays/board/physicsOverlay.mjs';
 
-type V6Tool = 'mixed' | 'avr' | 'pcb' | 'packager' | 'mech' | 'cryo' | 'hil' | 'custom';
+type V6Tool = 'mixed' | 'avr' | 'pcb' | 'packager' | 'mech' | 'cryo' | 'hil' | 'custom' | 'invention' | 'aging';
 
 const TOOLS: Array<{ id: V6Tool; label: string }> = [
   { id: 'mixed', label: 'Mixed-Signal Scope' },
@@ -19,6 +20,8 @@ const TOOLS: Array<{ id: V6Tool; label: string }> = [
   { id: 'cryo', label: 'Cryo-Quantum' },
   { id: 'hil', label: 'HIL Passport' },
   { id: 'custom', label: 'Custom AD Device' },
+  { id: 'invention', label: 'Component Invention' },
+  { id: 'aging', label: 'Progressive Aging' },
 ];
 
 const TRACE_COLORS = ['#62d0ff', '#f0a94f', '#7ee787', '#ff7b72', '#d2a8ff', '#ffa657'];
@@ -696,7 +699,11 @@ export function V6MultiPhysicsStudio(): React.ReactElement {
         </div>
       )}
 
-      {lastResp && (
+      {(tool === 'invention' || tool === 'aging') && (
+        <ComponentInventionStudioPanel mode={tool} />
+      )}
+
+      {tool !== 'invention' && tool !== 'aging' && lastResp && (
         <>
           <V6Instruments tool={tool} resp={lastResp} />
           <details style={{ marginTop: 6 }}>

@@ -541,6 +541,82 @@ export type LivePayload =
       probeNets?: string[];
       windowCount?: number;
       cyclesPerWindow?: number;
+    }
+  | {
+      kind: 'componentInventionSim';
+      component: {
+        name: string;
+        terminals: string[];
+        params?: Array<{ name: string; value: number; unit?: string }>;
+        states?: Array<{
+          name: string;
+          initial: number;
+          unit?: string;
+          odeExpr: string;
+          min?: number | null;
+          max?: number | null;
+        }>;
+        algebraicVars?: Array<{
+          name: string;
+          initial: number;
+          unit?: string;
+          residualExpr: string;
+        }>;
+        terminalCurrents: Record<string, string>;
+        strictUnits?: boolean;
+      };
+      sweepTerminal?: string | null;
+      vStart?: number;
+      vEnd?: number;
+      sweepPoints?: number;
+      fixedVoltages?: Record<string, number>;
+      tempC?: number;
+      transientDrive?: {
+        kind: 'dc' | 'sine' | 'pulse' | 'ramp' | string;
+        amplitudeV: number;
+        offsetV?: number;
+        freqHz?: number;
+      } | null;
+      dtS?: number;
+      transientSteps?: number;
+    }
+  | {
+      kind: 'progressiveAgingSim';
+      tAmbC?: number;
+      dtHours?: number;
+      steps?: number;
+      components: Array<{
+        id: string;
+        mechanism: 'interconnect_em' | 'gate_oxide_tddb' | 'mosfet_bti';
+        r0Ohm?: number;
+        currentA?: number;
+        crossSectionUm2?: number;
+        lengthUm?: number;
+        blechCritAPerCm?: number;
+        emAHours?: number;
+        emN?: number;
+        emEaEv?: number;
+        oxideFieldMvPerCm?: number;
+        tddbAHours?: number;
+        tddbGammaCmPerMv?: number;
+        tddbEaEv?: number;
+        btiAV?: number;
+        btiTimeExp?: number;
+        btiEaEv?: number;
+        vthShiftLimitV?: number;
+        rThCPerW?: number;
+        tMaxC?: number;
+        emResistanceGain?: number;
+      }>;
+      edges?: Array<{
+        from: string;
+        to: string;
+        coupling:
+          | { kind: 'current_redistribution'; multiplier: number }
+          | { kind: 'thermal_coupling'; deltaTCPerW: number }
+          | { kind: 'voltage_surge'; fieldMultiplier: number }
+          | { kind: 'rail_dependency' };
+      }>;
     };
 
 export interface SensorEvalResultData {
