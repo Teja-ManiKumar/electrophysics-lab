@@ -573,7 +573,10 @@ impl Atmega328p {
     pub fn run_cycles(&mut self, budget_cycles: u64) -> Result<u64, AvrError> {
         let target = self.cycles.saturating_add(budget_cycles);
         while self.cycles < target && !self.halted {
-            if matches!(self.step()?, StepStatus::BreakHit) {
+            if matches!(
+                self.step()?,
+                StepStatus::BreakHit | StepStatus::BrownoutReset
+            ) {
                 break;
             }
         }
@@ -594,7 +597,10 @@ impl Atmega328p {
                 return Ok((self.cycles, true));
             }
             iter += 1;
-            if matches!(self.step()?, StepStatus::BreakHit) {
+            if matches!(
+                self.step()?,
+                StepStatus::BreakHit | StepStatus::BrownoutReset
+            ) {
                 break;
             }
         }

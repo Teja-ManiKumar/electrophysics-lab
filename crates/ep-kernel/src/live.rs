@@ -47,6 +47,8 @@ mod live_cosim;
 mod live_logic_silicon;
 #[path = "live_logic_wave5.rs"]
 mod live_logic_wave5;
+#[path = "live_mcu_cosim.rs"]
+mod live_mcu_cosim;
 #[path = "live_spice.rs"]
 mod live_spice;
 #[path = "live_v6.rs"]
@@ -693,6 +695,31 @@ pub enum LivePayload {
         state: f64,
         #[serde(default)]
         params: std::collections::BTreeMap<String, f64>,
+    },
+    McuCircuitCosim {
+        #[serde(rename = "intelHex")]
+        intel_hex: String,
+        #[serde(rename = "boardProfile", default = "live_mcu_cosim::default_board_profile")]
+        board_profile: String,
+        #[serde(rename = "supplyV", default)]
+        supply_v: Option<f64>,
+        #[serde(rename = "supplySeriesOhm", default = "live_mcu_cosim::default_supply_series_ohm")]
+        supply_series_ohm: f64,
+        #[serde(rename = "bodLevel", default = "live_mcu_cosim::default_bod_level")]
+        bod_level: String,
+        #[serde(rename = "dieTempC", default = "live_mcu_cosim::default_die_temp_c")]
+        die_temp_c: f64,
+        nodes: Vec<String>,
+        #[serde(default)]
+        elements: Vec<CircuitElementInput>,
+        #[serde(rename = "pinMap", default)]
+        pin_map: BTreeMap<String, String>,
+        #[serde(rename = "probeNets", default)]
+        probe_nets: Vec<String>,
+        #[serde(rename = "windowCount", default = "live_mcu_cosim::default_window_count")]
+        window_count: usize,
+        #[serde(rename = "cyclesPerWindow", default = "live_mcu_cosim::default_cycles_per_window")]
+        cycles_per_window: u64,
     },
 }
 
@@ -1698,6 +1725,36 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             params,
         } => live_v6_phase2::dispatch_custom_device_sweep(
             req, backend, name, equation, *v_min, *v_max, *points, *state, params,
+        ),
+        LivePayload::McuCircuitCosim {
+            intel_hex,
+            board_profile,
+            supply_v,
+            supply_series_ohm,
+            bod_level,
+            die_temp_c,
+            nodes,
+            elements,
+            pin_map,
+            probe_nets,
+            window_count,
+            cycles_per_window,
+        } => live_mcu_cosim::dispatch_mcu_circuit_cosim(
+            req,
+            backend,
+            &controller,
+            intel_hex,
+            board_profile,
+            *supply_v,
+            *supply_series_ohm,
+            bod_level,
+            *die_temp_c,
+            nodes,
+            elements,
+            pin_map,
+            probe_nets,
+            *window_count,
+            *cycles_per_window,
         ),
     }
 }
