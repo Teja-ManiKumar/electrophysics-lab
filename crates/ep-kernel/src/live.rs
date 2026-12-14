@@ -57,6 +57,8 @@ mod live_v6;
 mod live_v6_phase2;
 #[path = "live_wave7.rs"]
 mod live_wave7;
+#[path = "live_wave8.rs"]
+mod live_wave8;
 
 pub const KERNEL_PROTOCOL_VERSION: &str = "ep-kernel/live/1";
 pub const MAX_RESPONSE_BYTES: usize = 1024 * 1024; // 1 MiB frame/response bound
@@ -742,6 +744,18 @@ pub enum LivePayload {
     ProgressiveAgingSim {
         #[serde(flatten)]
         request: Box<ep_thermal::ProgressiveAgingRequest>,
+    },
+    CustomArchSim {
+        #[serde(flatten)]
+        request: Box<ep_chip::CustomArchRequest>,
+    },
+    FreeformLayoutSim {
+        #[serde(flatten)]
+        request: Box<ep_chip::FreeformLayoutRequest>,
+    },
+    HierarchicalPcbSystemSim {
+        #[serde(flatten)]
+        request: Box<ep_pcb::HierarchicalPcbSystemRequest>,
     },
 }
 
@@ -1783,6 +1797,15 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
         }
         LivePayload::ProgressiveAgingSim { request } => {
             live_wave7::dispatch_progressive_aging(req, backend, request)
+        }
+        LivePayload::CustomArchSim { request } => {
+            live_wave8::dispatch_custom_arch(req, backend, request)
+        }
+        LivePayload::FreeformLayoutSim { request } => {
+            live_wave8::dispatch_freeform_layout(req, backend, request)
+        }
+        LivePayload::HierarchicalPcbSystemSim { request } => {
+            live_wave8::dispatch_hierarchical_pcb_system(req, backend, request)
         }
     }
 }

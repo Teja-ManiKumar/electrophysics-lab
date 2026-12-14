@@ -7,6 +7,7 @@
 pub mod breadboard;
 pub mod drc;
 pub mod footprints;
+pub mod hierarchical_system;
 pub mod kicad_io;
 pub mod manufacturing;
 pub mod parasitics;
@@ -23,6 +24,11 @@ pub use drc::{ipc2221_min_clearance_mm, run_drc, DrcRules, DrcViolation, DrcViol
 pub use footprints::{
     place_footprint, AbsolutePad, FootprintPackage, LocalPad, PadKind, PadShape, PlacedFootprint,
     SilkLine,
+};
+pub use hierarchical_system::{
+    run_hierarchical_pcb_system, BoardOutlinePolygon, CustomFootprintDef, CustomPadDef,
+    CustomSymbolDef, DiffPairRouteRequest, DiffPairRouteResult, HierarchicalPcbSystemReport,
+    HierarchicalPcbSystemRequest, HierarchicalSheet, StackupLayerDef, SystemAssemblySpec,
 };
 pub use kicad_io::{
     export_fabrication_bundle, export_kicad_pcb, export_kicad_pcb_assembly, parse_kicad_pcb,

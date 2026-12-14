@@ -63,6 +63,8 @@
 
 pub mod cpu;
 pub mod custom;
+pub mod custom_arch;
+pub mod freeform_layout;
 pub mod gdsii;
 pub mod gpu;
 pub mod isa;
@@ -78,6 +80,14 @@ pub mod twin;
 
 pub use cpu::{Cpu, CpuError, CpuIsa, RunResult, StepOutcome, Trace, Trap};
 pub use custom::{CustomEffect, CustomIsaHook};
+pub use custom_arch::{
+    run_custom_arch, BlankChipFloorplanSpec, CustomArchReport, CustomArchRequest, CustomIsaSpec,
+    CustomOpDef, DieBlockSpec, OpSemantics,
+};
+pub use freeform_layout::{
+    compile_transistor_schematic_to_layout, run_freeform_layout, FreeformLayoutReport,
+    FreeformLayoutRequest,
+};
 pub use gdsii::{
     build_fabrication_bundle, f64_to_ibm_real8, ibm_real8_to_f64, read_gdsii, sha256_hex,
     write_gdsii, FabricationBundle, GdsError,
