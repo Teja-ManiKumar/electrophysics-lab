@@ -511,6 +511,36 @@ export type LivePayload =
         arity: number;
         definition: { kind: 'table'; outputs: number[] } | { kind: 'expr'; source: string };
       }>;
+    }
+  | {
+      kind: 'mcuCircuitCosim';
+      intelHex: string;
+      boardProfile?: 'uno_r3' | 'nano' | 'pro_mini_3v3';
+      supplyV?: number;
+      supplySeriesOhm?: number;
+      bodLevel?: 'disabled' | '1.8v' | '2.7v' | '4.3v';
+      dieTempC?: number;
+      nodes: string[];
+      elements: Array<
+        | { kind: 'resistor'; a: string; b: string; r: number; label: string }
+        | { kind: 'vSource'; a: string; b: string; v: number; label: string }
+        | { kind: 'iSource'; a: string; b: string; i: number; label: string }
+        | {
+            kind: 'mosfet';
+            mosType: 'n' | 'p';
+            g: string;
+            d: string;
+            s: string;
+            vth: number;
+            kp: number;
+            lambda: number;
+            label: string;
+          }
+      >;
+      pinMap: Record<string, string>;
+      probeNets?: string[];
+      windowCount?: number;
+      cyclesPerWindow?: number;
     };
 
 export interface SensorEvalResultData {

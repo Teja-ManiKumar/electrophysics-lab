@@ -11,6 +11,7 @@ import { PcbEditorPanel } from './PcbEditorPanel.js';
 import { SchematicCapturePanel } from './SchematicCapturePanel.js';
 import { SpiceAnalogPanel } from './SpiceAnalogPanel.js';
 import { MixedSignalCosimPanel } from './MixedSignalCosimPanel.js';
+import { Wave6McuInstrumentsPanel } from './Wave6McuInstrumentsPanel.js';
 import {
   attachLogicStream,
   publishLogicEvents,
@@ -992,7 +993,12 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
       )}
 
       {/* Track 4A: Mixed-Signal Co-Simulation Bridge (AVR / Verilog-2005 RTL -> Analog + Thermal) */}
-      {boardTab === 'cosim' && <MixedSignalCosimPanel supplyV={board.supplyV} />}
+      {boardTab === 'cosim' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <MixedSignalCosimPanel supplyV={board.supplyV} />
+          <Wave6McuInstrumentsPanel supplyV={board.supplyV} />
+        </div>
+      )}
 
       {/* Sensor -> MCU -> Program Logic -> Output + Build-Success % Stress Sweep (WP-10.4) */}
       {boardTab === 'sensors' && (
