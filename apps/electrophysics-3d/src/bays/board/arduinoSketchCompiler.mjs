@@ -399,8 +399,166 @@ function parseBlock(src, startIdx, endIdx, diagnostics) {
   return stmts;
 }
 
+export const SUPPORTED_ARDUINO_SYSTEM_INCLUDES = Object.freeze([
+  'Arduino.h',
+  'stdint.h',
+  'stdbool.h',
+  'avr/io.h',
+  'avr/interrupt.h',
+  'SPI.h',
+  'Wire.h',
+]);
+
+const SUPPORTED_ARDUINO_INCLUDE_SET = new Set(SUPPORTED_ARDUINO_SYSTEM_INCLUDES);
+const MAX_INCLUDE_DEPTH = 16;
+const MAX_EXPANDED_CHARS = 262_144;
+
+function normalizeHeaderPath(rawPath) {
+  const trimmed = String(rawPath || '').trim();
+  if (!trimmed) return { ok: false, reason: 'empty header path' };
+  if (trimmed.includes('\\') || trimmed.startsWith('/') || /^[A-Za-z]:/.test(trimmed)) {
+    return { ok: false, reason: `absolute or backslash header path '${trimmed}' refused fail-closed` };
+  }
+  const parts = trimmed.split('/').filter((p) => p.length > 0 && p !== '.');
+  if (parts.length === 0 || parts.some((p) => p === '..')) {
+    return { ok: false, reason: `parent-directory traversal in #include '${trimmed}' refused fail-closed` };
+  }
+  return { ok: true, normalized: parts.join('/') };
+}
+
+function stripOuterIncludeGuard(cleanSrc, guardMacros) {
+  const pragmaRe = /^[ \t]*#pragma[ \t]+once[ \t]*$/gm;
+  const hasPragmaOnce = pragmaRe.test(cleanSrc);
+  let body = cleanSrc.replace(pragmaRe, (full) => ' '.repeat(full.length));
+
+  const guardStart = /^(\s*)#ifndef[ \t]+([A-Za-z_]\w*)[ \t]*\r?\n[ \t]*#define[ \t]+([A-Za-z_]\w*)[ \t]*(?:\r?\n|$)/.exec(body);
+  const guardEnd = /\r?\n[ \t]*#endif[ \t]*\s*$/.exec(body);
+  if (guardStart && guardEnd && guardStart[2] === guardStart[3]) {
+    const macro = guardStart[2];
+    if (guardMacros.has(macro)) {
+      return { skipped: true, hasPragmaOnce, body: '' };
+    }
+    guardMacros.add(macro);
+    body = body.slice(guardStart[0].length, guardEnd.index);
+  }
+  return { skipped: false, hasPragmaOnce, body };
+}
+
 /**
- * Compile an Arduino C/C++ sketch into checksummed ATmega328P Intel HEX.
+ * Wave 6B (#178 / audit 3.9) — Fail-Closed Multi-File Arduino #include Resolver.
+ *
+ * Recursively expands user-provided virtual header files (`files: Record<string, string>`),
+ * honors `#pragma once` and `#ifndef`/`#define`/`#endif` include guards, and refuses cycles,
+ * path traversals, depth overflow, and unresolved headers fail-closed.
+ */
+export function resolveArduinoProjectSources(mainSource, projectFiles = {}, options = {}) {
+  const mainName = String((options && options.mainFile) || 'sketch.ino');
+  const diagnostics = [];
+  const resolvedFiles = [];
+  const systemIncludes = [];
+  const includedOnce = new Set();
+  const guardMacros = new Set();
+
+  const vfs = new Map();
+  if (projectFiles && typeof projectFiles === 'object') {
+    for (const [rawKey, content] of Object.entries(projectFiles)) {
+      if (typeof content !== 'string') continue;
+      const norm = normalizeHeaderPath(rawKey);
+      if (!norm.ok) {
+        diagnostics.push(`Invalid project header '${rawKey}': ${norm.reason}`);
+        continue;
+      }
+      vfs.set(norm.normalized, content);
+    }
+  }
+
+  let totalChars = 0;
+
+  function expandUnit(unitName, rawText, stack) {
+    if (stack.length > MAX_INCLUDE_DEPTH) {
+      diagnostics.push(`Include depth exceeded ${MAX_INCLUDE_DEPTH} while resolving '${unitName}'`);
+      return '';
+    }
+    const clean = stripCommentsPreserveLines(rawText);
+    const guarded = stripOuterIncludeGuard(clean, guardMacros);
+    if (guarded.skipped) {
+      return '';
+    }
+    if (guarded.hasPragmaOnce && unitName !== mainName) {
+      if (includedOnce.has(unitName)) {
+        return '';
+      }
+      includedOnce.add(unitName);
+    }
+
+    const out = guarded.body.replace(/^[ \t]*#include[^\r\n]*/gm, (full, offset) => {
+      const ln = lineAt(guarded.body, offset);
+      const m = /^[ \t]*#include[ \t]*([<"])([^>"]+)[>"][ \t]*$/.exec(full);
+      if (!m) {
+        diagnostics.push(`${unitName}:${ln}: malformed #include directive '${full.trim()}'`);
+        return ' '.repeat(full.length);
+      }
+      const delim = m[1];
+      const targetRaw = m[2].trim();
+      if (SUPPORTED_ARDUINO_INCLUDE_SET.has(targetRaw)) {
+        if (!systemIncludes.includes(targetRaw)) systemIncludes.push(targetRaw);
+        return ' '.repeat(full.length);
+      }
+
+      const norm = normalizeHeaderPath(targetRaw);
+      if (!norm.ok) {
+        diagnostics.push(`${unitName}:${ln}: ${norm.reason}`);
+        return ' '.repeat(full.length);
+      }
+      const target = norm.normalized;
+
+      if (vfs.has(target)) {
+        if (stack.includes(target)) {
+          const cycle = [...stack, target].join(' -> ');
+          diagnostics.push(`${unitName}:${ln}: circular #include detected (${cycle})`);
+          return ' '.repeat(full.length);
+        }
+        if (includedOnce.has(target)) {
+          return ' '.repeat(full.length);
+        }
+        if (!resolvedFiles.includes(target)) resolvedFiles.push(target);
+        const expanded = expandUnit(target, vfs.get(target), [...stack, target]);
+        totalChars += expanded.length;
+        if (totalChars > MAX_EXPANDED_CHARS) {
+          diagnostics.push(`Expanded sketch size exceeds ${MAX_EXPANDED_CHARS} byte limit`);
+          return '';
+        }
+        return `\n${expanded}\n`;
+      }
+
+      const avail = vfs.size > 0 ? `; project headers: ${Array.from(vfs.keys()).join(', ')}` : '';
+      if (delim === '<' || vfs.size === 0) {
+        diagnostics.push(
+          `Line ${ln}: unsupported #include '${targetRaw}' refused fail-closed (supported: ${SUPPORTED_ARDUINO_SYSTEM_INCLUDES.join(', ')}${avail})`,
+        );
+      } else {
+        diagnostics.push(
+          `${unitName}:${ln}: missing #include '${targetRaw}' refused fail-closed (supported system: ${SUPPORTED_ARDUINO_SYSTEM_INCLUDES.join(', ')}${avail})`,
+        );
+      }
+      return ' '.repeat(full.length);
+    });
+
+    return out;
+  }
+
+  const flattenedSource = expandUnit(mainName, String(mainSource || ''), [mainName]);
+  return {
+    ok: diagnostics.length === 0,
+    flattenedSource,
+    resolvedFiles,
+    systemIncludes,
+    diagnostics,
+  };
+}
+
+/**
+ * Compile an Arduino C/C++ sketch (single-file or multi-file with headers) into checksummed ATmega328P Intel HEX.
  */
 export function compileArduinoSketchToHex(source, options = {}) {
   const continuousLoop = Boolean(options && options.continuousLoop);
@@ -411,38 +569,23 @@ export function compileArduinoSketchToHex(source, options = {}) {
       intelHex: null,
       wordCount: 0,
       statementsCompiled: 0,
+      resolvedFiles: [],
+      systemIncludes: [],
       diagnostics: ['Sketch source is empty.'],
     };
   }
 
-  const clean = stripCommentsPreserveLines(source);
+  const resolved = resolveArduinoProjectSources(
+    source,
+    options && options.files ? options.files : {},
+    { mainFile: options && options.mainFile ? options.mainFile : 'sketch.ino' },
+  );
   const defines = {};
-  const diagnostics = [];
+  const diagnostics = [...resolved.diagnostics];
 
-  // Extract preprocessor directives while preserving line positions via spaces
-  let topSrc = clean.replace(/^[ \t]*#define[ \t]+([A-Za-z_]\w*)[ \t]+([^\r\n]*)/gm, (full, k, v) => {
-    defines[k] = v.trim();
-    return ' '.repeat(full.length);
-  });
-  const SUPPORTED_ARDUINO_INCLUDES = new Set([
-    'Arduino.h',
-    'stdint.h',
-    'stdbool.h',
-    'avr/io.h',
-    'avr/interrupt.h',
-    'SPI.h',
-    'Wire.h',
-  ]);
-  topSrc = topSrc.replace(/^[ \t]*#include[^\r\n]*/gm, (full, offset) => {
-    const ln = lineAt(topSrc, offset);
-    const m = /^[ \t]*#include[ \t]*[<"]([^>"]+)[>"][ \t]*$/.exec(full);
-    if (!m) {
-      diagnostics.push(`Line ${ln}: malformed #include directive '${full.trim()}'`);
-    } else if (!SUPPORTED_ARDUINO_INCLUDES.has(m[1].trim())) {
-      diagnostics.push(
-        `Line ${ln}: unsupported #include '${m[1].trim()}' refused fail-closed (supported: ${Array.from(SUPPORTED_ARDUINO_INCLUDES).join(', ')})`,
-      );
-    }
+  // Extract preprocessor #define directives (with or without value) while preserving line positions
+  let topSrc = resolved.flattenedSource.replace(/^[ \t]*#define[ \t]+([A-Za-z_]\w*)(?:[ \t]+([^\r\n]*))?/gm, (full, k, v) => {
+    defines[k] = typeof v === 'string' && v.trim().length > 0 ? v.trim() : '1';
     return ' '.repeat(full.length);
   });
 
@@ -1194,6 +1337,8 @@ export function compileArduinoSketchToHex(source, options = {}) {
       intelHex: null,
       wordCount: 0,
       statementsCompiled,
+      resolvedFiles: resolved.resolvedFiles,
+      systemIncludes: resolved.systemIncludes,
       diagnostics,
     };
   }
@@ -1206,6 +1351,104 @@ export function compileArduinoSketchToHex(source, options = {}) {
     statementsCompiled,
     continuousLoop,
     loopEntryPc,
+    resolvedFiles: resolved.resolvedFiles,
+    systemIncludes: resolved.systemIncludes,
+    flattenedSource: resolved.flattenedSource,
     diagnostics: [],
   };
+}
+
+/**
+ * Wave 6B (#178 / audit 3.9) — Multi-File Arduino Compiler with Local `avr-gcc` Bridge Fallback.
+ *
+ * 1. Always resolves and validates multi-file `#include` graphs fail-closed first.
+ * 2. When `preferLocalAvrGcc` is true and a desktop bridge exposing `compileArduinoSketch` is supplied,
+ *    compiles the flattened multi-file translation unit through local `avr-gcc` and tags provenance.
+ * 3. Falls back cleanly to `builtin-avr-v8` unless `requireLocalAvrGcc: true`.
+ */
+export async function compileArduinoWithLocalBridge(source, options = {}) {
+  const files = options && options.files ? options.files : {};
+  const preferLocal = options && options.preferLocalAvrGcc !== false;
+  const requireLocal = Boolean(options && options.requireLocalAvrGcc);
+  const bridge = options && options.bridge ? options.bridge : null;
+
+  const resolved = resolveArduinoProjectSources(source, files, {
+    mainFile: options && options.mainFile ? options.mainFile : 'sketch.ino',
+  });
+  if (!resolved.ok) {
+    return {
+      ok: false,
+      toolchain: 'preprocessor-refused',
+      intelHex: null,
+      wordCount: 0,
+      statementsCompiled: 0,
+      resolvedFiles: resolved.resolvedFiles,
+      systemIncludes: resolved.systemIncludes,
+      diagnostics: resolved.diagnostics,
+    };
+  }
+
+  if (preferLocal && bridge && typeof bridge.compileArduinoSketch === 'function') {
+    try {
+      const localRes = await bridge.compileArduinoSketch(resolved.flattenedSource, { files });
+      if (localRes && localRes.available && localRes.ok && typeof localRes.intelHex === 'string' && localRes.intelHex.trim()) {
+        return {
+          ok: true,
+          toolchain: localRes.toolchain || 'local-avr-gcc',
+          intelHex: localRes.intelHex,
+          wordCount: Number(localRes.wordCount || 0),
+          statementsCompiled: Number(localRes.statementsCompiled || 0),
+          resolvedFiles: resolved.resolvedFiles,
+          systemIncludes: resolved.systemIncludes,
+          flattenedSource: resolved.flattenedSource,
+          diagnostics: Array.isArray(localRes.diagnostics) ? localRes.diagnostics : [],
+        };
+      }
+      if (requireLocal) {
+        return {
+          ok: false,
+          toolchain: 'local-avr-gcc-unavailable',
+          intelHex: null,
+          wordCount: 0,
+          statementsCompiled: 0,
+          resolvedFiles: resolved.resolvedFiles,
+          systemIncludes: resolved.systemIncludes,
+          diagnostics: [
+            (localRes && (localRes.error || (Array.isArray(localRes.diagnostics) && localRes.diagnostics.join('; ')))) ||
+              'Local avr-gcc bridge unavailable or refused compilation.',
+          ],
+        };
+      }
+    } catch (err) {
+      if (requireLocal) {
+        return {
+          ok: false,
+          toolchain: 'local-avr-gcc-error',
+          intelHex: null,
+          wordCount: 0,
+          statementsCompiled: 0,
+          resolvedFiles: resolved.resolvedFiles,
+          systemIncludes: resolved.systemIncludes,
+          diagnostics: [err instanceof Error ? err.message : String(err)],
+        };
+      }
+    }
+  } else if (requireLocal) {
+    return {
+      ok: false,
+      toolchain: 'local-avr-gcc-unavailable',
+      intelHex: null,
+      wordCount: 0,
+      statementsCompiled: 0,
+      resolvedFiles: resolved.resolvedFiles,
+      systemIncludes: resolved.systemIncludes,
+      diagnostics: ['Local avr-gcc desktop bridge is not connected.'],
+    };
+  }
+
+  return compileArduinoSketchToHex(source, {
+    continuousLoop: Boolean(options && options.continuousLoop),
+    files,
+    mainFile: options && options.mainFile ? options.mainFile : 'sketch.ino',
+  });
 }
