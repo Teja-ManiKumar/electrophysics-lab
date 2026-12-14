@@ -156,7 +156,11 @@ fn solve_coupled_mna(
     for el in elements {
         match el {
             CircuitElementInput::Resistor { a, b, r, label } => {
-                if nl.node_index(a).is_none() || nl.node_index(b).is_none() || !r.is_finite() || *r <= 0.0 {
+                if nl.node_index(a).is_none()
+                    || nl.node_index(b).is_none()
+                    || !r.is_finite()
+                    || *r <= 0.0
+                {
                     return Err(format!("invalid resistor '{label}'"));
                 }
                 nl.add_resistor(a, b, *r, label);
@@ -183,7 +187,10 @@ fn solve_coupled_mna(
                 lambda,
                 label,
             } => {
-                if nl.node_index(g).is_none() || nl.node_index(d).is_none() || nl.node_index(s).is_none() {
+                if nl.node_index(g).is_none()
+                    || nl.node_index(d).is_none()
+                    || nl.node_index(s).is_none()
+                {
                     return Err(format!("unknown MOSFET node on '{label}'"));
                 }
                 let kind = match mos_type.to_ascii_lowercase().as_str() {
@@ -191,27 +198,54 @@ fn solve_coupled_mna(
                     "p" | "pmos" => MosfetType::P,
                     _ => return Err(format!("unknown MOSFET type '{mos_type}'")),
                 };
-                nl.add_mosfet(label, g, d, s, MosfetParams::square_law(kind, *vth, *kp, *lambda));
+                nl.add_mosfet(
+                    label,
+                    g,
+                    d,
+                    s,
+                    MosfetParams::square_law(kind, *vth, *kp, *lambda),
+                );
             }
         }
     }
 
     // Stamp physical ATmega328P pin models into the external circuit netlist
-    let mut pin_modes: Vec<(String, String, PinElectricalMode)> = Vec::with_capacity(mapped_pins.len());
+    let mut pin_modes: Vec<(String, String, PinElectricalMode)> =
+        Vec::with_capacity(mapped_pins.len());
     for (pin_name, port, bit, net_name) in mapped_pins {
         let mode = mcu.pin_electrical_mode(*port, *bit);
         match mode {
             PinElectricalMode::OutputHigh { r_on_ohm } => {
-                nl.add_resistor("vcc", net_name, r_on_ohm.max(1.0), &format!("__gpio_{pin_name}"));
+                nl.add_resistor(
+                    "vcc",
+                    net_name,
+                    r_on_ohm.max(1.0),
+                    &format!("__gpio_{pin_name}"),
+                );
             }
             PinElectricalMode::OutputLow { r_on_ohm } => {
-                nl.add_resistor(net_name, gnd_name, r_on_ohm.max(1.0), &format!("__gpio_{pin_name}"));
+                nl.add_resistor(
+                    net_name,
+                    gnd_name,
+                    r_on_ohm.max(1.0),
+                    &format!("__gpio_{pin_name}"),
+                );
             }
             PinElectricalMode::InputPullUp { r_pullup_ohm } => {
-                nl.add_resistor("vcc", net_name, r_pullup_ohm.max(100.0), &format!("__pullup_{pin_name}"));
+                nl.add_resistor(
+                    "vcc",
+                    net_name,
+                    r_pullup_ohm.max(100.0),
+                    &format!("__pullup_{pin_name}"),
+                );
             }
             PinElectricalMode::InputHighZ => {
-                nl.add_resistor(net_name, gnd_name, 100_000_000.0, &format!("__hiz_{pin_name}"));
+                nl.add_resistor(
+                    net_name,
+                    gnd_name,
+                    100_000_000.0,
+                    &format!("__hiz_{pin_name}"),
+                );
             }
         }
         pin_modes.push((pin_name.clone(), net_name.clone(), mode));
@@ -276,8 +310,8 @@ fn solve_coupled_mna(
         });
     }
 
-    let package_overcurrent =
-        package_source_ma > ATMEGA328P_PACKAGE_MAX_MA || package_sink_ma > ATMEGA328P_PACKAGE_MAX_MA;
+    let package_overcurrent = package_source_ma > ATMEGA328P_PACKAGE_MAX_MA
+        || package_sink_ma > ATMEGA328P_PACKAGE_MAX_MA;
 
     Ok(CoupledSolveOutcome {
         vcc_v,
@@ -333,7 +367,9 @@ pub fn dispatch_mcu_circuit_cosim(
         return LiveResponse::refused(
             req,
             backend,
-            format!("supplySeriesOhm {supply_series_ohm} out of admissible range [0.0, 1000.0] Ohm"),
+            format!(
+                "supplySeriesOhm {supply_series_ohm} out of admissible range [0.0, 1000.0] Ohm"
+            ),
             ProvenanceBadge::SimulatedPhysicsModel,
         );
     }
@@ -381,11 +417,18 @@ pub fn dispatch_mcu_circuit_cosim(
             return LiveResponse::refused(
                 req,
                 backend,
-                format!("pinMap target net '{net_name}' for pin '{pin_name}' is not in netlist nodes"),
+                format!(
+                    "pinMap target net '{net_name}' for pin '{pin_name}' is not in netlist nodes"
+                ),
                 ProvenanceBadge::SimulatedPhysicsModel,
             );
         }
-        mapped_pins.push((pin_name.trim().to_ascii_uppercase(), port, bit, net_name.clone()));
+        mapped_pins.push((
+            pin_name.trim().to_ascii_uppercase(),
+            port,
+            bit,
+            net_name.clone(),
+        ));
     }
 
     let mut mcu = Atmega328p::new(profile.f_cpu_hz());
@@ -581,8 +624,8 @@ pub fn dispatch_mcu_circuit_cosim(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ep_avr::hex_loader::encode_words_to_intel_hex;
     use crate::live::{LivePayload, KERNEL_PROTOCOL_VERSION};
+    use ep_avr::hex_loader::encode_words_to_intel_hex;
 
     fn ldi(reg: u8, k: u8) -> u16 {
         let d = ((reg - 16) & 0x0F) as u16;

@@ -699,11 +699,17 @@ pub enum LivePayload {
     McuCircuitCosim {
         #[serde(rename = "intelHex")]
         intel_hex: String,
-        #[serde(rename = "boardProfile", default = "live_mcu_cosim::default_board_profile")]
+        #[serde(
+            rename = "boardProfile",
+            default = "live_mcu_cosim::default_board_profile"
+        )]
         board_profile: String,
         #[serde(rename = "supplyV", default)]
         supply_v: Option<f64>,
-        #[serde(rename = "supplySeriesOhm", default = "live_mcu_cosim::default_supply_series_ohm")]
+        #[serde(
+            rename = "supplySeriesOhm",
+            default = "live_mcu_cosim::default_supply_series_ohm"
+        )]
         supply_series_ohm: f64,
         #[serde(rename = "bodLevel", default = "live_mcu_cosim::default_bod_level")]
         bod_level: String,
@@ -716,9 +722,15 @@ pub enum LivePayload {
         pin_map: BTreeMap<String, String>,
         #[serde(rename = "probeNets", default)]
         probe_nets: Vec<String>,
-        #[serde(rename = "windowCount", default = "live_mcu_cosim::default_window_count")]
+        #[serde(
+            rename = "windowCount",
+            default = "live_mcu_cosim::default_window_count"
+        )]
         window_count: usize,
-        #[serde(rename = "cyclesPerWindow", default = "live_mcu_cosim::default_cycles_per_window")]
+        #[serde(
+            rename = "cyclesPerWindow",
+            default = "live_mcu_cosim::default_cycles_per_window"
+        )]
         cycles_per_window: u64,
     },
 }
