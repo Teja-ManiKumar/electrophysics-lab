@@ -617,6 +617,154 @@ export type LivePayload =
           | { kind: 'voltage_surge'; fieldMultiplier: number }
           | { kind: 'rail_dependency' };
       }>;
+    }
+  | {
+      kind: 'customArchSim';
+      isa: {
+        name: string;
+        wordBits?: number;
+        regCount?: number;
+        r0HardwiredZero?: boolean;
+        pipelineStages?: number;
+        forwarding?: boolean;
+        ramWords?: number;
+        vddV?: number;
+        clockHz?: number;
+        cEffFPerOp?: number;
+        instructions: Array<{
+          mnemonic: string;
+          opcode: number;
+          semantics: string;
+          latencyCycles?: number;
+        }>;
+      };
+      assembly: string;
+      maxCycles?: number;
+      breakpoints?: number[];
+      floorplan?: {
+        dieWMm: number;
+        dieHMm: number;
+        blocks: Array<{
+          id: string;
+          kind: string;
+          xMm: number;
+          yMm: number;
+          wMm: number;
+          hMm: number;
+          powerMw?: number;
+        }>;
+      } | null;
+    }
+  | {
+      kind: 'freeformLayoutSim';
+      cellName: string;
+      ports?: string[];
+      devices: Array<{
+        name: string;
+        channel: 'NMOS' | 'PMOS' | string;
+        gate: string;
+        src: string;
+        drn: string;
+        wNm: number;
+        lNm: number;
+      }>;
+      extraRects?: Array<{
+        layer: string;
+        rect: { x0: number; y0: number; x1: number; y1: number };
+      }>;
+      extraLabels?: Array<{
+        layer: string;
+        xNm: number;
+        yNm: number;
+        text: string;
+      }>;
+    }
+  | {
+      kind: 'hierarchicalPcbSystemSim';
+      rootSheetId: string;
+      sheets: Array<{
+        id: string;
+        title: string;
+        ports?: string[];
+        components?: Array<{
+          refdes: string;
+          symbolId: string;
+          footprintId?: string | null;
+          value: string;
+          pinNets: Record<string, string>;
+        }>;
+        subsheets?: Array<{
+          instanceName: string;
+          sheetId: string;
+          portMap: Record<string, string>;
+        }>;
+      }>;
+      symbols?: Array<{
+        id: string;
+        name: string;
+        pins: Array<{
+          number: string;
+          name: string;
+          direction: string;
+          xMm: number;
+          yMm: number;
+        }>;
+      }>;
+      footprints?: Array<{
+        id: string;
+        name: string;
+        courtyardWMm: number;
+        courtyardHMm: number;
+        pads: Array<{
+          number: string;
+          xMm: number;
+          yMm: number;
+          wMm: number;
+          hMm: number;
+          drillMm?: number;
+          layer?: string;
+        }>;
+      }>;
+      outline: {
+        verticesMm: Array<[number, number] | number[]>;
+        cutoutCircles?: Array<[number, number, number] | number[]>;
+      };
+      stackup: Array<{
+        name: string;
+        kind: string;
+        thicknessUm: number;
+        er?: number;
+        tanDelta?: number;
+      }>;
+      diffPairRoutes?: Array<{
+        id: string;
+        netP: string;
+        netN: string;
+        layerName: string;
+        startMm: [number, number] | number[];
+        endMm: [number, number] | number[];
+        traceWidthMm: number;
+        gapMm: number;
+        targetLengthMm: number;
+        maxSkewMm?: number;
+      }>;
+      systemAssembly?: {
+        enclosureInnerMm: [number, number, number] | number[];
+        boards: Array<{
+          boardId: string;
+          offsetMm: [number, number, number] | number[];
+          sizeMm: [number, number, number] | number[];
+          powerW?: number;
+        }>;
+        interconnects?: Array<{
+          id: string;
+          fromBoard: string;
+          toBoard: string;
+          lengthMm: number;
+          awg: number;
+          currentA: number;
+        }>;
+      } | null;
     };
 
 export interface SensorEvalResultData {

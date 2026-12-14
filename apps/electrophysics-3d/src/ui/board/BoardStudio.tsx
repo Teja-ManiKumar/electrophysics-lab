@@ -12,6 +12,7 @@ import { SchematicCapturePanel } from './SchematicCapturePanel.js';
 import { SpiceAnalogPanel } from './SpiceAnalogPanel.js';
 import { MixedSignalCosimPanel } from './MixedSignalCosimPanel.js';
 import { Wave6McuInstrumentsPanel } from './Wave6McuInstrumentsPanel.js';
+import { HierarchicalPcbSystemPanel } from './HierarchicalPcbSystemPanel.js';
 import {
   attachLogicStream,
   publishLogicEvents,
@@ -38,7 +39,7 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
   const state = useSyncExternalStore(subscribeStore, getStore);
   const board = state.board;
 
-  const [boardTab, setBoardTab] = useState<'parts' | 'code' | 'cosim' | 'sensors' | 'netlist'>('parts');
+  const [boardTab, setBoardTab] = useState<'parts' | 'code' | 'cosim' | 'sensors' | 'netlist' | 'system'>('parts');
   const [selectedCompId, setSelectedCompId] = useState<string | null>(null);
   const [partKind, setPartKind] = useState<BoardPartKind>('resistor');
   const [partOhm, setPartOhm] = useState<string>('2200');
@@ -645,6 +646,7 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
           ['cosim', 'Co-Sim'],
           ['sensors', 'Sensors'],
           ['netlist', 'SPICE / Net'],
+          ['system', 'System / N-L'],
         ] as const).map(([tid, label]) => (
           <button
             key={tid}
@@ -1046,6 +1048,8 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
       )}
 
       {/* Placed Components List */}
+      {boardTab === 'system' && <HierarchicalPcbSystemPanel />}
+
       {boardTab === 'netlist' && (
         <>
           <SpiceAnalogPanel boardNetlist={netlist} supplyV={board.supplyV} />

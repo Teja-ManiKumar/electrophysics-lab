@@ -202,7 +202,7 @@ export interface StudioConfigsState {
     wPNm: number;
   };
   chip?: {
-    tab: 'cpu' | 'gpu' | 'tpu' | 'noc' | 'tapeout';
+    tab: 'cpu' | 'gpu' | 'tpu' | 'noc' | 'tapeout' | 'custom_isa' | 'freeform_layout';
     cpuProg: 'asm' | 'cbinary';
     cpuMaxCycles: string;
     gpuLanes: string;

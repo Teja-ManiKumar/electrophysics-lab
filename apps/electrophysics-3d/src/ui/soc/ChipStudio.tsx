@@ -4,9 +4,10 @@ import { kernelClient } from '../../desktop/kernelClient.js';
 import { physicsClient } from '../../physics/physicsClient.js';
 import { store, flashToast } from '../../state/store.js';
 import { SiliconTapeoutPanel } from './SiliconTapeoutPanel.js';
+import { CustomArchAndLayoutPanel } from './CustomArchAndLayoutPanel.js';
 import * as chipEngine from '@chip/index.mjs';
 
-type StudioTab = 'cpu' | 'gpu' | 'tpu' | 'noc' | 'tapeout';
+type StudioTab = 'cpu' | 'gpu' | 'tpu' | 'noc' | 'tapeout' | 'custom_isa' | 'freeform_layout';
 
 const panelBox: React.CSSProperties = {
   background: 'rgba(14, 21, 31, 0.88)',
@@ -414,6 +415,8 @@ export const ChipStudio = React.memo(function ChipStudio(): React.ReactElement {
         <button data-testid="chip-tab-tpu" style={smallBtn(tab === 'tpu', '#b08cff')} onClick={() => setTab('tpu')}>Systolic TPU</button>
         <button data-testid="chip-tab-noc" style={smallBtn(tab === 'noc', '#ffbe55')} onClick={() => setTab('noc')}>NoC &amp; DVFS</button>
         <button data-testid="chip-tab-tapeout" style={smallBtn(tab === 'tapeout', '#38bdf8')} onClick={() => setTab('tapeout')}>SKY130A Tape-Out</button>
+        <button data-testid="chip-tab-custom-isa" style={smallBtn(tab === 'custom_isa', '#f472b6')} onClick={() => setTab('custom_isa')}>Custom ISA</button>
+        <button data-testid="chip-tab-freeform-layout" style={smallBtn(tab === 'freeform_layout', '#fbbf24')} onClick={() => setTab('freeform_layout')}>Freeform Layout</button>
       </div>
 
       {refusal && (
@@ -593,6 +596,7 @@ export const ChipStudio = React.memo(function ChipStudio(): React.ReactElement {
         </div>
       )}
       {tab === 'tapeout' && <SiliconTapeoutPanel />}
+      {(tab === 'custom_isa' || tab === 'freeform_layout') && <CustomArchAndLayoutPanel mode={tab} />}
     </div>
   );
 });
