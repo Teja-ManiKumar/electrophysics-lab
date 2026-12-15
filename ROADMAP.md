@@ -188,4 +188,21 @@ Independently auditing every `ep-kernel` physics solver and manufacturing export
 
 Full live status, metrics, and exit criteria: [`docs/TRACK6_EXTERNAL_ORACLE_ROADMAP.md`](docs/TRACK6_EXTERNAL_ORACLE_ROADMAP.md)
 
+---
+
+## Track 8 & Track 9 - Audit Hardening & Unrestricted Invention Platform (Waves 1-9 Complete)
+- **Track 8 (Milestone #6 - Closed 6/6):**
+  1. **Wave 1A-1D (`#170`-`#173`):** Fail-closed `ep-hil` physical qualification trust boundary, NaN-safe MNA residual norms, exact pad-to-trace PCB DRC geometry, BSIM fallback/extrapolation evidence flags & Rust-to-Lean drift lock.
+  2. **Wave 2 (`#174`):** Workbench persistence, revision-bound PCB export, `logicEngine` & SoC honesty gates.
+  3. **Wave 3 (`#175`):** Sparse MNA/LU analog solver scaling (>64 nodes) & CycloneDX 1.5 SBOM / supply-chain governance.
+- **Track 9 (Milestone #7 - Closed 6/6):**
+  4. **Wave 4 (`#176`):** Unified `.eplab` studio persistence, `@ts-nocheck` removal, immutable CAD UUIDs, simulation-derived PCB voltage & sparse transient LU.
+  5. **Wave 5 (`#177`):** 7-state logic algebra, unrestricted user-defined logic alphabets/operators, ROBDD/ROMDD symbolic equivalence & hierarchical reusable Custom ICs (`SUB_IC`).
+  6. **Wave 6 (`#178`):** Netlist-connected MCU GPIO/ADC/BOD co-simulation, multi-file Arduino `#include` resolver & net-wired virtual lab instruments.
+  7. **Wave 7 (`#179`):** Component Invention Studio (ODE/DAE/Forward-Mode AD/SI unit engine), JEDEC progressive EM/BTI/TDDB aging cascades & Lean-4-to-Rust conformance fuzzer.
+  8. **Wave 8 (`#180`):** Custom ISA/assembler/pipelined debugger & blank-chip floorplanning (`ep-chip::custom_arch`), freeform CMOS transistor-to-layout SKY130A DRC/LVS/RCX/GDSII compiler (`ep-chip::freeform_layout`), and hierarchical multi-sheet N-layer PCB & 3D system enclosure assembly (`ep-pcb::hierarchical_system`).
+  9. **Wave 9 (`#181`):** Arbitrary Pauli-string Hamiltonian RK4 solver & physical superconducting transmon/CPW/cryo-electrothermal QPU engine (`ep-quantum::qpu_design`), deterministic topology-exploring Co-Inventor with Pareto-front synthesis (`ep-kernel::topology_coinventor`), and automated live WASM template-free Invention Challenges 1-16 (`aeb316b`).
+
+**Physical Qualification Boundary (Open):** `#74` and `#89` remain explicitly open until calibrated physical measurements, authentic component CAD, and independent thermal/hardware holdouts exist.
+
 **Ultimate Goal & Vision:** [VISION.md](VISION.md)

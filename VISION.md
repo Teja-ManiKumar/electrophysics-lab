@@ -31,4 +31,6 @@ Build a **complete, self-contained, physically honest open-source engineering la
 - **v8.0 Independent EDA Checklist (Complete):** [`docs/V8_INDEPENDENT_EDA_ROADMAP.md`](docs/V8_INDEPENDENT_EDA_ROADMAP.md)
 - **Track 6 Live External-Tool Oracles (6A-6G Complete — 7/7 Green):** [`docs/TRACK6_EXTERNAL_ORACLE_ROADMAP.md`](docs/TRACK6_EXTERNAL_ORACLE_ROADMAP.md)
 - **Track 7 Lean 4 Machine-Checked Formal Proofs (25/25 Theorems Green):** [`formal/lean/README.md`](formal/lean/README.md)
-- **Physical Qualification & Verification Status:** [`docs/VERIFICATION_STATUS.md`](docs/VERIFICATION_STATUS.md)
+- **Track 8 Audit P0/P1 Hardening (Waves 1-3 Complete - 6/6 Closed):** [`ROADMAP.md`](ROADMAP.md)
+- **Track 9 Unrestricted Invention Platform (Waves 4-9 & Challenges 1-16 Complete - 6/6 Closed):** [`ROADMAP.md`](ROADMAP.md)
+- **Physical Qualification & Verification Status (`#74`, `#89` Open):** [`docs/VERIFICATION_STATUS.md`](docs/VERIFICATION_STATUS.md)
