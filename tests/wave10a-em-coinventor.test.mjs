@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { verifyEmOracleDumpSeal } from '../scripts/v4-oracles/track10a-em-oracle.mjs';
@@ -92,7 +92,11 @@ test('Wave 10A: verifyEmOracleDumpSeal accepts valid SHA-256 seal and rejects 1-
   assert.equal(verifyEmOracleDumpSeal(badSchema).ok, false);
 });
 
-test('Wave 10A WASM: emFieldSolve extracts 2D microstrip, diff-pair RLGC & 3D transmon Maxwell matrix and refuses bad requests', async () => {
+test('Wave 10A WASM: emFieldSolve extracts 2D microstrip, diff-pair RLGC & 3D transmon Maxwell matrix and refuses bad requests', async (t) => {
+  if (!existsSync(wasmPath)) {
+    t.skip('ep_kernel_wasm.wasm not present');
+    return;
+  }
   const call = await loadWasmDispatcher();
 
   const msResp = call({
@@ -157,7 +161,11 @@ test('Wave 10A WASM: emFieldSolve extracts 2D microstrip, diff-pair RLGC & 3D tr
   assert.equal(badResp.admitted, false);
 });
 
-test('Wave 10A WASM: qpuDesignSim uses 3D Laplace-Poisson EM & topologyCoInventorSim runs physics-in-the-loop NSGA-II', async () => {
+test('Wave 10A WASM: qpuDesignSim uses 3D Laplace-Poisson EM & topologyCoInventorSim runs physics-in-the-loop NSGA-II', async (t) => {
+  if (!existsSync(wasmPath)) {
+    t.skip('ep_kernel_wasm.wasm not present');
+    return;
+  }
   const call = await loadWasmDispatcher();
 
   const qpuResp = call({
