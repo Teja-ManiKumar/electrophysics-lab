@@ -55,6 +55,8 @@ mod live_spice;
 mod live_v6;
 #[path = "live_v6_phase2.rs"]
 mod live_v6_phase2;
+#[path = "live_wave10.rs"]
+mod live_wave10;
 #[path = "live_wave7.rs"]
 mod live_wave7;
 #[path = "live_wave8.rs"]
@@ -770,6 +772,10 @@ pub enum LivePayload {
     TopologyCoInventorSim {
         #[serde(flatten)]
         request: Box<crate::topology_coinventor::TopologyCoInventorRequest>,
+    },
+    EmFieldSolve {
+        #[serde(flatten)]
+        request: Box<live_wave10::EmFieldSolveRequest>,
     },
 }
 
@@ -1829,6 +1835,9 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
         }
         LivePayload::TopologyCoInventorSim { request } => {
             live_wave9::dispatch_topology_coinventor(req, backend, request)
+        }
+        LivePayload::EmFieldSolve { request } => {
+            live_wave10::dispatch_em_field_solve(req, backend, request)
         }
     }
 }

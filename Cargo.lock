@@ -105,6 +105,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ep-em"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ep-hil"
 version = "0.1.0"
 dependencies = [
@@ -121,6 +129,7 @@ dependencies = [
  "ep-chip",
  "ep-circuit",
  "ep-core",
+ "ep-em",
  "ep-hil",
  "ep-logic",
  "ep-mech",
@@ -131,6 +140,7 @@ dependencies = [
  "ep-thermal",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -209,6 +219,7 @@ version = "0.1.0"
 dependencies = [
  "ep-chip",
  "ep-core",
+ "ep-em",
  "ep-thermal",
  "serde",
  "serde_json",

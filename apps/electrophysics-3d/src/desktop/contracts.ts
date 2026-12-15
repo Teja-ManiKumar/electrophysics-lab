@@ -810,6 +810,35 @@ export type LivePayload =
       populationSize?: number;
       targetMetric: number;
       maxElements?: number;
+    }
+  | {
+      kind: 'emFieldSolve';
+      mode: 'tline_2d' | 'transmon_3d';
+      tline?: {
+        kind: 'microstrip' | 'stripline' | 'differential_microstrip' | 'coplanar_waveguide';
+        traceWidthMm: number;
+        copperThicknessMm?: number;
+        substrateHeightMm: number;
+        upperHeightMm?: number;
+        spacingMm?: number;
+        substrateEr: number;
+        tanDelta?: number;
+        lengthMm?: number;
+        freqGhz?: number;
+        gridNx?: number;
+        gridNy?: number;
+      };
+      transmon?: {
+        padWUm: number;
+        padHUm: number;
+        padGapUm: number;
+        substrateEr: number;
+        pocketMarginUm?: number;
+        substrateThicknessUm?: number;
+        airHeightUm?: number;
+        gridNxy?: number;
+        gridNz?: number;
+      };
     };
 
 export interface SensorEvalResultData {

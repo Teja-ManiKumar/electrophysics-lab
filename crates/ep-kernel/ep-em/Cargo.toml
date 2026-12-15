@@ -1,0 +1,10 @@
+[package]
+name = "ep-em"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure-Rust sparse 2D/3D Finite-Volume Laplace-Poisson EM field solver: Maxwell capacitance matrices, quasi-TEM PCB/CPW RLGC & S-parameters, and 3D superconducting transmon extraction"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }

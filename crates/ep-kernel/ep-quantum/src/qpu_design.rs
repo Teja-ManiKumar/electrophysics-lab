@@ -358,6 +358,11 @@ pub struct QpuPhysicalDesignReport {
     pub cryo_budget_ok: bool,
     pub signoff_passed: bool,
     pub warnings: Vec<String>,
+    /// Full 2x2 3D Laplace-Poisson Maxwell capacitance matrix in fF (Pad A, Pad B).
+    pub maxwell_cap_matrix_ff: Vec<Vec<f64>>,
+    pub em_grid_dims: [usize; 3],
+    pub em_solver_iterations: usize,
+    pub em_solver_residual: f64,
 }
 
 /// Extract EM parameters, circuit-QED dispersive coupling, and cryogenic electrothermal budget
@@ -385,11 +390,20 @@ pub fn run_qpu_physical_design(
         );
     }
 
-    // 1. Planar coplanar-pad shunting capacitance extraction (conformal-mapping scaling for Si/sapphire)
+    // 1. Real 3D sparse Laplace-Poisson Maxwell capacitance extraction (ep-em)
     let eps_eff = 0.5 * (t.substrate_er + 1.0);
-    let aspect = (t.pad_w_um / t.pad_gap_um).clamp(0.2, 50.0);
-    // Calibrated planar transmon pad capacitance (typical 450x180 um, 40 um gap on Si -> ~75-95 fF)
-    let c_pad_ff = 0.042 * eps_eff * t.pad_h_um * (1.0 + aspect.ln().max(0.1)) / 2.2;
+    let em_3d = ep_em::extract_transmon_3d_capacitance(&ep_em::Transmon3DEmRequest {
+        pad_w_um: t.pad_w_um,
+        pad_h_um: t.pad_h_um,
+        pad_gap_um: t.pad_gap_um,
+        substrate_er: t.substrate_er,
+        pocket_margin_um: 120.0,
+        substrate_thickness_um: 350.0,
+        air_height_um: 350.0,
+        grid_nxy: 23,
+        grid_nz: 13,
+    })?;
+    let c_pad_ff = em_3d.c_diff_ff;
     let c_jj_ff = 2.0; // intrinsic AlOx junction capacitance
     let c_sigma_ff = (c_pad_ff + c_jj_ff + r.coupling_cap_ff + req.coupler_cap_ff).max(10.0);
     let c_sigma_f = c_sigma_ff * 1e-15;
@@ -485,6 +499,10 @@ pub fn run_qpu_physical_design(
         cryo_budget_ok,
         signoff_passed: transmon_regime_ok && cryo_budget_ok && abs_delta_ghz >= 0.3,
         warnings,
+        maxwell_cap_matrix_ff: em_3d.maxwell_cap_matrix_ff,
+        em_grid_dims: em_3d.grid_dims,
+        em_solver_iterations: em_3d.pcg_iterations,
+        em_solver_residual: em_3d.max_rel_residual,
     })
 }
 

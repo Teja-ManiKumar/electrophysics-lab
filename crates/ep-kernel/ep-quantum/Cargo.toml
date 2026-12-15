@@ -9,5 +9,6 @@ description = "Lindblad/Kraus density-matrix kernel (WP-5.1): operator-splitting
 ep-chip = { path = "../ep-chip" }
 ep-core = { path = "../ep-core" }
 ep-thermal = { path = "../ep-thermal" }
+ep-em = { path = "../ep-em" }
 serde = { workspace = true }
 serde_json = { workspace = true }
