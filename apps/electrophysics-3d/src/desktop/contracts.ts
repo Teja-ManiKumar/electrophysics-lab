@@ -765,6 +765,51 @@ export type LivePayload =
           currentA: number;
         }>;
       } | null;
+    }
+  | {
+      kind: 'arbitraryHamiltonianSim';
+      nQubits: number;
+      terms: Array<{
+        coeffGhz: number;
+        pauli: string;
+      }>;
+      initialBasisState?: number;
+      durationNs: number;
+      steps?: number;
+    }
+  | {
+      kind: 'qpuDesignSim';
+      transmon: {
+        id: string;
+        padWUm: number;
+        padHUm: number;
+        padGapUm: number;
+        jjIcNa: number;
+        substrateEr?: number;
+      };
+      resonator: {
+        lengthMm: number;
+        z0Ohm?: number;
+        couplingCapFf: number;
+        qExternal?: number;
+      };
+      couplerCapFf?: number;
+      cryo: {
+        driveLines: number;
+        drivePowerDbmAt300k: number;
+        totalAttenuationDb: number;
+        mixingChamberMk: number;
+        mxcCoolingCapacityUw?: number;
+      };
+    }
+  | {
+      kind: 'topologyCoInventorSim';
+      domain: 'analog_filter_ladder' | 'qpu_coupler_graph';
+      seed: number;
+      generations?: number;
+      populationSize?: number;
+      targetMetric: number;
+      maxElements?: number;
     };
 
 export interface SensorEvalResultData {

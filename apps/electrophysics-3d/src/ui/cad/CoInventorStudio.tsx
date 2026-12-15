@@ -5,6 +5,7 @@ import { physicsClient } from '../../physics/physicsClient.js';
 import { flashToast, store } from '../../state/store.js';
 import { canonicalBundleJson } from '../../state/experimentBundle.js';
 import { publishRefusal } from './admissionSurface.mjs';
+import { TopologyCoInventorPanel } from './TopologyCoInventorPanel.js';
 
 const getStore = () => store.get();
 const subscribeStore = (fn: () => void) => store.subscribe(fn);
@@ -595,6 +596,8 @@ export function CoInventorStudio(): React.ReactElement {
           </>
         )}
       </div>
+
+      <TopologyCoInventorPanel />
     </div>
   );
 }

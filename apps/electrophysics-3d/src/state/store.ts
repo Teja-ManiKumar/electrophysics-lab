@@ -219,7 +219,7 @@ export interface StudioConfigsState {
     dvfsTempC: string;
   };
   quantum?: {
-    tab: 'qasm' | 'hybrid' | 'qec' | 'mps';
+    tab: 'qasm' | 'hybrid' | 'qec' | 'mps' | 'qpu_design' | 'hamiltonian';
     modality: 'fridge' | 'mzi' | 'tweezer';
     qasmPreset: string;
     qasmSource: string;

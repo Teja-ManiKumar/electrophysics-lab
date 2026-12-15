@@ -7,8 +7,9 @@ import {
   type QuantumModality,
 } from '../../physics/quantumClient.js';
 import { flashToast, store } from '../../state/store.js';
+import { PhysicalQpuAndHamiltonianPanel } from './PhysicalQpuAndHamiltonianPanel.js';
 
-type QuantumStudioTab = 'qasm' | 'hybrid' | 'qec' | 'mps';
+type QuantumStudioTab = 'qasm' | 'hybrid' | 'qec' | 'mps' | 'qpu_design' | 'hamiltonian';
 
 const QASM_PRESETS: Record<string, { label: string; qasm: string; seed: number; fidelity: number }> = {
   bell: {
@@ -427,6 +428,12 @@ export function QuantumStudio() {
         </button>
         <button data-testid="quantum-tab-mps" style={smallBtn(tab === 'mps')} onClick={() => setTab('mps')}>
           Offline MPS
+        </button>
+        <button data-testid="quantum-tab-qpu-design" style={smallBtn(tab === 'qpu_design', '#38bdf8')} onClick={() => setTab('qpu_design')}>
+          Physical QPU
+        </button>
+        <button data-testid="quantum-tab-hamiltonian" style={smallBtn(tab === 'hamiltonian', '#c084fc')} onClick={() => setTab('hamiltonian')}>
+          Hamiltonian
         </button>
       </div>
 
@@ -963,6 +970,10 @@ export function QuantumStudio() {
             </div>
           )}
         </div>
+      )}
+
+      {(tab === 'qpu_design' || tab === 'hamiltonian') && (
+        <PhysicalQpuAndHamiltonianPanel mode={tab} />
       )}
     </div>
   );
