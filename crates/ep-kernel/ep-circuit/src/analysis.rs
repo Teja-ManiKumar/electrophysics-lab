@@ -1381,3 +1381,522 @@ pub fn run_spice_tran(
         points,
     })
 }
+
+/// Wave 10B (#183): Configuration for Bank-Coughran LTE-controlled adaptive TR-BDF2 `.TRAN`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdaptiveTranOptions {
+    pub t_stop_s: f64,
+    pub h_init_s: f64,
+    pub h_min_s: f64,
+    pub h_max_s: f64,
+    pub reltol: f64,
+    pub v_abstol: f64,
+    pub i_abstol: f64,
+    pub max_accepted_steps: usize,
+    pub use_batch_admission: bool,
+}
+
+impl AdaptiveTranOptions {
+    pub fn standard(t_stop_s: f64, h_max_s: f64) -> Self {
+        let h_max = h_max_s.max(t_stop_s * 1e-6);
+        Self {
+            t_stop_s,
+            h_init_s: (h_max * 0.1).max(t_stop_s * 1e-5),
+            h_min_s: (t_stop_s * 1e-9).max(1e-14),
+            h_max_s: h_max,
+            reltol: 1e-3,
+            v_abstol: 1e-6,
+            i_abstol: 1e-9,
+            max_accepted_steps: 25_000,
+            use_batch_admission: true,
+        }
+    }
+}
+
+/// Wave 10B (#183): Output of Bank-Coughran LTE-controlled adaptive TR-BDF2 `.TRAN`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdaptiveTranReport {
+    pub method: String,
+    pub t_stop_s: f64,
+    pub accepted_steps: usize,
+    pub lte_rejections: usize,
+    pub newton_rejections: usize,
+    pub breakpoints_hit: usize,
+    pub h_min_used_s: f64,
+    pub h_max_used_s: f64,
+    pub max_lte_ratio: f64,
+    pub max_residual_norm: f64,
+    pub times_s: Vec<f64>,
+    pub node_waveforms: std::collections::BTreeMap<String, Vec<f64>>,
+}
+
+/// Evaluate a single TR-BDF2 stage with an explicit `AdmissionController`.
+#[allow(clippy::too_many_arguments)]
+fn solve_tran_stage_with_admission(
+    base_nl: &Netlist,
+    v_indices: &[(usize, VWaveform)],
+    t: f64,
+    cap_stamps: &[(usize, usize, f64, f64)],
+    ind_stamps: &[(usize, usize, f64, f64)],
+    warm_x: &[f64],
+    opts: &SolveOptions,
+    adm: &ep_core::admission::AdmissionController,
+) -> Result<crate::solver::SolveResult, String> {
+    let mut step_nl = base_nl.clone();
+    for (idx, wf) in v_indices {
+        step_nl.elements[*idx].v = wf.eval(t);
+    }
+    for (ci, &(n1, n2, r_eq, i_eq)) in cap_stamps.iter().enumerate() {
+        let a = step_nl.node_names[n1].clone();
+        let b = step_nl.node_names[n2].clone();
+        step_nl.add_resistor(&a, &b, r_eq.clamp(1e-9, 1e12), &format!("R_c{ci}"));
+        step_nl.add_i_source(&a, &b, i_eq, &format!("I_c{ci}"));
+    }
+    for (li, &(n1, n2, r_eq, i_eq)) in ind_stamps.iter().enumerate() {
+        let a = step_nl.node_names[n1].clone();
+        let b = step_nl.node_names[n2].clone();
+        step_nl.add_resistor(&a, &b, r_eq.clamp(1e-9, 1e12), &format!("R_l{li}"));
+        step_nl.add_i_source(&b, &a, i_eq, &format!("I_l{li}"));
+    }
+    let sol = crate::solver::solve_dc_warm(&step_nl, opts, adm, Some(warm_x))
+        .map_err(|e| format!("{e}"))?;
+    if !sol.converged {
+        return Err(format!(
+            "non-converged (residual={:.3e})",
+            sol.residual_norm
+        ));
+    }
+    Ok(sol)
+}
+
+/// Wave 10B (#183): True adaptive TR-BDF2 `.TRAN` integrator with Bank-Coughran
+/// (IEEE TCAD 1985) 3rd-order Local Truncation Error (LTE) step-size control,
+/// exact `PULSE`/`PWL` breakpoint landing, and optional 4,096-node batch sparse LU.
+pub fn run_spice_tran_adaptive(
+    spice_source: &str,
+    probe_nodes: &[&str],
+    cfg: &AdaptiveTranOptions,
+) -> Result<AdaptiveTranReport, String> {
+    if !(cfg.t_stop_s > 0.0
+        && cfg.h_init_s > 0.0
+        && cfg.h_min_s > 0.0
+        && cfg.h_max_s >= cfg.h_min_s)
+    {
+        return Err("Adaptive TRAN requires 0 < h_min <= h_max and t_stop > 0".into());
+    }
+    if probe_nodes.is_empty() {
+        return Err("Adaptive TRAN requires at least one probe node".into());
+    }
+
+    let joined = crate::spice_io::join_continuation_lines(spice_source);
+    let expanded_sub = expand_subcircuits(&joined).map_err(|e| e.to_string())?;
+    let expanded = crate::industrial::resolve_spice_params(&expanded_sub, None)?;
+
+    let mut caps: Vec<(String, String, f64)> = Vec::new();
+    let mut inds: Vec<(String, String, f64)> = Vec::new();
+    let mut v_waves: Vec<(String, VWaveform)> = Vec::new();
+    let mut base_lines: Vec<String> = Vec::new();
+
+    for raw in expanded.lines() {
+        let t = raw.split(';').next().unwrap_or("").trim();
+        if t.is_empty() || t.starts_with('*') || t.starts_with('.') {
+            base_lines.push(raw.to_string());
+            continue;
+        }
+        let toks: Vec<&str> = t.split_whitespace().collect();
+        if toks.len() < 4 {
+            base_lines.push(raw.to_string());
+            continue;
+        }
+        let kind = toks[0].as_bytes()[0].to_ascii_uppercase() as char;
+        match kind {
+            'C' => {
+                let c = parse_spice_value(toks[3]).map_err(|e| format!("{}: {e}", toks[0]))?;
+                caps.push((toks[1].to_string(), toks[2].to_string(), c.max(1e-15)));
+            }
+            'L' => {
+                let l = parse_spice_value(toks[3]).map_err(|e| format!("{}: {e}", toks[0]))?;
+                inds.push((toks[1].to_string(), toks[2].to_string(), l.max(1e-12)));
+            }
+            'V' => {
+                let wf = parse_v_source_waveform(t);
+                let v0 = wf.eval(0.0);
+                v_waves.push((toks[0].to_string(), wf));
+                base_lines.push(format!("{} {} {} DC {}", toks[0], toks[1], toks[2], v0));
+            }
+            _ => base_lines.push(raw.to_string()),
+        }
+    }
+
+    let base_src = base_lines.join("\n");
+    let mut base_nl = parse_spice(&base_src).map_err(|e| e.to_string())?;
+    for (a, b, _) in &caps {
+        base_nl.ensure_node(a);
+        base_nl.ensure_node(b);
+    }
+    for (a, b, _) in &inds {
+        base_nl.ensure_node(a);
+        base_nl.ensure_node(b);
+    }
+
+    let mut probe_indices: Vec<(String, usize)> = Vec::with_capacity(probe_nodes.len());
+    for &p in probe_nodes {
+        let idx = base_nl
+            .node_names
+            .iter()
+            .position(|n| n.eq_ignore_ascii_case(p))
+            .ok_or_else(|| format!("TRAN probe node '{p}' not found in circuit"))?;
+        probe_indices.push((p.to_string(), idx));
+    }
+
+    let v_indices: Vec<(usize, VWaveform)> = v_waves
+        .into_iter()
+        .filter_map(|(lbl, wf)| {
+            base_nl
+                .elements
+                .iter()
+                .position(|e| e.kind == ElementKind::VSource && e.label.eq_ignore_ascii_case(&lbl))
+                .map(|idx| (idx, wf))
+        })
+        .collect();
+
+    let cap_nodes: Vec<(usize, usize, f64)> = caps
+        .iter()
+        .map(|(a, b, c)| (base_nl.ensure_node(a), base_nl.ensure_node(b), *c))
+        .collect();
+    let ind_nodes: Vec<(usize, usize, f64)> = inds
+        .iter()
+        .map(|(a, b, l)| (base_nl.ensure_node(a), base_nl.ensure_node(b), *l))
+        .collect();
+
+    let adm = if cfg.use_batch_admission {
+        ep_core::admission::AdmissionController::batch_spice()
+    } else {
+        ep_core::admission::AdmissionController::new()
+    };
+
+    // DC operating point at t = 0 (capacitors open, inductors 1 mOhm short).
+    let mut dc_nl = base_nl.clone();
+    for (idx, wf) in &v_indices {
+        dc_nl.elements[*idx].v = wf.eval(0.0);
+    }
+    for (li, &(n1, n2, _)) in ind_nodes.iter().enumerate() {
+        let a = dc_nl.node_names[n1].clone();
+        let b = dc_nl.node_names[n2].clone();
+        dc_nl.add_resistor(&a, &b, 1e-3, &format!("R_linit{li}"));
+    }
+    let init_opts = SolveOptions {
+        max_newton_steps: 100,
+        max_step: 1.0,
+        tolerance: 1e-9,
+        source_stepping: true,
+        gmin: 1e-12,
+        condition: None,
+    };
+    let dc_sol = crate::solver::solve_dc(&dc_nl, &init_opts, &adm)
+        .map_err(|e| format!("Adaptive TRAN t=0 DC OP failed: {e}"))?;
+    if !dc_sol.converged {
+        return Err(format!(
+            "Adaptive TRAN t=0 DC OP did not converge (residual={:.3e})",
+            dc_sol.residual_norm
+        ));
+    }
+
+    let mut cap_v: Vec<f64> = cap_nodes
+        .iter()
+        .map(|&(n1, n2, _)| dc_sol.node_voltages[n1] - dc_sol.node_voltages[n2])
+        .collect();
+    let mut cap_i: Vec<f64> = vec![0.0; cap_nodes.len()];
+    let mut ind_v: Vec<f64> = vec![0.0; ind_nodes.len()];
+    let mut ind_i: Vec<f64> = ind_nodes
+        .iter()
+        .map(|&(n1, n2, _)| (dc_sol.node_voltages[n1] - dc_sol.node_voltages[n2]) / 1e-3)
+        .collect();
+    let mut prev_x = pack_x(&dc_sol);
+
+    // Collect and deduplicate slope-discontinuity breakpoints (PULSE / PWL) + t_stop.
+    let mut breakpoints: Vec<f64> = Vec::new();
+    for (_, wf) in &v_indices {
+        wf.collect_breakpoints(cfg.t_stop_s, &mut breakpoints);
+    }
+    breakpoints.push(cfg.t_stop_s);
+    breakpoints.sort_by(|a, b| a.total_cmp(b));
+    breakpoints.dedup_by(|a, b| (*a - *b).abs() <= cfg.h_min_s * 0.5);
+
+    let step_opts = SolveOptions {
+        max_newton_steps: 60,
+        max_step: 1.0,
+        tolerance: 1e-9,
+        source_stepping: true,
+        gmin: 1e-12,
+        condition: None,
+    };
+
+    const GAMMA: f64 = 0.585_786_437_626_904_9;
+    const A0: f64 = 3.414_213_562_373_095;
+    const A1: f64 = 4.121_320_343_559_642;
+    const A2: f64 = std::f64::consts::FRAC_1_SQRT_2;
+    // Exact Bank-Coughran (1985) 3rd-order LTE coefficient for divided difference
+    // D = (1/gamma)*y'_n - (1/(gamma*(1-gamma)))*y'_{n+gamma} + (1/(1-gamma))*y'_{n+1}:
+    // 2 * (3*gamma^2 - 4*gamma + 2) / (12 * (2 - gamma)) = 0.080880229...
+    const LTE_COEFF: f64 = 0.080_880_229_058_355;
+
+    let mut times_s: Vec<f64> = vec![0.0];
+    let mut node_waveforms: std::collections::BTreeMap<String, Vec<f64>> =
+        std::collections::BTreeMap::new();
+    for (name, idx) in &probe_indices {
+        node_waveforms.insert(name.clone(), vec![dc_sol.node_voltages[*idx]]);
+    }
+
+    let mut t = 0.0_f64;
+    let mut h = cfg.h_init_s.clamp(cfg.h_min_s, cfg.h_max_s);
+    let mut bp_idx = 0usize;
+    let mut accepted_steps = 0usize;
+    let mut lte_rejections = 0usize;
+    let mut newton_rejections = 0usize;
+    let mut breakpoints_hit = 0usize;
+    let mut h_min_used = f64::INFINITY;
+    let mut h_max_used = 0.0_f64;
+    let mut max_lte_ratio = 0.0_f64;
+    let mut max_residual_norm = dc_sol.residual_norm;
+
+    while t < cfg.t_stop_s - cfg.h_min_s * 0.25 {
+        if accepted_steps >= cfg.max_accepted_steps {
+            return Err(format!(
+                "Adaptive TRAN exceeded max_accepted_steps ({}) at t={t:.6e}s",
+                cfg.max_accepted_steps
+            ));
+        }
+
+        while bp_idx < breakpoints.len() && breakpoints[bp_idx] <= t + cfg.h_min_s * 0.25 {
+            bp_idx += 1;
+        }
+        let next_bp = breakpoints.get(bp_idx).copied().unwrap_or(cfg.t_stop_s);
+        let dist_bp = (next_bp - t).max(cfg.h_min_s);
+        let mut h_try = h.clamp(cfg.h_min_s, cfg.h_max_s);
+        let mut landing_bp = false;
+        if h_try >= dist_bp || h_try * 1.1 >= dist_bp {
+            h_try = dist_bp;
+            landing_bp = true;
+        }
+
+        let t_next = (t + h_try).min(cfg.t_stop_s);
+        let h_eff = t_next - t;
+        if h_eff <= 0.0 {
+            break;
+        }
+
+        if cap_nodes.is_empty() && ind_nodes.is_empty() {
+            let sol = solve_tran_stage_with_admission(
+                &base_nl,
+                &v_indices,
+                t_next,
+                &[],
+                &[],
+                &prev_x,
+                &step_opts,
+                &adm,
+            )?;
+            prev_x = pack_x(&sol);
+            t = t_next;
+            accepted_steps += 1;
+            if landing_bp {
+                breakpoints_hit += 1;
+            }
+            h_min_used = h_min_used.min(h_eff);
+            h_max_used = h_max_used.max(h_eff);
+            max_residual_norm = max_residual_norm.max(sol.residual_norm);
+            times_s.push(t);
+            for (name, idx) in &probe_indices {
+                node_waveforms
+                    .get_mut(name)
+                    .unwrap()
+                    .push(sol.node_voltages[*idx]);
+            }
+            continue;
+        }
+
+        let h1 = GAMMA * h_eff;
+        let t_gamma = t + h1;
+
+        let cap_s1: Vec<(usize, usize, f64, f64)> = cap_nodes
+            .iter()
+            .enumerate()
+            .map(|(ci, &(n1, n2, c))| {
+                let g_eq = (2.0 * c) / h1;
+                (n1, n2, 1.0 / g_eq, g_eq * cap_v[ci] + cap_i[ci])
+            })
+            .collect();
+        let ind_s1: Vec<(usize, usize, f64, f64)> = ind_nodes
+            .iter()
+            .enumerate()
+            .map(|(li, &(n1, n2, l))| {
+                let g_eq = h1 / (2.0 * l);
+                (n1, n2, 1.0 / g_eq, ind_i[li] + g_eq * ind_v[li])
+            })
+            .collect();
+
+        let s1 = solve_tran_stage_with_admission(
+            &base_nl, &v_indices, t_gamma, &cap_s1, &ind_s1, &prev_x, &step_opts, &adm,
+        );
+
+        let stage_pair = s1.and_then(|sol1| {
+            let cap_v_g: Vec<f64> = cap_nodes
+                .iter()
+                .map(|&(n1, n2, _)| sol1.node_voltages[n1] - sol1.node_voltages[n2])
+                .collect();
+            let cap_i_g: Vec<f64> = cap_nodes
+                .iter()
+                .enumerate()
+                .map(|(ci, &(_, _, c))| (2.0 * c / h1) * (cap_v_g[ci] - cap_v[ci]) - cap_i[ci])
+                .collect();
+            let ind_v_g: Vec<f64> = ind_nodes
+                .iter()
+                .map(|&(n1, n2, _)| sol1.node_voltages[n1] - sol1.node_voltages[n2])
+                .collect();
+            let ind_i_g: Vec<f64> = ind_nodes
+                .iter()
+                .enumerate()
+                .map(|(li, &(_, _, l))| ind_i[li] + (h1 / (2.0 * l)) * (ind_v_g[li] + ind_v[li]))
+                .collect();
+            let warm1 = pack_x(&sol1);
+
+            let cap_s2: Vec<(usize, usize, f64, f64)> = cap_nodes
+                .iter()
+                .enumerate()
+                .map(|(ci, &(n1, n2, c))| {
+                    let g_eq = (c * A0) / h_eff;
+                    let i_eq = (c / h_eff) * (A1 * cap_v_g[ci] - A2 * cap_v[ci]);
+                    (n1, n2, 1.0 / g_eq, i_eq)
+                })
+                .collect();
+            let ind_s2: Vec<(usize, usize, f64, f64)> = ind_nodes
+                .iter()
+                .enumerate()
+                .map(|(li, &(n1, n2, l))| {
+                    let g_eq = h_eff / (l * A0);
+                    let i_eq = (A1 * ind_i_g[li] - A2 * ind_i[li]) / A0;
+                    (n1, n2, 1.0 / g_eq, i_eq)
+                })
+                .collect();
+
+            let sol2 = solve_tran_stage_with_admission(
+                &base_nl, &v_indices, t_next, &cap_s2, &ind_s2, &warm1, &step_opts, &adm,
+            )?;
+            Ok((sol2, cap_v_g, cap_i_g, ind_v_g, ind_i_g))
+        });
+
+        match stage_pair {
+            Ok((sol2, cap_v_g, cap_i_g, ind_v_g, ind_i_g)) => {
+                let mut new_cap_v = Vec::with_capacity(cap_nodes.len());
+                let mut new_cap_i = Vec::with_capacity(cap_nodes.len());
+                let mut lte_ratio = 0.0_f64;
+
+                for (ci, &(n1, n2, c)) in cap_nodes.iter().enumerate() {
+                    let vn1 = sol2.node_voltages[n1] - sol2.node_voltages[n2];
+                    let in1 = (c / h_eff) * (A0 * vn1 - A1 * cap_v_g[ci] + A2 * cap_v[ci]);
+                    let dv_n = cap_i[ci] / c;
+                    let dv_g = cap_i_g[ci] / c;
+                    let dv_1 = in1 / c;
+                    let div_diff = (1.0 / GAMMA) * dv_n - (1.0 / (GAMMA * (1.0 - GAMMA))) * dv_g
+                        + (1.0 / (1.0 - GAMMA)) * dv_1;
+                    let lte_v = (LTE_COEFF * h_eff * div_diff).abs();
+                    let tol_v = cfg.v_abstol + cfg.reltol * cap_v[ci].abs().max(vn1.abs());
+                    lte_ratio = lte_ratio.max(lte_v / tol_v);
+                    new_cap_v.push(vn1);
+                    new_cap_i.push(in1);
+                }
+
+                let mut new_ind_v = Vec::with_capacity(ind_nodes.len());
+                let mut new_ind_i = Vec::with_capacity(ind_nodes.len());
+                for (li, &(n1, n2, l)) in ind_nodes.iter().enumerate() {
+                    let vn1 = sol2.node_voltages[n1] - sol2.node_voltages[n2];
+                    let in1 = (h_eff / (l * A0)) * vn1 + (A1 * ind_i_g[li] - A2 * ind_i[li]) / A0;
+                    let di_n = ind_v[li] / l;
+                    let di_g = ind_v_g[li] / l;
+                    let di_1 = vn1 / l;
+                    let div_diff = (1.0 / GAMMA) * di_n - (1.0 / (GAMMA * (1.0 - GAMMA))) * di_g
+                        + (1.0 / (1.0 - GAMMA)) * di_1;
+                    let lte_i = (LTE_COEFF * h_eff * div_diff).abs();
+                    let tol_i = cfg.i_abstol + cfg.reltol * ind_i[li].abs().max(in1.abs());
+                    lte_ratio = lte_ratio.max(lte_i / tol_i);
+                    new_ind_v.push(vn1);
+                    new_ind_i.push(in1);
+                }
+
+                if lte_ratio > 1.0 && h_eff > cfg.h_min_s * 1.5 {
+                    lte_rejections += 1;
+                    let shrink = (0.85 * lte_ratio.powf(-1.0 / 3.0)).clamp(0.2, 0.7);
+                    h = (h_eff * shrink).max(cfg.h_min_s);
+                    continue;
+                }
+
+                // Accept step.
+                cap_v = new_cap_v;
+                cap_i = new_cap_i;
+                ind_v = new_ind_v;
+                ind_i = new_ind_i;
+                prev_x = pack_x(&sol2);
+                t = t_next;
+                accepted_steps += 1;
+                if landing_bp {
+                    breakpoints_hit += 1;
+                }
+                h_min_used = h_min_used.min(h_eff);
+                h_max_used = h_max_used.max(h_eff);
+                max_lte_ratio = max_lte_ratio.max(lte_ratio);
+                max_residual_norm = max_residual_norm.max(sol2.residual_norm);
+                times_s.push(t);
+                for (name, idx) in &probe_indices {
+                    node_waveforms
+                        .get_mut(name)
+                        .unwrap()
+                        .push(sol2.node_voltages[*idx]);
+                }
+
+                // Compute next step size via 3rd-order LTE growth law.
+                if landing_bp {
+                    // Gently restart after a slope discontinuity without blowing up LTE.
+                    h = (h.min(cfg.h_max_s * 0.25)).max(cfg.h_min_s);
+                } else {
+                    let growth = if lte_ratio <= 1e-12 {
+                        2.0
+                    } else {
+                        (0.9 * lte_ratio.powf(-1.0 / 3.0)).clamp(0.5, 2.0)
+                    };
+                    h = (h_eff * growth).clamp(cfg.h_min_s, cfg.h_max_s);
+                }
+            }
+            Err(err) => {
+                if h_eff <= cfg.h_min_s * 1.5 {
+                    return Err(format!(
+                        "Adaptive TRAN failed at minimum step h={h_eff:.3e}s (t={t:.6e}s): {err}"
+                    ));
+                }
+                newton_rejections += 1;
+                h = (h_eff * 0.25).max(cfg.h_min_s);
+            }
+        }
+    }
+
+    Ok(AdaptiveTranReport {
+        method: "TR-BDF2-LTE-Adaptive (Bank-Coughran 1985)".into(),
+        t_stop_s: cfg.t_stop_s,
+        accepted_steps,
+        lte_rejections,
+        newton_rejections,
+        breakpoints_hit,
+        h_min_used_s: if h_min_used.is_finite() {
+            h_min_used
+        } else {
+            0.0
+        },
+        h_max_used_s: h_max_used,
+        max_lte_ratio,
+        max_residual_norm,
+        times_s,
+        node_waveforms,
+    })
+}

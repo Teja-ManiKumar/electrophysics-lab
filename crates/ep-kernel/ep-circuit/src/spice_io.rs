@@ -2,6 +2,7 @@
 //! Zero third-party dependencies. Supports R, V, I, D, Q (NPN/PNP), M (NMOS/PMOS),
 //! E (VCVS/Op-Amp), `.model` cards, and standard SPICE SI suffixes.
 
+use crate::bsim::{BsimModelId, MosfetModel};
 use crate::devices::{BjtParams, BjtPolarity, DiodeParams, VcvsParams};
 use crate::mosfet::{MosfetParams, MosfetType};
 use crate::netlist::{ElementKind, Netlist};
@@ -111,11 +112,58 @@ fn parse_kv_params(tokens: &[&str]) -> HashMap<String, f64> {
     map
 }
 
-/// Parse a SPICE3 `.cir` netlist into an `ep_circuit::Netlist`.
-/// Expand `.subckt <name> <ports...> ... .ends` definitions and `X<inst> ... <name>` calls.
+/// Join standard SPICE `+` continuation lines onto their preceding logical card.
+pub fn join_continuation_lines(source: &str) -> String {
+    let mut joined: Vec<String> = Vec::new();
+    for raw in source.lines() {
+        let trimmed_start = raw.trim_start();
+        if let Some(rest) = trimmed_start.strip_prefix('+') {
+            if let Some(prev) = joined.last_mut() {
+                prev.push(' ');
+                prev.push_str(rest.trim());
+                continue;
+            }
+        }
+        joined.push(raw.to_string());
+    }
+    joined.join("\n")
+}
+
+/// Split an `X` card or `.subckt` token list into positional tokens and trailing
+/// `PARAMS:` / `key=val` parameter overrides.
+fn split_positional_and_params<'a>(tokens: &[&'a str]) -> (Vec<&'a str>, Vec<(String, String)>) {
+    let mut positional: Vec<&'a str> = Vec::new();
+    let mut params: Vec<(String, String)> = Vec::new();
+    let mut in_params = false;
+    for &tok in tokens {
+        if tok.eq_ignore_ascii_case("params:") {
+            in_params = true;
+            continue;
+        }
+        if in_params || tok.contains('=') {
+            in_params = true;
+            if let Some((k, v)) = tok.split_once('=') {
+                if !k.trim().is_empty() && !v.trim().is_empty() {
+                    params.push((k.trim().to_ascii_lowercase(), v.trim().to_string()));
+                }
+            }
+        } else {
+            positional.push(tok);
+        }
+    }
+    (positional, params)
+}
+
+/// Expand `.subckt <name> <ports...> [PARAMS: k=v ...] ... .ends` definitions
+/// and `X<inst> <nodes...> <name> [PARAMS: k=v ...]` calls with scoped parameter
+/// overrides and SPICE `+` continuation-line joining.
 pub fn expand_subcircuits(source: &str) -> Result<String, SpiceParseError> {
+    let joined = join_continuation_lines(source);
+    let source = joined.as_str();
+
     struct SubcktDef {
         ports: Vec<String>,
+        default_params: Vec<(String, String)>,
         body: Vec<String>,
     }
 
@@ -123,6 +171,7 @@ pub fn expand_subcircuits(source: &str) -> Result<String, SpiceParseError> {
     let mut top_lines: Vec<String> = Vec::new();
     let mut cur_name: Option<String> = None;
     let mut cur_ports: Vec<String> = Vec::new();
+    let mut cur_params: Vec<(String, String)> = Vec::new();
     let mut cur_body: Vec<String> = Vec::new();
 
     for (idx, raw) in source.lines().enumerate() {
@@ -137,7 +186,15 @@ pub fn expand_subcircuits(source: &str) -> Result<String, SpiceParseError> {
                 });
             }
             cur_name = Some(toks[1].to_ascii_lowercase());
-            cur_ports = toks[2..].iter().map(|s| s.to_string()).collect();
+            let (ports, dparams) = split_positional_and_params(&toks[2..]);
+            if ports.is_empty() {
+                return Err(SpiceParseError {
+                    line: idx + 1,
+                    message: ".subckt requires at least one port before PARAMS:".into(),
+                });
+            }
+            cur_ports = ports.into_iter().map(|s| s.to_string()).collect();
+            cur_params = dparams;
             cur_body.clear();
         } else if lower.starts_with(".ends") {
             if let Some(name) = cur_name.take() {
@@ -145,10 +202,12 @@ pub fn expand_subcircuits(source: &str) -> Result<String, SpiceParseError> {
                     name,
                     SubcktDef {
                         ports: cur_ports.clone(),
+                        default_params: cur_params.clone(),
                         body: cur_body.clone(),
                     },
                 );
                 cur_ports.clear();
+                cur_params.clear();
                 cur_body.clear();
             }
         } else if cur_name.is_some() {
@@ -184,19 +243,20 @@ pub fn expand_subcircuits(source: &str) -> Result<String, SpiceParseError> {
             let toks: Vec<&str> = trimmed.split_whitespace().collect();
             let first = toks[0].as_bytes()[0].to_ascii_uppercase() as char;
             if first == 'X' {
-                if toks.len() < 3 {
+                let (pos_toks, call_params) = split_positional_and_params(&toks);
+                if pos_toks.len() < 3 {
                     return Err(SpiceParseError {
                         line: idx + 1,
                         message: format!("malformed X subcircuit call: '{trimmed}'"),
                     });
                 }
                 let inst = if prefix.is_empty() {
-                    toks[0].to_string()
+                    pos_toks[0].to_string()
                 } else {
-                    format!("{prefix}_{}", toks[0])
+                    format!("{prefix}_{}", pos_toks[0])
                 };
-                let sub_name = toks[toks.len() - 1].to_ascii_lowercase();
-                let call_nodes = &toks[1..toks.len() - 1];
+                let sub_name = pos_toks[pos_toks.len() - 1].to_ascii_lowercase();
+                let call_nodes = &pos_toks[1..pos_toks.len() - 1];
                 let def = defs.get(&sub_name).ok_or_else(|| SpiceParseError {
                     line: idx + 1,
                     message: format!("unknown subcircuit '{sub_name}'"),
@@ -224,11 +284,31 @@ pub fn expand_subcircuits(source: &str) -> Result<String, SpiceParseError> {
                         format!("{inst}__{n}")
                     }
                 };
-                let mut instantiated: Vec<String> = Vec::with_capacity(def.body.len());
+
+                // Scoped subcircuit parameters: defaults overridden by call-site PARAMS:.
+                let mut scoped_param_lines: Vec<String> = Vec::new();
+                if !def.default_params.is_empty() || !call_params.is_empty() {
+                    let mut merged: Vec<(String, String)> = def.default_params.clone();
+                    for (ck, cv) in &call_params {
+                        if let Some(slot) = merged.iter_mut().find(|(k, _)| k == ck) {
+                            slot.1 = cv.clone();
+                        } else {
+                            merged.push((ck.clone(), cv.clone()));
+                        }
+                    }
+                    let kv_str = merged
+                        .iter()
+                        .map(|(k, v)| format!("{k}={v}"))
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    scoped_param_lines.push(format!(".param {kv_str}"));
+                }
+
+                let mut raw_instantiated: Vec<String> = Vec::with_capacity(def.body.len());
                 for bline in &def.body {
                     let bt = bline.split(';').next().unwrap_or("").trim();
                     if bt.is_empty() || bt.starts_with('*') || bt.starts_with('.') {
-                        instantiated.push(bline.clone());
+                        raw_instantiated.push(bline.clone());
                         continue;
                     }
                     let btoks: Vec<&str> = bt.split_whitespace().collect();
@@ -237,11 +317,14 @@ pub fn expand_subcircuits(source: &str) -> Result<String, SpiceParseError> {
                         'R' | 'C' | 'L' | 'V' | 'I' | 'D' => 2,
                         'Q' => 3,
                         'M' | 'E' => 4,
-                        'X' => btoks.len().saturating_sub(2),
+                        'X' => {
+                            let (xpos, _) = split_positional_and_params(&btoks);
+                            xpos.len().saturating_sub(2)
+                        }
                         _ => 0,
                     };
                     if node_count == 0 || btoks.len() < 1 + node_count {
-                        instantiated.push(bline.clone());
+                        raw_instantiated.push(bline.clone());
                         continue;
                     }
                     let mut rebuilt: Vec<String> = Vec::with_capacity(btoks.len());
@@ -252,8 +335,23 @@ pub fn expand_subcircuits(source: &str) -> Result<String, SpiceParseError> {
                     for rest in &btoks[1 + node_count..] {
                         rebuilt.push((*rest).to_string());
                     }
-                    instantiated.push(rebuilt.join(" "));
+                    raw_instantiated.push(rebuilt.join(" "));
                 }
+
+                let instantiated = if !scoped_param_lines.is_empty() {
+                    let mut scoped_src = scoped_param_lines.join("\n");
+                    scoped_src.push('\n');
+                    scoped_src.push_str(&raw_instantiated.join("\n"));
+                    let resolved = crate::industrial::resolve_spice_params(&scoped_src, None)
+                        .map_err(|m| SpiceParseError {
+                            line: idx + 1,
+                            message: m,
+                        })?;
+                    resolved.lines().map(|s| s.to_string()).collect::<Vec<_>>()
+                } else {
+                    raw_instantiated
+                };
+
                 expand_lines(&instantiated, defs, &inst, depth + 1, out)?;
             } else {
                 out.push(raw.clone());
@@ -267,8 +365,63 @@ pub fn expand_subcircuits(source: &str) -> Result<String, SpiceParseError> {
     Ok(expanded.join("\n"))
 }
 
+/// Detect SKY130A / FreePDK45 / ASAP7 BSIM4 model identifiers from a `.MODEL`
+/// name, `LEVEL=` parameter, or explicit model reference.
+fn detect_bsim4_model(mname_upper: &str, is_pmos: bool, level: Option<f64>) -> Option<BsimModelId> {
+    if mname_upper.contains("ASAP7") {
+        return Some(
+            if is_pmos || mname_upper.contains("PFET") || mname_upper.contains("PMOS") {
+                BsimModelId::Asap7PfetRvt
+            } else {
+                BsimModelId::Asap7NfetRvt
+            },
+        );
+    }
+    if mname_upper.contains("FREEPDK45")
+        || mname_upper.contains("FP45")
+        || mname_upper.contains("PTM45")
+    {
+        return Some(
+            if is_pmos || mname_upper.contains("PFET") || mname_upper.contains("PMOS") {
+                BsimModelId::FreePdk45Pfet
+            } else {
+                BsimModelId::FreePdk45Nfet
+            },
+        );
+    }
+    if mname_upper.contains("SKY130")
+        || mname_upper.contains("NFET_01V8")
+        || mname_upper.contains("PFET_01V8")
+        || mname_upper.contains("BSIM4")
+        || level
+            .map(|l| (l - 54.0).abs() < 0.5 || (l - 49.0).abs() < 0.5)
+            .unwrap_or(false)
+    {
+        return Some(
+            if is_pmos || mname_upper.contains("PFET") || mname_upper.contains("PMOS") {
+                BsimModelId::Sky130aPfet01v8
+            } else {
+                BsimModelId::Sky130aNfet01v8
+            },
+        );
+    }
+    None
+}
+
 pub fn parse_spice(source: &str) -> Result<Netlist, SpiceParseError> {
-    let expanded = expand_subcircuits(source)?;
+    let joined = join_continuation_lines(source);
+    let expanded_raw = expand_subcircuits(&joined)?;
+    let expanded =
+        if expanded_raw.contains('{') || expanded_raw.to_ascii_lowercase().contains(".param") {
+            crate::industrial::resolve_spice_params(&expanded_raw, None).map_err(|m| {
+                SpiceParseError {
+                    line: 0,
+                    message: m,
+                }
+            })?
+        } else {
+            expanded_raw
+        };
     let source = expanded.as_str();
     let mut models: HashMap<String, ParsedModel> = HashMap::new();
     let mut cards: Vec<(usize, Vec<String>)> = Vec::new();
@@ -344,16 +497,22 @@ pub fn parse_spice(source: &str) -> Result<Netlist, SpiceParseError> {
                     models.insert(name, ParsedModel::Bjt(b));
                 }
                 "NMOS" | "PMOS" => {
-                    let mut m = if kind_tok == "NMOS" {
-                        MosfetParams::square_law(MosfetType::N, 0.7, 2.0e-4, 0.02)
-                    } else {
+                    let is_pmos = kind_tok == "PMOS";
+                    let mut m = if is_pmos {
                         MosfetParams::square_law(MosfetType::P, 0.7, 1.0e-4, 0.02)
-                    };
-                    m.mosfet_type = if kind_tok == "NMOS" {
-                        MosfetType::N
                     } else {
-                        MosfetType::P
+                        MosfetParams::square_law(MosfetType::N, 0.7, 2.0e-4, 0.02)
                     };
+                    m.mosfet_type = if is_pmos {
+                        MosfetType::P
+                    } else {
+                        MosfetType::N
+                    };
+                    if let Some(bsim_id) =
+                        detect_bsim4_model(&name, is_pmos, kv.get("LEVEL").copied())
+                    {
+                        m.model = MosfetModel::Bsim(bsim_id);
+                    }
                     if let Some(&v) = kv.get("VTO") {
                         m.vth = v.abs();
                     }
@@ -491,10 +650,18 @@ pub fn parse_spice(source: &str) -> Result<Netlist, SpiceParseError> {
                 let mname = toks[5].to_ascii_uppercase();
                 let mut params = match models.get(&mname) {
                     Some(ParsedModel::Mosfet(m)) => m.clone(),
-                    _ if mname.contains("PMOS") => {
-                        MosfetParams::square_law(MosfetType::P, 0.7, 1.0e-4, 0.02)
+                    _ => {
+                        let is_pmos = mname.contains("PMOS") || mname.contains("PFET");
+                        let mut m = if is_pmos {
+                            MosfetParams::square_law(MosfetType::P, 0.7, 1.0e-4, 0.02)
+                        } else {
+                            MosfetParams::square_law(MosfetType::N, 0.7, 2.0e-4, 0.02)
+                        };
+                        if let Some(bsim_id) = detect_bsim4_model(&mname, is_pmos, None) {
+                            m.model = MosfetModel::Bsim(bsim_id);
+                        }
+                        m
                     }
-                    _ => MosfetParams::square_law(MosfetType::N, 0.7, 2.0e-4, 0.02),
                 };
                 let rest: Vec<&str> = toks[6..].iter().map(String::as_str).collect();
                 let kv = parse_kv_params(&rest);

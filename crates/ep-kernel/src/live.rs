@@ -777,6 +777,10 @@ pub enum LivePayload {
         #[serde(flatten)]
         request: Box<live_wave10::EmFieldSolveRequest>,
     },
+    SpiceBatchSolve {
+        #[serde(flatten)]
+        request: Box<live_wave10::SpiceBatchSolveRequest>,
+    },
 }
 
 fn default_mcu_firmware() -> String {
@@ -1838,6 +1842,9 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
         }
         LivePayload::EmFieldSolve { request } => {
             live_wave10::dispatch_em_field_solve(req, backend, request)
+        }
+        LivePayload::SpiceBatchSolve { request } => {
+            live_wave10::dispatch_spice_batch_solve(req, backend, request)
         }
     }
 }

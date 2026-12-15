@@ -812,6 +812,20 @@ export type LivePayload =
       maxElements?: number;
     }
   | {
+      kind: 'spiceBatchSolve';
+      mode: 'dc_homotopy' | 'tran_adaptive';
+      spiceSource: string;
+      probeNodes?: string[];
+      tolerance?: number;
+      gmin?: number;
+      tStopS?: number;
+      hMaxS?: number;
+      hInitS?: number;
+      hMinS?: number;
+      reltol?: number;
+      maxAcceptedSteps?: number;
+    }
+  | {
       kind: 'emFieldSolve';
       mode: 'tline_2d' | 'transmon_3d';
       tline?: {

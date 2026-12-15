@@ -9,6 +9,7 @@
 
 use crate::bsim::{self, BsimOp, MosfetModel, SoaTelemetry};
 use crate::devices::{bjt_terminal_currents, diode_current};
+use crate::homotopy::{compute_voltage_limiting_scale, HomotopyConvergenceInfo, HomotopyStage};
 use crate::mosfet::operating_point;
 use crate::netlist::{ElementKind, Netlist};
 use crate::sparse::{
@@ -1089,10 +1090,11 @@ pub fn validate_dc_topology(netlist: &Netlist) -> TopologyReport {
     }
 }
 
-/// Damped Newton loop with optional pseudo-transient diagonal conductance
-/// `pseudo_g * (x[i] - x_prev[i])` for Track 6A continuation stages.
+/// Damped + SPICE3f5 voltage-limited (`pnjlim`/`fetlim`) Newton loop with
+/// optional pseudo-transient diagonal conductance `pseudo_g * (x[i] - x_prev[i])`
+/// and shared symbolic fill-reducing ordering across homotopy stages.
 #[allow(clippy::too_many_arguments)]
-fn newton_loop_continuation(
+fn newton_loop_continuation_cached(
     netlist: &Netlist,
     src_scale: f64,
     gmin: f64,
@@ -1101,6 +1103,9 @@ fn newton_loop_continuation(
     x: &mut [f64],
     opts: &SolveOptions,
     iterations: &mut usize,
+    cached_perm: &mut Option<Vec<usize>>,
+    limited_steps: &mut usize,
+    last_nnz: &mut (usize, usize),
 ) -> bool {
     let n_nodes = netlist.n_nodes();
     let n_v = n_nodes - 1;
@@ -1114,7 +1119,6 @@ fn newton_loop_continuation(
     let mut f = vec![0.0; n];
     let mut f2 = vec![0.0; n];
     let mut x_trial = vec![0.0; n];
-    let mut cached_perm: Option<Vec<usize>> = None;
 
     let eval_res = |xv: &[f64], out: &mut [f64]| {
         ctx_res(&ctx, xv, out);
@@ -1139,6 +1143,7 @@ fn newton_loop_continuation(
         let j_csc = assemble_sparse_jacobian(&ctx, x, pseudo_g);
         let perm = cached_perm.get_or_insert_with(|| fill_reducing_ordering(&j_csc));
         let lu = SparseLuFactor::factorize_with_ordering(&j_csc, perm, 0.1);
+        *last_nnz = (lu.nnz_l(), lu.nnz_u());
         let dx = lu.solve(&f);
         if dx.iter().any(|v| !v.is_finite()) {
             return false;
@@ -1147,11 +1152,16 @@ fn newton_loop_continuation(
         for d in dx.iter().take(n_v) {
             worst = worst.max(d.abs());
         }
-        let base_t = if worst > opts.max_step {
+        let raw_t = if worst > opts.max_step {
             opts.max_step / worst
         } else {
             1.0
         };
+        let lim_scale = compute_voltage_limiting_scale(netlist, x, &dx, raw_t);
+        if lim_scale < 0.999_999 {
+            *limited_steps += 1;
+        }
+        let base_t = raw_t * lim_scale;
         let f_l2_sq: f64 = f.iter().map(|v| v * v).sum();
         let mut t = base_t;
         let mut best_t = base_t;
@@ -1180,6 +1190,290 @@ fn newton_loop_continuation(
     }
     eval_res(x, &mut f);
     norm_of(&f) < opts.tolerance
+}
+
+#[allow(clippy::too_many_arguments)]
+fn newton_loop_continuation(
+    netlist: &Netlist,
+    src_scale: f64,
+    gmin: f64,
+    pseudo_g: f64,
+    x_prev: &[f64],
+    x: &mut [f64],
+    opts: &SolveOptions,
+    iterations: &mut usize,
+) -> bool {
+    let mut cached_perm: Option<Vec<usize>> = None;
+    let mut limited_steps = 0usize;
+    let mut last_nnz = (0usize, 0usize);
+    newton_loop_continuation_cached(
+        netlist,
+        src_scale,
+        gmin,
+        pseudo_g,
+        x_prev,
+        x,
+        opts,
+        iterations,
+        &mut cached_perm,
+        &mut limited_steps,
+        &mut last_nnz,
+    )
+}
+
+/// Wave 10B (#183): Batch sparse-LU DC solver with explicit 4,096-node admission
+/// budget, voltage-limited (`pnjlim`/`fetlim`) Newton-Raphson, and shared symbolic
+/// ordering across Gmin stepping, adaptive source stepping, and PTC homotopy.
+pub fn solve_dc_batch(
+    netlist: &Netlist,
+    opts: &SolveOptions,
+) -> Result<(SolveResult, HomotopyConvergenceInfo), SolveError> {
+    let batch_adm = AdmissionController::batch_spice();
+    solve_dc_homotopy(netlist, opts, &batch_adm)
+}
+
+/// Wave 10B (#183): Industrial DC homotopy solver returning both `SolveResult` and
+/// `HomotopyConvergenceInfo` (winning stage, `pnjlim`/`fetlim` count, sparse LU fill).
+pub fn solve_dc_homotopy(
+    netlist: &Netlist,
+    opts: &SolveOptions,
+    admission: &AdmissionController,
+) -> Result<(SolveResult, HomotopyConvergenceInfo), SolveError> {
+    let decision = admission.admit(&ep_core::admission::AdmissionRequest::Mna {
+        nodes: netlist.n_nodes(),
+        voltage_sources: netlist.v_source_count(),
+    });
+    if !decision.admitted {
+        return Err(SolveError::Refused(decision));
+    }
+    for e in &netlist.elements {
+        if e.kind == ElementKind::Mosfet {
+            let q = e.mosfet.as_ref().expect("mosfet params");
+            if let MosfetModel::Bsim(id) = q.model {
+                if !bsim::is_characterized(id) {
+                    let p = bsim::profile(id);
+                    return Err(SolveError::Refused(AdmissionDecision {
+                        admitted: false,
+                        reason: format!(
+                            "BSIM device '{}' ({}): no ngspice-characterized table — refusing fail-closed. {}",
+                            p.device, p.pdk, bsim::ASAP7_NOT_CHARACTERIZED
+                        ),
+                    }));
+                }
+                if let Some(cond) = &opts.condition {
+                    let p = bsim::profile(id);
+                    if let Err(err) = bsim::check_condition_static(p, cond) {
+                        return Err(SolveError::Refused(AdmissionDecision {
+                            admitted: false,
+                            reason: format!("{err}"),
+                        }));
+                    }
+                }
+            }
+        }
+    }
+
+    let n_nodes = netlist.n_nodes();
+    let m = netlist.v_source_count();
+    let n = n_nodes - 1 + m;
+    let mut x = vec![0.0; n];
+    let zero_prev = vec![0.0; n];
+    let mut iterations = 0usize;
+    let mut limited_steps = 0usize;
+    let mut last_nnz = (0usize, 0usize);
+    let mut cached_perm: Option<Vec<usize>> = None;
+
+    let mut winning_stage = HomotopyStage::Failed;
+
+    // Stage 1: Direct voltage-limited Newton from 0 V.
+    if newton_loop_continuation_cached(
+        netlist,
+        1.0,
+        opts.gmin,
+        0.0,
+        &zero_prev,
+        &mut x,
+        opts,
+        &mut iterations,
+        &mut cached_perm,
+        &mut limited_steps,
+        &mut last_nnz,
+    ) {
+        winning_stage = HomotopyStage::DirectVoltageLimitedNewton;
+    } else {
+        let rescue_opts = SolveOptions {
+            max_newton_steps: opts.max_newton_steps.max(80),
+            max_step: opts.max_step.clamp(0.1, 0.5),
+            ..opts.clone()
+        };
+
+        // Stage 2: Multi-decade Gmin stepping (1e-2 -> opts.gmin).
+        let mut x_gmin = vec![0.0; n];
+        let decades = [1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-7, 1e-8, 1e-9, 1e-10, 1e-11];
+        let mut gmin_ok = true;
+        for &g in &decades {
+            if g <= opts.gmin {
+                continue;
+            }
+            if !newton_loop_continuation_cached(
+                netlist,
+                1.0,
+                g,
+                0.0,
+                &zero_prev,
+                &mut x_gmin,
+                &rescue_opts,
+                &mut iterations,
+                &mut cached_perm,
+                &mut limited_steps,
+                &mut last_nnz,
+            ) {
+                gmin_ok = false;
+                break;
+            }
+        }
+        if gmin_ok
+            && newton_loop_continuation_cached(
+                netlist,
+                1.0,
+                opts.gmin,
+                0.0,
+                &zero_prev,
+                &mut x_gmin,
+                &rescue_opts,
+                &mut iterations,
+                &mut cached_perm,
+                &mut limited_steps,
+                &mut last_nnz,
+            )
+        {
+            x.copy_from_slice(&x_gmin);
+            winning_stage = HomotopyStage::GminStepping;
+        }
+
+        // Stage 3: Adaptive source stepping (0 -> 1).
+        if winning_stage == HomotopyStage::Failed {
+            let mut x_src = vec![0.0; n];
+            let mut scale = 0.0_f64;
+            let mut ds = 0.05_f64;
+            let mut src_ok = true;
+            for _ in 0..200 {
+                if scale >= 1.0 - 1e-12 {
+                    break;
+                }
+                let target = (scale + ds).min(1.0);
+                let mut trial = x_src.clone();
+                if newton_loop_continuation_cached(
+                    netlist,
+                    target,
+                    opts.gmin,
+                    0.0,
+                    &zero_prev,
+                    &mut trial,
+                    &rescue_opts,
+                    &mut iterations,
+                    &mut cached_perm,
+                    &mut limited_steps,
+                    &mut last_nnz,
+                ) {
+                    x_src = trial;
+                    scale = target;
+                    ds = (ds * 1.5).min(0.2);
+                } else {
+                    ds *= 0.5;
+                    if ds < 1e-4 {
+                        src_ok = false;
+                        break;
+                    }
+                }
+            }
+            if src_ok && scale >= 1.0 - 1e-12 {
+                x.copy_from_slice(&x_src);
+                winning_stage = HomotopyStage::AdaptiveSourceStepping;
+            }
+        }
+
+        // Stage 4: Pseudo-transient continuation (PTC) with adaptive dtau.
+        if winning_stage == HomotopyStage::Failed {
+            let mut x_ptc = vec![0.0; n];
+            let mut dtau = 1e-4_f64;
+            let ptc_opts = SolveOptions {
+                max_newton_steps: 45,
+                max_step: 0.5,
+                tolerance: opts.tolerance.max(1e-9),
+                ..opts.clone()
+            };
+            let mut ptc_aborted = false;
+            for _ in 0..80 {
+                let pseudo_g = 1.0 / dtau;
+                let mut trial = x_ptc.clone();
+                if newton_loop_continuation_cached(
+                    netlist,
+                    1.0,
+                    opts.gmin,
+                    pseudo_g,
+                    &x_ptc,
+                    &mut trial,
+                    &ptc_opts,
+                    &mut iterations,
+                    &mut cached_perm,
+                    &mut limited_steps,
+                    &mut last_nnz,
+                ) {
+                    let delta = trial
+                        .iter()
+                        .zip(x_ptc.iter())
+                        .fold(0.0_f64, |acc, (a, b)| acc.max((a - b).abs()));
+                    x_ptc = trial;
+                    dtau = (dtau * 2.0).min(1e9);
+                    if dtau >= 1e7 || (dtau >= 1e2 && delta < 1e-7) {
+                        break;
+                    }
+                } else {
+                    dtau *= 0.25;
+                    if dtau < 1e-10 {
+                        ptc_aborted = true;
+                        break;
+                    }
+                }
+            }
+            if !ptc_aborted
+                && newton_loop_continuation_cached(
+                    netlist,
+                    1.0,
+                    opts.gmin,
+                    0.0,
+                    &zero_prev,
+                    &mut x_ptc,
+                    &rescue_opts,
+                    &mut iterations,
+                    &mut cached_perm,
+                    &mut limited_steps,
+                    &mut last_nnz,
+                )
+            {
+                x.copy_from_slice(&x_ptc);
+                winning_stage = HomotopyStage::PseudoTransientContinuation;
+            }
+        }
+    }
+
+    // Re-use solve_dc_warm starting from x to package telemetry/device_currents uniformly.
+    let mut res = solve_dc_inner(netlist, opts, admission, Some(&x))?;
+    res.iterations = iterations;
+    res.escalated = winning_stage != HomotopyStage::DirectVoltageLimitedNewton;
+    let info = HomotopyConvergenceInfo {
+        winning_stage: if res.converged {
+            winning_stage
+        } else {
+            HomotopyStage::Failed
+        },
+        total_iterations: iterations,
+        voltage_limited_steps: limited_steps,
+        sparse_nnz_l: last_nnz.0,
+        sparse_nnz_u: last_nnz.1,
+    };
+    Ok((res, info))
 }
 
 /// Track 6A 3-stage industrial DC rescue ladder (runs only after standard

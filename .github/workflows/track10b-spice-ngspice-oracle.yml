@@ -1,0 +1,56 @@
+# Track 10B (#183) — Live ngspice -b Differential Oracle for 1,000+ Node Sparse LU,
+# .SUBCKT PARAMS: + Continuations, and Bank-Coughran Adaptive TR-BDF2 LTE.
+name: Track 10B SPICE convergence & 1000+ node sparse LU ngspice oracle
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  spice-wave10b-ngspice-live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install live ngspice oracle (fail-closed)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ngspice
+          command -v ngspice
+          ngspice --version
+
+      - name: Run Wave 10B Rust convergence & 1,000+ node sparse LU suite
+        run: cargo test --locked --release -p ep-circuit --test wave10b_convergence_scaling
+
+      - name: Build & emit SHA-256 sealed Wave 10B SPICE oracle dump
+        env:
+          DUMP: ${{ runner.temp }}/track10b-oracles/wave10b_spice_oracle_dump.json
+        run: |
+          mkdir -p "$(dirname "$DUMP")"
+          cargo run --locked --release -p ep-kernel --example wave10b_spice_oracle_dump > "$DUMP"
+
+      - name: Run live ngspice -b differential audit (fail-closed)
+        run: node scripts/v4-oracles/track10b-spice-ngspice-oracle.mjs --dump "$RUNNER_TEMP/track10b-oracles/wave10b_spice_oracle_dump.json" --require-live
+
+      - name: Run Wave 10B Node oracle seal & WASM contract tests
+        run: node --test tests/wave10b-spice-convergence.test.mjs
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: track10b-spice-ngspice-oracle-evidence
+          path: ${{ runner.temp }}/track10b-oracles/wave10b_spice_oracle_dump.json
+          if-no-files-found: error

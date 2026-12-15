@@ -19,6 +19,7 @@ pub mod bsim_tables;
 mod bsim_tests;
 pub mod devices;
 pub mod expr_device;
+pub mod homotopy;
 pub mod industrial;
 pub mod invention_engine;
 pub mod monte_carlo;
@@ -32,9 +33,9 @@ mod tests;
 pub mod transient;
 
 pub use analysis::{
-    run_spice_ac_bode, run_spice_dc_sweep, run_spice_op, run_spice_tran, run_spice_tran_exact,
-    AcBodePoint, AcBodeReport, DcSweepPoint, DcSweepReport, MultiNodeTranReport, TranPoint,
-    TranReport,
+    run_spice_ac_bode, run_spice_dc_sweep, run_spice_op, run_spice_tran, run_spice_tran_adaptive,
+    run_spice_tran_exact, AcBodePoint, AcBodeReport, AdaptiveTranOptions, AdaptiveTranReport,
+    DcSweepPoint, DcSweepReport, MultiNodeTranReport, TranPoint, TranReport,
 };
 pub use bsim::{
     capacitance_matrix, corner_table as bsim_corner_table, gate_capacitances,
@@ -52,6 +53,10 @@ pub use devices::{
     bjt_terminal_currents, diode_current, BjtParams, BjtPolarity, DiodeParams, VcvsParams,
 };
 pub use expr_device::{CustomDeviceExpr, CustomDeviceStamp, Dual, CUSTOM_DEVICE_PROVENANCE};
+pub use homotopy::{
+    compute_voltage_limiting_scale, fetlim, pn_vcrit, pnjlim, HomotopyConvergenceInfo,
+    HomotopyStage, VT_300K,
+};
 pub use industrial::{
     compute_bode_meas, compute_tran_meas, extract_step_directive, resolve_spice_params,
     run_spice_fourier, run_spice_noise, run_spice_step, BodeMeas, FourierReport, HarmonicBin,
@@ -69,14 +74,16 @@ pub use monte_carlo::{
 pub use mosfet::{mosfet_current, operating_point, MosfetParams, MosfetType, OperatingPoint};
 pub use netlist::{Element, ElementKind, Netlist};
 pub use solver::{
-    kcl_max_residual, solve_dc, solve_dc_default, solve_dc_warm, validate_dc_topology,
-    BsimDeviceTelemetry, SolveError, SolveOptions, SolveResult, TopologyReport,
+    kcl_max_residual, solve_dc, solve_dc_batch, solve_dc_default, solve_dc_homotopy, solve_dc_warm,
+    validate_dc_topology, BsimDeviceTelemetry, SolveError, SolveOptions, SolveResult,
+    TopologyReport,
 };
 pub use sparse::{
     fill_reducing_ordering, SparseCscMatrix, SparseCsrMatrix, SparseLuFactor, SparseTripletBuilder,
 };
 pub use spice_io::{
-    expand_subcircuits, export_spice, parse_spice, parse_spice_value, SpiceParseError,
+    expand_subcircuits, export_spice, join_continuation_lines, parse_spice, parse_spice_value,
+    SpiceParseError,
 };
 pub use transient::{
     clamp_diode_current, Capacitor, ClampDiode, Inductor, IntegrationMethod, RailNortonStamp,

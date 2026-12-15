@@ -9,6 +9,10 @@ use serde::{Deserialize, Serialize};
 pub const QUANTUM_INTERACTIVE_MAX_QUBITS: usize = 6;
 pub const MNA_MAX_NODES: usize = 64;
 pub const MNA_MAX_VOLTAGE_SOURCES: usize = 32;
+/// Wave 10B (#183): Explicit batch sparse-LU SPICE budget (keeps default
+/// interactive 60 FPS cap strictly at 64 nodes / 32 V-sources for Lean-4 parity).
+pub const MNA_BATCH_MAX_NODES: usize = 4_096;
+pub const MNA_BATCH_MAX_VOLTAGE_SOURCES: usize = 512;
 pub const THERMAL_MAX_COLS: usize = 128;
 pub const THERMAL_MAX_ROWS: usize = 128;
 pub const ARENA_MAX_BYTES: u64 = 512 * 1024 * 1024; // 512 MB (Law 4: app ≤ 2 GB)
@@ -115,9 +119,27 @@ pub struct AdmissionController {
     pub budgets: AdmissionBudgets,
 }
 
+impl AdmissionBudgets {
+    /// Explicit batch sparse-LU SPICE budget for 1,000+ node circuits.
+    pub fn batch_spice() -> Self {
+        Self {
+            mna_max_nodes: MNA_BATCH_MAX_NODES,
+            mna_max_voltage_sources: MNA_BATCH_MAX_VOLTAGE_SOURCES,
+            ..Self::default()
+        }
+    }
+}
+
 impl AdmissionController {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Explicit batch sparse-LU SPICE admission controller (up to 4,096 nodes / 512 V-sources).
+    pub fn batch_spice() -> Self {
+        Self {
+            budgets: AdmissionBudgets::batch_spice(),
+        }
     }
 
     /// Fail-closed admission: any out-of-budget request is refused with a
