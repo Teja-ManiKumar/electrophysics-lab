@@ -47,6 +47,7 @@ pub mod openpulse;
 pub mod optimizer;
 pub mod qasm;
 pub mod qec;
+pub mod qpu_design;
 
 pub use admission::{admit_offline, dense_working_set_bytes, offline_max_qubits};
 pub use cryo_stack::{
@@ -78,6 +79,11 @@ pub use qec::{
     esm_run_surface_trial, esm_surface_logical_error_rate, qec_frame_working_set_bytes,
     DecoderKind, PauliFrame, PauliSector, RepetitionCode, RepetitionTrial, RotatedSurfaceCode,
     SurfaceTrial, QEC_PROVENANCE,
+};
+pub use qpu_design::{
+    run_arbitrary_hamiltonian, run_qpu_physical_design, ArbitraryHamiltonianReport,
+    ArbitraryHamiltonianRequest, CpwResonatorSpec, CryoBudgetSpec, PauliTermSpec,
+    QpuPhysicalDesignReport, QpuPhysicalDesignRequest, TransmonLayoutSpec,
 };
 
 #[cfg(test)]

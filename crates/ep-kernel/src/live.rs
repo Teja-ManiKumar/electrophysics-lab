@@ -59,6 +59,8 @@ mod live_v6_phase2;
 mod live_wave7;
 #[path = "live_wave8.rs"]
 mod live_wave8;
+#[path = "live_wave9.rs"]
+mod live_wave9;
 
 pub const KERNEL_PROTOCOL_VERSION: &str = "ep-kernel/live/1";
 pub const MAX_RESPONSE_BYTES: usize = 1024 * 1024; // 1 MiB frame/response bound
@@ -756,6 +758,18 @@ pub enum LivePayload {
     HierarchicalPcbSystemSim {
         #[serde(flatten)]
         request: Box<ep_pcb::HierarchicalPcbSystemRequest>,
+    },
+    ArbitraryHamiltonianSim {
+        #[serde(flatten)]
+        request: Box<ep_quantum::ArbitraryHamiltonianRequest>,
+    },
+    QpuDesignSim {
+        #[serde(flatten)]
+        request: Box<ep_quantum::QpuPhysicalDesignRequest>,
+    },
+    TopologyCoInventorSim {
+        #[serde(flatten)]
+        request: Box<crate::topology_coinventor::TopologyCoInventorRequest>,
     },
 }
 
@@ -1806,6 +1820,15 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
         }
         LivePayload::HierarchicalPcbSystemSim { request } => {
             live_wave8::dispatch_hierarchical_pcb_system(req, backend, request)
+        }
+        LivePayload::ArbitraryHamiltonianSim { request } => {
+            live_wave9::dispatch_arbitrary_hamiltonian(req, backend, request)
+        }
+        LivePayload::QpuDesignSim { request } => {
+            live_wave9::dispatch_qpu_design(req, backend, request)
+        }
+        LivePayload::TopologyCoInventorSim { request } => {
+            live_wave9::dispatch_topology_coinventor(req, backend, request)
         }
     }
 }
