@@ -587,18 +587,27 @@ pub fn export_kicad_pcb_assembly(assembly: &PcbAssembly) -> String {
             &PourBooleanConfig::default(),
         ) {
             for island in &bool_res.islands {
-                if island.vertices.len() >= 3 {
-                    let pts_str: String = island
-                        .vertices
-                        .iter()
-                        .map(|v| format!("(xy {:.4} {:.4})", v.x_mm, v.y_mm))
-                        .collect::<Vec<_>>()
-                        .join(" ");
-                    let _ = write!(
-                        filled_clause,
-                        " (filled_polygon (layer \"{}\") (pts {pts_str}))",
-                        pour.layer.kicad_name()
-                    );
+                let polys: Vec<&[crate::polygon_pour::Point2D]> =
+                    if !island.filled_polygons.is_empty() {
+                        island.filled_polygons.iter().map(Vec::as_slice).collect()
+                    } else if island.vertices.len() >= 3 {
+                        vec![island.vertices.as_slice()]
+                    } else {
+                        Vec::new()
+                    };
+                for poly in polys {
+                    if poly.len() >= 3 {
+                        let pts_str: String = poly
+                            .iter()
+                            .map(|v| format!("(xy {:.4} {:.4})", v.x_mm, v.y_mm))
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        let _ = write!(
+                            filled_clause,
+                            " (filled_polygon (layer \"{}\") (pts {pts_str}))",
+                            pour.layer.kicad_name()
+                        );
+                    }
                 }
             }
         }

@@ -24,6 +24,10 @@ pub struct Point2D {
 #[serde(rename_all = "camelCase")]
 pub struct Polygon2D {
     pub vertices: Vec<Point2D>,
+    /// Hole-respecting simple copper polygons (merged horizontal grid slabs)
+    /// guaranteed to preserve every interior foreign-net antipad and cutout.
+    #[serde(default)]
+    pub filled_polygons: Vec<Vec<Point2D>>,
     pub area_mm2: f64,
     pub connected_anchors: usize,
 }
@@ -219,6 +223,8 @@ pub fn compute_copper_pour_polygons(
     let step_x = w / (nx as f64);
     let step_y = h / (ny as f64);
     let cell_area = step_x * step_y;
+    let cell_margin = 0.5 * step_x.hypot(step_y) + 0.02;
+    let foreign_clearance = pour.clearance_mm.max(0.25) + cell_margin;
 
     let mut filled = vec![true; nx * ny];
     let mut anchor_mask = vec![false; nx * ny];
@@ -272,8 +278,8 @@ pub fn compute_copper_pour_polygons(
                 }
             } else {
                 foreign_cutouts += 1;
-                let hx = 0.5 * pad.width_mm + pour.clearance_mm;
-                let hy = 0.5 * pad.height_mm + pour.clearance_mm;
+                let hx = 0.5 * pad.width_mm + foreign_clearance;
+                let hy = 0.5 * pad.height_mm + foreign_clearance;
                 let min_gx = (((pad.x_mm - hx - x0) / step_x).floor() as isize).max(0) as usize;
                 let max_gx =
                     (((pad.x_mm + hx - x0) / step_x).ceil() as isize).min(nx as isize - 1) as usize;
@@ -306,7 +312,7 @@ pub fn compute_copper_pour_polygons(
             continue;
         }
         foreign_cutouts += 1;
-        let r = 0.5 * via.pad_diameter_mm + pour.clearance_mm;
+        let r = 0.5 * via.pad_diameter_mm.max(via.drill_mm) + foreign_clearance;
         let min_gx = (((via.x_mm - r - x0) / step_x).floor() as isize).max(0) as usize;
         let max_gx = (((via.x_mm + r - x0) / step_x).ceil() as isize).min(nx as isize - 1) as usize;
         let min_gy = (((via.y_mm - r - y0) / step_y).floor() as isize).max(0) as usize;
@@ -328,7 +334,7 @@ pub fn compute_copper_pour_polygons(
             continue;
         }
         foreign_cutouts += 1;
-        let r = 0.5 * seg.width_mm + pour.clearance_mm;
+        let r = 0.5 * seg.width_mm + foreign_clearance;
         let smin_x = seg.x1_mm.min(seg.x2_mm) - r;
         let smax_x = seg.x1_mm.max(seg.x2_mm) + r;
         let smin_y = seg.y1_mm.min(seg.y2_mm) - r;
@@ -396,9 +402,11 @@ pub fn compute_copper_pour_polygons(
             }
 
             let vertices = trace_island_outer_contour(&cells, nx, ny, x0, y0, step_x, step_y);
+            let filled_polygons = build_hole_free_slab_polygons(&cells, x0, y0, step_x, step_y);
             surviving_area_mm2 += area;
             islands.push(Polygon2D {
                 vertices,
+                filled_polygons,
                 area_mm2: area,
                 connected_anchors: anchors,
             });
@@ -416,4 +424,78 @@ pub fn compute_copper_pour_polygons(
         foreign_clearance_cutouts: foreign_cutouts,
         islands,
     })
+}
+
+/// Decompose a connected grid island into hole-respecting merged horizontal slab
+/// rectangles so every interior foreign-net via antipad, pad clearance, and thermal
+/// gap is physically void in KiCad `(filled_polygon ...)` exports.
+fn build_hole_free_slab_polygons(
+    cells: &[(usize, usize)],
+    x0: f64,
+    y0: f64,
+    step_x: f64,
+    step_y: f64,
+) -> Vec<Vec<Point2D>> {
+    let mut rows: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for &(gx, gy) in cells {
+        rows.entry(gy).or_default().push(gx);
+    }
+
+    let mut active: BTreeMap<(usize, usize), (usize, usize)> = BTreeMap::new();
+    let mut finished: Vec<(usize, usize, usize, usize)> = Vec::new();
+
+    for (gy, mut xs) in rows {
+        xs.sort_unstable();
+        xs.dedup();
+        let mut runs: Vec<(usize, usize)> = Vec::new();
+        let mut i = 0;
+        while i < xs.len() {
+            let start = xs[i];
+            let mut end = start + 1;
+            while i + 1 < xs.len() && xs[i + 1] == end {
+                i += 1;
+                end += 1;
+            }
+            runs.push((start, end));
+            i += 1;
+        }
+
+        let mut next_active: BTreeMap<(usize, usize), (usize, usize)> = BTreeMap::new();
+        for run in runs {
+            if let Some(&(ys, ye)) = active.get(&run) {
+                if ye == gy {
+                    next_active.insert(run, (ys, gy + 1));
+                    continue;
+                }
+            }
+            next_active.insert(run, (gy, gy + 1));
+        }
+
+        for (run, (ys, ye)) in active {
+            if !matches!(next_active.get(&run), Some(&(nys, _)) if nys == ys) {
+                finished.push((run.0, run.1, ys, ye));
+            }
+        }
+        active = next_active;
+    }
+
+    for (run, (ys, ye)) in active {
+        finished.push((run.0, run.1, ys, ye));
+    }
+
+    finished
+        .into_iter()
+        .map(|(xs, xe, ys, ye)| {
+            let ax = x0 + (xs as f64) * step_x;
+            let bx = x0 + (xe as f64) * step_x;
+            let ay = y0 + (ys as f64) * step_y;
+            let by = y0 + (ye as f64) * step_y;
+            vec![
+                Point2D { x_mm: ax, y_mm: ay },
+                Point2D { x_mm: bx, y_mm: ay },
+                Point2D { x_mm: bx, y_mm: by },
+                Point2D { x_mm: ax, y_mm: by },
+            ]
+        })
+        .collect()
 }
