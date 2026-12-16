@@ -148,7 +148,7 @@ fn v9_t1_mst_ratsnest_octilinear_router_and_via_stitching() {
     let p1 = r1.absolute_pads()[0].clone();
     let p2 = r2.absolute_pads()[0].clone();
 
-    let pour = CopperPour::ground_plane("GND_BOT", CopperLayer::BCu, 50.0, 40.0, 0.50);
+    let pour = CopperPour::ground_plane("GND_TOP", CopperLayer::FCu, 50.0, 40.0, 0.50);
     let asm0 = PcbAssembly {
         board: board.clone(),
         footprints: vec![r1, r2],

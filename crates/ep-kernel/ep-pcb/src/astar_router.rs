@@ -227,12 +227,25 @@ pub fn route_assembly_astar_ripup(
                     let ngy = ngy_i as usize;
                     let nidx = idx_of(cur.layer, ngx, ngy);
 
-                    // Hard block on foreign-net pads (except exact target endpoint).
-                    if !(ngx == tx && ngy == ty) {
+                    // Hard block on foreign-net pads (except exact start/target endpoints).
+                    if !(ngx == tx && ngy == ty) && !(ngx == sx && ngy == sy) {
                         if let Some(ref owner) = pad_owner[nidx] {
                             if owner != &aw.net {
                                 continue;
                             }
+                        }
+                    }
+
+                    // Prevent same-layer diagonal X-crossing over foreign-net pads or traces.
+                    if dx != 0 && dy != 0 {
+                        let c1 = idx_of(cur.layer, ngx, cur.gy);
+                        let c2 = idx_of(cur.layer, cur.gx, ngy);
+                        let foreign_c1 = cell_usage[c1].keys().any(|n| n != &aw.net)
+                            || pad_owner[c1].as_ref().is_some_and(|o| o != &aw.net);
+                        let foreign_c2 = cell_usage[c2].keys().any(|n| n != &aw.net)
+                            || pad_owner[c2].as_ref().is_some_and(|o| o != &aw.net);
+                        if foreign_c1 || foreign_c2 {
+                            continue;
                         }
                     }
 
@@ -352,6 +365,26 @@ pub fn route_assembly_astar_ripup(
             "VCC" | "VDD" | "GND" | "VSS" | "5V" | "3V3" | "+5V" | "+3V3"
         );
 
+        // Exact start-pad anchor when pad center sits slightly off the routing grid.
+        let p0 = path[0];
+        let p0x = (p0.1 as f64) * step;
+        let p0y = (p0.2 as f64) * step;
+        if (aw.x1_mm - p0x).hypot(aw.y1_mm - p0y) > 1e-4 {
+            total_length_mm += (p0x - aw.x1_mm).hypot(p0y - aw.y1_mm);
+            segments.push(TraceSegment {
+                id: format!("astar_seg_{}", segments.len() + 1),
+                net: aw.net.clone(),
+                layer: layers[p0.0],
+                x1_mm: aw.x1_mm,
+                y1_mm: aw.y1_mm,
+                x2_mm: p0x,
+                y2_mm: p0y,
+                width_mm: cfg.trace_width_mm,
+                is_power_net: is_power,
+                max_voltage_v: 5.0,
+            });
+        }
+
         let mut seg_start = path[0];
         let mut prev_dir: Option<(isize, isize)> = None;
 
@@ -434,6 +467,25 @@ pub fn route_assembly_astar_ripup(
                 y1_mm: sy,
                 x2_mm: ex,
                 y2_mm: ey,
+                width_mm: cfg.trace_width_mm,
+                is_power_net: is_power,
+                max_voltage_v: 5.0,
+            });
+        }
+
+        // Exact end-pad anchor when target pad sits slightly off the routing grid.
+        let lx = (last.1 as f64) * step;
+        let ly = (last.2 as f64) * step;
+        if (aw.x2_mm - lx).hypot(aw.y2_mm - ly) > 1e-4 {
+            total_length_mm += (aw.x2_mm - lx).hypot(aw.y2_mm - ly);
+            segments.push(TraceSegment {
+                id: format!("astar_seg_{}", segments.len() + 1),
+                net: aw.net.clone(),
+                layer: layers[last.0],
+                x1_mm: lx,
+                y1_mm: ly,
+                x2_mm: aw.x2_mm,
+                y2_mm: aw.y2_mm,
                 width_mm: cfg.trace_width_mm,
                 is_power_net: is_power,
                 max_voltage_v: 5.0,

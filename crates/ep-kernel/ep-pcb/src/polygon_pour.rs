@@ -95,7 +95,8 @@ fn trace_island_outer_contour(
     ny: usize,
     x0: f64,
     y0: f64,
-    step: f64,
+    step_x: f64,
+    step_y: f64,
 ) -> Vec<Point2D> {
     let mut mask = vec![false; nx * ny];
     for &(gx, gy) in cells {
@@ -177,8 +178,8 @@ fn trace_island_outer_contour(
         let pts: Vec<Point2D> = simp
             .into_iter()
             .map(|(vx, vy)| Point2D {
-                x_mm: x0 + (vx as f64) * step,
-                y_mm: y0 + (vy as f64) * step,
+                x_mm: x0 + (vx as f64) * step_x,
+                y_mm: y0 + (vy as f64) * step_y,
             })
             .collect();
         let area = polygon_signed_area(&pts);
@@ -394,7 +395,7 @@ pub fn compute_copper_pour_polygons(
                 continue;
             }
 
-            let vertices = trace_island_outer_contour(&cells, nx, ny, x0, y0, step_x.min(step_y));
+            let vertices = trace_island_outer_contour(&cells, nx, ny, x0, y0, step_x, step_y);
             surviving_area_mm2 += area;
             islands.push(Polygon2D {
                 vertices,

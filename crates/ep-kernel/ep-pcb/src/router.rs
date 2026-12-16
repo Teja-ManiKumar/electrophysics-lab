@@ -71,6 +71,8 @@ struct NetNode {
     id: String,
     x_mm: f64,
     y_mm: f64,
+    /// `None` for through-hole pads and vias (span all copper layers); `Some(layer)` for SMD pads & segments.
+    layer: Option<CopperLayer>,
 }
 
 fn find_root(parent: &mut [usize], mut x: usize) -> usize {
@@ -98,6 +100,13 @@ pub fn compute_ratsnest(assembly: &PcbAssembly) -> Vec<RatsnestAirwire> {
             if pad.net.is_empty() || pad.net.starts_with("UNCONNECTED_") {
                 continue;
             }
+            let pad_layer = if pad.on_layer(CopperLayer::FCu) && pad.on_layer(CopperLayer::BCu) {
+                None
+            } else if pad.on_layer(CopperLayer::BCu) {
+                Some(CopperLayer::BCu)
+            } else {
+                Some(CopperLayer::FCu)
+            };
             nodes_by_net
                 .entry(pad.net.clone())
                 .or_default()
@@ -105,6 +114,7 @@ pub fn compute_ratsnest(assembly: &PcbAssembly) -> Vec<RatsnestAirwire> {
                     id: pad.id(),
                     x_mm: pad.x_mm,
                     y_mm: pad.y_mm,
+                    layer: pad_layer,
                 });
         }
     }
@@ -119,6 +129,7 @@ pub fn compute_ratsnest(assembly: &PcbAssembly) -> Vec<RatsnestAirwire> {
                 id: via.id.clone(),
                 x_mm: via.x_mm,
                 y_mm: via.y_mm,
+                layer: None,
             });
     }
     for seg in &assembly.board.segments {
@@ -130,11 +141,13 @@ pub fn compute_ratsnest(assembly: &PcbAssembly) -> Vec<RatsnestAirwire> {
             id: format!("{}:a", seg.id),
             x_mm: seg.x1_mm,
             y_mm: seg.y1_mm,
+            layer: Some(seg.layer),
         });
         list.push(NetNode {
             id: format!("{}:b", seg.id),
             x_mm: seg.x2_mm,
             y_mm: seg.y2_mm,
+            layer: Some(seg.layer),
         });
     }
 
@@ -148,28 +161,35 @@ pub fn compute_ratsnest(assembly: &PcbAssembly) -> Vec<RatsnestAirwire> {
         }
         let mut parent: Vec<usize> = (0..n).collect();
 
-        // Coincident terminals (within 50 um) belong to the same electrical island
+        // Coincident terminals on the same layer (or via/through-hole) belong to the same island
         for i in 0..n {
             for j in (i + 1)..n {
-                if (nodes[i].x_mm - nodes[j].x_mm).hypot(nodes[i].y_mm - nodes[j].y_mm)
-                    <= SNAP_TOL_MM
+                let layer_connected = nodes[i].layer.is_none()
+                    || nodes[j].layer.is_none()
+                    || nodes[i].layer == nodes[j].layer;
+                if layer_connected
+                    && (nodes[i].x_mm - nodes[j].x_mm).hypot(nodes[i].y_mm - nodes[j].y_mm)
+                        <= SNAP_TOL_MM
                 {
                     union_sets(&mut parent, i, j);
                 }
             }
         }
 
-        // Segments connect their two endpoints
+        // Segments connect their two endpoints on the segment's layer (or through-hole/via)
         for seg in assembly.board.segments.iter().filter(|s| s.net == net) {
             let mut idx_a = None;
             let mut idx_b = None;
             for (i, nd) in nodes.iter().enumerate() {
+                let on_layer = nd.layer.is_none() || nd.layer == Some(seg.layer);
                 if idx_a.is_none()
+                    && on_layer
                     && (nd.x_mm - seg.x1_mm).hypot(nd.y_mm - seg.y1_mm) <= SNAP_TOL_MM
                 {
                     idx_a = Some(i);
                 }
                 if idx_b.is_none()
+                    && on_layer
                     && (nd.x_mm - seg.x2_mm).hypot(nd.y_mm - seg.y2_mm) <= SNAP_TOL_MM
                 {
                     idx_b = Some(i);
@@ -180,12 +200,15 @@ pub fn compute_ratsnest(assembly: &PcbAssembly) -> Vec<RatsnestAirwire> {
             }
         }
 
-        // Solid copper pours connect same-net nodes inside their polygon bounds
+        // Solid copper pours connect same-net nodes on the pour's layer (or through-hole/via)
         for pour in assembly.pours.iter().filter(|p| p.net == net) {
             let inside: Vec<usize> = nodes
                 .iter()
                 .enumerate()
-                .filter(|(_, nd)| pour.contains_point(nd.x_mm, nd.y_mm))
+                .filter(|(_, nd)| {
+                    (nd.layer.is_none() || nd.layer == Some(pour.layer))
+                        && pour.contains_point(nd.x_mm, nd.y_mm)
+                })
                 .map(|(i, _)| i)
                 .collect();
             for w in inside.windows(2) {

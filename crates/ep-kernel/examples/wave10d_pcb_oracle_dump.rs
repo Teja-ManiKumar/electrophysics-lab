@@ -2,11 +2,11 @@
 //! KiCad 8 .kicad_sch/.kicad_pcb & Sandboxed STEP (ISO-10303-21) Oracle Dump.
 
 use ep_pcb::{
-    compute_copper_pour_polygons, export_assembly_step, export_kicad_pcb_assembly,
-    export_kicad_sch, parse_kicad_pcb_assembly, parse_kicad_sch, parse_step_sandboxed,
-    place_footprint, route_assembly_astar_ripup, AStarRouterConfig, CopperLayer, CopperPour,
-    FootprintPackage, KicadSchLabel, KicadSchSymbol, KicadSchWire, KicadSchematic, PcbAssembly,
-    PcbBoard, PcbStackup, PourBooleanConfig, TraceSegment, Via,
+    compute_copper_pour_polygons, compute_ratsnest, export_assembly_step,
+    export_kicad_pcb_assembly, export_kicad_sch, parse_kicad_pcb_assembly, parse_kicad_sch,
+    parse_step_sandboxed, place_footprint, route_assembly_astar_ripup, AStarRouterConfig,
+    CopperLayer, CopperPour, FootprintPackage, KicadSchLabel, KicadSchSymbol, KicadSchWire,
+    KicadSchematic, PcbAssembly, PcbBoard, PcbStackup, PourBooleanConfig, TraceSegment, Via,
 };
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -81,6 +81,17 @@ fn build_routed_4layer_assembly() -> PcbAssembly {
     assert_eq!(route_rep.unrouted_airwires, 0, "all airwires must route");
     asm.board.segments.extend(route_rep.segments);
     asm.board.vias.extend(route_rep.vias);
+    let remaining = compute_ratsnest(&asm);
+    assert!(
+        remaining.is_empty(),
+        "expected 0 remaining airwires after A* routing, found: {remaining:?}"
+    );
+    let mfg = ep_pcb::export_manufacturing_bundle(&asm, &ep_pcb::DrcRules::default());
+    assert!(
+        mfg.signoff_pass,
+        "expected clean assembly DRC after A* routing, found: core={:?} asm={:?}",
+        mfg.drc.core_violations, mfg.drc.violations
+    );
     asm
 }
 
