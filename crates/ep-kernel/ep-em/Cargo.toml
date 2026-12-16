@@ -7,4 +7,3 @@ description = "Pure-Rust sparse 2D/3D Finite-Volume Laplace-Poisson EM field sol
 
 [dependencies]
 serde = { workspace = true }
-serde_json = { workspace = true }

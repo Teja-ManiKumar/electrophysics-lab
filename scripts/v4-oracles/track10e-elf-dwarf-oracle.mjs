@@ -154,7 +154,7 @@ export function runTrack10eOracle({ runnerPath = null, requireLive = false } = {
       encoding: 'utf8',
       timeout: 30_000,
     });
-    execFileSync('gcc', ['-O2', '-o', simavrBin, SIMAVR_REF_C, '-lsimavr', '-lelf'], {
+    execFileSync('gcc', ['-O2', '-Wall', '-Wextra', SIMAVR_REF_C, '-o', simavrBin, '-lsimavr'], {
       encoding: 'utf8',
       timeout: 30_000,
     });
