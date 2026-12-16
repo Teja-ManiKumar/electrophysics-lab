@@ -2,6 +2,7 @@
 
 use crate::footprints::{place_footprint, FootprintPackage, PadKind, PadShape, PlacedFootprint};
 use crate::manufacturing::PcbAssembly;
+use crate::polygon_pour::{compute_copper_pour_polygons, PourBooleanConfig};
 use crate::pours::CopperPour;
 use crate::stackup::{CopperLayer, PcbBoard, PcbStackup, TraceSegment, Via};
 use serde::{Deserialize, Serialize};
@@ -578,9 +579,32 @@ pub fn export_kicad_pcb_assembly(assembly: &PcbAssembly) -> String {
     for (pour_idx, pour) in assembly.pours.iter().enumerate() {
         let net_id = nets.get(&pour.net).copied().unwrap_or(0);
         let zone_uuid = deterministic_kicad_uuid(&format!("zone:{pour_idx}:{}", pour.id));
+        let mut filled_clause = String::new();
+        if let Ok(bool_res) = compute_copper_pour_polygons(
+            pour,
+            board,
+            &assembly.footprints,
+            &PourBooleanConfig::default(),
+        ) {
+            for island in &bool_res.islands {
+                if island.vertices.len() >= 3 {
+                    let pts_str: String = island
+                        .vertices
+                        .iter()
+                        .map(|v| format!("(xy {:.4} {:.4})", v.x_mm, v.y_mm))
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    let _ = write!(
+                        filled_clause,
+                        " (filled_polygon (layer \"{}\") (pts {pts_str}))",
+                        pour.layer.kicad_name()
+                    );
+                }
+            }
+        }
         let _ = writeln!(
             out,
-            "  (zone (net {}) (net_name \"{}\") (layer \"{}\") (tstamp \"{}\") (hatch edge 0.5) (connect_pads (clearance {:.3})) (min_thickness 0.25) (fill (thermal_gap {:.3}) (thermal_bridge_width {:.3})) (polygon (pts (xy {:.3} {:.3}) (xy {:.3} {:.3}) (xy {:.3} {:.3}) (xy {:.3} {:.3}))))",
+            "  (zone (net {}) (net_name \"{}\") (layer \"{}\") (tstamp \"{}\") (hatch edge 0.5) (connect_pads (clearance {:.3})) (min_thickness 0.25) (fill yes (thermal_gap {:.3}) (thermal_bridge_width {:.3})) (polygon (pts (xy {:.3} {:.3}) (xy {:.3} {:.3}) (xy {:.3} {:.3}) (xy {:.3} {:.3}))){filled_clause})",
             net_id, pour.net, pour.layer.kicad_name(), zone_uuid, pour.clearance_mm,
             pour.thermal_gap_mm, pour.thermal_spoke_width_mm,
             pour.x0_mm, pour.y0_mm, pour.x1_mm, pour.y0_mm, pour.x1_mm, pour.y1_mm, pour.x0_mm, pour.y1_mm

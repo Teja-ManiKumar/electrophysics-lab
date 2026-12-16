@@ -826,6 +826,28 @@ export type LivePayload =
       maxAcceptedSteps?: number;
     }
   | {
+      kind: 'pcbBooleanPour';
+      assembly: Record<string, unknown>;
+      pourId?: string;
+      config?: Record<string, unknown>;
+    }
+  | {
+      kind: 'pcbAstarRoute';
+      assembly: Record<string, unknown>;
+      config?: Record<string, unknown>;
+      mergeIntoAssembly?: boolean;
+    }
+  | {
+      kind: 'pcbStepRoundtrip';
+      assembly?: Record<string, unknown>;
+      stepText?: string;
+    }
+  | {
+      kind: 'pcbKicadSchRoundtrip';
+      schematic?: Record<string, unknown>;
+      kicadSchText?: string;
+    }
+  | {
       kind: 'hierarchicalAluCompile';
       bitWidth: number;
       designName?: string;

@@ -4,19 +4,23 @@
 
 #![forbid(unsafe_code)]
 
+pub mod astar_router;
 pub mod breadboard;
 pub mod drc;
 pub mod footprints;
 pub mod hierarchical_system;
 pub mod kicad_io;
+pub mod kicad_sch;
 pub mod manufacturing;
 pub mod parasitics;
 pub mod pdn_thermal;
+pub mod polygon_pour;
 pub mod pours;
 pub mod router;
 pub mod schematic_erc;
 pub mod sipi;
 pub mod stackup;
+pub mod step_io;
 pub mod zip_writer;
 
 pub use breadboard::{BreadboardNetParasitics, BreadboardProfile};
@@ -62,3 +66,15 @@ pub use sipi::{
 };
 pub use stackup::{CopperLayer, PcbBoard, PcbStackup, TraceSegment, Via};
 pub use zip_writer::{build_stored_zip, crc32_ieee, encode_base64};
+
+pub use astar_router::{route_assembly_astar_ripup, AStarRouteReport, AStarRouterConfig};
+pub use kicad_sch::{
+    export_kicad_sch, parse_kicad_sch, KicadSchLabel, KicadSchSymbol, KicadSchWire, KicadSchematic,
+};
+pub use polygon_pour::{
+    compute_copper_pour_polygons, Point2D, Polygon2D, PourBooleanConfig, PourBooleanResult,
+};
+pub use step_io::{
+    export_assembly_step, parse_step_sandboxed, StepBoundingBoxMm, StepReadReport, MAX_STEP_BYTES,
+    MAX_STEP_ENTITIES,
+};

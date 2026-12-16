@@ -1,0 +1,418 @@
+//! Wave 10D (#185) — 2D Polygon Boolean Copper Pour Engine.
+//!
+//! Computes exact copper pour islands from a `CopperPour` zone by:
+//! 1. Subtracting foreign-net pad, via, and trace clearance keepouts
+//! 2. Carving 4-spoke thermal-relief annular voids around same-net pads (when `!solid_connect`)
+//! 3. Labeling 4-connected copper islands and pruning dead-copper (unconnected) islands
+//! 4. Tracing simplified closed 2D polygon contours (`Vec<Polygon2D>`) ready for
+//!    KiCad 8 `(filled_polygon (pts ...))` and Gerber export.
+
+use crate::footprints::PlacedFootprint;
+use crate::pours::CopperPour;
+use crate::stackup::PcbBoard;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, VecDeque};
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Point2D {
+    pub x_mm: f64,
+    pub y_mm: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Polygon2D {
+    pub vertices: Vec<Point2D>,
+    pub area_mm2: f64,
+    pub connected_anchors: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PourBooleanConfig {
+    /// Grid resolution in mm (default 0.25 mm; clamped to `[0.10, 1.0]`).
+    pub grid_mm: f64,
+    /// Prune islands not connected to any same-net pad or via.
+    pub prune_dead_copper: bool,
+    /// Minimum surviving island area in mm^2.
+    pub min_island_area_mm2: f64,
+}
+
+impl Default for PourBooleanConfig {
+    fn default() -> Self {
+        Self {
+            grid_mm: 0.25,
+            prune_dead_copper: true,
+            min_island_area_mm2: 0.25,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PourBooleanResult {
+    pub pour_id: String,
+    pub net: String,
+    pub gross_area_mm2: f64,
+    pub surviving_area_mm2: f64,
+    pub pruned_dead_copper_islands: usize,
+    pub pruned_dead_copper_area_mm2: f64,
+    pub thermal_relief_count: usize,
+    pub foreign_clearance_cutouts: usize,
+    pub islands: Vec<Polygon2D>,
+}
+
+fn point_to_segment_dist(px: f64, py: f64, x1: f64, y1: f64, x2: f64, y2: f64) -> f64 {
+    let dx = x2 - x1;
+    let dy = y2 - y1;
+    let len_sq = dx * dx + dy * dy;
+    if len_sq <= 1e-12 {
+        return (px - x1).hypot(py - y1);
+    }
+    let t = (((px - x1) * dx + (py - y1) * dy) / len_sq).clamp(0.0, 1.0);
+    (px - (x1 + t * dx)).hypot(py - (y1 + t * dy))
+}
+
+fn polygon_signed_area(pts: &[Point2D]) -> f64 {
+    if pts.len() < 3 {
+        return 0.0;
+    }
+    let mut sum = 0.0;
+    for i in 0..pts.len() {
+        let a = pts[i];
+        let b = pts[(i + 1) % pts.len()];
+        sum += a.x_mm * b.y_mm - b.x_mm * a.y_mm;
+    }
+    0.5 * sum
+}
+
+/// Trace the outer boundary contour of a connected set of grid cells `(gx, gy)`
+/// and simplify collinear vertices.
+fn trace_island_outer_contour(
+    cells: &[(usize, usize)],
+    nx: usize,
+    ny: usize,
+    x0: f64,
+    y0: f64,
+    step: f64,
+) -> Vec<Point2D> {
+    let mut mask = vec![false; nx * ny];
+    for &(gx, gy) in cells {
+        mask[gy * nx + gx] = true;
+    }
+    let has = |gx: isize, gy: isize| -> bool {
+        if gx < 0 || gy < 0 || gx >= nx as isize || gy >= ny as isize {
+            return false;
+        }
+        mask[(gy as usize) * nx + (gx as usize)]
+    };
+
+    // Directed boundary edges around filled cells (CCW outer boundary, CW holes).
+    let mut next_edges: BTreeMap<(usize, usize), Vec<(usize, usize)>> = BTreeMap::new();
+    for &(gx, gy) in cells {
+        let ix = gx as isize;
+        let iy = gy as isize;
+        if !has(ix, iy - 1) {
+            next_edges.entry((gx, gy)).or_default().push((gx + 1, gy));
+        }
+        if !has(ix + 1, iy) {
+            next_edges
+                .entry((gx + 1, gy))
+                .or_default()
+                .push((gx + 1, gy + 1));
+        }
+        if !has(ix, iy + 1) {
+            next_edges
+                .entry((gx + 1, gy + 1))
+                .or_default()
+                .push((gx, gy + 1));
+        }
+        if !has(ix - 1, iy) {
+            next_edges.entry((gx, gy + 1)).or_default().push((gx, gy));
+        }
+    }
+
+    // Extract all closed loops and pick the largest-area CCW outer boundary.
+    let mut best_loop: Vec<Point2D> = Vec::new();
+    let mut best_area = -1.0_f64;
+
+    while let Some((&start, _)) = next_edges.iter().find(|(_, v)| !v.is_empty()) {
+        let mut raw_loop: Vec<(usize, usize)> = vec![start];
+        let mut cur = start;
+        let mut guard = 0usize;
+        while guard < cells.len() * 4 + 16 {
+            guard += 1;
+            let nxt = if let Some(list) = next_edges.get_mut(&cur) {
+                list.pop()
+            } else {
+                None
+            };
+            let Some(n) = nxt else { break };
+            if n == start {
+                break;
+            }
+            raw_loop.push(n);
+            cur = n;
+        }
+        if raw_loop.len() < 3 {
+            continue;
+        }
+
+        // Simplify collinear consecutive vertices.
+        let mut simp: Vec<(usize, usize)> = Vec::with_capacity(raw_loop.len());
+        let m = raw_loop.len();
+        for i in 0..m {
+            let prev = raw_loop[(i + m - 1) % m];
+            let curr = raw_loop[i];
+            let next = raw_loop[(i + 1) % m];
+            let dx1 = curr.0 as isize - prev.0 as isize;
+            let dy1 = curr.1 as isize - prev.1 as isize;
+            let dx2 = next.0 as isize - curr.0 as isize;
+            let dy2 = next.1 as isize - curr.1 as isize;
+            if dx1 * dy2 != dy1 * dx2 {
+                simp.push(curr);
+            }
+        }
+        let pts: Vec<Point2D> = simp
+            .into_iter()
+            .map(|(vx, vy)| Point2D {
+                x_mm: x0 + (vx as f64) * step,
+                y_mm: y0 + (vy as f64) * step,
+            })
+            .collect();
+        let area = polygon_signed_area(&pts);
+        if area > best_area {
+            best_area = area;
+            best_loop = pts;
+        }
+    }
+
+    best_loop
+}
+
+/// Compute 2D boolean copper pour polygons with clearances, 4-spoke thermal reliefs,
+/// and dead-copper island pruning.
+pub fn compute_copper_pour_polygons(
+    pour: &CopperPour,
+    board: &PcbBoard,
+    footprints: &[PlacedFootprint],
+    cfg: &PourBooleanConfig,
+) -> Result<PourBooleanResult, String> {
+    let x0 = pour.x0_mm.min(pour.x1_mm);
+    let x1 = pour.x0_mm.max(pour.x1_mm);
+    let y0 = pour.y0_mm.min(pour.y1_mm);
+    let y1 = pour.y0_mm.max(pour.y1_mm);
+    let w = x1 - x0;
+    let h = y1 - y0;
+    if !w.is_finite() || !h.is_finite() || w <= 0.0 || h <= 0.0 {
+        return Err(format!(
+            "copper pour '{}' has non-positive dimensions",
+            pour.id
+        ));
+    }
+
+    let step = cfg.grid_mm.clamp(0.10, 1.0);
+    let nx = ((w / step).ceil() as usize).clamp(1, 240);
+    let ny = ((h / step).ceil() as usize).clamp(1, 240);
+    let step_x = w / (nx as f64);
+    let step_y = h / (ny as f64);
+    let cell_area = step_x * step_y;
+
+    let mut filled = vec![true; nx * ny];
+    let mut anchor_mask = vec![false; nx * ny];
+    let mut foreign_cutouts = 0usize;
+    let mut thermal_relief_count = 0usize;
+
+    // 1. Subtract foreign-net pads and carve 4-spoke thermal reliefs on same-net pads.
+    for fp in footprints {
+        for pad in fp.absolute_pads() {
+            if !pad.on_layer(pour.layer) {
+                continue;
+            }
+            if pad.net == pour.net {
+                // Mark same-net pad center as a live electrical anchor.
+                let gx = (((pad.x_mm - x0) / step_x).floor() as isize).clamp(0, nx as isize - 1)
+                    as usize;
+                let gy = (((pad.y_mm - y0) / step_y).floor() as isize).clamp(0, ny as isize - 1)
+                    as usize;
+                if pour.contains_point(pad.x_mm, pad.y_mm) {
+                    anchor_mask[gy * nx + gx] = true;
+                }
+                if !pour.solid_connect && pour.contains_point(pad.x_mm, pad.y_mm) {
+                    thermal_relief_count += 1;
+                    let r_inner = 0.5 * pad.width_mm.max(pad.height_mm);
+                    let r_outer = r_inner + pour.thermal_gap_mm;
+                    let half_spoke = 0.5 * pour.thermal_spoke_width_mm;
+                    let min_gx =
+                        (((pad.x_mm - r_outer - x0) / step_x).floor() as isize).max(0) as usize;
+                    let max_gx = (((pad.x_mm + r_outer - x0) / step_x).ceil() as isize)
+                        .min(nx as isize - 1) as usize;
+                    let min_gy =
+                        (((pad.y_mm - r_outer - y0) / step_y).floor() as isize).max(0) as usize;
+                    let max_gy = (((pad.y_mm + r_outer - y0) / step_y).ceil() as isize)
+                        .min(ny as isize - 1) as usize;
+                    for gy_i in min_gy..=max_gy {
+                        let py = y0 + (gy_i as f64 + 0.5) * step_y;
+                        for gx_i in min_gx..=max_gx {
+                            let px = x0 + (gx_i as f64 + 0.5) * step_x;
+                            let dx = (px - pad.x_mm).abs();
+                            let dy = (py - pad.y_mm).abs();
+                            let r = dx.hypot(dy);
+                            if r > r_inner && r <= r_outer {
+                                // Keep 4 orthogonal spokes (+X, -X, +Y, -Y).
+                                let on_spoke = dx <= half_spoke || dy <= half_spoke;
+                                if !on_spoke {
+                                    filled[gy_i * nx + gx_i] = false;
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                foreign_cutouts += 1;
+                let hx = 0.5 * pad.width_mm + pour.clearance_mm;
+                let hy = 0.5 * pad.height_mm + pour.clearance_mm;
+                let min_gx = (((pad.x_mm - hx - x0) / step_x).floor() as isize).max(0) as usize;
+                let max_gx =
+                    (((pad.x_mm + hx - x0) / step_x).ceil() as isize).min(nx as isize - 1) as usize;
+                let min_gy = (((pad.y_mm - hy - y0) / step_y).floor() as isize).max(0) as usize;
+                let max_gy =
+                    (((pad.y_mm + hy - y0) / step_y).ceil() as isize).min(ny as isize - 1) as usize;
+                for gy_i in min_gy..=max_gy {
+                    let py = y0 + (gy_i as f64 + 0.5) * step_y;
+                    for gx_i in min_gx..=max_gx {
+                        let px = x0 + (gx_i as f64 + 0.5) * step_x;
+                        if (px - pad.x_mm).abs() <= hx && (py - pad.y_mm).abs() <= hy {
+                            filled[gy_i * nx + gx_i] = false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Subtract foreign-net vias & mark same-net vias as live anchors.
+    for via in &board.vias {
+        if via.net == pour.net {
+            if pour.contains_point(via.x_mm, via.y_mm) {
+                let gx = (((via.x_mm - x0) / step_x).floor() as isize).clamp(0, nx as isize - 1)
+                    as usize;
+                let gy = (((via.y_mm - y0) / step_y).floor() as isize).clamp(0, ny as isize - 1)
+                    as usize;
+                anchor_mask[gy * nx + gx] = true;
+            }
+            continue;
+        }
+        foreign_cutouts += 1;
+        let r = 0.5 * via.pad_diameter_mm + pour.clearance_mm;
+        let min_gx = (((via.x_mm - r - x0) / step_x).floor() as isize).max(0) as usize;
+        let max_gx = (((via.x_mm + r - x0) / step_x).ceil() as isize).min(nx as isize - 1) as usize;
+        let min_gy = (((via.y_mm - r - y0) / step_y).floor() as isize).max(0) as usize;
+        let max_gy = (((via.y_mm + r - y0) / step_y).ceil() as isize).min(ny as isize - 1) as usize;
+        for gy_i in min_gy..=max_gy {
+            let py = y0 + (gy_i as f64 + 0.5) * step_y;
+            for gx_i in min_gx..=max_gx {
+                let px = x0 + (gx_i as f64 + 0.5) * step_x;
+                if (px - via.x_mm).hypot(py - via.y_mm) <= r {
+                    filled[gy_i * nx + gx_i] = false;
+                }
+            }
+        }
+    }
+
+    // 3. Subtract foreign-net traces on the same layer.
+    for seg in &board.segments {
+        if seg.layer != pour.layer || seg.net == pour.net {
+            continue;
+        }
+        foreign_cutouts += 1;
+        let r = 0.5 * seg.width_mm + pour.clearance_mm;
+        let smin_x = seg.x1_mm.min(seg.x2_mm) - r;
+        let smax_x = seg.x1_mm.max(seg.x2_mm) + r;
+        let smin_y = seg.y1_mm.min(seg.y2_mm) - r;
+        let smax_y = seg.y1_mm.max(seg.y2_mm) + r;
+        let min_gx = (((smin_x - x0) / step_x).floor() as isize).max(0) as usize;
+        let max_gx = (((smax_x - x0) / step_x).ceil() as isize).min(nx as isize - 1) as usize;
+        let min_gy = (((smin_y - y0) / step_y).floor() as isize).max(0) as usize;
+        let max_gy = (((smax_y - y0) / step_y).ceil() as isize).min(ny as isize - 1) as usize;
+        for gy_i in min_gy..=max_gy {
+            let py = y0 + (gy_i as f64 + 0.5) * step_y;
+            for gx_i in min_gx..=max_gx {
+                let px = x0 + (gx_i as f64 + 0.5) * step_x;
+                if point_to_segment_dist(px, py, seg.x1_mm, seg.y1_mm, seg.x2_mm, seg.y2_mm) <= r {
+                    filled[gy_i * nx + gx_i] = false;
+                }
+            }
+        }
+    }
+
+    // 4. Connected-component island labeling & dead-copper pruning.
+    let mut visited = vec![false; nx * ny];
+    let mut islands = Vec::new();
+    let mut surviving_area_mm2 = 0.0;
+    let mut pruned_dead_copper_islands = 0usize;
+    let mut pruned_dead_copper_area_mm2 = 0.0;
+
+    let total_anchors = anchor_mask.iter().filter(|&&b| b).count();
+
+    for gy in 0..ny {
+        for gx in 0..nx {
+            let idx = gy * nx + gx;
+            if !filled[idx] || visited[idx] {
+                continue;
+            }
+            let mut q = VecDeque::new();
+            let mut cells = Vec::new();
+            let mut anchors = 0usize;
+            visited[idx] = true;
+            q.push_back((gx, gy));
+            while let Some((cx, cy)) = q.pop_front() {
+                let cidx = cy * nx + cx;
+                cells.push((cx, cy));
+                if anchor_mask[cidx] {
+                    anchors += 1;
+                }
+                for (dx, dy) in [(-1isize, 0), (1, 0), (0, -1), (0, 1)] {
+                    let nx_i = cx as isize + dx;
+                    let ny_i = cy as isize + dy;
+                    if nx_i >= 0 && ny_i >= 0 && nx_i < nx as isize && ny_i < ny as isize {
+                        let nidx = (ny_i as usize) * nx + (nx_i as usize);
+                        if filled[nidx] && !visited[nidx] {
+                            visited[nidx] = true;
+                            q.push_back((nx_i as usize, ny_i as usize));
+                        }
+                    }
+                }
+            }
+
+            let area = (cells.len() as f64) * cell_area;
+            let is_dead = cfg.prune_dead_copper && total_anchors > 0 && anchors == 0;
+            if is_dead || area < cfg.min_island_area_mm2 {
+                pruned_dead_copper_islands += 1;
+                pruned_dead_copper_area_mm2 += area;
+                continue;
+            }
+
+            let vertices = trace_island_outer_contour(&cells, nx, ny, x0, y0, step_x.min(step_y));
+            surviving_area_mm2 += area;
+            islands.push(Polygon2D {
+                vertices,
+                area_mm2: area,
+                connected_anchors: anchors,
+            });
+        }
+    }
+
+    Ok(PourBooleanResult {
+        pour_id: pour.id.clone(),
+        net: pour.net.clone(),
+        gross_area_mm2: pour.gross_area_mm2(),
+        surviving_area_mm2,
+        pruned_dead_copper_islands,
+        pruned_dead_copper_area_mm2,
+        thermal_relief_count,
+        foreign_clearance_cutouts: foreign_cutouts,
+        islands,
+    })
+}

@@ -785,6 +785,22 @@ pub enum LivePayload {
         #[serde(flatten)]
         request: Box<ep_chip::HierarchicalAluRequest>,
     },
+    PcbBooleanPour {
+        #[serde(flatten)]
+        request: Box<live_wave10::PcbBooleanPourRequest>,
+    },
+    PcbAstarRoute {
+        #[serde(flatten)]
+        request: Box<live_wave10::PcbAstarRouteRequest>,
+    },
+    PcbStepRoundtrip {
+        #[serde(flatten)]
+        request: Box<live_wave10::PcbStepRoundtripRequest>,
+    },
+    PcbKicadSchRoundtrip {
+        #[serde(flatten)]
+        request: Box<live_wave10::PcbKicadSchRoundtripRequest>,
+    },
 }
 
 fn default_mcu_firmware() -> String {
@@ -1852,6 +1868,18 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
         }
         LivePayload::HierarchicalAluCompile { request } => {
             live_wave10::dispatch_hierarchical_alu_compile(req, backend, request)
+        }
+        LivePayload::PcbBooleanPour { request } => {
+            live_wave10::dispatch_pcb_boolean_pour(req, backend, request)
+        }
+        LivePayload::PcbAstarRoute { request } => {
+            live_wave10::dispatch_pcb_astar_route(req, backend, request)
+        }
+        LivePayload::PcbStepRoundtrip { request } => {
+            live_wave10::dispatch_pcb_step_roundtrip(req, backend, request)
+        }
+        LivePayload::PcbKicadSchRoundtrip { request } => {
+            live_wave10::dispatch_pcb_kicad_sch_roundtrip(req, backend, request)
         }
     }
 }

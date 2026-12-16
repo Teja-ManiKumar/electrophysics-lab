@@ -1,0 +1,65 @@
+# Track 10D (#185) — Live KiCad 8 kicad-cli DRC/Gerber + STEP & KiCad-Sch Oracle
+name: Track 10D PCB polygon pours, A* router and STEP oracle (live kicad-cli)
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pcb-wave10d-live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      QT_QPA_PLATFORM: offscreen
+      XDG_RUNTIME_DIR: /tmp
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install live KiCad 8 kicad-cli (fail-closed)
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list || true
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends software-properties-common
+          sudo add-apt-repository -y ppa:kicad/kicad-8.0-releases
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends kicad
+          command -v kicad-cli
+          kicad-cli --version
+
+      - name: Run Wave 10D Rust PCB pours, A* router, STEP & KiCad-sch tests
+        run: cargo test --locked --release -p ep-pcb --test wave10d_pcb_pours_router_step
+
+      - name: Build & emit SHA-256 sealed Wave 10D PCB + STEP oracle dump
+        env:
+          DUMP: ${{ runner.temp }}/track10d-oracles/wave10d_pcb_oracle_dump.json
+        run: |
+          mkdir -p "$(dirname "$DUMP")"
+          cargo run --locked --release -p ep-kernel --example wave10d_pcb_oracle_dump > "$DUMP"
+
+      - name: Audit Wave 10D KiCad PCB, STEP & KiCad-sch in live kicad-cli
+        run: >
+          node scripts/v4-oracles/track10d-pcb-step-oracle.mjs
+          --dump "$RUNNER_TEMP/track10d-oracles/wave10d_pcb_oracle_dump.json"
+          --require-live
+
+      - name: Run Wave 10D Node seal & WASM contract tests
+        run: node --test tests/wave10d-pcb-pours-router-step.test.mjs
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: track10d-pcb-step-oracle-evidence
+          path: ${{ runner.temp }}/track10d-oracles/wave10d_pcb_oracle_dump.json
+          if-no-files-found: error
