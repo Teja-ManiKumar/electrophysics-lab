@@ -19,6 +19,8 @@ fn layer_rc_params(layer: Sky130Layer) -> (f64, f64, f64) {
         Sky130Layer::Li1 => (12.8, 37.0, 41.0),
         Sky130Layer::Met1 => (0.125, 26.0, 40.5),
         Sky130Layer::Met2 => (0.125, 17.5, 38.0),
+        Sky130Layer::Met3 => (0.047, 12.2, 35.5),
+        Sky130Layer::Met4 => (0.047, 9.8, 34.0),
         _ => (0.0, 0.0, 0.0),
     }
 }
@@ -27,6 +29,8 @@ fn layer_rc_params(layer: Sky130Layer) -> (f64, f64, f64) {
 const R_LICON_OHM: f64 = 152.0;
 const R_MCON_OHM: f64 = 9.3;
 const R_VIA1_OHM: f64 = 4.5;
+const R_VIA2_OHM: f64 = 3.41;
+const R_VIA3_OHM: f64 = 3.41;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -41,6 +45,8 @@ pub struct NetParasitics {
     pub licon_cuts: usize,
     pub mcon_cuts: usize,
     pub via1_cuts: usize,
+    pub via2_cuts: usize,
+    pub via3_cuts: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -95,6 +101,11 @@ pub fn extract_rcx(extracted: &ExtractedNetlist) -> RcxReport {
             .get(net_name)
             .copied()
             .unwrap_or((0, 0, 0));
+        let (via2, via3) = extracted
+            .net_upper_vias
+            .get(net_name)
+            .copied()
+            .unwrap_or((0, 0));
         // Parallel cuts reduce effective resistance; series transitions add
         if licon > 0 {
             r_ohm += R_LICON_OHM / (licon as f64);
@@ -104,6 +115,12 @@ pub fn extract_rcx(extracted: &ExtractedNetlist) -> RcxReport {
         }
         if via1 > 0 {
             r_ohm += R_VIA1_OHM / (via1 as f64);
+        }
+        if via2 > 0 {
+            r_ohm += R_VIA2_OHM / (via2 as f64);
+        }
+        if via3 > 0 {
+            r_ohm += R_VIA3_OHM / (via3 as f64);
         }
 
         let wire_cap_ff = c_wire_af * 1e-3; // 1 fF = 1000 aF
@@ -130,6 +147,8 @@ pub fn extract_rcx(extracted: &ExtractedNetlist) -> RcxReport {
                 licon_cuts: licon,
                 mcon_cuts: mcon,
                 via1_cuts: via1,
+                via2_cuts: via2,
+                via3_cuts: via3,
             },
         );
     }
@@ -202,5 +221,99 @@ pub fn export_extracted_spice(
     }
 
     let _ = writeln!(out, ".ends {}", extracted.cell_name);
+    out
+}
+
+/// Pin connection descriptor for IEEE 1481 SPEF emission.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpefPinConn {
+    /// True if this is a top-level port (`*P`), false for an instance pin (`*I`).
+    pub is_port: bool,
+    /// Port name (for `*P`) or `<inst>:<pin>` (for `*I`).
+    pub name: String,
+    /// Direction: `'I'` or `'O'`.
+    pub dir: char,
+}
+
+/// Wave 10C (#184): Emit an OpenSTA-compatible IEEE 1481-1998 SPEF parasitic file
+/// directly from physical SKY130A RCX extraction.
+///
+/// Uses extracted interconnect `wire_cap_ff` (avoiding double-counting Liberty
+/// gate capacitance) and extracted sheet + via resistance `resistance_ohm`.
+pub fn export_extracted_spef(
+    design_name: &str,
+    ports: &[(String, char)],
+    net_conns: &BTreeMap<String, Vec<SpefPinConn>>,
+    rcx: &RcxReport,
+) -> String {
+    let mut out = String::with_capacity(8192);
+    let _ = writeln!(out, "*SPEF \"IEEE 1481-1998\"");
+    let _ = writeln!(out, "*DESIGN \"{design_name}\"");
+    let _ = writeln!(out, "*DATE \"2026-12-16\"");
+    let _ = writeln!(out, "*VENDOR \"Electrophysics Lab\"");
+    let _ = writeln!(out, "*PROGRAM \"ep-chip RCX (Wave 10C)\"");
+    let _ = writeln!(out, "*VERSION \"10.0\"");
+    let _ = writeln!(out, "*DESIGN_FLOW \"NETLIST_TYPE_VERILOG\"");
+    let _ = writeln!(out, "*DIVIDER /");
+    let _ = writeln!(out, "*DELIMITER :");
+    let _ = writeln!(out, "*BUS_DELIMITER [ ]");
+    let _ = writeln!(out, "*T_UNIT 1 NS");
+    let _ = writeln!(out, "*C_UNIT 1 FF");
+    let _ = writeln!(out, "*R_UNIT 1 OHM");
+    let _ = writeln!(out, "*L_UNIT 1 HENRY");
+    let _ = writeln!(out);
+
+    let _ = writeln!(out, "*PORTS");
+    for (p, dir) in ports {
+        let _ = writeln!(out, "{p} {dir}");
+    }
+    let _ = writeln!(out);
+
+    for (net_name, conns) in net_conns {
+        if matches!(net_name.as_str(), "VDD" | "VSS" | "GND") || conns.is_empty() {
+            continue;
+        }
+        let par = rcx.nets.get(net_name);
+        let wire_c = par.map(|p| p.wire_cap_ff).unwrap_or(0.05).max(0.005);
+        let wire_r = par.map(|p| p.resistance_ohm).unwrap_or(0.5).max(0.05);
+
+        let _ = writeln!(out, "*D_NET {net_name} {wire_c:.5}");
+        let _ = writeln!(out, "*CONN");
+        for c in conns {
+            let kind = if c.is_port { "*P" } else { "*I" };
+            let _ = writeln!(out, "{kind} {} {}", c.name, c.dir);
+        }
+
+        // Distribute extracted wire capacitance across connected pins.
+        let _ = writeln!(out, "*CAP");
+        let per_pin_c = wire_c / (conns.len() as f64);
+        for (idx, c) in conns.iter().enumerate() {
+            let _ = writeln!(out, "{} {} {:.5}", idx + 1, c.name, per_pin_c);
+        }
+
+        // Build star/Pi resistive tree from the driving pin to every sink pin.
+        let _ = writeln!(out, "*RES");
+        if conns.len() >= 2 {
+            // Driver is either a primary input port (`*P ... I`) or an instance output (`*I ... O`).
+            let drv_pos = conns
+                .iter()
+                .position(|c| (c.is_port && c.dir == 'I') || (!c.is_port && c.dir == 'O'))
+                .unwrap_or(0);
+            let drv = &conns[drv_pos].name;
+            let n_sinks = (conns.len() - 1).max(1) as f64;
+            let r_branch = (wire_r / n_sinks).max(0.05);
+            let mut r_idx = 1usize;
+            for (i, c) in conns.iter().enumerate() {
+                if i == drv_pos {
+                    continue;
+                }
+                let _ = writeln!(out, "{r_idx} {drv} {} {r_branch:.4}", c.name);
+                r_idx += 1;
+            }
+        }
+        let _ = writeln!(out, "*END");
+        let _ = writeln!(out);
+    }
+
     out
 }

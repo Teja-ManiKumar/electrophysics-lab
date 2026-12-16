@@ -781,6 +781,10 @@ pub enum LivePayload {
         #[serde(flatten)]
         request: Box<live_wave10::SpiceBatchSolveRequest>,
     },
+    HierarchicalAluCompile {
+        #[serde(flatten)]
+        request: Box<ep_chip::HierarchicalAluRequest>,
+    },
 }
 
 fn default_mcu_firmware() -> String {
@@ -1845,6 +1849,9 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
         }
         LivePayload::SpiceBatchSolve { request } => {
             live_wave10::dispatch_spice_batch_solve(req, backend, request)
+        }
+        LivePayload::HierarchicalAluCompile { request } => {
+            live_wave10::dispatch_hierarchical_alu_compile(req, backend, request)
         }
     }
 }

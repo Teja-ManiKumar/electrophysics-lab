@@ -1,0 +1,84 @@
+# Track 10C (#184) — Frontier 2 Hierarchical Multi-Bit ALU Physical Silicon Oracle
+# (Live KLayout C++ Met1-Met4 + Tap DRC/LVS & Live 3-Corner OpenSTA with IEEE 1481 read_spef).
+name: Track 10C hierarchical multi-bit ALU silicon oracle (live KLayout + OpenSTA SPEF)
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  alu-wave10c-silicon-live:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install live KLayout C++ engine (klayout.db) and OpenSTA (fail-closed)
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list || true
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends opensta python3-pip
+          python3 -m pip install --no-cache-dir klayout
+          python3 -c "import klayout, klayout.db; print('KLayout C++ engine:', getattr(klayout, '__version__', 'ok'))"
+          command -v sta
+          sta -version
+
+      - name: Fetch & SHA-256 verify pinned SKY130A FF/TT/SS Liberty files
+        env:
+          LIB_DIR: ${{ runner.temp }}/track10c-oracles/libs
+        run: |
+          mkdir -p "$LIB_DIR"
+          UPSTREAM="https://raw.githubusercontent.com/fossi-foundation/skywater-pdk-libs-sky130_fd_sc_hd/9cb2d7cb8ed4619094263614039a61b6b2d22a88/timing"
+          cases=(
+            "ff_n40C_1v95 12918504 fb61d91c55a7f85b1989e8149d040b13ba5e7f5478f5bf0c3c16c5da30720139"
+            "tt_025C_1v80 12841637 8e78e14442062dba34d414fca6490b2f6b96038d4510d1438ca44fee31487135"
+            "ss_100C_1v60 12845260 9b24f0db3967ac67b4cae1f74bb480fd47922d18d0ed577e3c121739b412c361"
+          )
+          for entry in "${cases[@]}"; do
+            read -r corner bytes sha <<< "$entry"
+            lib="$LIB_DIR/sky130_fd_sc_hd__${corner}.lib"
+            curl --fail --location --retry 3 --connect-timeout 20 --max-time 180 \
+              --silent --show-error "$UPSTREAM/sky130_fd_sc_hd__${corner}.lib" -o "$lib"
+            test "$(wc -c < "$lib")" -eq "$bytes"
+            test "$(sha256sum "$lib" | cut -d' ' -f1)" = "$sha"
+            echo "Verified pinned SKY130A $corner Liberty ($bytes bytes)"
+          done
+
+      - name: Run Wave 10C Rust hierarchical ALU physical compiler tests
+        run: cargo test --locked --release -p ep-chip --test wave10c_hierarchical_alu
+
+      - name: Build & emit SHA-256 sealed Wave 10C hierarchical ALU silicon dump
+        env:
+          DUMP: ${{ runner.temp }}/track10c-oracles/wave10c_alu_oracle_dump.json
+        run: |
+          mkdir -p "$(dirname "$DUMP")"
+          cargo run --locked --release -p ep-kernel --example wave10c_alu_oracle_dump > "$DUMP"
+
+      - name: Audit hierarchical ALU GDSII in live KLayout & SPEF+Verilog in live OpenSTA
+        run: >
+          node scripts/v4-oracles/track10c-alu-silicon-oracle.mjs
+          --dump "$RUNNER_TEMP/track10c-oracles/wave10c_alu_oracle_dump.json"
+          --lib-dir "$RUNNER_TEMP/track10c-oracles/libs"
+          --require-live
+
+      - name: Run Wave 10C Node oracle seal & WASM contract tests
+        run: node --test tests/wave10c-hierarchical-alu.test.mjs
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: track10c-alu-silicon-oracle-evidence
+          path: ${{ runner.temp }}/track10c-oracles/wave10c_alu_oracle_dump.json
+          if-no-files-found: error

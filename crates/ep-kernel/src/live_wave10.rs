@@ -292,3 +292,29 @@ pub fn dispatch_spice_batch_solve(
         ),
     }
 }
+
+// ---------------------------------------------------------------------------
+// Wave 10C (#184) — Frontier 2 Hierarchical Multi-Bit ALU Silicon Compiler
+// Dispatch (`hierarchicalAluCompile`: multi-row placement, well taps, Met1-Met4
+// global+detailed routing, hierarchical GDSII, DRC, golden LVS, RCX & SPEF)
+// ---------------------------------------------------------------------------
+
+pub fn dispatch_hierarchical_alu_compile(
+    req: &LiveRequest,
+    backend: &str,
+    alu_req: &ep_chip::HierarchicalAluRequest,
+) -> LiveResponse {
+    match ep_chip::compile_hierarchical_alu(alu_req) {
+        Ok(report) => LiveResponse::ok(
+            req,
+            backend,
+            ProvenanceBadge::SimulatedPhysicsModel,
+            "ep-chip/sky130a-hierarchical-alu-pnr-v10c",
+            None,
+            serde_json::to_value(&report).unwrap_or_default(),
+        ),
+        Err(reason) => {
+            LiveResponse::refused(req, backend, reason, ProvenanceBadge::SimulatedPhysicsModel)
+        }
+    }
+}

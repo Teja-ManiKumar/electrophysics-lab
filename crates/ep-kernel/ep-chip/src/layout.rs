@@ -20,6 +20,10 @@ pub enum Sky130Layer {
     Met1,
     Via1,
     Met2,
+    Via2,
+    Met3,
+    Via3,
+    Met4,
     Met1Label,
 }
 
@@ -39,6 +43,10 @@ impl Sky130Layer {
             Self::Met1 => (68, 20),
             Self::Via1 => (68, 44),
             Self::Met2 => (69, 20),
+            Self::Via2 => (69, 44),
+            Self::Met3 => (70, 20),
+            Self::Via3 => (70, 44),
+            Self::Met4 => (71, 20),
             Self::Met1Label => (68, 5),
         }
     }
@@ -57,6 +65,10 @@ impl Sky130Layer {
             (68, 20) => Self::Met1,
             (68, 44) => Self::Via1,
             (69, 20) => Self::Met2,
+            (69, 44) => Self::Via2,
+            (70, 20) => Self::Met3,
+            (70, 44) => Self::Via3,
+            (71, 20) => Self::Met4,
             (68, 5) => Self::Met1Label,
             _ => return None,
         })
@@ -67,6 +79,7 @@ impl Sky130Layer {
         Some(match self {
             Self::Nwell => 840,
             Self::Diff => 150,
+            Self::Tap => 150,
             Self::Poly => 150,
             Self::Licon => 170,
             Self::Li1 => 170,
@@ -74,6 +87,10 @@ impl Sky130Layer {
             Self::Met1 => 140,
             Self::Via1 => 150,
             Self::Met2 => 140,
+            Self::Via2 => 200,
+            Self::Met3 => 300,
+            Self::Via3 => 200,
+            Self::Met4 => 300,
             _ => return None,
         })
     }
@@ -83,6 +100,7 @@ impl Sky130Layer {
         Some(match self {
             Self::Nwell => 1270,
             Self::Diff => 270,
+            Self::Tap => 270,
             Self::Poly => 210,
             Self::Licon => 170,
             Self::Li1 => 170,
@@ -90,6 +108,10 @@ impl Sky130Layer {
             Self::Met1 => 140,
             Self::Via1 => 170,
             Self::Met2 => 140,
+            Self::Via2 => 200,
+            Self::Met3 => 300,
+            Self::Via3 => 200,
+            Self::Met4 => 300,
             _ => return None,
         })
     }
@@ -393,31 +415,33 @@ pub fn run_drc(cell: &LayoutCell) -> DrcReport {
         }
     }
 
-    // 2. Minimum spacing between disjoint same-layer shapes
-    for i in 0..cell.rects.len() {
-        let a = &cell.rects[i];
-        let Some(min_sp) = a.layer.min_spacing_nm() else {
-            continue;
-        };
-        for (j, b) in cell.rects.iter().enumerate().skip(i + 1) {
-            if a.layer != b.layer {
-                continue;
-            }
-            if a.rect.touches_or_overlaps(b.rect) {
-                continue;
-            }
-            let dist = a.rect.distance_nm(b.rect);
-            if dist < min_sp {
-                violations.push(DrcViolation {
-                    rule: format!("{:?}.min_spacing", a.layer),
-                    layer: a.layer,
-                    actual_nm: dist,
-                    required_nm: min_sp,
-                    detail: format!(
-                        "rects #{i} and #{j} on {:?} separated by {dist} nm < {min_sp} nm",
-                        a.layer
-                    ),
-                });
+    // 2. Minimum spacing between disjoint same-layer shapes (bucketed by layer)
+    let mut by_layer: HashMap<Sky130Layer, Vec<(usize, RectNm)>> = HashMap::new();
+    for (idx, lr) in cell.rects.iter().enumerate() {
+        if lr.layer.min_spacing_nm().is_some() {
+            by_layer.entry(lr.layer).or_default().push((idx, lr.rect));
+        }
+    }
+    for (layer, items) in &by_layer {
+        let min_sp = layer.min_spacing_nm().unwrap();
+        for a_pos in 0..items.len() {
+            let (i, ra) = items[a_pos];
+            for &(j, rb) in items.iter().skip(a_pos + 1) {
+                if ra.touches_or_overlaps(rb) {
+                    continue;
+                }
+                let dist = ra.distance_nm(rb);
+                if dist < min_sp {
+                    violations.push(DrcViolation {
+                        rule: format!("{layer:?}.min_spacing"),
+                        layer: *layer,
+                        actual_nm: dist,
+                        required_nm: min_sp,
+                        detail: format!(
+                            "rects #{i} and #{j} on {layer:?} separated by {dist} nm < {min_sp} nm"
+                        ),
+                    });
+                }
             }
         }
     }
@@ -471,6 +495,18 @@ pub fn run_drc(cell: &LayoutCell) -> DrcReport {
         .filter(|r| r.layer == Sky130Layer::Met2)
         .map(|r| r.rect)
         .collect();
+    let met3s: Vec<RectNm> = cell
+        .rects
+        .iter()
+        .filter(|r| r.layer == Sky130Layer::Met3)
+        .map(|r| r.rect)
+        .collect();
+    let met4s: Vec<RectNm> = cell
+        .rects
+        .iter()
+        .filter(|r| r.layer == Sky130Layer::Met4)
+        .map(|r| r.rect)
+        .collect();
 
     for r in &cell.rects {
         match r.layer {
@@ -508,6 +544,30 @@ pub fn run_drc(cell: &LayoutCell) -> DrcReport {
                     actual_nm: 0,
                     required_nm: 1,
                     detail: format!("Via1 {:?} is not enclosed by both Met1 and Met2", r.rect),
+                });
+            }
+            Sky130Layer::Via2
+                if !met2s.iter().any(|m| m.contains(r.rect))
+                    || !met3s.iter().any(|m| m.contains(r.rect)) =>
+            {
+                violations.push(DrcViolation {
+                    rule: "Via2.enclosure".into(),
+                    layer: Sky130Layer::Via2,
+                    actual_nm: 0,
+                    required_nm: 1,
+                    detail: format!("Via2 {:?} is not enclosed by both Met2 and Met3", r.rect),
+                });
+            }
+            Sky130Layer::Via3
+                if !met3s.iter().any(|m| m.contains(r.rect))
+                    || !met4s.iter().any(|m| m.contains(r.rect)) =>
+            {
+                violations.push(DrcViolation {
+                    rule: "Via3.enclosure".into(),
+                    layer: Sky130Layer::Via3,
+                    actual_nm: 0,
+                    required_nm: 1,
+                    detail: format!("Via3 {:?} is not enclosed by both Met3 and Met4", r.rect),
                 });
             }
             _ => {}

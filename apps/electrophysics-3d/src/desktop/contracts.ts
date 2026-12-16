@@ -826,6 +826,12 @@ export type LivePayload =
       maxAcceptedSteps?: number;
     }
   | {
+      kind: 'hierarchicalAluCompile';
+      bitWidth: number;
+      designName?: string;
+      injectDrcDefect?: boolean;
+    }
+  | {
       kind: 'emFieldSolve';
       mode: 'tline_2d' | 'transmon_3d';
       tline?: {

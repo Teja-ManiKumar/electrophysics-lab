@@ -128,6 +128,7 @@ def extract_layout_netlist_klayout(gds_path: str) -> tuple[db.Layout, db.LayoutT
 
     nwell = load_region(flat, flat_top, 64, 20)
     diff  = load_region(flat, flat_top, 65, 20)
+    tap   = load_region(flat, flat_top, 65, 44)
     poly  = load_region(flat, flat_top, 66, 20)
     licon = load_region(flat, flat_top, 66, 44)
     li1   = load_region(flat, flat_top, 67, 20)
@@ -135,11 +136,16 @@ def extract_layout_netlist_klayout(gds_path: str) -> tuple[db.Layout, db.LayoutT
     met1  = load_region(flat, flat_top, 68, 20)
     via1  = load_region(flat, flat_top, 68, 44)
     met2  = load_region(flat, flat_top, 69, 20)
+    via2  = load_region(flat, flat_top, 69, 44)
+    met3  = load_region(flat, flat_top, 70, 20)
+    via3  = load_region(flat, flat_top, 70, 44)
+    met4  = load_region(flat, flat_top, 71, 20)
 
     to_dbu = lambda nm: int(round(float(nm) / (dbu * 1000.0)))
     rules = [
         ("Nwell", nwell, 840,  1270),
         ("Diff",  diff,  150,  270),
+        ("Tap",   tap,   150,  270),
         ("Poly",  poly,  150,  210),
         ("Licon", licon, 170,  170),
         ("Li1",   li1,   170,  170),
@@ -147,6 +153,10 @@ def extract_layout_netlist_klayout(gds_path: str) -> tuple[db.Layout, db.LayoutT
         ("Met1",  met1,  140,  140),
         ("Via1",  via1,  150,  170),
         ("Met2",  met2,  140,  140),
+        ("Via2",  via2,  200,  200),
+        ("Met3",  met3,  300,  300),
+        ("Via3",  via3,  200,  200),
+        ("Met4",  met4,  300,  300),
     ]
 
     violations: dict[str, int] = {}
@@ -182,6 +192,10 @@ def extract_layout_netlist_klayout(gds_path: str) -> tuple[db.Layout, db.LayoutT
     l_met1  = make_l2n_poly(68, 20, "met1")
     l_via1  = make_l2n_poly(68, 44, "via1")
     l_met2  = make_l2n_poly(69, 20, "met2")
+    l_via2  = make_l2n_poly(69, 44, "via2")
+    l_met3  = make_l2n_poly(70, 20, "met3")
+    l_via3  = make_l2n_poly(70, 44, "via3")
+    l_met4  = make_l2n_poly(71, 20, "met4")
     l_m1lbl = make_l2n_texts(68, 5, "met1_lbl")
 
     l_ngate = (l_diff & l_poly) - l_nwell
@@ -199,7 +213,7 @@ def extract_layout_netlist_klayout(gds_path: str) -> tuple[db.Layout, db.LayoutT
     )
 
     # Intra-layer connectivity for all conductive layers
-    for layer in (l_nsd, l_psd, l_poly, l_licon, l_li1, l_mcon, l_met1, l_via1, l_met2):
+    for layer in (l_nsd, l_psd, l_poly, l_licon, l_li1, l_mcon, l_met1, l_via1, l_met2, l_via2, l_met3, l_via3, l_met4):
         l2n.connect(layer)
 
     # Inter-layer via/contact connectivity
@@ -211,6 +225,10 @@ def extract_layout_netlist_klayout(gds_path: str) -> tuple[db.Layout, db.LayoutT
     l2n.connect(l_mcon, l_met1)
     l2n.connect(l_met1, l_via1)
     l2n.connect(l_via1, l_met2)
+    l2n.connect(l_met2, l_via2)
+    l2n.connect(l_via2, l_met3)
+    l2n.connect(l_met3, l_via3)
+    l2n.connect(l_via3, l_met4)
     l2n.connect(l_met1, l_m1lbl)
 
     l2n.extract_netlist()

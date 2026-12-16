@@ -61,6 +61,7 @@
 //! SKIPs with an explicit unavailability note when `qemu-riscv32` is absent
 //! (never silently passes).
 
+pub mod alu_pnr;
 pub mod cpu;
 pub mod custom;
 pub mod custom_arch;
@@ -78,6 +79,10 @@ pub mod soc;
 pub mod tpu;
 pub mod twin;
 
+pub use alu_pnr::{
+    build_sky130_well_tap, compile_hierarchical_alu, HierarchicalAluPnrSummary,
+    HierarchicalAluRequest, HierarchicalAluResult, StdCellKind,
+};
 pub use cpu::{Cpu, CpuError, CpuIsa, RunResult, StepOutcome, Trace, Trap};
 pub use custom::{CustomEffect, CustomIsaHook};
 pub use custom_arch::{
@@ -121,7 +126,8 @@ pub use peripherals::{
 };
 pub use power::{DynamicPowerModel, Farad, Hertz, InstructionMix, PowerError};
 pub use rcx::{
-    export_extracted_spice, extract_rcx, NetParasitics, RcxReport, SKY130_COX_FF_PER_UM2,
+    export_extracted_spef, export_extracted_spice, extract_rcx, NetParasitics, RcxReport,
+    SpefPinConn, SKY130_COX_FF_PER_UM2,
 };
 pub use sensors::{
     evaluate_all_sensors, evaluate_sensor, EnvironmentState, SensorError, SensorEvalResult,

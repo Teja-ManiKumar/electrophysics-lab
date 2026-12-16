@@ -44,6 +44,9 @@ pub struct ExtractedNetlist {
     pub net_shapes: BTreeMap<String, Vec<(Sky130Layer, RectNm)>>,
     /// Per-net via/contact cut counts `(Licon, Mcon, Via1)`.
     pub net_vias: BTreeMap<String, (usize, usize, usize)>,
+    /// Per-net upper-metal via cut counts `(Via2, Via3)` (Wave 10C Met1-Met4 stack).
+    #[serde(default)]
+    pub net_upper_vias: BTreeMap<String, (usize, usize)>,
 }
 
 struct UnionFind {
@@ -96,6 +99,8 @@ pub fn extract_layout_netlist(cell: &LayoutCell) -> ExtractedNetlist {
     let mut li1_indices: Vec<usize> = Vec::new();
     let mut met1_indices: Vec<usize> = Vec::new();
     let mut met2_indices: Vec<usize> = Vec::new();
+    let mut met3_indices: Vec<usize> = Vec::new();
+    let mut met4_indices: Vec<usize> = Vec::new();
 
     let nwells: Vec<RectNm> = cell
         .rects
@@ -142,6 +147,20 @@ pub fn extract_layout_netlist(cell: &LayoutCell) -> ExtractedNetlist {
             }
             Sky130Layer::Met2 => {
                 met2_indices.push(shapes.len());
+                shapes.push(ConductiveShape {
+                    layer: lr.layer,
+                    rect: lr.rect,
+                });
+            }
+            Sky130Layer::Met3 => {
+                met3_indices.push(shapes.len());
+                shapes.push(ConductiveShape {
+                    layer: lr.layer,
+                    rect: lr.rect,
+                });
+            }
+            Sky130Layer::Met4 => {
+                met4_indices.push(shapes.len());
                 shapes.push(ConductiveShape {
                     layer: lr.layer,
                     rect: lr.rect,
@@ -228,6 +247,8 @@ pub fn extract_layout_netlist(cell: &LayoutCell) -> ExtractedNetlist {
         &li1_indices,
         &met1_indices,
         &met2_indices,
+        &met3_indices,
+        &met4_indices,
     ] {
         for i in 0..group.len() {
             for j in (i + 1)..group.len() {
@@ -305,6 +326,46 @@ pub fn extract_layout_netlist(cell: &LayoutCell) -> ExtractedNetlist {
                     via_cuts.push((Sky130Layer::Via1, anchor));
                 }
             }
+            Sky130Layer::Via2 => {
+                let m2_hit: Vec<usize> = met2_indices
+                    .iter()
+                    .copied()
+                    .filter(|&i| shapes[i].rect.overlaps(lr.rect))
+                    .collect();
+                let m3_hit: Vec<usize> = met3_indices
+                    .iter()
+                    .copied()
+                    .filter(|&i| shapes[i].rect.overlaps(lr.rect))
+                    .collect();
+                for &a in &m2_hit {
+                    for &b in &m3_hit {
+                        uf.union(a, b);
+                    }
+                }
+                if let Some(&anchor) = m3_hit.first().or_else(|| m2_hit.first()) {
+                    via_cuts.push((Sky130Layer::Via2, anchor));
+                }
+            }
+            Sky130Layer::Via3 => {
+                let m3_hit: Vec<usize> = met3_indices
+                    .iter()
+                    .copied()
+                    .filter(|&i| shapes[i].rect.overlaps(lr.rect))
+                    .collect();
+                let m4_hit: Vec<usize> = met4_indices
+                    .iter()
+                    .copied()
+                    .filter(|&i| shapes[i].rect.overlaps(lr.rect))
+                    .collect();
+                for &a in &m3_hit {
+                    for &b in &m4_hit {
+                        uf.union(a, b);
+                    }
+                }
+                if let Some(&anchor) = m4_hit.first().or_else(|| m3_hit.first()) {
+                    via_cuts.push((Sky130Layer::Via3, anchor));
+                }
+            }
             _ => {}
         }
     }
@@ -345,13 +406,15 @@ pub fn extract_layout_netlist(cell: &LayoutCell) -> ExtractedNetlist {
     }
 
     let mut net_vias: BTreeMap<String, (usize, usize, usize)> = BTreeMap::new();
+    let mut net_upper_vias: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     for (vlayer, anchor) in via_cuts {
         let name = root_names[&uf.find(anchor)].clone();
-        let entry = net_vias.entry(name).or_insert((0, 0, 0));
         match vlayer {
-            Sky130Layer::Licon => entry.0 += 1,
-            Sky130Layer::Mcon => entry.1 += 1,
-            Sky130Layer::Via1 => entry.2 += 1,
+            Sky130Layer::Licon => net_vias.entry(name).or_insert((0, 0, 0)).0 += 1,
+            Sky130Layer::Mcon => net_vias.entry(name).or_insert((0, 0, 0)).1 += 1,
+            Sky130Layer::Via1 => net_vias.entry(name).or_insert((0, 0, 0)).2 += 1,
+            Sky130Layer::Via2 => net_upper_vias.entry(name).or_insert((0, 0)).0 += 1,
+            Sky130Layer::Via3 => net_upper_vias.entry(name).or_insert((0, 0)).1 += 1,
             _ => {}
         }
     }
@@ -381,6 +444,7 @@ pub fn extract_layout_netlist(cell: &LayoutCell) -> ExtractedNetlist {
         devices,
         net_shapes,
         net_vias,
+        net_upper_vias,
     }
 }
 
@@ -413,7 +477,8 @@ fn size_matches(a: i32, b: i32, tol_pct: f64) -> bool {
     ((a - b).abs() as f64 / denom) * 100.0 <= tol_pct
 }
 
-/// Verify canonical netlist isomorphism between schematic and extracted layout.
+/// Verify canonical netlist isomorphism between schematic and extracted layout
+/// via Weisfeiler-Lehman bipartite color refinement + individualization-refinement.
 pub fn run_lvs(
     schematic: &LvsSchematic,
     extracted: &ExtractedNetlist,
@@ -469,133 +534,325 @@ pub fn run_lvs(
         };
     }
 
-    // Collect unmapped internal schematic nets and unmapped internal layout nets
-    let mut sch_internal: BTreeSet<String> = BTreeSet::new();
+    // Collect all active schematic and extracted nets participating in ports or devices.
+    let mut sch_net_set: BTreeSet<String> = fixed_map.keys().cloned().collect();
     for d in &schematic.devices {
-        for n in [&d.gate, &d.src, &d.drn] {
-            if !fixed_map.contains_key(n) {
-                sch_internal.insert(n.clone());
-            }
-        }
+        sch_net_set.insert(d.gate.clone());
+        sch_net_set.insert(d.src.clone());
+        sch_net_set.insert(d.drn.clone());
     }
-    let used_ext: BTreeSet<String> = fixed_map.values().cloned().collect();
-    let mut ext_internal: Vec<String> = extracted
-        .nets
-        .iter()
-        .filter(|n| !used_ext.contains(*n))
-        .cloned()
-        .collect();
-    ext_internal.sort();
-    let sch_internal_vec: Vec<String> = sch_internal.into_iter().collect();
+    let mut ext_net_active: BTreeSet<String> = fixed_map.values().cloned().collect();
+    for d in &extracted.devices {
+        ext_net_active.insert(d.gate.clone());
+        ext_net_active.insert(d.src.clone());
+        ext_net_active.insert(d.drn.clone());
+    }
 
-    fn verify_mapping(
-        sch_devs: &[LvsDevice],
-        ext_devs: &[LvsDevice],
-        map: &BTreeMap<String, String>,
+    let sch_nets: Vec<String> = sch_net_set.into_iter().collect();
+    let ext_nets: Vec<String> = ext_net_active.into_iter().collect();
+
+    if sch_nets.len() != ext_nets.len() {
+        mismatches.push(format!(
+            "active net count mismatch: schematic has {}, layout extracted {}",
+            sch_nets.len(),
+            ext_nets.len()
+        ));
+        return LvsReport {
+            cell_name: schematic.cell_name.clone(),
+            clean: false,
+            schematic_devices: schematic.devices.len(),
+            layout_devices: extracted.devices.len(),
+            matched_devices: 0,
+            net_mapping: fixed_map,
+            mismatches,
+        };
+    }
+
+    let sch_idx: HashMap<&str, usize> = sch_nets
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (s.as_str(), i))
+        .collect();
+    let ext_idx: HashMap<&str, usize> = ext_nets
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (s.as_str(), i))
+        .collect();
+
+    struct IdxDev {
+        channel: u8,
+        gate: usize,
+        src: usize,
+        drn: usize,
+        w_nm: i32,
+        l_nm: i32,
+    }
+
+    let build_idx_devs = |devs: &[LvsDevice], imap: &HashMap<&str, usize>| -> Vec<IdxDev> {
+        devs.iter()
+            .map(|d| IdxDev {
+                channel: if d.channel == MosChannelType::Nmos {
+                    0
+                } else {
+                    1
+                },
+                gate: imap[d.gate.as_str()],
+                src: imap[d.src.as_str()],
+                drn: imap[d.drn.as_str()],
+                w_nm: d.w_nm,
+                l_nm: d.l_nm,
+            })
+            .collect()
+    };
+
+    let s_devs = build_idx_devs(&schematic.devices, &sch_idx);
+    let e_devs = build_idx_devs(&extracted.devices, &ext_idx);
+    let n_nets = sch_nets.len();
+
+    // Precompute per-net incident device lists `(dev_idx, role)` where role 0=G, 1=S/D.
+    let build_inc = |devs: &[IdxDev]| -> Vec<Vec<(usize, u8)>> {
+        let mut inc = vec![Vec::new(); n_nets];
+        for (di, d) in devs.iter().enumerate() {
+            inc[d.gate].push((di, 0));
+            inc[d.src].push((di, 1));
+            inc[d.drn].push((di, 1));
+        }
+        inc
+    };
+    let s_inc = build_inc(&s_devs);
+    let e_inc = build_inc(&e_devs);
+
+    fn verify_indexed_bijection(
+        s_devs: &[IdxDev],
+        e_devs: &[IdxDev],
+        perm: &[usize],
         tol_pct: f64,
     ) -> bool {
-        let mut used = vec![false; ext_devs.len()];
-        for sd in sch_devs {
-            let Some(mg) = map.get(&sd.gate) else {
+        let mut buckets: HashMap<(u8, usize, usize, usize), Vec<usize>> =
+            HashMap::with_capacity(e_devs.len());
+        for (ei, ed) in e_devs.iter().enumerate() {
+            let (t0, t1) = if ed.src <= ed.drn {
+                (ed.src, ed.drn)
+            } else {
+                (ed.drn, ed.src)
+            };
+            buckets
+                .entry((ed.channel, ed.gate, t0, t1))
+                .or_default()
+                .push(ei);
+        }
+        let mut used = vec![false; e_devs.len()];
+        for sd in s_devs {
+            let mg = perm[sd.gate];
+            let ms = perm[sd.src];
+            let md = perm[sd.drn];
+            let (t0, t1) = if ms <= md { (ms, md) } else { (md, ms) };
+            let Some(cands) = buckets.get(&(sd.channel, mg, t0, t1)) else {
                 return false;
             };
-            let Some(ms) = map.get(&sd.src) else {
-                return false;
-            };
-            let Some(md) = map.get(&sd.drn) else {
-                return false;
-            };
-            let mut found = false;
-            for (ei, ed) in ext_devs.iter().enumerate() {
-                if used[ei] || ed.channel != sd.channel {
-                    continue;
-                }
-                if ed.gate != *mg {
-                    continue;
-                }
-                let sd_match = (ed.src == *ms && ed.drn == *md) || (ed.src == *md && ed.drn == *ms);
-                if !sd_match {
-                    continue;
-                }
-                if size_matches(sd.w_nm, ed.w_nm, tol_pct)
-                    && size_matches(sd.l_nm, ed.l_nm, tol_pct)
+            let mut matched = false;
+            for &ei in cands {
+                if !used[ei]
+                    && size_matches(sd.w_nm, e_devs[ei].w_nm, tol_pct)
+                    && size_matches(sd.l_nm, e_devs[ei].l_nm, tol_pct)
                 {
                     used[ei] = true;
-                    found = true;
+                    matched = true;
                     break;
                 }
             }
-            if !found {
+            if !matched {
                 return false;
             }
         }
         true
     }
 
+    type DevSig = (u8, usize, usize, usize);
+    type NetSig = (usize, Vec<(u8, DevSig)>);
+
+    fn refine_colors(
+        s_col: &mut [usize],
+        e_col: &mut [usize],
+        s_devs: &[IdxDev],
+        e_devs: &[IdxDev],
+        s_inc: &[Vec<(usize, u8)>],
+        e_inc: &[Vec<(usize, u8)>],
+    ) -> Option<usize> {
+        let n = s_col.len();
+        let mut prev_classes = 0usize;
+        for _round in 0..(n + 2) {
+            let s_dsig: Vec<DevSig> = s_devs
+                .iter()
+                .map(|d| {
+                    let cs = s_col[d.src];
+                    let cd = s_col[d.drn];
+                    (d.channel, s_col[d.gate], cs.min(cd), cs.max(cd))
+                })
+                .collect();
+            let e_dsig: Vec<DevSig> = e_devs
+                .iter()
+                .map(|d| {
+                    let cs = e_col[d.src];
+                    let cd = e_col[d.drn];
+                    (d.channel, e_col[d.gate], cs.min(cd), cs.max(cd))
+                })
+                .collect();
+
+            let mut sig_to_id: BTreeMap<NetSig, usize> = BTreeMap::new();
+            let mut next_s = vec![0usize; n];
+            let mut next_e = vec![0usize; n];
+
+            for u in 0..n {
+                let mut nbrs: Vec<(u8, DevSig)> = s_inc[u]
+                    .iter()
+                    .map(|&(di, role)| (role, s_dsig[di]))
+                    .collect();
+                nbrs.sort_unstable();
+                let key = (s_col[u], nbrs);
+                let next_id = sig_to_id.len();
+                let id = *sig_to_id.entry(key).or_insert(next_id);
+                next_s[u] = id;
+            }
+            for u in 0..n {
+                let mut nbrs: Vec<(u8, DevSig)> = e_inc[u]
+                    .iter()
+                    .map(|&(di, role)| (role, e_dsig[di]))
+                    .collect();
+                nbrs.sort_unstable();
+                let key = (e_col[u], nbrs);
+                let &id = sig_to_id.get(&key)?;
+                next_e[u] = id;
+            }
+
+            let num_classes = sig_to_id.len();
+            let mut s_counts = vec![0usize; num_classes];
+            let mut e_counts = vec![0usize; num_classes];
+            for &c in &next_s {
+                s_counts[c] += 1;
+            }
+            for &c in &next_e {
+                e_counts[c] += 1;
+            }
+            if s_counts != e_counts {
+                return None;
+            }
+
+            s_col.copy_from_slice(&next_s);
+            e_col.copy_from_slice(&next_e);
+            if num_classes == prev_classes || num_classes == n {
+                return Some(num_classes);
+            }
+            prev_classes = num_classes;
+        }
+        Some(prev_classes)
+    }
+
     #[allow(clippy::too_many_arguments)]
-    fn search_internal(
-        idx: usize,
-        sch_int: &[String],
-        ext_int: &[String],
-        ext_used: &mut [bool],
-        map: &mut BTreeMap<String, String>,
-        sch_devs: &[LvsDevice],
-        ext_devs: &[LvsDevice],
+    fn solve_iso(
+        mut s_col: Vec<usize>,
+        mut e_col: Vec<usize>,
+        s_devs: &[IdxDev],
+        e_devs: &[IdxDev],
+        s_inc: &[Vec<(usize, u8)>],
+        e_inc: &[Vec<(usize, u8)>],
         tol_pct: f64,
-    ) -> bool {
-        if idx == sch_int.len() {
-            return verify_mapping(sch_devs, ext_devs, map, tol_pct);
+        budget: &mut usize,
+    ) -> Option<Vec<usize>> {
+        if *budget == 0 {
+            return None;
         }
-        for j in 0..ext_int.len() {
-            if ext_used[j] {
-                continue;
+        *budget -= 1;
+
+        let num_classes = refine_colors(&mut s_col, &mut e_col, s_devs, e_devs, s_inc, e_inc)?;
+        let n = s_col.len();
+        if num_classes == n {
+            let mut e_by_col = vec![0usize; n];
+            for (ei, &c) in e_col.iter().enumerate() {
+                e_by_col[c] = ei;
             }
-            ext_used[j] = true;
-            map.insert(sch_int[idx].clone(), ext_int[j].clone());
-            if search_internal(
-                idx + 1,
-                sch_int,
-                ext_int,
-                ext_used,
-                map,
-                sch_devs,
-                ext_devs,
-                tol_pct,
-            ) {
-                return true;
-            }
-            map.remove(&sch_int[idx]);
-            ext_used[j] = false;
+            let perm: Vec<usize> = s_col.iter().map(|&c| e_by_col[c]).collect();
+            return if verify_indexed_bijection(s_devs, e_devs, &perm, tol_pct) {
+                Some(perm)
+            } else {
+                None
+            };
         }
-        false
+
+        // Branch on the smallest non-singleton color class (MRV individualization).
+        let mut s_groups: Vec<Vec<usize>> = vec![Vec::new(); num_classes];
+        let mut e_groups: Vec<Vec<usize>> = vec![Vec::new(); num_classes];
+        for (i, &c) in s_col.iter().enumerate() {
+            s_groups[c].push(i);
+        }
+        for (i, &c) in e_col.iter().enumerate() {
+            e_groups[c].push(i);
+        }
+
+        let target_c = (0..num_classes)
+            .filter(|&c| s_groups[c].len() >= 2)
+            .min_by_key(|&c| s_groups[c].len())?;
+
+        let s_pick = s_groups[target_c][0];
+        let fresh_col = num_classes;
+        for &e_cand in &e_groups[target_c] {
+            let mut ns = s_col.clone();
+            let mut ne = e_col.clone();
+            ns[s_pick] = fresh_col;
+            ne[e_cand] = fresh_col;
+            if let Some(perm) = solve_iso(ns, ne, s_devs, e_devs, s_inc, e_inc, tol_pct, budget) {
+                return Some(perm);
+            }
+        }
+        None
     }
 
-    let mut ext_used = vec![false; ext_internal.len()];
-    let matched = search_internal(
-        0,
-        &sch_internal_vec,
-        &ext_internal,
-        &mut ext_used,
-        &mut fixed_map,
-        &schematic.devices,
-        &extracted.devices,
+    // Seed initial colors: 0 for unmapped internal nets, unique 1..=P for fixed ports.
+    let mut s_col = vec![0usize; n_nets];
+    let mut e_col = vec![0usize; n_nets];
+    for (next_port_col, (sp, ep)) in (1usize..).zip(fixed_map.iter()) {
+        s_col[sch_idx[sp.as_str()]] = next_port_col;
+        e_col[ext_idx[ep.as_str()]] = next_port_col;
+    }
+
+    let mut budget = 4_096usize;
+    if let Some(perm) = solve_iso(
+        s_col,
+        e_col,
+        &s_devs,
+        &e_devs,
+        &s_inc,
+        &e_inc,
         opts.size_tol_pct,
-    );
-
-    if !matched {
+        &mut budget,
+    ) {
+        let mut full_map = BTreeMap::new();
+        for (si, &ei) in perm.iter().enumerate() {
+            full_map.insert(sch_nets[si].clone(), ext_nets[ei].clone());
+        }
+        LvsReport {
+            cell_name: schematic.cell_name.clone(),
+            clean: true,
+            schematic_devices: schematic.devices.len(),
+            layout_devices: extracted.devices.len(),
+            matched_devices: schematic.devices.len(),
+            net_mapping: full_map,
+            mismatches: Vec::new(),
+        }
+    } else {
         mismatches.push(
-            "topology or W/L sizing mismatch: no valid net/device isomorphism found between schematic and extracted layout".into()
+            "no valid topological net mapping matches schematic and extracted MOSFETs (within W/L tolerance)"
+                .into(),
         );
-    }
-
-    LvsReport {
-        cell_name: schematic.cell_name.clone(),
-        clean: matched,
-        schematic_devices: schematic.devices.len(),
-        layout_devices: extracted.devices.len(),
-        matched_devices: if matched { schematic.devices.len() } else { 0 },
-        net_mapping: fixed_map,
-        mismatches,
+        LvsReport {
+            cell_name: schematic.cell_name.clone(),
+            clean: false,
+            schematic_devices: schematic.devices.len(),
+            layout_devices: extracted.devices.len(),
+            matched_devices: 0,
+            net_mapping: fixed_map,
+            mismatches,
+        }
     }
 }
 
