@@ -4,6 +4,7 @@
 //! No solver physics lives here (Phase 2+ crates); no UI code; no unsafe.
 
 pub mod admission;
+pub mod elf_dwarf;
 pub mod reference;
 pub mod schema_types;
 pub mod units;
@@ -30,4 +31,9 @@ pub use yield_report::{
     ConditionalSimulatedYield, FailureDomain, HardwareQualificationStatus,
     PhysicalHardwareQualification, RankedFailureAttribution, TestedEnvelope, TrialDomainRecord,
     TrialFailureFlag, WilsonInterval, YieldReport, YieldStatus, WILSON_Z_95, YIELD_REPORT_FORMAT,
+};
+
+pub use elf_dwarf::{
+    build_minimal_elf32_with_dwarf, parse_elf32, DwarfLineEntry, Elf32Image, ElfArch,
+    ElfLoadSegment, ElfSymbol, EM_AVR, EM_RISCV, MAX_ELF_BYTES,
 };

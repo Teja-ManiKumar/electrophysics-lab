@@ -801,6 +801,14 @@ pub enum LivePayload {
         #[serde(flatten)]
         request: Box<live_wave10::PcbKicadSchRoundtripRequest>,
     },
+    ElfDebugInspect {
+        #[serde(flatten)]
+        request: Box<live_wave10::ElfDebugInspectRequest>,
+    },
+    ElfDebugRun {
+        #[serde(flatten)]
+        request: Box<live_wave10::ElfDebugRunRequest>,
+    },
 }
 
 fn default_mcu_firmware() -> String {
@@ -1880,6 +1888,12 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
         }
         LivePayload::PcbKicadSchRoundtrip { request } => {
             live_wave10::dispatch_pcb_kicad_sch_roundtrip(req, backend, request)
+        }
+        LivePayload::ElfDebugInspect { request } => {
+            live_wave10::dispatch_elf_debug_inspect(req, backend, request)
+        }
+        LivePayload::ElfDebugRun { request } => {
+            live_wave10::dispatch_elf_debug_run(req, backend, request)
         }
     }
 }

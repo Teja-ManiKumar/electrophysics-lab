@@ -565,3 +565,358 @@ pub fn dispatch_pcb_kicad_sch_roundtrip(
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// Wave 10E (#186) — Native ELF32 + DWARF Source-Level Debugger &
+// Cycle-Accurate Peripheral / DMA Co-Simulation (ep-avr & ep-chip)
+// ---------------------------------------------------------------------------
+
+fn decode_base64_strict(input: &str) -> Result<Vec<u8>, String> {
+    let clean: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    if !clean.len().is_multiple_of(4) {
+        return Err("invalid base64 payload length".into());
+    }
+    let val_of = |b: u8| -> Result<u8, String> {
+        match b {
+            b'A'..=b'Z' => Ok(b - b'A'),
+            b'a'..=b'z' => Ok(b - b'a' + 26),
+            b'0'..=b'9' => Ok(b - b'0' + 52),
+            b'+' => Ok(62),
+            b'/' => Ok(63),
+            _ => Err(format!("invalid base64 character 0x{b:02X}")),
+        }
+    };
+    let mut out = Vec::with_capacity((clean.len() / 4) * 3);
+    for chunk in clean.chunks_exact(4) {
+        let a = val_of(chunk[0])?;
+        let b = val_of(chunk[1])?;
+        out.push((a << 2) | (b >> 4));
+        if chunk[2] != b'=' {
+            let c = val_of(chunk[2])?;
+            out.push((b << 4) | (c >> 2));
+            if chunk[3] != b'=' {
+                let d = val_of(chunk[3])?;
+                out.push((c << 6) | d);
+            }
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ElfDebugInspectRequest {
+    pub elf_base64: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ElfDebugInspectResponse {
+    pub arch: ep_core::ElfArch,
+    pub entry_point: u32,
+    pub dwarf_version: Option<u16>,
+    pub segment_count: usize,
+    pub total_load_bytes: usize,
+    pub symbol_count: usize,
+    pub line_entry_count: usize,
+    pub symbols: Vec<ep_core::ElfSymbol>,
+    pub line_table: Vec<ep_core::DwarfLineEntry>,
+    pub sha256: String,
+}
+
+pub fn dispatch_elf_debug_inspect(
+    req: &LiveRequest,
+    backend: &str,
+    inspect_req: &ElfDebugInspectRequest,
+) -> LiveResponse {
+    let bytes = match decode_base64_strict(&inspect_req.elf_base64) {
+        Ok(b) => b,
+        Err(reason) => {
+            return LiveResponse::refused(
+                req,
+                backend,
+                reason,
+                ProvenanceBadge::SimulatedArchitecturalModel,
+            )
+        }
+    };
+    match ep_core::parse_elf32(&bytes) {
+        Ok(img) => {
+            let total_load_bytes = img.segments.iter().map(|s| s.data.len()).sum();
+            let resp = ElfDebugInspectResponse {
+                arch: img.arch,
+                entry_point: img.entry_point,
+                dwarf_version: img.dwarf_version,
+                segment_count: img.segments.len(),
+                total_load_bytes,
+                symbol_count: img.symbols.len(),
+                line_entry_count: img.line_table.len(),
+                symbols: img.symbols,
+                line_table: img.line_table,
+                sha256: img.sha256,
+            };
+            LiveResponse::ok(
+                req,
+                backend,
+                ProvenanceBadge::SimulatedArchitecturalModel,
+                "ep-core/elf32-dwarf-inspector-v10e",
+                None,
+                serde_json::to_value(resp).unwrap_or_default(),
+            )
+        }
+        Err(reason) => LiveResponse::refused(
+            req,
+            backend,
+            reason,
+            ProvenanceBadge::SimulatedArchitecturalModel,
+        ),
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ElfLineBreakpointSpec {
+    pub file: String,
+    pub line: u32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ElfWatchpointSpec {
+    pub id: String,
+    #[serde(default)]
+    pub symbol: Option<String>,
+    #[serde(default)]
+    pub addr: Option<u32>,
+    #[serde(default = "default_wp_len_w10e")]
+    pub len: u32,
+}
+
+fn default_wp_len_w10e() -> u32 {
+    1
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ElfI2cSlaveSpec {
+    pub addr_7bit: u8,
+    pub rx_bytes: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ElfDebugRunRequest {
+    pub elf_base64: String,
+    #[serde(default = "default_mode_w10e")]
+    pub mode: String, // "continue" | "step_line" | "step_instruction"
+    #[serde(default = "default_steps_w10e")]
+    pub max_cycles: u64,
+    #[serde(default = "default_fcpu_w10e")]
+    pub f_cpu_hz: u64,
+    #[serde(default)]
+    pub breakpoint_lines: Vec<ElfLineBreakpointSpec>,
+    #[serde(default)]
+    pub breakpoint_symbols: Vec<String>,
+    #[serde(default)]
+    pub watchpoints: Vec<ElfWatchpointSpec>,
+    #[serde(default)]
+    pub i2c_slaves: Vec<ElfI2cSlaveSpec>,
+}
+
+fn default_mode_w10e() -> String {
+    "continue".to_string()
+}
+fn default_steps_w10e() -> u64 {
+    200_000
+}
+fn default_fcpu_w10e() -> u64 {
+    16_000_000
+}
+
+pub fn dispatch_elf_debug_run(
+    req: &LiveRequest,
+    backend: &str,
+    run_req: &ElfDebugRunRequest,
+) -> LiveResponse {
+    if run_req.max_cycles == 0 || run_req.max_cycles > 5_000_000 {
+        return LiveResponse::refused(
+            req,
+            backend,
+            "elfDebugRun maxCycles must be in 1..=5_000_000".to_string(),
+            ProvenanceBadge::SimulatedArchitecturalModel,
+        );
+    }
+    let bytes = match decode_base64_strict(&run_req.elf_base64) {
+        Ok(b) => b,
+        Err(reason) => {
+            return LiveResponse::refused(
+                req,
+                backend,
+                reason,
+                ProvenanceBadge::SimulatedArchitecturalModel,
+            )
+        }
+    };
+    let parsed = match ep_core::parse_elf32(&bytes) {
+        Ok(p) => p,
+        Err(reason) => {
+            return LiveResponse::refused(
+                req,
+                backend,
+                reason,
+                ProvenanceBadge::SimulatedArchitecturalModel,
+            )
+        }
+    };
+
+    match parsed.arch {
+        ep_core::ElfArch::Avr => {
+            let mut dbg = match ep_avr::AvrDebugger::from_elf(&bytes, run_req.f_cpu_hz) {
+                Ok(d) => d,
+                Err(reason) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedArchitecturalModel,
+                    )
+                }
+            };
+            for s in &run_req.i2c_slaves {
+                dbg.mcu.register_twi_slave(s.addr_7bit, &s.rx_bytes);
+            }
+            for bp in &run_req.breakpoint_lines {
+                if let Err(reason) = dbg.add_breakpoint_line(&bp.file, bp.line) {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedArchitecturalModel,
+                    );
+                }
+            }
+            for sym in &run_req.breakpoint_symbols {
+                if let Err(reason) = dbg.add_breakpoint_symbol(sym) {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedArchitecturalModel,
+                    );
+                }
+            }
+            for wp in &run_req.watchpoints {
+                if let Some(ref sym) = wp.symbol {
+                    if let Err(reason) = dbg.add_watchpoint_symbol(wp.id.clone(), sym) {
+                        return LiveResponse::refused(
+                            req,
+                            backend,
+                            reason,
+                            ProvenanceBadge::SimulatedArchitecturalModel,
+                        );
+                    }
+                } else if let Some(addr) = wp.addr {
+                    dbg.add_watchpoint_addr(
+                        wp.id.clone(),
+                        (addr & 0xFFFF) as u16,
+                        wp.len.min(64) as u16,
+                    );
+                }
+            }
+            let report = match run_req.mode.as_str() {
+                "step_instruction" => dbg.step_instruction(),
+                "step_line" => dbg.step_source_line(run_req.max_cycles),
+                "continue" => dbg.continue_until_event(run_req.max_cycles),
+                other => Err(format!("unsupported elfDebugRun mode '{other}'")),
+            };
+            match report {
+                Ok(rep) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedArchitecturalModel,
+                    "ep-avr/elf32-dwarf-debugger-v10e",
+                    None,
+                    serde_json::json!({ "arch": "avr", "report": rep }),
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedArchitecturalModel,
+                ),
+            }
+        }
+        ep_core::ElfArch::Riscv32 => {
+            let mut dbg = match ep_chip::Rv32ElfDebugger::from_elf(&bytes, 64 * 1024) {
+                Ok(d) => d,
+                Err(reason) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedArchitecturalModel,
+                    )
+                }
+            };
+            for s in &run_req.i2c_slaves {
+                dbg.register_i2c_slave(s.addr_7bit, &s.rx_bytes);
+            }
+            for bp in &run_req.breakpoint_lines {
+                if let Err(reason) = dbg.add_breakpoint_line(&bp.file, bp.line) {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedArchitecturalModel,
+                    );
+                }
+            }
+            for sym in &run_req.breakpoint_symbols {
+                if let Err(reason) = dbg.add_breakpoint_symbol(sym) {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedArchitecturalModel,
+                    );
+                }
+            }
+            for wp in &run_req.watchpoints {
+                if let Some(ref sym) = wp.symbol {
+                    if let Err(reason) = dbg.add_watchpoint_symbol(wp.id.clone(), sym) {
+                        return LiveResponse::refused(
+                            req,
+                            backend,
+                            reason,
+                            ProvenanceBadge::SimulatedArchitecturalModel,
+                        );
+                    }
+                } else if let Some(addr) = wp.addr {
+                    dbg.add_watchpoint_addr(wp.id.clone(), addr, wp.len.min(64));
+                }
+            }
+            let report = match run_req.mode.as_str() {
+                "step_instruction" => dbg.step_instruction(),
+                "step_line" => dbg.step_source_line(run_req.max_cycles),
+                "continue" => dbg.continue_until_event(run_req.max_cycles),
+                other => Err(format!("unsupported elfDebugRun mode '{other}'")),
+            };
+            match report {
+                Ok(rep) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedArchitecturalModel,
+                    "ep-chip/rv32-elf32-dwarf-dma-debugger-v10e",
+                    None,
+                    serde_json::json!({ "arch": "riscv32", "report": rep }),
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedArchitecturalModel,
+                ),
+            }
+        }
+    }
+}

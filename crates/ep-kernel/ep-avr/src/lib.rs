@@ -6,6 +6,7 @@
 
 pub mod asm;
 pub mod cpu;
+pub mod debugger;
 pub mod devices;
 pub mod hex_loader;
 pub mod peripherals;
@@ -21,4 +22,9 @@ pub use peripherals::{
     gpio_r_on_ohm, AnalogChannelInput, BodLevel, BodResetEvent, PinElectricalMode,
     ATMEGA328P_ADC_CSH_F, ATMEGA328P_ADC_RMUX_OHM, ATMEGA328P_BANDGAP_V, ATMEGA328P_PACKAGE_MAX_MA,
     ATMEGA328P_PIN_MAX_MA, ATMEGA328P_PULLUP_OHM,
+};
+
+pub use debugger::{
+    load_elf32_into_avr, AvrDebugStepReport, AvrDebugStopReason, AvrDebugger, AvrSourceLocation,
+    AvrWatchpoint, AvrWatchpointHit,
 };

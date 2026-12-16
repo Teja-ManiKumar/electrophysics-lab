@@ -65,6 +65,7 @@ pub mod alu_pnr;
 pub mod cpu;
 pub mod custom;
 pub mod custom_arch;
+pub mod elf_debugger;
 pub mod freeform_layout;
 pub mod gdsii;
 pub mod gpu;
@@ -146,3 +147,12 @@ pub use tpu::{
     QdqScales, SystolicResult, SystolicTpu, TileTelemetry, TpuConfig, TpuError,
 };
 pub use twin::TwinCpu;
+
+pub use elf_debugger::{
+    Rv32DebugStepReport, Rv32DebugStopReason, Rv32ElfDebugger, Rv32IrqEvent, Rv32SourceLocation,
+    Rv32Watchpoint, Rv32WatchpointHit, IRQ_BIT_DMA, IRQ_BIT_I2C, IRQ_BIT_SPI, IRQ_BIT_TIMER,
+    IRQ_BIT_UART, RV32_MMIO_DMA_CTRL, RV32_MMIO_DMA_DST, RV32_MMIO_DMA_LEN, RV32_MMIO_DMA_SRC,
+    RV32_MMIO_DMA_STATUS, RV32_MMIO_I2C_ADDR, RV32_MMIO_I2C_RX, RV32_MMIO_I2C_TX,
+    RV32_MMIO_IRQ_ENABLE, RV32_MMIO_IRQ_PENDING, RV32_MMIO_SPI_RX, RV32_MMIO_SPI_STATUS,
+    RV32_MMIO_SPI_TX, RV32_MMIO_TIM_CMP, RV32_MMIO_TIM_CNT, RV32_MMIO_UART_TX,
+};

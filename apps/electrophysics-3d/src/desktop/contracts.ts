@@ -843,6 +843,21 @@ export type LivePayload =
       stepText?: string;
     }
   | {
+      kind: 'elfDebugInspect';
+      elfBase64: string;
+    }
+  | {
+      kind: 'elfDebugRun';
+      elfBase64: string;
+      mode?: 'continue' | 'step_line' | 'step_instruction';
+      maxCycles?: number;
+      fCpuHz?: number;
+      breakpointLines?: Array<{ file: string; line: number }>;
+      breakpointSymbols?: string[];
+      watchpoints?: Array<{ id: string; symbol?: string; addr?: number; len?: number }>;
+      i2cSlaves?: Array<{ addr7bit: number; rxBytes: number[] }>;
+    }
+  | {
       kind: 'pcbKicadSchRoundtrip';
       schematic?: Record<string, unknown>;
       kicadSchText?: string;

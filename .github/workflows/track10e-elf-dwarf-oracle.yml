@@ -1,0 +1,51 @@
+# Track 10E (#186) — Live avr-gcc -g ELF32/DWARF + libsimavr Differential Oracle & RV32IM DMA Debugger
+name: Track 10E ELF32 DWARF debugger and peripheral co-simulation oracle (live avr-gcc + simavr)
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  elf-dwarf-live-differential:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install live avr-gcc, avr-libc, binutils-avr, and libsimavr-dev (fail-closed)
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list || true
+          sudo apt-get update -qq
+          for attempt in 1 2 3; do sudo apt-get install -y --no-install-recommends --fix-missing gcc gcc-avr avr-libc binutils-avr simavr libsimavr-dev && break || { echo "apt-get avr attempt $attempt failed; retrying..."; sleep 15; sudo apt-get update -qq; }; done
+          avr-gcc --version | head -n 1
+          test -f /usr/include/simavr/sim_avr.h
+
+      - name: Run Wave 10E Rust ELF32/DWARF & DMA peripheral test suites
+        run: |
+          cargo test --locked --release -p ep-core elf_dwarf
+          cargo test --locked --release -p ep-avr --test wave10e_avr_elf_debugger
+          cargo test --locked --release -p ep-chip --test wave10e_rv32_elf_dma_debugger
+
+      - name: Build Wave 10E AVR ELF32+DWARF runner
+        run: cargo build --locked --release -p ep-kernel --example wave10e_avr_elf_runner
+
+      - name: Run live avr-gcc -g ELF32+DWARF vs libsimavr differential oracle (fail-closed)
+        run: >
+          node scripts/v4-oracles/track10e-elf-dwarf-oracle.mjs
+          --runner target/release/examples/wave10e_avr_elf_runner
+          --require-live
+
+      - name: Run Wave 10E Node & WASM debugger contract tests
+        run: node --test tests/wave10e-elf-dwarf-debugger.test.mjs

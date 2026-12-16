@@ -742,6 +742,17 @@ impl Cpu {
         &self.mem
     }
 
+    /// Base address of the flat RAM image.
+    #[must_use]
+    pub fn base(&self) -> u32 {
+        self.base
+    }
+
+    /// Mutable view of flat RAM for cycle-accurate DMA & MMIO peripheral co-simulation.
+    pub fn mem_mut(&mut self) -> &mut [u8] {
+        &mut self.mem
+    }
+
     /// Read one little-endian 32-bit word from the memory image.
     #[must_use]
     pub fn mem_word(&self, byte_offset: usize) -> u32 {
