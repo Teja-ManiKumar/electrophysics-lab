@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { kernelClient } from '../../desktop/kernelClient.js';
 import { flashToast, store } from '../../state/store.js';
@@ -257,6 +258,9 @@ export function SiliconTapeoutPanel(): React.ReactElement {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const [maskExpanded, setMaskExpanded] = useState(false);
+  const [maskZoom, setMaskZoom] = useState(1);
+
   const visibleRects = useMemo(
     () => (report ? (filterVisibleRects(report.rects, hiddenLayers) as LayoutRectItem[]) : []),
     [report, hiddenLayers]
@@ -314,6 +318,10 @@ export function SiliconTapeoutPanel(): React.ReactElement {
   const bbox = report?.bboxNm ?? { minX: 0, minY: 0, maxX: 1600, maxY: 2400 };
   const spanX = Math.max(100, bbox.maxX - bbox.minX + 240);
   const spanY = Math.max(100, bbox.maxY - bbox.minY + 240);
+  const vbW = spanX / maskZoom;
+  const vbH = spanY / maskZoom;
+  const vbMinX = (bbox.minX + bbox.maxX) / 2 - vbW / 2;
+  const vbMinY = (bbox.minY + bbox.maxY) / 2 - vbH / 2;
 
   const handleSvgMove = (e: React.MouseEvent<SVGSVGElement>) => {
     if (!report) return;
@@ -321,8 +329,8 @@ export function SiliconTapeoutPanel(): React.ReactElement {
     if (rect.width <= 0 || rect.height <= 0) return;
     const fx = (e.clientX - rect.left) / rect.width;
     const fy = 1 - (e.clientY - rect.top) / rect.height;
-    const xNm = Math.round(bbox.minX - 120 + fx * spanX);
-    const yNm = Math.round(bbox.minY - 120 + fy * spanY);
+    const xNm = Math.round(vbMinX + fx * vbW);
+    const yNm = Math.round(vbMinY + fy * vbH);
     let hit: LayoutRectItem | null = null;
     for (let i = visibleRects.length - 1; i >= 0; i--) {
       const r = visibleRects[i];
@@ -337,7 +345,7 @@ export function SiliconTapeoutPanel(): React.ReactElement {
   return (
     <div data-testid="v9-silicon-tapeout-panel" style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
       {/* Track 5B Flow Switcher: Standard Cells vs Full RTL-to-GDSII Compiler */}
-      <div style={{ display: 'flex', gap: 4 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 3, padding: 3, background: '#101114', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 5 }}>
         <button
           data-testid="tapeout-flow-stdcell"
           onClick={() => {
@@ -345,18 +353,17 @@ export function SiliconTapeoutPanel(): React.ReactElement {
             void runTapeout();
           }}
           style={{
-            flex: 1,
-            background: flowMode === 'stdcell' ? 'rgba(56,189,248,0.2)' : '#0f172a',
-            border: flowMode === 'stdcell' ? '1px solid #38bdf8' : '1px solid #334155',
-            color: flowMode === 'stdcell' ? '#f0f9ff' : '#94a3b8',
-            borderRadius: 4,
-            padding: '3px 6px',
+            background: flowMode === 'stdcell' ? '#2563eb' : 'transparent',
+            border: 'none',
+            color: flowMode === 'stdcell' ? '#ffffff' : '#9ca3af',
+            borderRadius: 3,
+            padding: '4px 6px',
             fontSize: 10.5,
-            fontWeight: flowMode === 'stdcell' ? 700 : 500,
+            fontWeight: flowMode === 'stdcell' ? 600 : 500,
             cursor: 'pointer',
           }}
         >
-          SKY130A Standard Cells
+          SKY130A Cells
         </button>
         <button
           data-testid="tapeout-flow-rtl2gds"
@@ -365,14 +372,13 @@ export function SiliconTapeoutPanel(): React.ReactElement {
             void runRtlToGds();
           }}
           style={{
-            flex: 1,
-            background: flowMode === 'rtl2gds' ? 'rgba(168,85,247,0.22)' : '#0f172a',
-            border: flowMode === 'rtl2gds' ? '1px solid #a855f7' : '1px solid #334155',
-            color: flowMode === 'rtl2gds' ? '#faf5ff' : '#94a3b8',
-            borderRadius: 4,
-            padding: '3px 6px',
+            background: flowMode === 'rtl2gds' ? '#2563eb' : 'transparent',
+            border: 'none',
+            color: flowMode === 'rtl2gds' ? '#ffffff' : '#9ca3af',
+            borderRadius: 3,
+            padding: '4px 6px',
             fontSize: 10.5,
-            fontWeight: flowMode === 'rtl2gds' ? 700 : 500,
+            fontWeight: flowMode === 'rtl2gds' ? 600 : 500,
             cursor: 'pointer',
           }}
         >
@@ -381,7 +387,7 @@ export function SiliconTapeoutPanel(): React.ReactElement {
       </div>
 
       {flowMode === 'stdcell' ? (
-        <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <select
             data-testid="tapeout-cell-select"
             value={cellKind}
@@ -390,7 +396,7 @@ export function SiliconTapeoutPanel(): React.ReactElement {
               setCellKind(c);
               void runTapeout(c);
             }}
-            style={{ flex: 1, background: '#0a1018', color: '#eef5fc', border: '1px solid rgba(130,165,195,0.35)', borderRadius: 4, padding: '3px 6px', fontSize: 11 }}
+            style={{ width: '100%', background: '#101114', color: '#e4e6eb', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 4, padding: '4px 7px', fontSize: 11 }}
           >
             {SKY130_CELL_CATALOG.map((c) => (
               <option key={c.id} value={c.id}>
@@ -402,32 +408,32 @@ export function SiliconTapeoutPanel(): React.ReactElement {
             data-testid="tapeout-run-btn"
             disabled={busy}
             onClick={() => void runTapeout()}
-            style={{ background: '#38bdf8', color: '#071018', border: '1px solid #38bdf8', borderRadius: 5, padding: '4px 9px', fontWeight: 700, fontSize: 11, cursor: 'pointer' }}
+            style={{ width: '100%', background: '#2563eb', color: '#ffffff', border: '1px solid #3b82f6', borderRadius: 4, padding: '5px 10px', fontWeight: 600, fontSize: 11, cursor: 'pointer' }}
           >
             {busy ? 'Running Signoff...' : 'Run DRC / LVS / GDSII'}
           </button>
         </div>
       ) : (
-        <div data-testid="track5b-rtl-to-gds-controls" style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-          <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
-            <select
-              data-testid="track5b-rtl-preset-select"
-              value={rtlPresetId}
-              onChange={(e) => {
-                const p = VERILOG_RTL_PRESETS.find((x) => x.id === e.target.value);
-                if (!p) return;
-                setRtlPresetId(p.id);
-                setVerilogSource(p.source);
-                void runRtlToGds(p.source, clockPeriodPs);
-              }}
-              style={{ flex: 1, background: '#0a1018', color: '#eef5fc', border: '1px solid #4c1d95', borderRadius: 4, padding: '3px 6px', fontSize: 10.5 }}
-            >
-              {VERILOG_RTL_PRESETS.map((p) => (
-                <option key={p.id} value={p.id}>{p.label}</option>
-              ))}
-            </select>
-            <label style={{ fontSize: 10, color: '#c4b5fd', fontFamily: 'monospace' }}>
-              Tclk(ps){' '}
+        <div data-testid="track5b-rtl-to-gds-controls" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <select
+            data-testid="track5b-rtl-preset-select"
+            value={rtlPresetId}
+            onChange={(e) => {
+              const p = VERILOG_RTL_PRESETS.find((x) => x.id === e.target.value);
+              if (!p) return;
+              setRtlPresetId(p.id);
+              setVerilogSource(p.source);
+              void runRtlToGds(p.source, clockPeriodPs);
+            }}
+            style={{ width: '100%', background: '#101114', color: '#e4e6eb', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 4, padding: '4px 7px', fontSize: 11 }}
+          >
+            {VERILOG_RTL_PRESETS.map((p) => (
+              <option key={p.id} value={p.id}>{p.label}</option>
+            ))}
+          </select>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 10.5, color: '#9ca3af', fontFamily: 'var(--cad-font-mono)' }}>
+              <span>Tclk (ps)</span>
               <input
                 type="number"
                 min={60}
@@ -435,14 +441,14 @@ export function SiliconTapeoutPanel(): React.ReactElement {
                 step={20}
                 value={clockPeriodPs}
                 onChange={(e) => setClockPeriodPs(Number(e.target.value) || 500)}
-                style={{ width: 52, background: '#0a1018', color: '#eef5fc', border: '1px solid #4c1d95', borderRadius: 4, padding: '2px 4px', fontFamily: 'monospace' }}
+                style={{ width: 62, background: '#101114', color: '#e4e6eb', border: '1px solid rgba(255,255,255,0.14)', borderRadius: 4, padding: '3px 6px', fontFamily: 'var(--cad-font-mono)', fontSize: 11 }}
               />
             </label>
             <button
               data-testid="track5b-compile-gds-btn"
               disabled={busy}
               onClick={() => void runRtlToGds()}
-              style={{ background: '#a855f7', color: '#fff', border: '1px solid #c084fc', borderRadius: 5, padding: '4px 9px', fontWeight: 700, fontSize: 10.5, cursor: 'pointer' }}
+              style={{ flex: 1, background: '#2563eb', color: '#ffffff', border: '1px solid #3b82f6', borderRadius: 4, padding: '5px 10px', fontWeight: 600, fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap' }}
             >
               {busy ? 'Synthesizing...' : 'Compile RTL -> GDSII'}
             </button>
@@ -456,7 +462,7 @@ export function SiliconTapeoutPanel(): React.ReactElement {
             style={{
               width: '100%',
               boxSizing: 'border-box',
-              background: '#05080f',
+              background: '#101114',
               color: '#e2e8f0',
               border: '1px solid #334155',
               borderRadius: 5,
@@ -474,15 +480,15 @@ export function SiliconTapeoutPanel(): React.ReactElement {
       <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', fontSize: 10.5, color: '#b7c7d9' }}>
         <label>
           Wn(nm){' '}
-          <input type="number" min={240} max={4000} step={60} value={wNNm} onChange={(e) => setWNNm(Number(e.target.value) || 420)} style={{ width: 52, background: '#0a1018', color: '#eef5fc', border: '1px solid #334155', borderRadius: 4, padding: '2px 4px', fontFamily: 'monospace' }} />
+          <input type="number" min={240} max={4000} step={60} value={wNNm} onChange={(e) => setWNNm(Number(e.target.value) || 420)} style={{ width: 52, background: '#101114', color: '#e4e6eb', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 4, padding: '2px 4px', fontFamily: 'monospace' }} />
         </label>
         <label>
           Wp(nm){' '}
-          <input type="number" min={420} max={6000} step={60} value={wPNm} onChange={(e) => setWPNm(Number(e.target.value) || 840)} style={{ width: 52, background: '#0a1018', color: '#eef5fc', border: '1px solid #334155', borderRadius: 4, padding: '2px 4px', fontFamily: 'monospace' }} />
+          <input type="number" min={420} max={6000} step={60} value={wPNm} onChange={(e) => setWPNm(Number(e.target.value) || 840)} style={{ width: 52, background: '#101114', color: '#e4e6eb', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 4, padding: '2px 4px', fontFamily: 'monospace' }} />
         </label>
         <label>
           L(nm){' '}
-          <input type="number" min={150} max={1000} step={10} value={lNm} onChange={(e) => setLNm(Number(e.target.value) || 150)} style={{ width: 48, background: '#0a1018', color: '#eef5fc', border: '1px solid #334155', borderRadius: 4, padding: '2px 4px', fontFamily: 'monospace' }} />
+          <input type="number" min={150} max={1000} step={10} value={lNm} onChange={(e) => setLNm(Number(e.target.value) || 150)} style={{ width: 48, background: '#101114', color: '#e4e6eb', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 4, padding: '2px 4px', fontFamily: 'monospace' }} />
         </label>
         <label style={{ cursor: 'pointer', color: '#fca5a5' }}>
           <input
@@ -513,7 +519,7 @@ export function SiliconTapeoutPanel(): React.ReactElement {
           <div
             data-testid="tapeout-signoff-card"
             style={{
-              background: '#080e17',
+              background: '#121317',
               border: report.signoffPass ? '1px solid #22c55e' : '1px solid #ef4444',
               borderRadius: 6,
               padding: '6px 8px',
@@ -537,7 +543,7 @@ export function SiliconTapeoutPanel(): React.ReactElement {
               RCX: C_tot={report.rcx.totalCapacitanceFf.toFixed(2)} fF | Elmore_max={report.rcx.worstElmoreDelayPs.toFixed(2)} ps ({report.rcx.worstNet ?? 'n/a'})
             </div>
             {report.pnr && (
-              <div data-testid="track5b-pnr-summary" style={{ color: '#c4b5fd', fontSize: 9.8 }}>
+              <div data-testid="track5b-pnr-summary" style={{ color: '#9ca3af', fontSize: 9.8 }}>
                 PnR: {report.pnr.stdCellCount} cells | {report.pnr.rowCount} rows | {report.pnr.routedNets} nets | WL={report.pnr.totalWirelengthUm.toFixed(1)} um | {report.pnr.via1Count} Via1 | Die={report.pnr.dieAreaUm2.toFixed(1)} um2 ({report.pnr.utilizationPct.toFixed(0)}% util)
               </div>
             )}
@@ -554,8 +560,8 @@ export function SiliconTapeoutPanel(): React.ReactElement {
 
           {/* Track 5B: Multi-Corner Post-Route STA Table (FF / TT / SS) */}
           {report.postRouteCorners && report.postRouteCorners.length > 0 && (
-            <div data-testid="track5b-multicorner-sta" style={{ background: '#070d16', border: '1px solid #4c1d95', borderRadius: 6, padding: '5px 7px', fontFamily: 'monospace', fontSize: 9.5 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#d8b4fe', fontWeight: 700, marginBottom: 3 }}>
+            <div data-testid="track5b-multicorner-sta" style={{ background: '#121317', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 6, padding: '5px 7px', fontFamily: 'monospace', fontSize: 9.5 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#93c5fd', fontWeight: 700, marginBottom: 3 }}>
                 <span>POST-ROUTE MULTI-CORNER STA (RCX Back-Annotated)</span>
                 <span>RCX +{report.rcxDelayOverheadPs ?? 0} ps</span>
               </div>
@@ -579,14 +585,44 @@ export function SiliconTapeoutPanel(): React.ReactElement {
                       key={p}
                       data-testid={`track4b-layer-preset-${p}`}
                       onClick={() => applyLayerPreset(p)}
-                      style={{ background: '#141e2e', color: '#cbd5e1', border: '1px solid #334155', borderRadius: 4, padding: '1px 5px', fontSize: 9.5, cursor: 'pointer' }}
+                      style={{ background: '#22242b', color: '#d1d5db', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 3, padding: '1px 6px', fontSize: 9.5, cursor: 'pointer' }}
                     >
                       {p.toUpperCase()}
                     </button>
                   ))}
                 </div>
               </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3 }}>
+              <div
+                style={{
+                  background: '#101114',
+                  border: '1px solid rgba(255,255,255,0.08)',
+                  borderRadius: 4,
+                  maxHeight: 162,
+                  overflowY: 'auto',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '18px 1fr 48px 34px 56px',
+                    gap: 4,
+                    padding: '4px 6px',
+                    fontSize: 9,
+                    fontFamily: 'var(--cad-font-mono)',
+                    color: '#6b7280',
+                    textTransform: 'uppercase',
+                    borderBottom: '1px solid rgba(255,255,255,0.06)',
+                    position: 'sticky',
+                    top: 0,
+                    background: '#141518',
+                  }}
+                >
+                  <span />
+                  <span>Layer</span>
+                  <span>GDS</span>
+                  <span style={{ textAlign: 'right' }}>Rects</span>
+                  <span style={{ textAlign: 'right' }}>Area</span>
+                </div>
                 {report.layerStats.map((ls) => {
                   const hidden = hiddenLayers.has(ls.layer);
                   return (
@@ -596,30 +632,41 @@ export function SiliconTapeoutPanel(): React.ReactElement {
                       onClick={() => toggleLayer(ls.layer)}
                       title={`GDS (${ls.gdsLayer}/${ls.gdsDatatype}) | ${ls.rectCount} rects | ${formatAreaUm2(ls.totalAreaUm2)}`}
                       style={{
-                        display: 'inline-flex',
+                        width: '100%',
+                        display: 'grid',
+                        gridTemplateColumns: '18px 1fr 48px 34px 56px',
                         alignItems: 'center',
                         gap: 4,
-                        padding: '2px 5px',
-                        borderRadius: 4,
-                        border: hidden ? '1px solid #1e293b' : '1px solid #475569',
-                        background: hidden ? '#0b1018' : '#152033',
-                        color: hidden ? '#475569' : '#e2e8f0',
-                        fontSize: 9.5,
-                        fontFamily: 'monospace',
+                        padding: '3px 6px',
+                        border: 'none',
+                        borderBottom: '1px solid rgba(255,255,255,0.04)',
+                        borderRadius: 0,
+                        background: hidden ? 'transparent' : 'rgba(255,255,255,0.025)',
+                        color: hidden ? '#525663' : '#e4e6eb',
+                        fontSize: 10,
+                        fontFamily: 'var(--cad-font-mono)',
                         cursor: 'pointer',
-                        textDecoration: hidden ? 'line-through' : 'none',
+                        textAlign: 'left',
                       }}
                     >
                       <span
                         style={{
-                          width: 8,
-                          height: 8,
+                          width: 10,
+                          height: 10,
                           borderRadius: 2,
-                          background: LAYER_COLORS[ls.layer] ?? '#94a3b8',
-                          opacity: hidden ? 0.25 : 1,
+                          background: LAYER_COLORS[ls.layer] ?? '#9ca3af',
+                          opacity: hidden ? 0.18 : 0.95,
+                          border: '1px solid rgba(255,255,255,0.2)',
                         }}
                       />
-                      {ls.layer}({ls.gdsLayer}/{ls.gdsDatatype}):{ls.rectCount}
+                      <span style={{ textDecoration: hidden ? 'line-through' : 'none', fontWeight: hidden ? 400 : 600 }}>
+                        {ls.layer}
+                      </span>
+                      <span style={{ color: '#6b7280', fontSize: 9.5 }}>
+                        {ls.gdsLayer}/{ls.gdsDatatype}
+                      </span>
+                      <span style={{ textAlign: 'right', color: hidden ? '#525663' : '#cbd5e1' }}>{ls.rectCount}</span>
+                      <span style={{ textAlign: 'right', color: '#6b7280', fontSize: 9.5 }}>{formatAreaUm2(ls.totalAreaUm2)}</span>
                     </button>
                   );
                 })}
@@ -627,71 +674,177 @@ export function SiliconTapeoutPanel(): React.ReactElement {
             </div>
           )}
 
-          {/* 2D Multi-Layer SKY130A GDSII Mask Layout Viewer + DRC Overlays */}
-          <div style={{ background: '#05080e', border: '1px solid #1e293b', borderRadius: 6, padding: 5 }}>
-            <svg
-              data-testid="tapeout-gds-layout-svg"
-              viewBox={`${bbox.minX - 120} ${bbox.minY - 120} ${spanX} ${spanY}`}
-              onMouseMove={handleSvgMove}
-              onMouseLeave={() => setHoverInfo(null)}
-              style={{ width: '100%', height: 176, display: 'block', transform: 'scaleY(-1)', cursor: 'crosshair' }}
-            >
-              {visibleRects.map((r, i) => (
-                <rect
-                  key={i}
-                  x={r.x0}
-                  y={r.y0}
-                  width={Math.max(10, r.x1 - r.x0)}
-                  height={Math.max(10, r.y1 - r.y0)}
-                  fill={LAYER_COLORS[r.layer] ?? 'rgba(148,163,184,0.4)'}
-                  stroke="rgba(255,255,255,0.18)"
-                  strokeWidth={6}
-                />
-              ))}
-              {(report.drcOverlays ?? []).map((ov, i) => (
-                <rect
-                  key={`drc-${i}`}
-                  data-testid="track4b-drc-overlay"
-                  x={ov.x0 - 30}
-                  y={ov.y0 - 30}
-                  width={Math.max(40, ov.x1 - ov.x0 + 60)}
-                  height={Math.max(40, ov.y1 - ov.y0 + 60)}
-                  fill="rgba(239,68,68,0.22)"
-                  stroke="#ef4444"
-                  strokeWidth={24}
-                  strokeDasharray="45,25"
-                />
-              ))}
-              {report.labels.slice(0, 48).map((lb, i) => (
-                <g key={`lbl-${i}`} transform={`translate(${lb.xNm}, ${lb.yNm}) scale(1, -1)`}>
-                  <text fill="#f8fafc" fontSize={110} fontWeight={700} fontFamily="monospace" textAnchor="middle">
-                    {lb.text}
-                  </text>
-                </g>
-              ))}
-            </svg>
-            <div data-testid="track4b-mask-cursor" style={{ fontFamily: 'monospace', fontSize: 9.5, color: '#94a3b8', marginTop: 4 }}>
-              {hoverInfo
-                ? hoverInfo.rect
-                  ? `Cursor (${hoverInfo.xNm}, ${hoverInfo.yNm}) nm | ${hoverInfo.rect.layer} (${hoverInfo.rect.gdsLayer}/${hoverInfo.rect.gdsDatatype}) ${hoverInfo.rect.x1 - hoverInfo.rect.x0}x${hoverInfo.rect.y1 - hoverInfo.rect.y0} nm`
-                  : `Cursor (${hoverInfo.xNm}, ${hoverInfo.yNm}) nm | Substrate`
-                : `BBox: ${bbox.maxX - bbox.minX} x ${bbox.maxY - bbox.minY} nm | Showing ${visibleRects.length}/${report.rects.length} polygons`}
-            </div>
-          </div>
+          {/* 2D Multi-Layer SKY130A GDSII Mask Layout Viewer (Docked or Full Center-Stage Canvas) */}
+          {(() => {
+            const viewerCard = (
+              <div
+                data-testid={maskExpanded ? 'tapeout-mask-center-stage' : 'tapeout-mask-docked'}
+                style={
+                  maskExpanded
+                    ? {
+                        position: 'absolute',
+                        top: 0,
+                        bottom: 0,
+                        left: 0,
+                        right: 'var(--cad-inspector-w, 364px)',
+                        background: '#111216',
+                        borderRight: '1px solid rgba(255,255,255,0.1)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        pointerEvents: 'auto',
+                        zIndex: 88,
+                      }
+                    : {
+                        background: '#101114',
+                        border: '1px solid rgba(255,255,255,0.09)',
+                        borderRadius: 4,
+                        padding: 6,
+                      }
+                }
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 6,
+                    padding: maskExpanded ? '6px 12px' : '0 0 5px 0',
+                    background: maskExpanded ? '#191a1f' : 'transparent',
+                    borderBottom: maskExpanded ? '1px solid rgba(255,255,255,0.08)' : 'none',
+                  }}
+                >
+                  <span style={{ fontSize: 10.5, fontWeight: 600, color: '#d1d5db' }}>
+                    {maskExpanded ? `SKY130A Mask Layout — ${report.topCell}` : 'GDSII Mask Preview'}
+                  </span>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                    <button
+                      onClick={() => setMaskZoom((z) => Math.max(0.5, Number((z - 0.5).toFixed(1))))}
+                      title="Zoom Out"
+                      style={{ background: '#22242b', color: '#d1d5db', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 3, padding: '1px 5px', fontSize: 10, cursor: 'pointer' }}
+                    >
+                      -
+                    </button>
+                    <button
+                      onClick={() => setMaskZoom(1)}
+                      title="Reset Zoom"
+                      style={{ background: '#191a1f', color: '#9ca3af', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 3, padding: '1px 5px', fontSize: 9.5, fontFamily: 'var(--cad-font-mono)', cursor: 'pointer' }}
+                    >
+                      {Math.round(maskZoom * 100)}%
+                    </button>
+                    <button
+                      onClick={() => setMaskZoom((z) => Math.min(4, Number((z + 0.5).toFixed(1))))}
+                      title="Zoom In"
+                      style={{ background: '#22242b', color: '#d1d5db', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 3, padding: '1px 5px', fontSize: 10, cursor: 'pointer' }}
+                    >
+                      +
+                    </button>
+                    <button
+                      data-testid="tapeout-mask-expand-btn"
+                      onClick={() => setMaskExpanded((v) => !v)}
+                      style={{
+                        background: maskExpanded ? '#2563eb' : '#22242b',
+                        color: '#ffffff',
+                        border: maskExpanded ? '1px solid #3b82f6' : '1px solid rgba(255,255,255,0.12)',
+                        borderRadius: 3,
+                        padding: '1px 7px',
+                        fontSize: 10,
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {maskExpanded ? 'Dock in Panel' : 'Expand Canvas'}
+                    </button>
+                  </div>
+                </div>
+                <div style={{ flex: maskExpanded ? '1 1 0' : undefined, minHeight: 0, padding: maskExpanded ? 12 : 0, display: 'flex', flexDirection: 'column' }}>
+                  <svg
+                    data-testid="tapeout-gds-layout-svg"
+                    viewBox={`${vbMinX} ${vbMinY} ${vbW} ${vbH}`}
+                    onMouseMove={handleSvgMove}
+                    onMouseLeave={() => setHoverInfo(null)}
+                    style={{
+                      width: '100%',
+                      height: maskExpanded ? '100%' : 176,
+                      flex: maskExpanded ? '1 1 0' : undefined,
+                      background: '#0b0c0f',
+                      borderRadius: 3,
+                      display: 'block',
+                      transform: 'scaleY(-1)',
+                      cursor: 'crosshair',
+                    }}
+                  >
+                    {visibleRects.map((r, i) => (
+                      <rect
+                        key={i}
+                        x={r.x0}
+                        y={r.y0}
+                        width={Math.max(10, r.x1 - r.x0)}
+                        height={Math.max(10, r.y1 - r.y0)}
+                        fill={LAYER_COLORS[r.layer] ?? 'rgba(148,163,184,0.4)'}
+                        stroke="rgba(255,255,255,0.18)"
+                        strokeWidth={6}
+                      />
+                    ))}
+                    {(report.drcOverlays ?? []).map((ov, i) => (
+                      <rect
+                        key={`drc-${i}`}
+                        data-testid="track4b-drc-overlay"
+                        x={ov.x0 - 30}
+                        y={ov.y0 - 30}
+                        width={Math.max(40, ov.x1 - ov.x0 + 60)}
+                        height={Math.max(40, ov.y1 - ov.y0 + 60)}
+                        fill="rgba(239,68,68,0.22)"
+                        stroke="#ef4444"
+                        strokeWidth={24}
+                        strokeDasharray="45,25"
+                      />
+                    ))}
+                    {report.labels.slice(0, 48).map((lb, i) => (
+                      <g key={`lbl-${i}`} transform={`translate(${lb.xNm}, ${lb.yNm}) scale(1, -1)`}>
+                        <text fill="#f8fafc" fontSize={110} fontWeight={700} fontFamily="monospace" textAnchor="middle">
+                          {lb.text}
+                        </text>
+                      </g>
+                    ))}
+                  </svg>
+                </div>
+                <div
+                  data-testid="track4b-mask-cursor"
+                  style={{
+                    fontFamily: 'var(--cad-font-mono)',
+                    fontSize: 9.5,
+                    color: '#9ca3af',
+                    marginTop: maskExpanded ? 0 : 4,
+                    padding: maskExpanded ? '6px 12px' : 0,
+                    background: maskExpanded ? '#141518' : 'transparent',
+                    borderTop: maskExpanded ? '1px solid rgba(255,255,255,0.08)' : 'none',
+                  }}
+                >
+                  {hoverInfo
+                    ? hoverInfo.rect
+                      ? `Cursor (${hoverInfo.xNm}, ${hoverInfo.yNm}) nm | ${hoverInfo.rect.layer} (${hoverInfo.rect.gdsLayer}/${hoverInfo.rect.gdsDatatype}) ${hoverInfo.rect.x1 - hoverInfo.rect.x0}x${hoverInfo.rect.y1 - hoverInfo.rect.y0} nm`
+                      : `Cursor (${hoverInfo.xNm}, ${hoverInfo.yNm}) nm | Substrate`
+                    : `BBox: ${bbox.maxX - bbox.minX} x ${bbox.maxY - bbox.minY} nm | Showing ${visibleRects.length}/${report.rects.length} polygons`}
+                </div>
+              </div>
+            );
+            const host = maskExpanded && typeof document !== 'undefined' ? document.getElementById('ep-center-stage-host') : null;
+            return host ? createPortal(viewerCard, host) : viewerCard;
+          })()}
 
           {/* Export Buttons */}
           <div style={{ display: 'flex', gap: 6 }}>
             <button
               data-testid="tapeout-download-gds-btn"
               onClick={downloadGds}
-              style={{ flex: 1, background: '#1d4ed8', border: '1px solid #3b82f6', color: '#fff', borderRadius: 5, padding: '4px 8px', fontSize: 10.5, fontWeight: 700, cursor: 'pointer' }}
+              style={{ flex: 1, background: '#2563eb', border: '1px solid #3b82f6', color: '#ffffff', borderRadius: 4, padding: '5px 8px', fontSize: 10.5, fontWeight: 600, cursor: 'pointer' }}
             >
               Export {report.topCell}.gds
             </button>
             <button
               data-testid="tapeout-download-spice-btn"
               onClick={downloadSpice}
-              style={{ flex: 1, background: '#1e293b', border: '1px solid #475569', color: '#cbd5e1', borderRadius: 5, padding: '4px 8px', fontSize: 10.5, cursor: 'pointer' }}
+              style={{ flex: 1, background: '#22242b', border: '1px solid rgba(255,255,255,0.12)', color: '#d1d5db', borderRadius: 4, padding: '5px 8px', fontSize: 10.5, cursor: 'pointer' }}
             >
               Export PEX .spice
             </button>

@@ -135,7 +135,7 @@ function ProbeScope(): React.ReactElement {
     return () => clearInterval(timer);
   }, [probes]);
   if (probes.length === 0) {
-    return <div style={{ color: '#6f8aa8', fontSize: 12.5, marginTop: 12 }}>No probes pinned. Use the <b>P</b> tool and click a placed component in Silicon CAD.</div>;
+    return <div style={{ color: '#6f8aa8', fontSize: 11.5, marginTop: 12 }}>No probes pinned. Use the <b>P</b> tool and click a placed component in Silicon CAD.</div>;
   }
   return <canvas ref={canvasRef} width={720} height={170} style={{ width: '100%', borderRadius: 6, border: '1px solid #3a4250' }} />;
 }
@@ -213,15 +213,42 @@ export function BottomDock(): React.ReactElement | null {
         width: '100%',
         height: '32%',
         minHeight: 224,
-        background: 'rgba(18,22,29,0.98)',
-        borderTop: '1px solid #334155',
+        background: '#191a1f',
+        borderTop: '1px solid rgba(255,255,255,0.1)',
         zIndex: 110,
         boxSizing: 'border-box',
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
+        boxShadow: '0 -10px 28px rgba(0,0,0,0.45)',
       }}
     >
+      <div
+        className="cad-splitter-h"
+        title="Drag to resize bottom drawer (double-click to reset)"
+        onPointerDown={(e) => {
+          e.preventDefault();
+          const dockEl = e.currentTarget.parentElement as HTMLDivElement | null;
+          if (!dockEl) return;
+          const startY = e.clientY;
+          const startH = dockEl.getBoundingClientRect().height;
+          const onMove = (ev: PointerEvent) => {
+            const maxH = Math.max(260, Math.floor(window.innerHeight * 0.72));
+            const nextH = Math.max(180, Math.min(maxH, startH + (startY - ev.clientY)));
+            dockEl.style.height = `${nextH}px`;
+          };
+          const onUp = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+          };
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+        }}
+        onDoubleClick={(e) => {
+          const dockEl = e.currentTarget.parentElement as HTMLDivElement | null;
+          if (dockEl) dockEl.style.height = '32%';
+        }}
+      />
       <div
         data-testid="bottom-dock-header"
         style={{
@@ -230,9 +257,9 @@ export function BottomDock(): React.ReactElement | null {
           justifyContent: 'space-between',
           alignItems: 'center',
           gap: 8,
-          padding: '6px 14px',
-          background: '#11161e',
-          borderBottom: '1px solid #263040',
+          padding: '5px 12px',
+          background: '#141518',
+          borderBottom: '1px solid rgba(255,255,255,0.08)',
         }}
       >
         <div style={{ display: 'flex', gap: 6 }}>
@@ -242,13 +269,13 @@ export function BottomDock(): React.ReactElement | null {
               data-testid={`dock-tab-${id}`}
               onClick={() => selectStoreTab(id)}
               style={{
-                background: wp16Tab === null && tab === id ? '#d8a03a' : 'rgba(26,32,41,0.9)',
-                color: wp16Tab === null && tab === id ? '#14171c' : '#eceff4',
-                border: '1px solid #3a4250',
-                borderRadius: 8,
+                background: wp16Tab === null && tab === id ? '#2563eb' : '#202229',
+                color: wp16Tab === null && tab === id ? '#ffffff' : '#9ca3af',
+                border: '1px solid rgba(255,255,255,0.1)',
+                borderRadius: 4,
                 padding: '3px 12px',
                 cursor: 'pointer',
-                fontSize: 12.5,
+                fontSize: 11.5,
                 fontWeight: wp16Tab === null && tab === id ? 700 : 400,
               }}
             >
@@ -259,13 +286,13 @@ export function BottomDock(): React.ReactElement | null {
             data-testid="wp16-logic-tab"
             onClick={() => setWp16Tab('logic')}
             style={{
-              background: wp16Tab === 'logic' ? '#d8a03a' : 'rgba(26,32,41,0.9)',
-              color: wp16Tab === 'logic' ? '#14171c' : '#eceff4',
-              border: '1px solid #3a4250',
-              borderRadius: 8,
+              background: wp16Tab === 'logic' ? '#2563eb' : '#202229',
+              color: wp16Tab === 'logic' ? '#ffffff' : '#9ca3af',
+              border: '1px solid rgba(255,255,255,0.1)',
+              borderRadius: 4,
               padding: '3px 12px',
               cursor: 'pointer',
-              fontSize: 12.5,
+              fontSize: 11.5,
               fontWeight: wp16Tab === 'logic' ? 700 : 400,
             }}
           >
@@ -275,13 +302,13 @@ export function BottomDock(): React.ReactElement | null {
             data-testid="wp94-confidence-tab"
             onClick={() => setWp16Tab('confidence')}
             style={{
-              background: wp16Tab === 'confidence' ? '#d8a03a' : 'rgba(26,32,41,0.9)',
-              color: wp16Tab === 'confidence' ? '#14171c' : '#eceff4',
-              border: '1px solid #3a4250',
-              borderRadius: 8,
+              background: wp16Tab === 'confidence' ? '#2563eb' : '#202229',
+              color: wp16Tab === 'confidence' ? '#ffffff' : '#9ca3af',
+              border: '1px solid rgba(255,255,255,0.1)',
+              borderRadius: 4,
               padding: '3px 12px',
               cursor: 'pointer',
-              fontSize: 12.5,
+              fontSize: 11.5,
               fontWeight: wp16Tab === 'confidence' ? 700 : 400,
             }}
           >
@@ -291,10 +318,10 @@ export function BottomDock(): React.ReactElement | null {
             data-testid="v6-studio-tab"
             onClick={() => setWp16Tab('v6studio')}
             style={{
-              background: wp16Tab === 'v6studio' ? '#d8a03a' : 'rgba(26,32,41,0.9)',
-              color: wp16Tab === 'v6studio' ? '#14171c' : '#eceff4',
-              border: '1px solid #3a4250',
-              borderRadius: 6,
+              background: wp16Tab === 'v6studio' ? '#2563eb' : '#202229',
+              color: wp16Tab === 'v6studio' ? '#ffffff' : '#9ca3af',
+              border: '1px solid rgba(255,255,255,0.1)',
+              borderRadius: 4,
               padding: '4px 10px',
               fontSize: 12,
               cursor: 'pointer',
@@ -326,7 +353,7 @@ export function BottomDock(): React.ReactElement | null {
       {wp16Tab === 'v6studio' && <V6MultiPhysicsStudio />}
       {wp16Tab === null && tab === 'autopsy' && report && (
         <div style={{ marginTop: 10 }}>
-          <div style={{ color: '#c9a29a', fontSize: 12.5, lineHeight: 1.55 }}>
+          <div style={{ color: '#c9a29a', fontSize: 11.5, lineHeight: 1.55 }}>
             <b>Triggered:</b> {report.failure.value} vs threshold {report.failure.threshold}
             {report.failure.node ? <> at <code style={{ color: '#ffd98a' }}>{report.failure.node}</code></> : null}
             {' · '}
@@ -381,7 +408,7 @@ export function BottomDock(): React.ReactElement | null {
         </div>
       )}
       {wp16Tab === null && tab === 'autopsy' && !report && (
-        <div style={{ color: '#6f8aa8', fontSize: 12.5, marginTop: 12 }}>
+        <div style={{ color: '#6f8aa8', fontSize: 11.5, marginTop: 12 }}>
           No forensic capture recorded. Drive a real failure (Vgs &gt; 1.95 V, trace fusing, cryo quench) to open the autopsy.
         </div>
       )}

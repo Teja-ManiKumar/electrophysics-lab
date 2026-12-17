@@ -152,7 +152,7 @@ export function ViewCube({ onView, getCameraQuaternion, rightOffsetPx = 12 }: Pr
   }, []);
 
   return (
-    <div style={{ position: 'absolute', top: 52, right: rightOffsetPx, zIndex: 60, transition: 'right 240ms cubic-bezier(0.25, 0.46, 0.45, 0.94)' }}>
+    <div style={{ position: 'absolute', top: 76, right: rightOffsetPx, zIndex: 60, transition: 'right 240ms cubic-bezier(0.25, 0.46, 0.45, 0.94)' }}>
       <div
         ref={mountRef}
         title="ViewCube — click a face (Iso/Top/Front/Right/Bottom)"
@@ -164,11 +164,14 @@ export function ViewCube({ onView, getCameraQuaternion, rightOffsetPx = 12 }: Pr
         style={{
           marginTop: 4,
           textAlign: 'right',
-          color: frameStore.live ? '#8fa0b4' : '#f0c94f',
+          color: frameStore.live ? '#9ca3af' : '#fbbf24',
+          background: 'rgba(20, 21, 24, 0.8)',
+          border: '1px solid rgba(255, 255, 255, 0.08)',
+          borderRadius: 4,
+          padding: '2px 6px',
           fontSize: 9.5,
-          lineHeight: '12px',
-          fontFamily: 'monospace',
-          textShadow: '0 1px 2px #000',
+          lineHeight: '13px',
+          fontFamily: 'var(--cad-font-mono)',
           pointerEvents: 'none',
           whiteSpace: 'nowrap',
         }}

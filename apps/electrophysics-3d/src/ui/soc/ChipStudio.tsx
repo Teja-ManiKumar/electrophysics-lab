@@ -12,7 +12,7 @@ type StudioTab = 'cpu' | 'gpu' | 'tpu' | 'noc' | 'tapeout' | 'custom_isa' | 'fre
 const panelBox: React.CSSProperties = {
   background: 'rgba(14, 21, 31, 0.88)',
   border: '1px solid rgba(98, 208, 255, 0.24)',
-  borderRadius: 8,
+  borderRadius: 4,
   padding: 10,
   marginBottom: 12,
 };
@@ -26,10 +26,10 @@ const labelStyle: React.CSSProperties = {
 };
 
 const smallBtn = (active: boolean, _color = '#3b82f6'): React.CSSProperties => ({
-  background: active ? '#2563eb' : '#1b2230',
-  color: active ? '#f8fafc' : '#cbd5e1',
-  border: active ? '1px solid #3b82f6' : '1px solid rgba(148, 163, 184, 0.2)',
-  borderRadius: 5,
+  background: active ? '#2563eb' : '#262831',
+  color: active ? '#ffffff' : '#d1d5db',
+  border: active ? '1px solid #3b82f6' : '1px solid rgba(255, 255, 255, 0.1)',
+  borderRadius: 4,
   padding: '4px 8px',
   fontSize: 11,
   fontWeight: active ? 600 : 500,
@@ -37,7 +37,7 @@ const smallBtn = (active: boolean, _color = '#3b82f6'): React.CSSProperties => (
 });
 
 const inputStyle: React.CSSProperties = {
-  background: 'rgba(10, 16, 24, 0.95)',
+  background: '#101114',
   color: '#eef5fc',
   border: '1px solid rgba(130, 165, 195, 0.35)',
   borderRadius: 4,

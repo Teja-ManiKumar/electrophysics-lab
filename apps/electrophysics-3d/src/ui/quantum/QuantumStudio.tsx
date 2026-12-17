@@ -69,9 +69,9 @@ const QASM_PRESETS: Record<string, { label: string; qasm: string; seed: number; 
 };
 
 const panelBox: React.CSSProperties = {
-  background: '#171c27',
-  border: '1px solid rgba(148, 163, 184, 0.16)',
-  borderRadius: 6,
+  background: '#1f2128',
+  border: '1px solid rgba(255, 255, 255, 0.08)',
+  borderRadius: 4,
   padding: 10,
   marginBottom: 12,
 };
@@ -85,10 +85,10 @@ const labelStyle: React.CSSProperties = {
 };
 
 const smallBtn = (active: boolean, _color = '#3b82f6'): React.CSSProperties => ({
-  background: active ? '#2563eb' : '#1b2230',
-  color: active ? '#f8fafc' : '#cbd5e1',
-  border: active ? '1px solid #3b82f6' : '1px solid rgba(148, 163, 184, 0.2)',
-  borderRadius: 5,
+  background: active ? '#2563eb' : '#262831',
+  color: active ? '#ffffff' : '#d1d5db',
+  border: active ? '1px solid #3b82f6' : '1px solid rgba(255, 255, 255, 0.1)',
+  borderRadius: 4,
   padding: '4px 7px',
   fontSize: 10.5,
   fontWeight: active ? 600 : 500,
@@ -96,7 +96,7 @@ const smallBtn = (active: boolean, _color = '#3b82f6'): React.CSSProperties => (
 });
 
 const inputStyle: React.CSSProperties = {
-  background: 'rgba(10, 16, 24, 0.95)',
+  background: '#101114',
   color: '#eef5fc',
   border: '1px solid rgba(130, 165, 195, 0.35)',
   borderRadius: 4,
@@ -401,7 +401,7 @@ export function QuantumStudio() {
       </div>
 
       {/* Modality selector */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 3, padding: 3, background: '#0c1017', border: '1px solid rgba(148,163,184,0.16)', borderRadius: 6, marginBottom: 8 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 3, padding: 3, background: '#101114', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 6, marginBottom: 8 }}>
         {(['fridge', 'mzi', 'tweezer'] as QuantumModality[]).map((m) => (
           <button
             key={m}
@@ -450,7 +450,7 @@ export function QuantumStudio() {
           fontSize: 10,
           fontFamily: 'monospace',
           color: activeResp && !activeResp.admitted ? '#ff9c9c' : '#9fd8ff',
-          background: 'rgba(8, 13, 20, 0.85)',
+          background: '#101114',
           border: `1px solid ${activeResp && !activeResp.admitted ? 'rgba(255, 110, 110, 0.45)' : 'rgba(98, 208, 255, 0.2)'}`,
           borderRadius: 5,
           padding: '5px 7px',
@@ -504,7 +504,7 @@ export function QuantumStudio() {
             style={{
               width: '100%',
               boxSizing: 'border-box',
-              background: 'rgba(7, 12, 18, 0.96)',
+              background: '#101114',
               color: '#dff3ff',
               border: '1px solid rgba(98, 208, 255, 0.3)',
               borderRadius: 5,

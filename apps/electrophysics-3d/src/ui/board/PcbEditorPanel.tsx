@@ -635,7 +635,7 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
               setSelectedRef(next.footprints[0]?.refdes ?? null);
               void runManufacture(next, true);
             }}
-            style={{ background: '#1e293b', border: '1px solid #475569', color: '#93c5fd', borderRadius: 4, fontSize: 10, padding: '2px 6px', cursor: 'pointer' }}
+            style={{ background: '#22242b', border: '1px solid rgba(255,255,255,0.12)', color: '#d1d5db', borderRadius: 4, fontSize: 10, padding: '2px 6px', cursor: 'pointer' }}
           >
             Sync Schematic
           </button>
@@ -646,7 +646,7 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
               setSelectedRef('U2');
               void runManufacture(next, true);
             }}
-            style={{ background: '#1e293b', border: '1px solid #475569', color: '#fcd34d', borderRadius: 4, fontSize: 10, padding: '2px 6px', cursor: 'pointer' }}
+            style={{ background: '#22242b', border: '1px solid rgba(255,255,255,0.12)', color: '#d1d5db', borderRadius: 4, fontSize: 10, padding: '2px 6px', cursor: 'pointer' }}
           >
             4L USB Preset
           </button>
@@ -672,9 +672,9 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
               flex: 1,
               padding: '3px 5px',
               borderRadius: 4,
-              border: tool === id ? '1px solid #60a5fa' : '1px solid #263448',
-              background: tool === id ? 'rgba(56,189,248,0.22)' : '#141d2c',
-              color: tool === id ? '#f0f9ff' : '#94a3b8',
+              border: tool === id ? '1px solid #3b82f6' : '1px solid rgba(255,255,255,0.1)',
+              background: tool === id ? '#2563eb' : '#1f2128',
+              color: tool === id ? '#ffffff' : '#9ca3af',
               fontSize: 10.5,
               fontWeight: tool === id ? 700 : 500,
               cursor: 'pointer',
@@ -690,7 +690,7 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
         <select
           value={activeLayer}
           onChange={(e) => setActiveLayer(e.target.value as CopperLayerId)}
-          style={{ background: '#0a101b', color: LAYER_COLORS[activeLayer], border: '1px solid #334155', borderRadius: 4, padding: '2px 4px', fontSize: 10 }}
+          style={{ background: '#101114', color: LAYER_COLORS[activeLayer], border: '1px solid #334155', borderRadius: 4, padding: '2px 4px', fontSize: 10 }}
         >
           <option value="FCu">Active: F.Cu</option>
           <option value="BCu">Active: B.Cu</option>
@@ -700,7 +700,7 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
         <select
           value={netClassId}
           onChange={(e) => setNetClassId(e.target.value)}
-          style={{ background: '#0a101b', color: '#cbd5e1', border: '1px solid #334155', borderRadius: 4, padding: '2px 4px', fontSize: 10 }}
+          style={{ background: '#101114', color: '#cbd5e1', border: '1px solid #334155', borderRadius: 4, padding: '2px 4px', fontSize: 10 }}
         >
           {PCB_NET_CLASSES.map((nc) => (
             <option key={nc.id} value={nc.id}>{nc.label}</option>
@@ -709,7 +709,7 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
         <select
           value={String(gridMm)}
           onChange={(e) => setGridMm(Number(e.target.value))}
-          style={{ background: '#0a101b', color: '#cbd5e1', border: '1px solid #334155', borderRadius: 4, padding: '2px 4px', fontSize: 10 }}
+          style={{ background: '#101114', color: '#cbd5e1', border: '1px solid #334155', borderRadius: 4, padding: '2px 4px', fontSize: 10 }}
         >
           <option value="0.5">Grid 0.5mm</option>
           <option value="1">Grid 1.0mm</option>
@@ -719,7 +719,7 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
           <select
             value={placePkg}
             onChange={(e) => setPlacePkg(e.target.value)}
-            style={{ background: '#0a101b', color: '#fcd34d', border: '1px solid #475569', borderRadius: 4, padding: '2px 4px', fontSize: 10 }}
+            style={{ background: '#101114', color: '#fcd34d', border: '1px solid #475569', borderRadius: 4, padding: '2px 4px', fontSize: 10 }}
           >
             {PCB_PACKAGE_CATALOG.map((p) => (
               <option key={p.id} value={p.id}>{p.label}</option>
@@ -1000,7 +1000,7 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
           onClick={() => void runManufacture(assembly, true)}
           style={{
             flex: 1,
-            background: '#1d4ed8',
+            background: '#2563eb',
             border: '1px solid #3b82f6',
             color: '#fff',
             borderRadius: 5,
@@ -1040,9 +1040,9 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
           onClick={() => void exportKicadPcb()}
           style={{
             flex: 1,
-            background: '#162235',
-            border: '1px solid #38bdf8',
-            color: '#bae6fd',
+            background: '#22242b',
+            border: '1px solid rgba(255,255,255,0.12)',
+            color: '#e4e6eb',
             borderRadius: 5,
             padding: '4px 6px',
             fontSize: 10.5,
@@ -1058,9 +1058,9 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
           onClick={() => kicadInputRef.current?.click()}
           style={{
             flex: 1,
-            background: '#162235',
-            border: '1px solid #a78bfa',
-            color: '#ddd6fe',
+            background: '#22242b',
+            border: '1px solid rgba(255,255,255,0.12)',
+            color: '#e4e6eb',
             borderRadius: 5,
             padding: '4px 6px',
             fontSize: 10.5,

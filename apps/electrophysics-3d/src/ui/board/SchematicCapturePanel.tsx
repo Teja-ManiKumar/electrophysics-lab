@@ -190,9 +190,9 @@ export function SchematicCapturePanel({
             setWireStart(null);
           }}
           style={{
-            background: tool === 'select' ? '#1e3a5f' : '#141a24',
-            border: tool === 'select' ? '1px solid #38bdf8' : '1px solid #2b3544',
-            color: tool === 'select' ? '#e0f2fe' : '#94a3b8',
+            background: tool === 'select' ? '#2563eb' : '#202229',
+            border: tool === 'select' ? '1px solid #3b82f6' : '1px solid rgba(255,255,255,0.1)',
+            color: tool === 'select' ? '#ffffff' : '#9ca3af',
             borderRadius: 4,
             fontSize: 10,
             padding: '2px 6px',
@@ -208,9 +208,9 @@ export function SchematicCapturePanel({
             setWireStart(null);
           }}
           style={{
-            background: tool === 'wire' ? '#1e3a5f' : '#141a24',
-            border: tool === 'wire' ? '1px solid #38bdf8' : '1px solid #2b3544',
-            color: tool === 'wire' ? '#e0f2fe' : '#94a3b8',
+            background: tool === 'wire' ? '#2563eb' : '#202229',
+            border: tool === 'wire' ? '1px solid #3b82f6' : '1px solid rgba(255,255,255,0.1)',
+            color: tool === 'wire' ? '#ffffff' : '#9ca3af',
             borderRadius: 4,
             fontSize: 10,
             padding: '2px 6px',
@@ -244,7 +244,7 @@ export function SchematicCapturePanel({
           data-testid="schematic-erc-run-btn"
           disabled={ercBusy}
           onClick={() => void runErc(true)}
-          style={{ marginLeft: 'auto', background: '#1e293b', border: '1px solid #475569', color: '#93c5fd', borderRadius: 4, fontSize: 10, padding: '2px 6px', cursor: 'pointer' }}
+          style={{ marginLeft: 'auto', background: '#2563eb', border: '1px solid #3b82f6', color: '#ffffff', borderRadius: 4, fontSize: 10, padding: '2px 6px', cursor: 'pointer' }}
         >
           {ercBusy ? 'ERC...' : 'Run ERC'}
         </button>

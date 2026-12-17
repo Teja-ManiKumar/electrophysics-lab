@@ -63,18 +63,18 @@ export interface BayPanelProps {
 }
 
 const sectionStyle: React.CSSProperties = {
-  marginBottom: 12,
-  padding: '10px 12px',
-  background: '#171c27',
-  borderRadius: 6,
-  border: '1px solid rgba(148,163,184,0.16)',
+  marginBottom: 8,
+  padding: '9px 10px',
+  background: '#1f2128',
+  borderRadius: 4,
+  border: '1px solid rgba(255,255,255,0.08)',
 };
 const labelStyle: React.CSSProperties = { color: '#94a3b8', fontSize: 10.5, fontWeight: 600, marginBottom: 7, letterSpacing: '0.06em', textTransform: 'uppercase' };
 const btnStyle = (active: boolean, _color = '#3b82f6'): React.CSSProperties => ({
-  background: active ? '#2563eb' : '#1b2230',
-  color: active ? '#f8fafc' : '#cbd5e1',
-  border: active ? '1px solid #3b82f6' : '1px solid rgba(148,163,184,0.2)',
-  borderRadius: 5,
+  background: active ? '#2563eb' : '#262831',
+  color: active ? '#ffffff' : '#d1d5db',
+  border: active ? '1px solid #3b82f6' : '1px solid rgba(255,255,255,0.1)',
+  borderRadius: 4,
   padding: '4px 10px',
   cursor: 'pointer',
   fontSize: 11.5,
@@ -139,7 +139,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
               dispatch({ drivePowerMW: mw });
               physicsClient.setParams({ drivePowerW: mw / 1000 });
             }}
-            style={{ width: '100%', accentColor: '#4fc3f7' }}
+            style={{ width: '100%', accentColor: '#3b82f6' }}
           />
           <div style={{ color: '#8fa0b4', fontSize: 11, marginTop: 6, lineHeight: 1.5 }}>
             Overdrive the 15 mK stage to trigger a real thermal quench — T₁/T₂ collapse across the die. Physical
@@ -188,7 +188,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
               dispatch({ pulseParams: { ...state.pulseParams, amplitude } });
               quantumClient.setParams({ pulse: { amplitude } });
             }}
-            style={{ width: '100%', accentColor: '#4fc3f7' }}
+            style={{ width: '100%', accentColor: '#3b82f6' }}
           />
           <div style={{ color: '#aeb9c8', fontSize: 11 }}>σ {state.pulseParams.sigmaNs} ns · DRAG β {state.pulseParams.beta.toFixed(2)}</div>
           <input
@@ -202,7 +202,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
               dispatch({ pulseParams: { ...state.pulseParams, sigmaNs } });
               quantumClient.setParams({ pulse: { sigmaNs } });
             }}
-            style={{ width: '100%', accentColor: '#4fc3f7' }}
+            style={{ width: '100%', accentColor: '#3b82f6' }}
           />
           <input
             type="range"
@@ -215,7 +215,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
               dispatch({ pulseParams: { ...state.pulseParams, beta } });
               quantumClient.setParams({ pulse: { beta } });
             }}
-            style={{ width: '100%', accentColor: '#4fc3f7' }}
+            style={{ width: '100%', accentColor: '#3b82f6' }}
           />
           <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
             <button

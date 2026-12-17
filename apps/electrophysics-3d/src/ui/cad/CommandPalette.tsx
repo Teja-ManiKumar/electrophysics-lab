@@ -157,7 +157,7 @@ export function CommandPalette(): React.ReactElement | null {
         style={{
           width: 480,
           maxWidth: 'calc(100vw - 32px)',
-          background: '#131822',
+          background: '#191a1f',
           border: '1px solid rgba(148, 163, 184, 0.28)',
           borderRadius: 8,
           boxShadow: '0 18px 48px rgba(0, 0, 0, 0.62)',
@@ -186,7 +186,7 @@ export function CommandPalette(): React.ReactElement | null {
             }}
             style={{
               width: '100%',
-              background: '#0c1017',
+              background: '#101114',
               color: '#f1f5f9',
               border: '1px solid rgba(148, 163, 184, 0.24)',
               borderRadius: 5,

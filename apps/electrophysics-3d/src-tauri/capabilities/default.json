@@ -1,7 +1,15 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "WP-1.1 desktop shell capability: core runtime APIs plus the native dialog plugin for the typed IPC skeleton (ping/version/admission-status/kernel-solve/native-file-dialog).",
+  "description": "WP-1.1 desktop shell capability: core runtime APIs, frameless window caption controls, and native dialog plugin.",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:default"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-start-dragging",
+    "dialog:default"
+  ]
 }

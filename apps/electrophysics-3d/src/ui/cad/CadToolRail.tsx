@@ -43,8 +43,8 @@ function RailButton({
         width: 34,
         height: 34,
         borderRadius: 6,
-        border: active ? '1px solid #60a5fa' : '1px solid transparent',
-        background: active ? 'rgba(46,110,166,0.35)' : 'transparent',
+        border: active ? '1px solid rgba(59,130,246,0.55)' : '1px solid transparent',
+        background: active ? 'rgba(59,130,246,0.22)' : 'transparent',
         color: active ? '#e0f2fe' : '#94a3b8',
         display: 'flex',
         alignItems: 'center',
@@ -80,8 +80,8 @@ export function CadToolRail(props: Props): React.ReactElement {
       style={{
         width: 46,
         flexShrink: 0,
-        background: '#11161e',
-        borderRight: '1px solid #263040',
+        background: '#141518',
+        borderRight: '1px solid rgba(255,255,255,0.08)',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
@@ -143,7 +143,7 @@ export function CadToolRail(props: Props): React.ReactElement {
         </svg>
       </RailButton>
 
-      <div style={{ width: 24, height: 1, background: '#263040', margin: '4px 0' }} />
+      <div style={{ width: 24, height: 1, background: 'rgba(255,255,255,0.08)', margin: '4px 0' }} />
 
       <RailButton
         active={props.peelActive}
@@ -180,7 +180,7 @@ export function CadToolRail(props: Props): React.ReactElement {
         </svg>
       </RailButton>
 
-      <div style={{ width: 24, height: 1, background: '#263040', margin: '4px 0' }} />
+      <div style={{ width: 24, height: 1, background: 'rgba(255,255,255,0.08)', margin: '4px 0' }} />
 
       <RailButton
         active={props.dockOpen}
@@ -220,9 +220,9 @@ export function CadToolRail(props: Props): React.ReactElement {
           height: 22,
           fontSize: 9.5,
           fontFamily: 'monospace',
-          background: '#1a222e',
-          color: '#cbd5e1',
-          border: '1px solid #334155',
+          background: '#191a1f',
+          color: '#9ca3af',
+          border: '1px solid rgba(255,255,255,0.12)',
           borderRadius: 4,
           textAlign: 'center',
           cursor: 'pointer',

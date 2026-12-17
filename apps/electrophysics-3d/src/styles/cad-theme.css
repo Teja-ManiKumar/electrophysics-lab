@@ -1,21 +1,22 @@
-/* Electrophysics Lab — Commercial Desktop CAD / EDA Theme */
+/* Electrophysics Lab — Commercial Desktop CAD / EDA Theme (Matte Charcoal) */
 
 :root {
   color-scheme: dark;
-  --cad-bg-canvas: #0b0f16;
-  --cad-bg-chrome: #11151d;
-  --cad-bg-panel: #151a23;
-  --cad-bg-surface: #1b222e;
-  --cad-bg-input: #0c1017;
-  --cad-border-subtle: rgba(148, 163, 184, 0.15);
-  --cad-border-default: rgba(148, 163, 184, 0.24);
-  --cad-border-strong: rgba(148, 163, 184, 0.38);
+  --cad-bg-canvas: #111216;
+  --cad-bg-chrome: #141518;
+  --cad-bg-panel: #191a1f;
+  --cad-bg-surface: #22242b;
+  --cad-bg-surface-hover: #2a2d36;
+  --cad-bg-input: #101114;
+  --cad-border-hairline: rgba(255, 255, 255, 0.08);
+  --cad-border-default: rgba(255, 255, 255, 0.13);
+  --cad-border-strong: rgba(255, 255, 255, 0.22);
   --cad-accent: #3b82f6;
-  --cad-accent-hover: #60a5fa;
-  --cad-accent-soft: rgba(59, 130, 246, 0.18);
-  --cad-text-primary: #e6edf3;
-  --cad-text-secondary: #9aa7b8;
-  --cad-text-muted: #6e7d91;
+  --cad-accent-solid: #2563eb;
+  --cad-accent-soft: rgba(59, 130, 246, 0.16);
+  --cad-text-primary: #e4e6eb;
+  --cad-text-secondary: #9ca3af;
+  --cad-text-muted: #6b7280;
   --cad-font-ui: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   --cad-font-mono: 'Cascadia Code', 'Cascadia Mono', 'Consolas', ui-monospace, monospace;
 }
@@ -25,14 +26,13 @@ body,
 #root {
   font-family: var(--cad-font-ui);
   color: var(--cad-text-primary);
-  background: var(--cad-bg-canvas);
+  background: var(--cad-bg-chrome);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
   user-select: none;
 }
 
-/* Re-enable text selection where users inspect/copy code, specs, or logs */
 input,
 textarea,
 pre,
@@ -58,19 +58,19 @@ th {
 }
 
 ::selection {
-  background: rgba(59, 130, 246, 0.38);
-  color: #f8fafc;
+  background: rgba(59, 130, 246, 0.36);
+  color: #ffffff;
 }
 
-/* Slim, dark desktop CAD scrollbars (replaces stark white WebView2 bars) */
+/* Slim, dark matte CAD scrollbars */
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgba(148, 163, 184, 0.24) transparent;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
 }
 
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -78,57 +78,39 @@ th {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.22);
+  background: rgba(255, 255, 255, 0.16);
   border-radius: 999px;
-  border: 1.5px solid transparent;
-  background-clip: content-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.44);
-  border: 1.5px solid transparent;
-  background-clip: content-box;
+  background: rgba(255, 255, 255, 0.3);
 }
 
 ::-webkit-scrollbar-thumb:active {
-  background: rgba(96, 165, 250, 0.62);
-  border: 1.5px solid transparent;
-  background-clip: content-box;
+  background: rgba(59, 130, 246, 0.6);
 }
 
 ::-webkit-scrollbar-corner {
   background: transparent;
 }
 
-/* Tactile desktop buttons with subtle specular bevel & hover response */
+/* Flat machined CAD buttons */
 button {
   font-family: inherit;
   letter-spacing: 0.01em;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  transition:
-    background-color 110ms ease,
-    border-color 110ms ease,
-    color 110ms ease,
-    box-shadow 110ms ease,
-    filter 110ms ease,
-    transform 65ms ease;
+  transition: background-color 100ms ease, border-color 100ms ease, color 100ms ease, filter 100ms ease;
 }
 
 button:not(:disabled):hover {
-  filter: brightness(1.13);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.11),
-    0 1px 4px rgba(0, 0, 0, 0.32);
+  filter: brightness(1.12);
 }
 
 button:not(:disabled):active {
-  transform: translateY(0.5px);
   filter: brightness(0.95);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
 button:disabled {
-  opacity: 0.42;
+  opacity: 0.4;
   cursor: not-allowed !important;
   filter: none;
 }
@@ -137,38 +119,88 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 1.5px solid rgba(96, 165, 250, 0.78);
+  outline: 1.5px solid rgba(59, 130, 246, 0.85);
   outline-offset: 1px;
 }
 
-/* Precision inset form controls & dark native select menus */
+/* Windows 11-style frameless caption buttons */
+.cad-win-btn {
+  width: 44px;
+  height: 32px;
+  border: none !important;
+  border-radius: 0 !important;
+  background: transparent;
+  color: #a1a1aa;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.cad-win-btn:hover {
+  filter: none !important;
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: #f4f4f5 !important;
+}
+
+.cad-win-btn-close:hover {
+  filter: none !important;
+  background: #e81123 !important;
+  color: #ffffff !important;
+}
+
+/* Drag-resize structural splitter */
+.cad-splitter-v {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 120;
+  background: transparent;
+  transition: background-color 120ms ease;
+}
+
+.cad-splitter-v:hover,
+.cad-splitter-v[data-dragging='true'] {
+  background: rgba(59, 130, 246, 0.65);
+}
+
+/* Flat CAD ribbon & menu items */
+.cad-flat-btn:hover {
+  filter: none !important;
+  background: rgba(255, 255, 255, 0.07) !important;
+  color: #f4f4f5 !important;
+}
+
+/* Recessed precision inputs & dark native selects */
 input:not([type='range']):not([type='checkbox']):not([type='radio']),
 select,
 textarea {
   font-family: inherit;
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
-  transition: border-color 110ms ease, box-shadow 110ms ease, background-color 110ms ease;
+  transition: border-color 100ms ease, box-shadow 100ms ease;
 }
 
 input:not([type='range']):not([type='checkbox']):not([type='radio']):hover,
 select:hover,
 textarea:hover {
-  border-color: rgba(148, 163, 184, 0.42);
+  border-color: rgba(255, 255, 255, 0.24);
 }
 
 input:not([type='range']):not([type='checkbox']):not([type='radio']):focus,
 select:focus,
 textarea:focus {
   border-color: var(--cad-accent) !important;
-  box-shadow:
-    0 0 0 2px rgba(59, 130, 246, 0.22),
-    inset 0 1px 2px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 0 0 1.5px rgba(59, 130, 246, 0.28), inset 0 1px 2px rgba(0, 0, 0, 0.45);
 }
 
 select option,
 select optgroup {
-  background-color: #121721;
-  color: #e6edf3;
+  background-color: #191a1f;
+  color: #e4e6eb;
 }
 
 input[type='checkbox'],
@@ -187,53 +219,37 @@ input[type='range'] {
 }
 
 input[type='range']::-webkit-slider-runnable-track {
-  height: 4px;
+  height: 3px;
   border-radius: 999px;
-  background: #232d3d;
-  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: #2b2d35;
 }
 
 input[type='range']::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 12px;
-  height: 12px;
-  margin-top: -5px;
+  width: 11px;
+  height: 11px;
+  margin-top: -4px;
   border-radius: 50%;
-  background: #e2e8f0;
+  background: #f4f4f5;
   border: 2px solid var(--cad-accent);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
-  transition: transform 90ms ease, background-color 90ms ease;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+/* Center-stage 2D CAD document editors (PCB & Schematic drafting canvases) */
+.ep-center-stage-editor svg[data-testid='v9-pcb-2d-canvas'],
+.ep-center-stage-editor svg[data-testid='wp101-schematic-svg'] {
+  height: clamp(320px, 48vh, 560px) !important;
+  background: #0d0f13 !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+.cad-splitter-h {
+  height: 5px;
+  flex-shrink: 0;
+  cursor: row-resize;
+  background: transparent;
+  transition: background-color 120ms ease;
 }
 
-input[type='range']:hover::-webkit-slider-thumb {
-  transform: scale(1.12);
-  background: #ffffff;
-}
-
-/* Reusable CAD chrome classes for Phase 2 component polish */
-.cad-section-summary {
-  list-style: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 6px 8px;
-  border-radius: 5px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid var(--cad-border-subtle);
-  color: var(--cad-text-secondary);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  cursor: pointer;
-}
-
-.cad-section-summary::-webkit-details-marker {
-  display: none;
-}
-
-.cad-section-summary:hover {
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--cad-text-primary);
+.cad-splitter-h:hover {
+  background: rgba(59, 130, 246, 0.55);
 }

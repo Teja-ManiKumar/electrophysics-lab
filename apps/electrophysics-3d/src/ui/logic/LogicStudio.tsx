@@ -431,8 +431,8 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
         bottom: 0,
         width: 404,
         maxWidth: 'calc(100vw - 48px)',
-        background: '#12161f',
-        borderRight: '1px solid rgba(148,163,184,0.2)',
+        background: '#191a1f',
+        borderRight: '1px solid rgba(255,255,255,0.09)',
         borderRadius: 0,
         padding: '12px 12px 16px',
         zIndex: 85,
@@ -478,7 +478,7 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
       </div>
 
       {/* Studio mode tabs */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 3, padding: 3, background: '#0c1017', border: '1px solid rgba(148,163,184,0.16)', borderRadius: 6 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 3, padding: 3, background: '#101114', border: '1px solid rgba(148,163,184,0.16)', borderRadius: 6 }}>
         {(
           [
             ['builder', 'Circuit'],

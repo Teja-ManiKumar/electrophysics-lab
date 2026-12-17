@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { store, flashToast } from '../../state/store.js';
 import { publishLiveTelemetry } from '../../engine/liveTelemetry.js';
@@ -487,6 +488,7 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
       setMcuRunning(false);
     }
   };
+  const [stageLayout, setStageLayout] = useState<'split' | 'full'>('split');
   const activeViewMeta = netlist.views[board.viewMode];
 
   return (
@@ -497,12 +499,12 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
         top: 0,
         left: 0,
         bottom: 0,
-        width: 386,
+        width: 348,
         overflowY: 'auto',
         overflowX: 'hidden',
         boxSizing: 'border-box',
-        background: '#12161f',
-        borderRight: '1px solid rgba(148,163,184,0.2)',
+        background: '#191a1f',
+        borderRight: '1px solid rgba(255,255,255,0.09)',
         borderRadius: 0,
         padding: '12px 12px 16px',
         color: '#e6edf3',
@@ -546,7 +548,7 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
           gap: 3,
           padding: 3,
           marginBottom: 8,
-          background: '#0c1017',
+          background: '#101114',
           border: '1px solid rgba(148,163,184,0.16)',
           borderRadius: 6,
         }}
@@ -579,8 +581,8 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
       <div
         data-testid="wp101-netlist-sync"
         style={{
-          background: '#0f172a',
-          border: '1px solid #243247',
+          background: '#141518',
+          border: '1px solid rgba(255,255,255,0.09)',
           borderRadius: 6,
           padding: '5px 8px',
           fontFamily: 'monospace',
@@ -611,6 +613,100 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
         </div>
       )}
 
+      {(board.viewMode === 'pcb' || board.viewMode === 'schematic') && (() => {
+        const stageContent = (
+          <div
+            data-testid="board-center-stage"
+            className="ep-center-stage-editor"
+            style={{
+              position: 'absolute',
+              top: 0,
+              bottom: 0,
+              left: 348,
+              right: stageLayout === 'split' ? '42%' : 0,
+              background: '#141518',
+              borderRight: stageLayout === 'split' ? '1px solid rgba(255,255,255,0.12)' : 'none',
+              display: 'flex',
+              flexDirection: 'column',
+              pointerEvents: 'auto',
+              zIndex: 88,
+              boxShadow: stageLayout === 'split' ? '12px 0 32px rgba(0,0,0,0.45)' : 'none',
+            }}
+          >
+            <div
+              style={{
+                height: 32,
+                flexShrink: 0,
+                background: '#191a1f',
+                borderBottom: '1px solid rgba(255,255,255,0.08)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '0 10px',
+                gap: 8,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5 }}>
+                <span style={{ color: '#f4f4f5', fontWeight: 600 }}>
+                  {board.viewMode === 'pcb' ? '2D PCB Layout Editor' : '2D Schematic Capture'}
+                </span>
+                <span style={{ color: '#6b7280', fontFamily: 'var(--cad-font-mono)', fontSize: 10.5 }}>
+                  {activeViewMeta.netCount} nets / {activeViewMeta.componentCount} parts
+                </span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                <div style={{ display: 'inline-flex', background: '#101114', border: '1px solid rgba(255,255,255,0.09)', borderRadius: 4, padding: 2, gap: 2 }}>
+                  <button
+                    data-testid="board-stage-split"
+                    onClick={() => setStageLayout('split')}
+                    style={{
+                      background: stageLayout === 'split' ? '#2563eb' : 'transparent',
+                      color: stageLayout === 'split' ? '#ffffff' : '#9ca3af',
+                      border: 'none',
+                      borderRadius: 3,
+                      padding: '2px 8px',
+                      fontSize: 10.5,
+                      fontWeight: stageLayout === 'split' ? 600 : 500,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Split 2D + 3D
+                  </button>
+                  <button
+                    data-testid="board-stage-full"
+                    onClick={() => setStageLayout('full')}
+                    style={{
+                      background: stageLayout === 'full' ? '#2563eb' : 'transparent',
+                      color: stageLayout === 'full' ? '#ffffff' : '#9ca3af',
+                      border: 'none',
+                      borderRadius: 3,
+                      padding: '2px 8px',
+                      fontSize: 10.5,
+                      fontWeight: stageLayout === 'full' ? 600 : 500,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Full 2D Canvas
+                  </button>
+                </div>
+                <button
+                  onClick={() => setBoard({ viewMode: 'breadboard' }, false)}
+                  title="Return to 3D Breadboard View"
+                  style={{
+                    background: '#22242b',
+                    color: '#d1d5db',
+                    border: '1px solid rgba(255,255,255,0.1)',
+                    borderRadius: 4,
+                    padding: '2px 7px',
+                    fontSize: 10.5,
+                    cursor: 'pointer',
+                  }}
+                >
+                  3D Only
+                </button>
+              </div>
+            </div>
+            <div style={{ flex: '1 1 0', minHeight: 0, overflowY: 'auto', padding: '10px 12px' }}>
       {/* v9.0 Track 1: Interactive 2D/3D PCB Studio (wired to WASM ep-pcb) */}
       {board.viewMode === 'pcb' && <PcbEditorPanel schematicNetlist={netlist} />}
 
@@ -649,7 +745,12 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
           }}
         />
       )}
-
+            </div>
+          </div>
+        );
+        const host = typeof document !== 'undefined' ? document.getElementById('ep-center-stage-host') : null;
+        return host ? createPortal(stageContent, host) : stageContent;
+      })()}
       {/* 3x2 Unclipped Sidebar Navigation */}
       <div
         data-testid="board-sidebar-tabs"
@@ -678,7 +779,7 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
               padding: '5px 4px',
               borderRadius: 5,
               border: boardTab === tid ? '1px solid #3b82f6' : '1px solid rgba(148,163,184,0.16)',
-              background: boardTab === tid ? 'rgba(59,130,246,0.22)' : '#171c27',
+              background: boardTab === tid ? 'rgba(59,130,246,0.22)' : '#202229',
               color: boardTab === tid ? '#f8fafc' : '#94a3b8',
               fontWeight: boardTab === tid ? 600 : 500,
               fontSize: 11,
@@ -1111,7 +1212,7 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
 
 const boxStyle: React.CSSProperties = {
   background: 'rgba(13,19,30,0.75)',
-  border: '1px solid #243247',
+  border: '1px solid rgba(255,255,255,0.09)',
   borderRadius: 6,
   padding: '6px 8px',
   marginBottom: 8,
@@ -1124,7 +1225,7 @@ const hdrStyle: React.CSSProperties = {
   marginBottom: 5,
 };
 const inputStyle: React.CSSProperties = {
-  background: '#0f172a',
+  background: '#141518',
   color: '#eceff4',
   border: '1px solid #2b3a4f',
   borderRadius: 4,

@@ -835,12 +835,33 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const [inspectorWidth, setInspectorWidth] = useState(364);
+  const [resizingInspector, setResizingInspector] = useState(false);
+
+  const startInspectorResize = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = inspectorWidth;
+    setResizingInspector(true);
+    const onMove = (ev: PointerEvent) => {
+      const next = Math.max(300, Math.min(580, startW + (startX - ev.clientX)));
+      setInspectorWidth(next);
+    };
+    const onUp = () => {
+      setResizingInspector(false);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
   const unit = WORKSPACES.find((w) => w.id === state.workspace)?.unit ?? '—';
   const ph = state.physics;
 
   return (
     <div style={{ width: '100%', height: '100vh', boxSizing: 'border-box', position: 'relative', overflow: 'hidden',
-      display: 'flex', flexDirection: 'column', paddingTop: 0, background: '#14171c' }}>
+      display: 'flex', flexDirection: 'column', paddingTop: 0, background: '#141518' }}>
       {/* CAD toolbar (40 px) */}
             <CadMenuBar
         workspaces={WORKSPACES}
@@ -944,8 +965,9 @@ export function App() {
           }}
         />
 
-      <div data-inspector-open={state.inspectorOpen ? 'true' : 'false'} style={{ position: 'relative', flex: '1 1 0', minWidth: 0, minHeight: 0, overflow: 'hidden' }}>
+      <div data-inspector-open={state.inspectorOpen ? 'true' : 'false'} style={{ position: 'relative', flex: '1 1 0', minWidth: 0, minHeight: 0, overflow: 'hidden', ['--cad-inspector-w' as string]: state.inspectorOpen ? `${inspectorWidth}px` : '0px' }}>
         <div ref={mountRef} data-testid="cad-viewport" style={{ position: 'absolute', inset: 0, overflow: 'hidden' }} />
+        <div id="ep-center-stage-host" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 88 }} />
 
         {/* Axis units are displayed in the unified bottom status bar */}
 
@@ -975,16 +997,23 @@ export function App() {
         {/* Right property inspector (starts collapsed) */}
         <div
           style={{
-            position: 'absolute', top: 0, right: 0, width: 364, bottom: 0,
-            background: '#12161f', borderLeft: '1px solid rgba(148,163,184,0.2)',
-            boxShadow: state.inspectorOpen ? '-10px 0 28px rgba(0,0,0,0.42)' : 'none',
+            position: 'absolute', top: 0, right: 0, width: inspectorWidth, bottom: 0,
+            background: '#191a1f', borderLeft: '1px solid rgba(255,255,255,0.09)',
+            boxShadow: state.inspectorOpen ? '-12px 0 32px rgba(0,0,0,0.45)' : 'none',
             transform: state.inspectorOpen ? 'translateX(0)' : 'translateX(100%)',
-            transition: 'transform 0.24s cubic-bezier(0.25, 0.46, 0.45, 0.94)',
-            padding: '12px 14px', zIndex: 90, overflowY: 'auto', boxSizing: 'border-box',
+            transition: resizingInspector ? 'none' : 'transform 0.22s cubic-bezier(0.25, 0.46, 0.45, 0.94)',
+            padding: '10px 12px', zIndex: 90, overflowY: 'auto', boxSizing: 'border-box',
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, paddingBottom: 9, borderBottom: '1px solid rgba(148,163,184,0.16)' }}>
-            <h3 style={{ color: '#f1f5f9', margin: 0, fontSize: 13.5, fontWeight: 600, letterSpacing: '0.01em' }}>
+          <div
+            className="cad-splitter-v"
+            data-dragging={resizingInspector ? 'true' : 'false'}
+            onPointerDown={startInspectorResize}
+            onDoubleClick={() => setInspectorWidth(364)}
+            title="Drag to resize inspector (double-click to reset)"
+          />
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, paddingBottom: 8, borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+            <h3 style={{ color: '#f4f4f5', margin: 0, fontSize: 12.5, fontWeight: 600, letterSpacing: '0.03em', textTransform: 'uppercase' }}>
               {WORKSPACES.find((w) => w.id === state.workspace)?.name ?? 'Inspector'}
             </h3>
             <button
@@ -1071,7 +1100,7 @@ export function App() {
 
       {/* ViewCube gizmo (top-right of viewport) */}
       <ViewCube
-        rightOffsetPx={state.inspectorOpen ? 378 : 12}
+        rightOffsetPx={state.inspectorOpen ? inspectorWidth + 14 : 14}
         getCameraQuaternion={() => {
           const cam = bundleRef.current?.renderer.activeCamera;
           const q = new THREE.Quaternion();
@@ -1097,7 +1126,7 @@ export function App() {
         data-testid="cad-status-bar"
         style={{
           flexShrink: 0, minHeight: 30, boxSizing: 'border-box',
-          background: '#14171c', borderTop: '1px solid #3a4250',
+          background: '#141518', borderTop: '1px solid rgba(255,255,255,0.08)',
           display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 14px', padding: '4px 12px', zIndex: 130,
           color: '#8fa0b4', fontSize: 11, fontFamily: 'monospace',
         }}
