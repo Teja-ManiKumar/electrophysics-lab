@@ -160,7 +160,7 @@ export function CadMenuBar(props: Props): React.ReactElement {
           borderRight: '1px solid #263040',
           flexShrink: 0,
         }}
-        title="Electrophysics Lab CAD Workbench v7.0"
+        title="Electrophysics Lab CAD Workbench v11.0"
       >
         <span
           style={{
@@ -170,9 +170,9 @@ export function CadMenuBar(props: Props): React.ReactElement {
             width: 20,
             height: 20,
             borderRadius: 4,
-            background: 'linear-gradient(135deg, #d8a03a, #b45309)',
-            color: '#0f141c',
-            fontWeight: 800,
+            background: 'linear-gradient(135deg, #3b82f6, #1d4ed8)',
+            color: '#f8fafc',
+            fontWeight: 700,
             fontSize: 10,
             fontFamily: 'monospace',
           }}
@@ -310,14 +310,16 @@ export function CadMenuBar(props: Props): React.ReactElement {
               onClick={() => props.onSelectWorkspace(w.id)}
               style={{
                 height: '100%',
-                background: active ? 'rgba(216,160,58,0.12)' : 'transparent',
-                color: active ? '#f8d07a' : '#94a3b8',
+                background: active ? 'rgba(59,130,246,0.13)' : 'transparent',
+                color: active ? '#f8fafc' : '#94a3b8',
                 border: 'none',
-                borderBottom: active ? '2px solid #d8a03a' : '2px solid transparent',
-                padding: '0 10px',
+                borderBottom: active ? '2px solid #3b82f6' : '2px solid transparent',
+                borderRadius: 0,
+                boxShadow: 'none',
+                padding: '0 11px',
                 cursor: 'pointer',
                 fontSize: 12,
-                fontWeight: active ? 700 : 500,
+                fontWeight: active ? 600 : 500,
                 whiteSpace: 'nowrap',
               }}
               title={`Workspace: ${w.name}`}
@@ -352,6 +354,24 @@ export function CadMenuBar(props: Props): React.ReactElement {
 
       {/* Right-aligned Simulation Transport & Live Badges */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+        <button
+          data-testid="command-palette-trigger"
+          onClick={() => window.dispatchEvent(new CustomEvent('ep:toggle-command-palette'))}
+          style={{
+            ...transportBtn,
+            background: '#0c1017',
+            borderColor: 'rgba(148,163,184,0.22)',
+            color: '#94a3b8',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 5,
+            padding: '2px 7px',
+          }}
+          title="Open Command Palette [Ctrl+K]"
+        >
+          <span>Search</span>
+          <kbd style={{ fontSize: 9.5, fontFamily: 'monospace', color: '#cbd5e1', background: '#1b2230', border: '1px solid rgba(148,163,184,0.22)', borderRadius: 3, padding: '0 4px' }}>Ctrl+K</kbd>
+        </button>
         <button
           style={{
             ...transportBtn,

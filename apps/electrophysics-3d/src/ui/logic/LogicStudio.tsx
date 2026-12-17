@@ -426,28 +426,28 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
       data-testid="logic-studio-panel"
       style={{
         position: 'absolute',
-        top: 10,
-        left: 10,
-        bottom: 10,
-        width: 430,
-        maxWidth: 'calc(100vw - 24px)',
-        background: 'rgba(18, 22, 29, 0.95)',
-        border: '1px solid #3a4250',
-        borderRadius: 10,
-        padding: 12,
+        top: 0,
+        left: 0,
+        bottom: 0,
+        width: 404,
+        maxWidth: 'calc(100vw - 48px)',
+        background: '#12161f',
+        borderRight: '1px solid rgba(148,163,184,0.2)',
+        borderRadius: 0,
+        padding: '12px 12px 16px',
         zIndex: 85,
         display: 'flex',
         flexDirection: 'column',
         gap: 10,
-        color: '#eceff4',
-        fontFamily: 'system-ui, sans-serif',
+        color: '#e6edf3',
         fontSize: 12,
         overflowY: 'auto',
+        boxShadow: '8px 0 28px rgba(0,0,0,0.38)',
       }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 8, borderBottom: '1px solid rgba(148,163,184,0.16)' }}>
         <div>
-          <div style={{ fontWeight: 700, fontSize: 13.5, color: '#ffd18b' }}>Logic &amp; Custom ICs Studio</div>
+          <div style={{ fontWeight: 600, fontSize: 13.5, color: '#f1f5f9' }}>Logic &amp; Custom ICs Studio</div>
           <div style={{ fontSize: 11, color: '#8fa0b4', fontFamily: 'monospace' }}>
             {spec.label} · NM {spec.noiseMarginV.toFixed(3)} V · E(R)={spec.radixEconomy.toFixed(3)}
           </div>
@@ -478,7 +478,7 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
       </div>
 
       {/* Studio mode tabs */}
-      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 3, padding: 3, background: '#0c1017', border: '1px solid rgba(148,163,184,0.16)', borderRadius: 6 }}>
         {(
           [
             ['builder', 'Circuit'],
@@ -493,15 +493,15 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
             data-testid={`logic-tab-${id}`}
             onClick={() => setTab(id)}
             style={{
-              flex: 1,
-              background: tab === id ? '#d8a03a' : '#1b222c',
-              color: tab === id ? '#14171c' : '#eceff4',
-              border: '1px solid #3a4250',
-              borderRadius: 6,
-              padding: '5px 8px',
+              background: tab === id ? '#2563eb' : 'transparent',
+              color: tab === id ? '#f8fafc' : '#94a3b8',
+              border: tab === id ? '1px solid #3b82f6' : '1px solid transparent',
+              borderRadius: 4,
+              padding: '5px 6px',
               cursor: 'pointer',
-              fontWeight: 700,
-              fontSize: 11.5,
+              fontWeight: tab === id ? 600 : 500,
+              fontSize: 11,
+              whiteSpace: 'nowrap',
             }}
           >
             {title}

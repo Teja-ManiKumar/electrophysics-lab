@@ -1,4 +1,5 @@
 import { CadMenuBar } from './ui/cad/CadMenuBar.js';
+import { CommandPalette } from './ui/cad/CommandPalette.js';
 import { CadToolRail } from './ui/cad/CadToolRail.js';
 import { BundleExporter } from './ui/cad/BundleExporter.js';
 import { ThermalLegend } from './ui/cad/ThermalLegend.js';
@@ -943,21 +944,10 @@ export function App() {
           }}
         />
 
-      <div style={{ position: 'relative', flex: '1 1 0', minWidth: 0, minHeight: 0, overflow: 'hidden' }}>
+      <div data-inspector-open={state.inspectorOpen ? 'true' : 'false'} style={{ position: 'relative', flex: '1 1 0', minWidth: 0, minHeight: 0, overflow: 'hidden' }}>
         <div ref={mountRef} data-testid="cad-viewport" style={{ position: 'absolute', inset: 0, overflow: 'hidden' }} />
 
-        {/* Axis triad hint (bottom-left) */}
-        {state.workspace !== 'library' && !state.dockOpen && <div
-          style={{
-            position: 'absolute', bottom: 8, left: 10, zIndex: 60,
-            color: '#8fa0b4', fontSize: 11, fontFamily: 'monospace',
-            background: 'rgba(20,23,28,0.7)', padding: '4px 8px', borderRadius: 6, border: '1px solid #2a323c',
-          }}
-        >
-          <span style={{ color: '#e05a40' }}>X</span>
-          <span style={{ color: '#8ef0b2' }}> Y</span>
-          <span style={{ color: '#62a8e0' }}> Z</span> · {unit}
-        </div>}
+        {/* Axis units are displayed in the unified bottom status bar */}
 
         {/* Hover callout — replaces all permanent floating labels */}
         {state.hover && (
@@ -985,15 +975,16 @@ export function App() {
         {/* Right property inspector (starts collapsed) */}
         <div
           style={{
-            position: 'absolute', top: 0, right: 0, width: 320, bottom: 0,
-            background: 'rgba(20,23,28,0.96)', borderLeft: '1px solid #3a4250',
+            position: 'absolute', top: 0, right: 0, width: 364, bottom: 0,
+            background: '#12161f', borderLeft: '1px solid rgba(148,163,184,0.2)',
+            boxShadow: state.inspectorOpen ? '-10px 0 28px rgba(0,0,0,0.42)' : 'none',
             transform: state.inspectorOpen ? 'translateX(0)' : 'translateX(100%)',
-            transition: 'transform 0.28s cubic-bezier(0.25, 0.46, 0.45, 0.94)',
-            padding: 14, zIndex: 90, overflowY: 'auto', boxSizing: 'border-box',
+            transition: 'transform 0.24s cubic-bezier(0.25, 0.46, 0.45, 0.94)',
+            padding: '12px 14px', zIndex: 90, overflowY: 'auto', boxSizing: 'border-box',
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-            <h3 style={{ color: '#eceff4', margin: 0, fontSize: 14 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, paddingBottom: 9, borderBottom: '1px solid rgba(148,163,184,0.16)' }}>
+            <h3 style={{ color: '#f1f5f9', margin: 0, fontSize: 13.5, fontWeight: 600, letterSpacing: '0.01em' }}>
               {WORKSPACES.find((w) => w.id === state.workspace)?.name ?? 'Inspector'}
             </h3>
             <button
@@ -1075,8 +1066,12 @@ export function App() {
       </div>
       </div>
 
+      {/* Desktop Command Palette (Ctrl+K) */}
+      <CommandPalette />
+
       {/* ViewCube gizmo (top-right of viewport) */}
       <ViewCube
+        rightOffsetPx={state.inspectorOpen ? 378 : 12}
         getCameraQuaternion={() => {
           const cam = bundleRef.current?.renderer.activeCamera;
           const q = new THREE.Quaternion();

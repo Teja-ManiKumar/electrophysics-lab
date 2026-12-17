@@ -1,0 +1,239 @@
+/* Electrophysics Lab — Commercial Desktop CAD / EDA Theme */
+
+:root {
+  color-scheme: dark;
+  --cad-bg-canvas: #0b0f16;
+  --cad-bg-chrome: #11151d;
+  --cad-bg-panel: #151a23;
+  --cad-bg-surface: #1b222e;
+  --cad-bg-input: #0c1017;
+  --cad-border-subtle: rgba(148, 163, 184, 0.15);
+  --cad-border-default: rgba(148, 163, 184, 0.24);
+  --cad-border-strong: rgba(148, 163, 184, 0.38);
+  --cad-accent: #3b82f6;
+  --cad-accent-hover: #60a5fa;
+  --cad-accent-soft: rgba(59, 130, 246, 0.18);
+  --cad-text-primary: #e6edf3;
+  --cad-text-secondary: #9aa7b8;
+  --cad-text-muted: #6e7d91;
+  --cad-font-ui: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --cad-font-mono: 'Cascadia Code', 'Cascadia Mono', 'Consolas', ui-monospace, monospace;
+}
+
+html,
+body,
+#root {
+  font-family: var(--cad-font-ui);
+  color: var(--cad-text-primary);
+  background: var(--cad-bg-canvas);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  user-select: none;
+}
+
+/* Re-enable text selection where users inspect/copy code, specs, or logs */
+input,
+textarea,
+pre,
+code,
+td,
+th,
+[data-selectable] {
+  user-select: text;
+}
+
+pre,
+code,
+textarea {
+  font-family: var(--cad-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+footer,
+table,
+td,
+th {
+  font-variant-numeric: tabular-nums;
+}
+
+::selection {
+  background: rgba(59, 130, 246, 0.38);
+  color: #f8fafc;
+}
+
+/* Slim, dark desktop CAD scrollbars (replaces stark white WebView2 bars) */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.24) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.22);
+  border-radius: 999px;
+  border: 1.5px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.44);
+  border: 1.5px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:active {
+  background: rgba(96, 165, 250, 0.62);
+  border: 1.5px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Tactile desktop buttons with subtle specular bevel & hover response */
+button {
+  font-family: inherit;
+  letter-spacing: 0.01em;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition:
+    background-color 110ms ease,
+    border-color 110ms ease,
+    color 110ms ease,
+    box-shadow 110ms ease,
+    filter 110ms ease,
+    transform 65ms ease;
+}
+
+button:not(:disabled):hover {
+  filter: brightness(1.13);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.11),
+    0 1px 4px rgba(0, 0, 0, 0.32);
+}
+
+button:not(:disabled):active {
+  transform: translateY(0.5px);
+  filter: brightness(0.95);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+button:disabled {
+  opacity: 0.42;
+  cursor: not-allowed !important;
+  filter: none;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 1.5px solid rgba(96, 165, 250, 0.78);
+  outline-offset: 1px;
+}
+
+/* Precision inset form controls & dark native select menus */
+input:not([type='range']):not([type='checkbox']):not([type='radio']),
+select,
+textarea {
+  font-family: inherit;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
+  transition: border-color 110ms ease, box-shadow 110ms ease, background-color 110ms ease;
+}
+
+input:not([type='range']):not([type='checkbox']):not([type='radio']):hover,
+select:hover,
+textarea:hover {
+  border-color: rgba(148, 163, 184, 0.42);
+}
+
+input:not([type='range']):not([type='checkbox']):not([type='radio']):focus,
+select:focus,
+textarea:focus {
+  border-color: var(--cad-accent) !important;
+  box-shadow:
+    0 0 0 2px rgba(59, 130, 246, 0.22),
+    inset 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+select option,
+select optgroup {
+  background-color: #121721;
+  color: #e6edf3;
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: var(--cad-accent);
+  cursor: pointer;
+}
+
+/* Slim precision CAD range sliders */
+input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 16px;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: #232d3d;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: #e2e8f0;
+  border: 2px solid var(--cad-accent);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+  transition: transform 90ms ease, background-color 90ms ease;
+}
+
+input[type='range']:hover::-webkit-slider-thumb {
+  transform: scale(1.12);
+  background: #ffffff;
+}
+
+/* Reusable CAD chrome classes for Phase 2 component polish */
+.cad-section-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--cad-border-subtle);
+  color: var(--cad-text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.cad-section-summary::-webkit-details-marker {
+  display: none;
+}
+
+.cad-section-summary:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--cad-text-primary);
+}

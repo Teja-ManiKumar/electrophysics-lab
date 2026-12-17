@@ -63,22 +63,22 @@ export interface BayPanelProps {
 }
 
 const sectionStyle: React.CSSProperties = {
-  marginBottom: 14,
+  marginBottom: 12,
   padding: '10px 12px',
-  background: 'rgba(28,33,41,0.72)',
-  borderRadius: 10,
-  border: '1px solid #3a4250',
+  background: '#171c27',
+  borderRadius: 6,
+  border: '1px solid rgba(148,163,184,0.16)',
 };
-const labelStyle: React.CSSProperties = { color: '#aeb9c8', fontSize: 11, marginBottom: 6, letterSpacing: '0.06em' };
-const btnStyle = (active: boolean, color = '#60a5fa'): React.CSSProperties => ({
-  background: active ? color : 'transparent',
-  color: active ? '#0a0e14' : '#8ea1b8',
-  border: '1px solid #2a3a52',
-  borderRadius: 8,
+const labelStyle: React.CSSProperties = { color: '#94a3b8', fontSize: 10.5, fontWeight: 600, marginBottom: 7, letterSpacing: '0.06em', textTransform: 'uppercase' };
+const btnStyle = (active: boolean, _color = '#3b82f6'): React.CSSProperties => ({
+  background: active ? '#2563eb' : '#1b2230',
+  color: active ? '#f8fafc' : '#cbd5e1',
+  border: active ? '1px solid #3b82f6' : '1px solid rgba(148,163,184,0.2)',
+  borderRadius: 5,
   padding: '4px 10px',
   cursor: 'pointer',
-  fontSize: 12,
-  fontWeight: active ? 600 : 400,
+  fontSize: 11.5,
+  fontWeight: active ? 600 : 500,
   marginRight: 6,
   marginBottom: 6,
 });

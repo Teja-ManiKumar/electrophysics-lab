@@ -494,26 +494,27 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
       data-testid="wp101-board-studio"
       style={{
         position: 'absolute',
-        top: 12,
-        left: 12,
-        width: 392,
-        maxHeight: 'calc(100% - 76px)',
+        top: 0,
+        left: 0,
+        bottom: 0,
+        width: 386,
         overflowY: 'auto',
         overflowX: 'hidden',
         boxSizing: 'border-box',
-        background: 'rgba(17,22,30,0.96)',
-        border: '1px solid #334155',
-        borderRadius: 10,
-        padding: 12,
-        color: '#eceff4',
+        background: '#12161f',
+        borderRight: '1px solid rgba(148,163,184,0.2)',
+        borderRadius: 0,
+        padding: '12px 12px 16px',
+        color: '#e6edf3',
         fontSize: 12,
         zIndex: 95,
-        boxShadow: '0 8px 28px rgba(0,0,0,0.45)',
+        boxShadow: '8px 0 28px rgba(0,0,0,0.38)',
       }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-        <div style={{ fontWeight: 700, fontSize: 13.5, color: '#f8fafc' }}>
-          Embedded &amp; Board Lab <span style={{ color: '#38bdf8', fontSize: 11 }}>v10.0</span>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, paddingBottom: 8, borderBottom: '1px solid rgba(148,163,184,0.16)' }}>
+        <div style={{ fontWeight: 600, fontSize: 13.5, color: '#f1f5f9', display: 'flex', alignItems: 'center', gap: 6 }}>
+          Embedded &amp; Board Lab
+          <span style={{ color: '#93c5fd', fontSize: 10, fontWeight: 600, background: 'rgba(59,130,246,0.15)', border: '1px solid rgba(59,130,246,0.3)', borderRadius: 4, padding: '1px 5px' }}>v11.0</span>
         </div>
         <div style={{ display: 'flex', gap: 4 }}>
           <button
@@ -537,7 +538,19 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
       </div>
 
       {/* Synchronized 3-View Selector */}
-      <div data-testid="board-view-switcher" style={{ display: 'flex', gap: 5, marginBottom: 8 }}>
+      <div
+        data-testid="board-view-switcher"
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(3, 1fr)',
+          gap: 3,
+          padding: 3,
+          marginBottom: 8,
+          background: '#0c1017',
+          border: '1px solid rgba(148,163,184,0.16)',
+          borderRadius: 6,
+        }}
+      >
         {([
           ['breadboard', '3D Breadboard'],
           ['schematic', '2D Schematic'],
@@ -548,15 +561,14 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
             data-testid={`wp101-view-${mode}`}
             onClick={() => setBoard({ viewMode: mode }, false)}
             style={{
-              flex: 1,
-              padding: '5px 6px',
-              borderRadius: 6,
-              border: '1px solid #3b4c63',
-              background: board.viewMode === mode ? '#d8a03a' : '#1b2432',
-              color: board.viewMode === mode ? '#111827' : '#e2e8f0',
-              fontWeight: board.viewMode === mode ? 700 : 500,
+              padding: '5px 4px',
+              borderRadius: 4,
+              border: board.viewMode === mode ? '1px solid #3b82f6' : '1px solid transparent',
+              background: board.viewMode === mode ? '#2563eb' : 'transparent',
+              color: board.viewMode === mode ? '#f8fafc' : '#94a3b8',
+              fontWeight: board.viewMode === mode ? 600 : 500,
               cursor: 'pointer',
-              fontSize: 11.5,
+              fontSize: 11,
             }}
           >
             {label}
@@ -638,8 +650,18 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
         />
       )}
 
-      {/* v7.0 Clean 4-Tab Sidebar Navigation */}
-      <div data-testid="board-sidebar-tabs" style={{ display: 'flex', gap: 3, marginBottom: 8, borderBottom: '1px solid #263040', paddingBottom: 6 }}>
+      {/* 3x2 Unclipped Sidebar Navigation */}
+      <div
+        data-testid="board-sidebar-tabs"
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(3, 1fr)',
+          gap: 4,
+          marginBottom: 10,
+          borderBottom: '1px solid rgba(148,163,184,0.16)',
+          paddingBottom: 8,
+        }}
+      >
         {([
           ['parts', 'Parts'],
           ['code', 'Code & MCU'],
@@ -653,13 +675,12 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
             data-testid={`board-tab-${tid}`}
             onClick={() => setBoardTab(tid)}
             style={{
-              flex: 1,
-              padding: '4px 4px',
+              padding: '5px 4px',
               borderRadius: 5,
-              border: boardTab === tid ? '1px solid #60a5fa' : '1px solid #263040',
-              background: boardTab === tid ? 'rgba(46,110,166,0.34)' : '#141a24',
-              color: boardTab === tid ? '#f0f9ff' : '#94a3b8',
-              fontWeight: boardTab === tid ? 700 : 500,
+              border: boardTab === tid ? '1px solid #3b82f6' : '1px solid rgba(148,163,184,0.16)',
+              background: boardTab === tid ? 'rgba(59,130,246,0.22)' : '#171c27',
+              color: boardTab === tid ? '#f8fafc' : '#94a3b8',
+              fontWeight: boardTab === tid ? 600 : 500,
               fontSize: 11,
               cursor: 'pointer',
               whiteSpace: 'nowrap',

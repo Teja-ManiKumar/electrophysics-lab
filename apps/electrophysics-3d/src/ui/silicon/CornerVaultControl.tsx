@@ -181,7 +181,7 @@ export function CornerVaultControl({ btnStyle }: Props) {
         step={1}
         value={Math.max(-40, Math.min(125, tempC))}
         onChange={(e) => setTempC(Number(e.target.value))}
-        style={{ width: '100%', accentColor: '#ffc107', marginBottom: 4 }}
+        style={{ width: '100%', accentColor: '#3b82f6', marginBottom: 4 }}
       />
       <div style={{ display: 'flex', gap: 4, marginBottom: 8 }}>
         {[-40, 30, 85, 125].map((t) => (

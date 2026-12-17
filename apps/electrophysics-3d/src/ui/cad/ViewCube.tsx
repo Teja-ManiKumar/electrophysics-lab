@@ -9,6 +9,8 @@ interface Props {
   onView: (dir: THREE.Vector3, up: THREE.Vector3) => void;
   /** Main-camera orientation sync source (quaternion; bootstrap fallback only). */
   getCameraQuaternion: () => THREE.Quaternion;
+  /** Dynamic right inset so the right property inspector never overlaps ViewCube. */
+  rightOffsetPx?: number;
 }
 
 /**
@@ -24,7 +26,7 @@ interface Props {
  * (Builder Rule 5): solver badge · frame id · sim time · live/replay ·
  * quality-governor level, driven by the same frame buffers.
  */
-export function ViewCube({ onView, getCameraQuaternion }: Props): React.ReactElement {
+export function ViewCube({ onView, getCameraQuaternion, rightOffsetPx = 12 }: Props): React.ReactElement {
   const mountRef = useRef<HTMLDivElement>(null);
   const badgeRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef<{ renderer?: THREE.WebGLRenderer; scene?: THREE.Scene; camera?: THREE.PerspectiveCamera; cube?: THREE.Mesh; ray?: THREE.Raycaster }>({});
@@ -150,7 +152,7 @@ export function ViewCube({ onView, getCameraQuaternion }: Props): React.ReactEle
   }, []);
 
   return (
-    <div style={{ position: 'absolute', top: 52, right: 12, zIndex: 60 }}>
+    <div style={{ position: 'absolute', top: 52, right: rightOffsetPx, zIndex: 60, transition: 'right 240ms cubic-bezier(0.25, 0.46, 0.45, 0.94)' }}>
       <div
         ref={mountRef}
         title="ViewCube — click a face (Iso/Top/Front/Right/Bottom)"

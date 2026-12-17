@@ -18,21 +18,21 @@ const panelBox: React.CSSProperties = {
 };
 
 const labelStyle: React.CSSProperties = {
-  color: '#62d0ff',
+  color: '#94a3b8',
   fontSize: 10.5,
-  fontWeight: 700,
+  fontWeight: 600,
   letterSpacing: 0.7,
   marginBottom: 6,
 };
 
-const smallBtn = (active: boolean, color = '#62d0ff'): React.CSSProperties => ({
-  background: active ? color : 'rgba(26, 36, 48, 0.9)',
-  color: active ? '#071018' : '#dce6f2',
-  border: `1px solid ${active ? color : 'rgba(130, 165, 195, 0.35)'}`,
+const smallBtn = (active: boolean, _color = '#3b82f6'): React.CSSProperties => ({
+  background: active ? '#2563eb' : '#1b2230',
+  color: active ? '#f8fafc' : '#cbd5e1',
+  border: active ? '1px solid #3b82f6' : '1px solid rgba(148, 163, 184, 0.2)',
   borderRadius: 5,
   padding: '4px 8px',
   fontSize: 11,
-  fontWeight: 600,
+  fontWeight: active ? 600 : 500,
   cursor: 'pointer',
 });
 
@@ -404,19 +404,19 @@ export const ChipStudio = React.memo(function ChipStudio(): React.ReactElement {
 
   return (
     <div data-testid="chip-studio-panel" style={panelBox}>
-      <div style={labelStyle}>WP-8.3 LIVE CHIP STUDIO — EP-CHIP KERNEL</div>
+      <div style={labelStyle}>SOC ARCHITECTURE STUDIO</div>
       <div style={{ color: '#9eb2c7', fontSize: 10.5, fontFamily: 'monospace', marginBottom: 8 }}>
         badge: SIMULATED_ARCHITECTURAL_MODEL · run #{runCounter}
       </div>
 
-      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 8 }}>
-        <button data-testid="chip-tab-cpu" style={smallBtn(tab === 'cpu', '#62d0ff')} onClick={() => setTab('cpu')}>RV32IM CPU</button>
-        <button data-testid="chip-tab-gpu" style={smallBtn(tab === 'gpu', '#4ee1a0')} onClick={() => setTab('gpu')}>SIMT GPU</button>
-        <button data-testid="chip-tab-tpu" style={smallBtn(tab === 'tpu', '#b08cff')} onClick={() => setTab('tpu')}>Systolic TPU</button>
-        <button data-testid="chip-tab-noc" style={smallBtn(tab === 'noc', '#ffbe55')} onClick={() => setTab('noc')}>NoC &amp; DVFS</button>
-        <button data-testid="chip-tab-tapeout" style={smallBtn(tab === 'tapeout', '#38bdf8')} onClick={() => setTab('tapeout')}>SKY130A Tape-Out</button>
-        <button data-testid="chip-tab-custom-isa" style={smallBtn(tab === 'custom_isa', '#f472b6')} onClick={() => setTab('custom_isa')}>Custom ISA</button>
-        <button data-testid="chip-tab-freeform-layout" style={smallBtn(tab === 'freeform_layout', '#fbbf24')} onClick={() => setTab('freeform_layout')}>Freeform Layout</button>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4, marginBottom: 8 }}>
+        <button data-testid="chip-tab-cpu" style={smallBtn(tab === 'cpu', '#3b82f6')} onClick={() => setTab('cpu')}>RV32IM CPU</button>
+        <button data-testid="chip-tab-gpu" style={smallBtn(tab === 'gpu', '#3b82f6')} onClick={() => setTab('gpu')}>SIMT GPU</button>
+        <button data-testid="chip-tab-tpu" style={smallBtn(tab === 'tpu', '#3b82f6')} onClick={() => setTab('tpu')}>Systolic TPU</button>
+        <button data-testid="chip-tab-noc" style={smallBtn(tab === 'noc', '#3b82f6')} onClick={() => setTab('noc')}>NoC &amp; DVFS</button>
+        <button data-testid="chip-tab-tapeout" style={smallBtn(tab === 'tapeout', '#3b82f6')} onClick={() => setTab('tapeout')}>SKY130A</button>
+        <button data-testid="chip-tab-custom-isa" style={smallBtn(tab === 'custom_isa', '#3b82f6')} onClick={() => setTab('custom_isa')}>Custom ISA</button>
+        <button data-testid="chip-tab-freeform-layout" style={{ ...smallBtn(tab === 'freeform_layout', '#3b82f6'), gridColumn: '1 / -1' }} onClick={() => setTab('freeform_layout')}>Freeform SKY130A Layout</button>
       </div>
 
       {refusal && (

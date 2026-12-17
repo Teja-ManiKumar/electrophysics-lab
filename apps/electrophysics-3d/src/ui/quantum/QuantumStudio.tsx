@@ -69,29 +69,29 @@ const QASM_PRESETS: Record<string, { label: string; qasm: string; seed: number; 
 };
 
 const panelBox: React.CSSProperties = {
-  background: 'rgba(14, 21, 31, 0.9)',
-  border: '1px solid rgba(98, 208, 255, 0.28)',
-  borderRadius: 8,
+  background: '#171c27',
+  border: '1px solid rgba(148, 163, 184, 0.16)',
+  borderRadius: 6,
   padding: 10,
   marginBottom: 12,
 };
 
 const labelStyle: React.CSSProperties = {
-  color: '#62d0ff',
+  color: '#94a3b8',
   fontSize: 10.5,
-  fontWeight: 700,
+  fontWeight: 600,
   letterSpacing: 0.7,
   marginBottom: 6,
 };
 
-const smallBtn = (active: boolean, color = '#62d0ff'): React.CSSProperties => ({
-  background: active ? color : 'rgba(26, 36, 48, 0.92)',
-  color: active ? '#071018' : '#dce6f2',
-  border: `1px solid ${active ? color : 'rgba(130, 165, 195, 0.35)'}`,
+const smallBtn = (active: boolean, _color = '#3b82f6'): React.CSSProperties => ({
+  background: active ? '#2563eb' : '#1b2230',
+  color: active ? '#f8fafc' : '#cbd5e1',
+  border: active ? '1px solid #3b82f6' : '1px solid rgba(148, 163, 184, 0.2)',
   borderRadius: 5,
   padding: '4px 7px',
   fontSize: 10.5,
-  fontWeight: 600,
+  fontWeight: active ? 600 : 500,
   cursor: 'pointer',
 });
 
@@ -383,7 +383,7 @@ export function QuantumStudio() {
   return (
     <div style={panelBox} data-testid="quantum-studio">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-        <div style={labelStyle}>QUANTUM LAB LIVE STUDIO (WP-8.4)</div>
+        <div style={labelStyle}>QUANTUM LAB STUDIO</div>
         <span
           data-testid="quantum-studio-backend-badge"
           style={{
@@ -401,13 +401,19 @@ export function QuantumStudio() {
       </div>
 
       {/* Modality selector */}
-      <div style={{ display: 'flex', gap: 4, marginBottom: 8, alignItems: 'center' }}>
-        <span style={{ color: '#8fa0b4', fontSize: 10 }}>Modality:</span>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 3, padding: 3, background: '#0c1017', border: '1px solid rgba(148,163,184,0.16)', borderRadius: 6, marginBottom: 8 }}>
         {(['fridge', 'mzi', 'tweezer'] as QuantumModality[]).map((m) => (
           <button
             key={m}
             data-testid={`quantum-modality-${m}`}
-            style={smallBtn(modality === m, '#8ef0b2')}
+            style={{
+              ...smallBtn(modality === m, '#3b82f6'),
+              background: modality === m ? '#2563eb' : 'transparent',
+              color: modality === m ? '#f8fafc' : '#94a3b8',
+              border: modality === m ? '1px solid #3b82f6' : '1px solid transparent',
+              fontSize: 10.5,
+              padding: '4px 4px',
+            }}
             onClick={() => syncModality(m)}
           >
             {m === 'fridge' ? 'Transmon Cryo' : m === 'mzi' ? 'Photonic MZI' : 'Neutral Atom'}
@@ -416,23 +422,23 @@ export function QuantumStudio() {
       </div>
 
       {/* Mode tabs */}
-      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 8 }}>
-        <button data-testid="quantum-tab-qasm" style={smallBtn(tab === 'qasm')} onClick={() => setTab('qasm')}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4, marginBottom: 8 }}>
+        <button data-testid="quantum-tab-qasm" style={smallBtn(tab === 'qasm', '#3b82f6')} onClick={() => setTab('qasm')}>
           QASM / DRAG
         </button>
-        <button data-testid="quantum-tab-hybrid" style={smallBtn(tab === 'hybrid')} onClick={() => setTab('hybrid')}>
+        <button data-testid="quantum-tab-hybrid" style={smallBtn(tab === 'hybrid', '#3b82f6')} onClick={() => setTab('hybrid')}>
           Hybrid RV32IM
         </button>
-        <button data-testid="quantum-tab-qec" style={smallBtn(tab === 'qec')} onClick={() => setTab('qec')}>
+        <button data-testid="quantum-tab-qec" style={smallBtn(tab === 'qec', '#3b82f6')} onClick={() => setTab('qec')}>
           500q QEC
         </button>
-        <button data-testid="quantum-tab-mps" style={smallBtn(tab === 'mps')} onClick={() => setTab('mps')}>
+        <button data-testid="quantum-tab-mps" style={smallBtn(tab === 'mps', '#3b82f6')} onClick={() => setTab('mps')}>
           Offline MPS
         </button>
-        <button data-testid="quantum-tab-qpu-design" style={smallBtn(tab === 'qpu_design', '#38bdf8')} onClick={() => setTab('qpu_design')}>
+        <button data-testid="quantum-tab-qpu-design" style={smallBtn(tab === 'qpu_design', '#3b82f6')} onClick={() => setTab('qpu_design')}>
           Physical QPU
         </button>
-        <button data-testid="quantum-tab-hamiltonian" style={smallBtn(tab === 'hamiltonian', '#c084fc')} onClick={() => setTab('hamiltonian')}>
+        <button data-testid="quantum-tab-hamiltonian" style={smallBtn(tab === 'hamiltonian', '#3b82f6')} onClick={() => setTab('hamiltonian')}>
           Hamiltonian
         </button>
       </div>
@@ -478,7 +484,7 @@ export function QuantumStudio() {
               <button
                 key={key}
                 data-testid={`qasm-preset-${key}`}
-                style={smallBtn(qasmPreset === key, '#4fc3f7')}
+                style={smallBtn(qasmPreset === key, '#3b82f6')}
                 onClick={() => {
                   setQasmPreset(key);
                   setQasmSource(preset.qasm);
@@ -532,7 +538,7 @@ export function QuantumStudio() {
                 style={inputStyle}
               />
             </label>
-            <button data-testid="qasm-run-btn" style={smallBtn(true, '#4fc3f7')} disabled={qasmBusy} onClick={() => void runQasm()}>
+            <button data-testid="qasm-run-btn" style={{ background: '#2563eb', color: '#f8fafc', border: '1px solid #3b82f6', borderRadius: 5, padding: '5px 12px', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }} disabled={qasmBusy} onClick={() => void runQasm()}>
               {qasmBusy ? 'Running…' : 'Compile & Run'}
             </button>
           </div>
