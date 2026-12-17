@@ -138,3 +138,46 @@ Local Windows verification additionally required `core.autocrlf=false`
 Evidence boundary unchanged: the SoC architecture comparison remains
 `SIMULATED_ARCHITECTURAL_MODEL`; all failure physics cite
 06_failure_physics_thresholds.json exactly; no physical-validation claims.
+
+---
+
+## v11 / Track 10 verification status (Waves 1–10F)
+
+**Updated:** 2026-12-16 on `main` (`apps/electrophysics-3d` v11.0.0, Rust `ep-kernel` workspace + `ep_kernel_wasm.wasm`).
+
+### Rust Kernel & WASM Architecture (`crates/ep-kernel`)
+
+| Crate | Scope | Verification |
+| --- | --- | --- |
+| `ep-core` | Admission budgets, SHA-256 reference vault, Wilson CI yield report, zero-dependency ELF32 + DWARF v2–v5 parser | `cargo test --workspace`, Lean 4 conformance |
+| `ep-circuit` | Sparse KLU-style MNA (1,000+ nodes), BSIM4 short-channel MOSFET, Bank-Coughran adaptive LTE TR-BDF2 `.TRAN`, `.SUBCKT PARAMS:`, `.NOISE`, `.FOUR`/FFT, `.STEP PARAM` | Track 6A & Track 10B live `ngspice` differential CI |
+| `ep-em` | Sparse 2D/3D Finite-Volume Laplace-Poisson EM solver, quasi-TEM PCB/CPW RLGC, 3D transmon Maxwell matrix | Track 10A live SciPy `spsolve` differential CI |
+| `ep-pcb` | 2D boolean copper pours (`filled_polygons` slabs, 4-spoke thermals, dead-copper pruning), multi-layer octilinear A* + PathFinder router, SI/PI S-parameters, ISO-10303-21 STEP & KiCad 8 `.kicad_pcb`/`.kicad_sch` round-trip | Track 6C & Track 10D live KiCad 8 `kicad-cli` DRC=0 CI |
+| `ep-chip` | RV32IM + custom ISA/pipeline/floorplan, SKY130A hierarchical multi-row cell compiler (Met1–Met4, SPEF RC, GDSII), native RV32IM ELF32+DWARF debugger with cycle-accurate DMA/Timer/IRQ/UART/SPI/I2C co-sim | Track 6B & Track 10C live KLayout DRC/LVS + OpenSTA CI |
+| `ep-avr` | Cycle-accurate ATmega328P MCU, Arduino C compiler, SPI/I2C/USART/Timers/ADC, native `EM_AVR` ELF32+DWARF debugger & SRAM watchpoints | Track 6D & Track 10E live `avr-gcc -g` + `libsimavr` CI |
+| `ep-logic` | 7-state & arbitrary-radix logic, Verilog-2005 RTL synthesis, STA, VCD, ROBDD/ROMDD formal equivalence | Track 6G live Icarus Verilog + `ngspice` CI |
+| `ep-thermal`, `ep-mech`, `ep-quantum`, `ep-mixed`, `ep-hil`, `ep-packager` | 2D/3D heat PDE, DC motor/servo/gearbox, OpenPulse/Lindblad/Kraus/QEC/MPS, coupled multiphysics, SCPI/HIL, `.eplab` packaging | Track 6E (SciPy) & Track 6F (QuTiP/Stim) live CI |
+
+### Live External Differential Oracles & Formal Gates
+
+| Workflow | External Oracle / Tool | Enforced Fail-Closed Contract |
+| --- | --- | --- |
+| `Track 6A` / `Track 10B` | Live `ngspice` | DC, `.AC`, adaptive `.TRAN`, `.NOISE`, BSIM4 & 1,050-node ladder parity + SHA-256 dump seal |
+| `Track 6B` / `Track 10C` | Live `KLayout` + `OpenSTA` | SKY130A DRC=0, LVS unique match (with mutated-netlist negative control) & post-layout SPEF STA |
+| `Track 6C` / `Track 10D` | Live `KiCad 8` (`kicad-cli`) + `NumPy` | Clean assembly DRC=0, unconnected=0, copper-short negative control, STEP & `.kicad_sch` seal |
+| `Track 6D` / `Track 10E` | Live `avr-gcc -g` + `libsimavr` | Byte-for-byte SRAM/GPIO/Timer0/USART0 parity + DWARF v4 line stepping & watchpoints |
+| `Track 6E` / `Track 10A` | Live `SciPy` / `NumPy` | Thermal/cryo/motor ODEs & sparse 2D/3D EM capacitance/impedance agreement |
+| `Track 6F` | Live `QuTiP` + `Stim` | Lindblad density-matrix fidelity & Pauli-frame QEC syndrome parity |
+| `Track 6G` | Live `Icarus Verilog` + `ngspice` | Mixed-signal RTL-to-analog bridge parity |
+| `Track 7` | Live `Lean 4` | Zero-`sorry` / zero-custom-axiom formal invariants (`EpFormal`) |
+
+### Web Workbench, Test Totals & Bundle Budget
+
+- **Node unit & WASM integration suite (`npm test`):** **1,430+ pass / 0 fail** (1 environment skip when local `ngspice` is absent; CI enforces `--require-live`).
+- **Rust workspace (`cargo test --workspace` + `clippy --workspace --all-targets -- -D warnings`):** 0 warnings, all crates passing on Linux and Windows.
+- **Playwright Chromium E2E:** `v10-workbench-smoke.spec.ts` + `wave10f-studios-e2e.spec.ts` covering direct-manipulation canvas editing and Wave 4–10 studios.
+- **Vite production bundle:** Entry `index-*.js` split below **500 kB** via `React.lazy` workspace studios and `manualChunks`.
+
+### Physical Evidence Boundary (Unchanged)
+
+All software, WASM, and external-oracle checks above establish **computational and numerical fidelity** (`SIMULATED_ARCHITECTURAL_MODEL` / `COMPUTATIONAL_VERIFIED`). They do **not** claim measured physical silicon yield, hardware qualification, or foundry signoff. Level-1 `INSUFFICIENT_MODEL_DATA` and Level-2 `UNQUALIFIED_NO_GO` remain enforced for all unmeasured hardware claims.

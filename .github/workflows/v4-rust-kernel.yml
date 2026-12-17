@@ -90,7 +90,7 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Run React workbench + live WASM smoke test
         working-directory: apps/electrophysics-3d
-        run: npx playwright test e2e/v10-workbench-smoke.spec.ts
+        run: npx playwright test e2e/v10-workbench-smoke.spec.ts e2e/wave10f-studios-e2e.spec.ts
       - name: Zero committed build artifacts
         shell: bash
         run: |

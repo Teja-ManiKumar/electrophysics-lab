@@ -4,7 +4,7 @@ import { BundleExporter } from './ui/cad/BundleExporter.js';
 import { ThermalLegend } from './ui/cad/ThermalLegend.js';
 import { boardToolBridge } from './bays/board/boardToolBridge.js';
 import { LiveStatusTelemetry } from './engine/liveTelemetry.js';
-import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import * as THREE from 'three';
 import { createRenderer, createQualityGovernor, type QualityLevel, type RendererBundle } from './engine/renderer.js';
 import { CameraRig } from './engine/cameraRig.js';
@@ -31,15 +31,16 @@ import { desktopBridge } from './desktop/index.js';
 import { verifyReferenceIntegrity, REFERENCE } from './data/reference.js';
 import { physicsClient, type PhysicsSnapshot, type ForensicReport, type ProposedFix, type FaultFx } from './physics/physicsClient.js';
 import { quantumClient, type BlochState, type BreakthroughBundle } from './physics/quantumClient.js';
-import { AcademyDrawer } from './ui/academy/AcademyDrawer.js';
 import { createAcademyProgress } from './academy/progress.js';
-import { LibraryOverlay } from './ui/LibraryOverlay.js';
-import { LogicStudio } from './ui/logic/LogicStudio.js';
-import { BoardStudio } from './ui/board/BoardStudio.js';
 import { getRadixSpec, simulateLogicCircuit } from './ui/logic/logicEngine.js';
 import { historyManager, makePlaceComponent, makeDeleteComponent, makeRouteWire, makeSetParam, committedHeadSnapshot } from './state/history.js';
-import { InspectorPanels } from './ui/InspectorPanels.js';
-import { BottomDock } from './ui/cad/BottomDock.js';
+
+const AcademyDrawer = lazy(() => import('./ui/academy/AcademyDrawer.js').then((m) => ({ default: m.AcademyDrawer })));
+const LibraryOverlay = lazy(() => import('./ui/LibraryOverlay.js').then((m) => ({ default: m.LibraryOverlay })));
+const LogicStudio = lazy(() => import('./ui/logic/LogicStudio.js').then((m) => ({ default: m.LogicStudio })));
+const BoardStudio = lazy(() => import('./ui/board/BoardStudio.js').then((m) => ({ default: m.BoardStudio })));
+const InspectorPanels = lazy(() => import('./ui/InspectorPanels.js').then((m) => ({ default: m.InspectorPanels })));
+const BottomDock = lazy(() => import('./ui/cad/BottomDock.js').then((m) => ({ default: m.BottomDock })));
 import { ViewCube } from './ui/cad/ViewCube.js';
 import { RecorderControl, type RecorderRenderHook } from './ui/cad/RecorderControl.js';
 import { AdmissionBanner } from './ui/cad/AdmissionBanner.js';
@@ -908,7 +909,7 @@ export function App() {
         integrityOk={state.integrity.allVerified}
         bannerText={state.toast ?? (state.projectStatus?.kind === 'refused' ? state.projectStatus.message : null)}
         recorderSlot={<RecorderControl viewport={bundleRef} renderHook={recorderRender} />}
-        academySlot={<AcademyDrawer progress={academyProgress} buttonStyle={{ ...toolBtn, height: 24, padding: '2px 8px', fontSize: 11.5 }} />}
+        academySlot={<Suspense fallback={null}><AcademyDrawer progress={academyProgress} buttonStyle={{ ...toolBtn, height: 24, padding: '2px 8px', fontSize: 11.5 }} /></Suspense>}
       />
 
       <div style={{ display: 'flex', flex: '1 1 0', minHeight: 0, overflow: 'hidden' }}>
@@ -1003,22 +1004,30 @@ export function App() {
               ✕
             </button>
           </div>
-          <InspectorPanels bay={state.workspace === 'quantum' ? 1 : state.workspace === 'silicon' ? 2 : state.workspace === 'soc' ? 3 : 5} state={state} dispatch={(patch) => store.set(patch)} />
+          <Suspense fallback={<div style={{ color: '#8fa6bf', fontSize: 12, padding: 10 }}>Loading studio...</div>}>
+            <InspectorPanels bay={state.workspace === 'quantum' ? 1 : state.workspace === 'silicon' ? 2 : state.workspace === 'soc' ? 3 : 5} state={state} dispatch={(patch) => store.set(patch)} />
+          </Suspense>
         </div>
 
         {/* Logic & Custom ICs workspace (WP-8.2) */}
         {state.workspace === 'logic' && (
-          <LogicStudio onClose={() => store.set({ workspace: 'quantum' })} />
+          <Suspense fallback={null}>
+            <LogicStudio onClose={() => store.set({ workspace: 'quantum' })} />
+          </Suspense>
         )}
 
         {/* Embedded & Board Lab workspace (WP-10.1) */}
         {state.workspace === 'board' && (
-          <BoardStudio onClose={() => store.set({ workspace: 'quantum' })} />
+          <Suspense fallback={null}>
+            <BoardStudio onClose={() => store.set({ workspace: 'quantum' })} />
+          </Suspense>
         )}
 
         {/* Reference Library workspace: mounted engineering specification browser (WP-7.5) */}
         {state.workspace === 'library' && (
-          <LibraryOverlay mode="workspace" onClose={() => store.set({ workspace: 'quantum' })} />
+          <Suspense fallback={null}>
+            <LibraryOverlay mode="workspace" onClose={() => store.set({ workspace: 'quantum' })} />
+          </Suspense>
         )}
 
         {/* Docked right-edge Properties handle when inspector is collapsed */}
@@ -1062,7 +1071,7 @@ export function App() {
         )}
 
         {/* Bottom instrument dock */}
-        <BottomDock />
+        <Suspense fallback={null}><BottomDock /></Suspense>
       </div>
       </div>
 
@@ -1084,7 +1093,9 @@ export function App() {
 
       {/* Bay 5 library overlay (modal when opened outside Reference Library workspace) */}
       {state.libraryOpen && state.workspace !== 'library' && (
-        <LibraryOverlay mode="modal" onClose={() => store.set({ libraryOpen: false })} />
+        <Suspense fallback={null}>
+          <LibraryOverlay mode="modal" onClose={() => store.set({ libraryOpen: false })} />
+        </Suspense>
       )}
 
       <footer

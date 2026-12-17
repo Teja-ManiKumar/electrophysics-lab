@@ -74,7 +74,7 @@ interface FreeformLayoutReportData {
   gdsSha256: string;
   extractedSpice: string;
   rects: Array<{ layer: string; rect: { x0: number; y0: number; x1: number; y1: number } }>;
-  labels: Array<{ layer: string; xNm: number; yNm: number; text: string }>;
+  labels: Array<{ layer: string; x_nm?: number; y_nm?: number; xNm?: number; yNm?: number; text: string }>;
 }
 
 const inputStyle: React.CSSProperties = {
@@ -143,6 +143,8 @@ export function CustomArchAndLayoutPanel({
     cloneObj(FREEFORM_LAYOUT_PRESETS.cmos_nand2_freeform.request),
   );
   const [injectDefect, setInjectDefect] = useState<boolean>(false);
+  const [draggingBlockId, setDraggingBlockId] = useState<string | null>(null);
+  const [selectedRectIdx, setSelectedRectIdx] = useState<number | null>(null);
   const [layoutBusy, setLayoutBusy] = useState(false);
   const [layoutErr, setLayoutErr] = useState<string | null>(null);
   const [layoutResp, setLayoutResp] = useState<LiveResponse | null>(null);
@@ -326,19 +328,51 @@ export function CustomArchAndLayoutPanel({
                 BLANK-CHIP DIE FLOORPLAN ({fp.dieWMm}×{fp.dieHMm} mm)
               </div>
               <svg
+                data-testid="wave10f-floorplan-svg"
                 viewBox={`0 0 ${fp.dieWMm * 40} ${fp.dieHMm * 40}`}
-                style={{ width: '100%', maxHeight: 150, background: '#070b10', border: '1px solid #334155' }}
+                onMouseMove={(ev) => {
+                  if (!draggingBlockId || !fp) return;
+                  const rect = ev.currentTarget.getBoundingClientRect();
+                  const xMm = Math.round((((ev.clientX - rect.left) / Math.max(1, rect.width)) * fp.dieWMm) * 4) / 4;
+                  const yMm = Math.round((((ev.clientY - rect.top) / Math.max(1, rect.height)) * fp.dieHMm) * 4) / 4;
+                  setArchDraft({
+                    ...archDraft,
+                    floorplan: {
+                      ...fp,
+                      blocks: fp.blocks.map((blk) =>
+                        blk.id === draggingBlockId
+                          ? {
+                              ...blk,
+                              xMm: Math.max(0, Math.min(fp.dieWMm - blk.wMm, xMm - blk.wMm / 2)),
+                              yMm: Math.max(0, Math.min(fp.dieHMm - blk.hMm, yMm - blk.hMm / 2)),
+                            }
+                          : blk,
+                      ),
+                    },
+                  });
+                }}
+                onMouseUp={() => setDraggingBlockId(null)}
+                onMouseLeave={() => setDraggingBlockId(null)}
+                style={{ width: '100%', maxHeight: 150, background: '#070b10', border: '1px solid #334155', userSelect: 'none' }}
               >
                 {fp.blocks.map((b) => (
-                  <g key={b.id}>
+                  <g
+                    key={b.id}
+                    data-testid={`wave10f-floorplan-block-${b.id}`}
+                    onMouseDown={(ev) => {
+                      ev.stopPropagation();
+                      setDraggingBlockId(b.id);
+                    }}
+                    style={{ cursor: 'grab' }}
+                  >
                     <rect
                       x={b.xMm * 40}
                       y={b.yMm * 40}
                       width={b.wMm * 40}
                       height={b.hMm * 40}
                       fill={b.kind === 'core' ? 'rgba(56,189,248,0.28)' : b.kind === 'sram' ? 'rgba(74,222,128,0.24)' : 'rgba(192,132,252,0.24)'}
-                      stroke="#60a5fa"
-                      strokeWidth={1.2}
+                      stroke={draggingBlockId === b.id ? '#facc15' : '#60a5fa'}
+                      strokeWidth={draggingBlockId === b.id ? 2 : 1.2}
                     />
                     <text
                       x={(b.xMm + b.wMm / 2) * 40}
@@ -630,35 +664,51 @@ export function CustomArchAndLayoutPanel({
           </div>
 
           <svg
+            data-testid="wave10f-layout-svg"
             viewBox={`${minX - 150} ${minY - 150} ${spanX + 300} ${spanY + 300}`}
             style={{ width: '100%', height: 170, background: '#070b10', border: '1px solid #2b384a', borderRadius: 4 }}
           >
             {layoutReport.rects.map((lr, i) => (
               <rect
                 key={i}
+                onClick={() => setSelectedRectIdx(i)}
                 x={lr.rect.x0}
                 y={maxY - (lr.rect.y1 - minY)}
                 width={Math.max(1, lr.rect.x1 - lr.rect.x0)}
                 height={Math.max(1, lr.rect.y1 - lr.rect.y0)}
                 fill={LAYER_COLORS[lr.layer] ?? 'rgba(148,163,184,0.4)'}
-                stroke="rgba(255,255,255,0.18)"
-                strokeWidth={8}
+                stroke={selectedRectIdx === i ? '#facc15' : 'rgba(255,255,255,0.18)'}
+                strokeWidth={selectedRectIdx === i ? 18 : 8}
+                style={{ cursor: 'pointer' }}
               />
             ))}
-            {layoutReport.labels.map((lb, i) => (
-              <text
-                key={i}
-                x={lb.xNm}
-                y={maxY - (lb.yNm - minY)}
-                fontSize={Math.max(120, spanX / 45)}
-                fill="#ffffff"
-                fontFamily="monospace"
-                textAnchor="middle"
-              >
-                {lb.text}
-              </text>
-            ))}
+            {layoutReport.labels.map((lb, i) => {
+              const lx = Number.isFinite(lb.x_nm) ? (lb.x_nm as number) : Number.isFinite(lb.xNm) ? (lb.xNm as number) : minX;
+              const ly = Number.isFinite(lb.y_nm) ? (lb.y_nm as number) : Number.isFinite(lb.yNm) ? (lb.yNm as number) : minY;
+              return (
+                <text
+                  key={i}
+                  x={lx}
+                  y={maxY - (ly - minY)}
+                  fontSize={Math.max(120, spanX / 45)}
+                  fill="#ffffff"
+                  fontFamily="monospace"
+                  textAnchor="middle"
+                >
+                  {lb.text}
+                </text>
+              );
+            })}
           </svg>
+
+          {selectedRectIdx !== null && layoutReport.rects[selectedRectIdx] && (
+            <div
+              data-testid="wave10f-layout-selected-rect"
+              style={{ fontSize: 10.5, fontFamily: 'monospace', color: '#fde047', padding: '2px 6px', background: '#111827', border: '1px solid #334155', borderRadius: 4 }}
+            >
+              Selected Mask: {layoutReport.rects[selectedRectIdx].layer} [{layoutReport.rects[selectedRectIdx].rect.x0}, {layoutReport.rects[selectedRectIdx].rect.y0}] → [{layoutReport.rects[selectedRectIdx].rect.x1}, {layoutReport.rects[selectedRectIdx].rect.y1}] nm ({layoutReport.rects[selectedRectIdx].rect.x1 - layoutReport.rects[selectedRectIdx].rect.x0}×{layoutReport.rects[selectedRectIdx].rect.y1 - layoutReport.rects[selectedRectIdx].rect.y0} nm)
+            </div>
+          )}
 
           <pre
             style={{

@@ -157,6 +157,7 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
   const [horizFirst, setHorizFirst] = useState<boolean>(true);
   const [placePkg, setPlacePkg] = useState<string>('Smd0805');
   const [selectedRef, setSelectedRef] = useState<string | null>('U2');
+  const [selectedSegId, setSelectedSegId] = useState<string | null>(null);
   const [draggingRef, setDraggingRef] = useState<string | null>(null);
   const [routeStart, setRouteStart] = useState<{ xMm: number; yMm: number; net: string } | null>(null);
   const [visibleLayers, setVisibleLayers] = useState({
@@ -784,19 +785,27 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
           ) : null
         )}
 
-        {/* Copper Traces */}
+        {/* Copper Traces (click in Select mode to highlight/delete) */}
         {assembly.board.segments.map((seg) =>
           visibleLayers[seg.layer] ? (
             <line
               key={seg.id}
+              data-testid={`pcb-seg-${seg.id}`}
               x1={seg.x1_mm}
               y1={seg.y1_mm}
               x2={seg.x2_mm}
               y2={seg.y2_mm}
-              stroke={LAYER_COLORS[seg.layer]}
-              strokeWidth={Math.max(0.25, seg.width_mm)}
+              stroke={selectedSegId === seg.id ? '#facc15' : LAYER_COLORS[seg.layer]}
+              strokeWidth={selectedSegId === seg.id ? Math.max(0.45, seg.width_mm * 1.4) : Math.max(0.25, seg.width_mm)}
               strokeLinecap="round"
-              opacity={seg.layer === activeLayer ? 0.96 : 0.45}
+              opacity={seg.layer === activeLayer || selectedSegId === seg.id ? 0.98 : 0.45}
+              style={{ cursor: tool === 'select' ? 'pointer' : 'crosshair' }}
+              onClick={(ev) => {
+                if (tool === 'select') {
+                  ev.stopPropagation();
+                  setSelectedSegId((cur) => (cur === seg.id ? null : seg.id));
+                }
+              }}
             />
           ) : null
         )}
@@ -926,9 +935,29 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
         ))}
       </svg>
 
-      {/* Selected Footprint Controls + Layer Visibility */}
+      {/* Selected Footprint / Trace Controls + Layer Visibility */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6, gap: 4, flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
+          {selectedSegId && (
+            <button
+              data-testid="pcb-delete-seg-btn"
+              onClick={() => {
+                const next: PcbAssembly = {
+                  ...assembly,
+                  board: {
+                    ...assembly.board,
+                    segments: assembly.board.segments.filter((s) => s.id !== selectedSegId),
+                  },
+                };
+                setSelectedSegId(null);
+                setAssembly(next);
+                void runManufacture(next, false);
+              }}
+              style={{ background: '#450a0a', border: '1px solid #ef4444', color: '#fecaca', borderRadius: 4, fontSize: 10, padding: '2px 6px', cursor: 'pointer' }}
+            >
+              Delete Trace ({selectedSegId})
+            </button>
+          )}
           {selectedFp ? (
             <>
               <span style={{ fontSize: 10, fontFamily: 'monospace', color: '#7dd3fc' }}>

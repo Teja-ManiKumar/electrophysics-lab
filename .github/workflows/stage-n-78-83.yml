@@ -1,8 +1,17 @@
 name: Stage N interactive 3D sandbox gated research tests
 on:
+  workflow_dispatch:
   push:
     branches: [stage-n/phase78-83-realtime-workbench, main]
+    paths-ignore:
+      - 'apps/**'
+      - 'crates/**'
+      - 'docs/**'
   pull_request:
+    paths-ignore:
+      - 'apps/**'
+      - 'crates/**'
+      - 'docs/**'
 permissions:
   contents: read
 jobs:
@@ -10,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        os: [ubuntu-24.04, macos-26, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:

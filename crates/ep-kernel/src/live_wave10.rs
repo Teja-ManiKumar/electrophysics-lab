@@ -587,7 +587,7 @@ fn decode_base64_strict(input: &str) -> Result<Vec<u8>, String> {
         }
     };
     let mut out = Vec::with_capacity((clean.len() / 4) * 3);
-    for chunk in clean.chunks_exact(4) {
+    for chunk in clean.as_chunks::<4>().0 {
         let a = val_of(chunk[0])?;
         let b = val_of(chunk[1])?;
         out.push((a << 2) | (b >> 4));
