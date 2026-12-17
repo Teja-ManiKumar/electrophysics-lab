@@ -146,6 +146,44 @@ export type KernelAdmissionRequest =
   | { kind: 'arena'; bytes: number };
 
 export type LivePayload =
+  | {
+      kind: 'kickmixCompile';
+      mode: 'invsqrt' | 'dqi' | 'dfthcsos' | 'submission_bundle' | 'verify_kmx';
+      inputBits?: number;
+      qroamCopyFactor?: number;
+      dqiShots?: number;
+      numOrbitals?: number;
+      thcRank?: number;
+      numAngleLoaders?: number;
+      angleBits?: number;
+      kmxSource?: string;
+      runPeephole?: boolean;
+      compactPareto?: boolean;
+      dqiErrorWeight?: number;
+    }
+  | {
+      kind: 'quantumFullStack';
+      modality:
+        | 'superconducting_transmon'
+        | 'fluxonium'
+        | 'neutral_atom_rb87'
+        | 'trapped_ion_yb171'
+        | 'silicon_spin_28si'
+        | 'photonic_soi';
+      codeFamily?: 'rotated_surface' | 'color_code_2d' | 'bivariate_bicycle_qldpc';
+      decoder?: 'erasure_aware_matching' | 'union_find';
+      distance?: number;
+      rounds?: number;
+      shots?: number;
+      seed?: number;
+      workloadName?: string;
+      logicalQubits?: number;
+      toffoliEquivalent?: number;
+      reactionDepth?: number;
+      targetAlgorithmError?: number;
+      numMagicFactories?: number;
+      overrideP2q?: number;
+    }
   | { kind: 'idle' }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }

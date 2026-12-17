@@ -42,7 +42,7 @@ test('WP-8.4 Quantum Lab live studio: OpenQASM/DRAG, Hybrid RV32IM, 500q QEC, Of
     );
 
     // Ensure Quantum Lab workspace is active and slide open the right Inspector drawer ([Tab] toggle).
-    await page.getByRole('button', { name: 'Quantum Lab', exact: true }).click();
+    await page.getByRole('button', { name: 'Quantum', exact: true }).click();
     const isOpen = await page.evaluate(() => Boolean((window as any).__lab?.store?.get?.().inspectorOpen));
     if (!isOpen) {
       await page.keyboard.press('Tab');

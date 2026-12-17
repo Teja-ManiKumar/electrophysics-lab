@@ -55,6 +55,8 @@ mod live_spice;
 mod live_v6;
 #[path = "live_v6_phase2.rs"]
 mod live_v6_phase2;
+#[path = "live_track12.rs"]
+mod live_track12;
 #[path = "live_wave10.rs"]
 mod live_wave10;
 #[path = "live_wave7.rs"]
@@ -808,6 +810,14 @@ pub enum LivePayload {
     ElfDebugRun {
         #[serde(flatten)]
         request: Box<live_wave10::ElfDebugRunRequest>,
+    },
+    KickmixCompile {
+        #[serde(flatten)]
+        request: Box<live_track12::KickmixCompileRequest>,
+    },
+    QuantumFullStack {
+        #[serde(flatten)]
+        request: Box<live_track12::QuantumFullStackRequest>,
     },
 }
 
@@ -1894,6 +1904,12 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
         }
         LivePayload::ElfDebugRun { request } => {
             live_wave10::dispatch_elf_debug_run(req, backend, request)
+        }
+        LivePayload::KickmixCompile { request } => {
+            live_track12::dispatch_kickmix_compile(req, backend, request)
+        }
+        LivePayload::QuantumFullStack { request } => {
+            live_track12::dispatch_quantum_full_stack(req, backend, request)
         }
     }
 }

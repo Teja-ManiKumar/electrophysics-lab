@@ -47,6 +47,9 @@ pub mod openpulse;
 pub mod optimizer;
 pub mod qasm;
 pub mod qec;
+pub mod ft_architecture;
+pub mod full_stack_physics;
+pub mod qec_dem;
 pub mod qpu_design;
 
 pub use admission::{admit_offline, dense_working_set_bytes, offline_max_qubits};
@@ -79,6 +82,21 @@ pub use qec::{
     esm_run_surface_trial, esm_surface_logical_error_rate, qec_frame_working_set_bytes,
     DecoderKind, PauliFrame, PauliSector, RepetitionCode, RepetitionTrial, RotatedSurfaceCode,
     SurfaceTrial, QEC_PROVENANCE,
+};
+pub use ft_architecture::{
+    estimate_full_stack_footprint, estimate_magic_state_cultivation, FullStackFootprintReport,
+    LogicalCircuitWorkload, MagicStateCultivationEstimate, FT_RESOURCE_PROVENANCE,
+};
+pub use full_stack_physics::{
+    extract_gate_noise_channel, run_calibration_suite, simulate_dispersive_readout_iq,
+    simulate_qutrit_drag_gate, simulate_two_transmon_cz_gate, CalibrationReport,
+    ExtractedGateNoise, HardwareModalityKind, HardwareModalityProfile, Mat3, QutritPulseConfig,
+    ReadoutIqReport, TwoQubitCzReport, C3, PROVENANCE_LITERATURE_MODEL,
+    PROVENANCE_VERIFIED_VAULT_MODEL,
+};
+pub use qec_dem::{
+    simulate_dem_circuit_level, DemCircuitConfig, DemDecoderKind, DemSimulationReport,
+    QecCodeFamily, DEM_PROVENANCE,
 };
 pub use qpu_design::{
     run_arbitrary_hamiltonian, run_qpu_physical_design, ArbitraryHamiltonianReport,
@@ -114,5 +132,159 @@ mod tests {
         assert!((p.photonic.thermal_crosstalk_db_typical - (-15.0)).abs() < 1e-12);
         assert!((p.neutral_atom.rydberg_c6_ghz_um6_typical - 500.0).abs() < 1e-12);
         assert!((p.neutral_atom.rydberg_blockade_radius_um_typical - 5.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn track12_m3_qutrit_drag_ptm_conserves_probability_and_suppresses_leakage() {
+        let profile = HardwareModalityProfile::from_kind(HardwareModalityKind::SuperconductingTransmon)
+            .expect("verified transmon profile");
+        let cal = run_calibration_suite(&profile).expect("calibration suite");
+        assert_eq!(cal.provenance, PROVENANCE_VERIFIED_VAULT_MODEL);
+        assert!(cal.rabi_pi_population_1 > 0.95, "Rabi pi pulse must invert |0>->|1>");
+        assert!(
+            cal.leakage_beta_opt <= cal.leakage_beta_zero + 1e-9,
+            "DRAG beta optimization must not worsen |2> leakage"
+        );
+        let n = &cal.extracted_noise;
+        let total_prob = n.p_i + n.p_x + n.p_y + n.p_z + n.p_leakage;
+        assert!(
+            (total_prob - 1.0).abs() < 1e-12,
+            "Bottom-up PTM Pauli + leakage probabilities must sum to 1.0, got {total_prob}"
+        );
+        assert!(n.avg_gate_fidelity_1q > 0.99 && n.avg_gate_fidelity_1q <= 1.0);
+        assert!(cal.ramsey_t2_star_us < cal.hahn_echo_t2_us);
+    }
+
+    #[test]
+    fn track12_m3_all_six_modalities_load_with_honest_provenance() {
+        let kinds = [
+            (HardwareModalityKind::SuperconductingTransmon, PROVENANCE_VERIFIED_VAULT_MODEL),
+            (HardwareModalityKind::TrappedIonYb171, PROVENANCE_VERIFIED_VAULT_MODEL),
+            (HardwareModalityKind::NeutralAtomRb87, PROVENANCE_VERIFIED_VAULT_MODEL),
+            (HardwareModalityKind::PhotonicSoi, PROVENANCE_VERIFIED_VAULT_MODEL),
+            (HardwareModalityKind::Fluxonium, PROVENANCE_LITERATURE_MODEL),
+            (HardwareModalityKind::SiliconSpin28Si, PROVENANCE_LITERATURE_MODEL),
+        ];
+        for (kind, expected_prov) in kinds {
+            let prof = HardwareModalityProfile::from_kind(kind).expect("modality loads");
+            assert_eq!(prof.provenance, expected_prov);
+            let cfg = QutritPulseConfig::from_profile_pi_pulse(&prof, -0.5).expect("pulse cfg");
+            let noise = extract_gate_noise_channel(&prof, &cfg).expect("ptm extraction");
+            assert!(noise.p_leakage.is_finite(), "modality {kind:?} produced non-finite leakage");
+            assert!(noise.avg_gate_fidelity_1q > 0.98, "modality {kind:?} fidelity too low: {}", noise.avg_gate_fidelity_1q);
+            assert!(noise.readout_iq_report.snr > 2.5, "modality {kind:?} readout SNR too low: {}", noise.readout_iq_report.snr);
+        }
+    }
+
+    #[test]
+    fn track12_m3_circuit_level_dem_shows_distance_suppression_and_erasure_advantage() {
+        let transmon = HardwareModalityProfile::from_kind(HardwareModalityKind::SuperconductingTransmon).unwrap();
+        let cal = run_calibration_suite(&transmon).unwrap();
+
+        let cfg_d3 = DemCircuitConfig::from_extracted_noise(
+            &cal.extracted_noise,
+            QecCodeFamily::RotatedSurface,
+            3,
+            3,
+            4000,
+            DemDecoderKind::ErasureAwareMatching,
+            42,
+        );
+        let cfg_d5 = DemCircuitConfig::from_extracted_noise(
+            &cal.extracted_noise,
+            QecCodeFamily::RotatedSurface,
+            5,
+            5,
+            4000,
+            DemDecoderKind::ErasureAwareMatching,
+            42,
+        );
+        let rep_d3 = simulate_dem_circuit_level(&cfg_d3).unwrap();
+        let rep_d5 = simulate_dem_circuit_level(&cfg_d5).unwrap();
+        assert_eq!(rep_d3.provenance, DEM_PROVENANCE);
+        assert!(
+            rep_d5.logical_error_per_cycle <= rep_d3.logical_error_per_cycle + 1e-3,
+            "d=5 should suppress logical error vs d=3: d5={} d3={}",
+            rep_d5.logical_error_per_cycle,
+            rep_d3.logical_error_per_cycle
+        );
+
+        // Heralded erasures (neutral atom) beat equivalent unheralded Pauli noise at same total fault rate
+        let pure_pauli = DemCircuitConfig {
+            code_family: QecCodeFamily::RotatedSurface,
+            distance: 5,
+            rounds: 3,
+            shots: 4000,
+            decoder: DemDecoderKind::ErasureAwareMatching,
+            seed: 7,
+            p_x: 0.02,
+            p_y: 0.0,
+            p_z: 0.02,
+            p_leakage: 0.0,
+            p_seepage: 0.5,
+            p_erasure: 0.0,
+            p_meas: 0.005,
+        };
+        let heralded = DemCircuitConfig {
+            p_x: 0.0,
+            p_z: 0.0,
+            p_erasure: 0.04,
+            ..pure_pauli.clone()
+        };
+        let r_pauli = simulate_dem_circuit_level(&pure_pauli).unwrap();
+        let r_erase = simulate_dem_circuit_level(&heralded).unwrap();
+        assert!(
+            r_erase.logical_error_total < r_pauli.logical_error_total,
+            "Heralded erasures ({}) must outperform unheralded Pauli ({})",
+            r_erase.logical_error_total,
+            r_pauli.logical_error_total
+        );
+    }
+
+    #[test]
+    fn track12_m3_cultivation_and_logical_to_cryostat_bridge_fail_closed_above_threshold() {
+        let transmon = HardwareModalityProfile::from_kind(HardwareModalityKind::SuperconductingTransmon).unwrap();
+        let cal = run_calibration_suite(&transmon).unwrap();
+        let workload = LogicalCircuitWorkload {
+            name: "invsqrt_sota".to_string(),
+            logical_qubits: 36,
+            toffoli_equivalent: 1_700.0,
+            reaction_depth: 120,
+            target_algorithm_error: 1.0e-3,
+            num_magic_factories: 2,
+        };
+        let rep = estimate_full_stack_footprint(&workload, &transmon, &cal.extracted_noise).unwrap();
+        assert!(rep.feasible, "Below-threshold transmon workload must be feasible: {rep:?}");
+        assert!(rep.surface_code_distance >= 3);
+        assert!(rep.total_physical_qubits > workload.logical_qubits as usize);
+        assert!(rep.cryo_single_fridge.is_some());
+        assert!(rep.cryostats_required >= 1);
+
+        // Above-threshold noise MUST fail closed (never fabricate a working FT machine!)
+        let mut broken_noise = cal.extracted_noise.clone();
+        broken_noise.p_2q_total = 0.05;
+        let refused = estimate_full_stack_footprint(&workload, &transmon, &broken_noise).unwrap();
+        assert!(!refused.feasible);
+        assert!(refused.refusal_reason.is_some());
+    }
+
+    #[test]
+    fn track12_gap1_bottom_up_6level_cz_and_dispersive_iq_readout() {
+        let transmon = HardwareModalityProfile::from_kind(HardwareModalityKind::SuperconductingTransmon).unwrap();
+        let cal = run_calibration_suite(&transmon).unwrap();
+        let cz = cal
+            .extracted_noise
+            .cz_2q_report
+            .as_ref()
+            .expect("transmon must run bottom-up 6-level CZ solver");
+        assert!(cz.cz_gate_fidelity > 0.99, "6-level CZ fidelity too low: {}", cz.cz_gate_fidelity);
+        assert!(cz.p_leakage_2q < 0.005, "6-level CZ |02>/|20> leakage too high: {}", cz.p_leakage_2q);
+        assert!(cz.zz_phase_error_rad < 0.05, "6-level CZ phase error too high: {}", cz.zz_phase_error_rad);
+
+        let iq = &cal.extracted_noise.readout_iq_report;
+        assert!(iq.snr > 3.0);
+        assert!(iq.assignment_fidelity > 0.95);
+        assert_eq!(iq.iq_cloud_0.len(), 32);
+        assert_eq!(iq.iq_cloud_1.len(), 32);
     }
 }

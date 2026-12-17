@@ -24,6 +24,7 @@ members = [
     "crates/ep-kernel/ep-mech",
     "crates/ep-kernel/ep-hil",
     "crates/ep-kernel/ep-em",
+    "crates/ep-kernel/ep-kickmix",
     "crates/ep-kernel-wasm",
 ]
 
