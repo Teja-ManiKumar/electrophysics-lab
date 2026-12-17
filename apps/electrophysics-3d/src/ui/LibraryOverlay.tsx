@@ -124,7 +124,7 @@ export function LibraryOverlay({ onClose, mode = 'modal' }: LibraryOverlayProps)
       ? {
           position: 'absolute',
           inset: 0,
-          background: 'rgba(17, 21, 27, 0.98)',
+          background: '#141518',
           zIndex: 85,
           padding: 18,
           boxSizing: 'border-box',
@@ -138,7 +138,7 @@ export function LibraryOverlay({ onClose, mode = 'modal' }: LibraryOverlayProps)
           left: 0,
           bottom: 30,
           width: Math.min(920, typeof window !== 'undefined' ? window.innerWidth - 40 : 920),
-          background: 'rgba(17, 21, 27, 0.98)',
+          background: '#141518',
           borderRight: '1px solid #3a4250',
           zIndex: 140,
           padding: 18,
@@ -181,7 +181,7 @@ export function LibraryOverlay({ onClose, mode = 'modal' }: LibraryOverlayProps)
             type="button"
             aria-label="Close specification browser"
             onClick={onClose}
-            style={{ background: 'none', border: '1px solid #3a4250', borderRadius: 6, color: '#eceff4', cursor: 'pointer', padding: '4px 10px', fontSize: 14 }}
+            style={{ background: 'none', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 4, color: '#eceff4', cursor: 'pointer', padding: '4px 10px', fontSize: 14 }}
           >
             ✕
           </button>
@@ -196,7 +196,7 @@ export function LibraryOverlay({ onClose, mode = 'modal' }: LibraryOverlayProps)
           style={{
             background: 'rgba(179, 32, 32, 0.2)',
             border: '1px solid #f07a4f',
-            borderRadius: 8,
+            borderRadius: 4,
             padding: '8px 12px',
             marginBottom: 10,
             color: '#ffb4a0',
@@ -220,10 +220,10 @@ export function LibraryOverlay({ onClose, mode = 'modal' }: LibraryOverlayProps)
             data-testid={`spec-cat-${c.id}`}
             onClick={() => setCategory(c.id)}
             style={{
-              background: category === c.id ? '#2e6ea6' : 'rgba(26,32,41,0.9)',
+              background: category === c.id ? '#2563eb' : '#1f2128',
               color: '#eceff4',
-              border: '1px solid #3a4250',
-              borderRadius: 6,
+              border: '1px solid rgba(255,255,255,0.1)',
+              borderRadius: 4,
               padding: '4px 10px',
               fontSize: 12,
               cursor: 'pointer',
@@ -245,9 +245,9 @@ export function LibraryOverlay({ onClose, mode = 'modal' }: LibraryOverlayProps)
         onChange={(e) => setQuery(e.target.value)}
         placeholder="Search constants, PDK parameters, failure thresholds, citations… (e.g. 1.95, 1085, planck, cryo)"
         style={{
-          background: '#10151e',
-          border: '1px solid #3a4250',
-          borderRadius: 8,
+          background: '#101114',
+          border: '1px solid rgba(255,255,255,0.1)',
+          borderRadius: 4,
           color: '#eceff4',
           padding: '8px 12px',
           fontSize: 13,
@@ -284,9 +284,9 @@ export function LibraryOverlay({ onClose, mode = 'modal' }: LibraryOverlayProps)
                   textAlign: 'left',
                   padding: '8px 10px',
                   marginBottom: 6,
-                  background: active ? 'rgba(46, 110, 166, 0.28)' : 'rgba(22, 30, 42, 0.65)',
-                  borderRadius: 8,
-                  border: active ? '1px solid #62d0ff' : '1px solid #263242',
+                  background: active ? 'rgba(37, 99, 235, 0.22)' : '#191a1f',
+                  borderRadius: 4,
+                  border: active ? '1px solid #3b82f6' : '1px solid rgba(255,255,255,0.08)',
                   cursor: 'pointer',
                   display: 'block',
                 }}
@@ -309,7 +309,7 @@ export function LibraryOverlay({ onClose, mode = 'modal' }: LibraryOverlayProps)
           data-testid="spec-detail-pane"
           style={{
             background: 'rgba(22, 28, 37, 0.92)',
-            border: '1px solid #3a4250',
+            border: '1px solid rgba(255,255,255,0.1)',
             borderRadius: 10,
             padding: 14,
             overflowY: 'auto',
@@ -323,7 +323,7 @@ export function LibraryOverlay({ onClose, mode = 'modal' }: LibraryOverlayProps)
               <div style={{ color: '#eceff4', fontSize: 14, fontFamily: 'monospace', fontWeight: 700, wordBreak: 'break-word' }}>
                 {selectedEntry.path}
               </div>
-              <div style={{ marginTop: 12, padding: '10px 12px', background: '#10151e', borderRadius: 8, border: '1px solid #2a3646' }}>
+              <div style={{ marginTop: 12, padding: '10px 12px', background: '#101114', borderRadius: 4, border: '1px solid #2a3646' }}>
                 <div style={{ color: '#8fa0b4', fontSize: 10.5, fontFamily: 'monospace' }}>VERIFIED VALUE</div>
                 <div style={{ color: '#8ef0b2', fontSize: 18, fontFamily: 'monospace', fontWeight: 700, marginTop: 4 }}>
                   <span data-testid="spec-detail-value">{selectedEntry.valueText}</span>

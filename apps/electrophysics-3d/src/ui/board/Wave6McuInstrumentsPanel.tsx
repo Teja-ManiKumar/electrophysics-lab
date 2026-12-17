@@ -348,7 +348,7 @@ export function Wave6McuInstrumentsPanel({ supplyV }: Props): React.ReactElement
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div style={{ fontWeight: 700, fontSize: 12, color: '#38bdf8' }}>
-          Wave 6: Netlist MCU Co-Sim, Multi-File Headers &amp; Virtual Instruments
+          Netlist MCU Co-Sim &amp; Virtual Instruments
         </div>
         {toolchain && (
           <span

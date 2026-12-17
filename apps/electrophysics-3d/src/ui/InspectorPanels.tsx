@@ -84,6 +84,23 @@ const btnStyle = (active: boolean, _color = '#3b82f6'): React.CSSProperties => (
 });
 
 /** Per-bay Inspector content. Zero clutter: only live, data-backed controls. */
+function InspectorSection({
+  title,
+  defaultOpen = true,
+  children,
+}: {
+  title: string;
+  defaultOpen?: boolean;
+  children: React.ReactNode;
+}): React.ReactElement {
+  return (
+    <details className="cad-accordion" open={defaultOpen}>
+      <summary>{title}</summary>
+      <div className="cad-accordion-body">{children}</div>
+    </details>
+  );
+}
+
 export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.ReactElement {
   const ph = state.physics;
   if (bay === 1) {
@@ -100,7 +117,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
         </div>
         <QuantumStudio />
         <div style={sectionStyle}>
-          <div style={labelStyle}>CRYO STAGES (04 / 06 REFERENCE)</div>
+          <div style={labelStyle}>Cryo Stages</div>
           {stages.map((s) => (
             <div key={s} style={{ color: '#eceff4', fontSize: 12.5, display: 'flex', justifyContent: 'space-between' }}>
               <span>{s}</span>
@@ -147,7 +164,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
           </div>
         </div>
         <div style={sectionStyle}>
-          <div style={labelStyle}>TRANSMON (04 REFERENCE)</div>
+          <div style={labelStyle}>Transmon Reference</div>
           <div style={{ color: '#8fa0b4', fontSize: 11, lineHeight: 1.5 }}>
             T₁ ≈ {TRANSMON.t1_us.typical} µs · T₂ ≈ {TRANSMON.t2_us.typical} µs · ZZ crosstalk ≈{' '}
             {TRANSMON.zz_crosstalk_khz.typical} kHz · readout {TRANSMON.readout_fidelity.typical}
@@ -329,18 +346,15 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
           <div style={labelStyle}>SKY130A SILICON TAPE-OUT (GDSII / DRC / LVS)</div>
           <SiliconTapeoutPanel />
         </div>
-        <div style={sectionStyle}>
-          <div style={labelStyle}>MULTI-CORNER &amp; TOLERANCE VAULT (WP-9.1)</div>
+        <InspectorSection title="Multi-Corner & Tolerance Vault" defaultOpen={true}>
           <CornerVaultControl btnStyle={btnStyle} />
-        </div>
-        <div style={sectionStyle}>
-          <div style={labelStyle}>MONTE CARLO YIELD ENGINE (WP-9.2)</div>
+        </InspectorSection>
+        <InspectorSection title="Monte Carlo Yield Engine" defaultOpen={false}>
           <MonteCarloPanel btnStyle={btnStyle} />
-        </div>
-        <div style={sectionStyle}>
-          <div style={labelStyle}>MULTI-DOMAIN YIELD &amp; WILSON 95% CI (WP-9.3)</div>
+        </InspectorSection>
+        <InspectorSection title="Multi-Domain Yield & Wilson 95% CI" defaultOpen={false}>
           <YieldBreakdownPanel btnStyle={btnStyle} />
-        </div>
+        </InspectorSection>
         <div style={sectionStyle}>
           <div style={labelStyle}>LIVE ELECTRO-THERMAL BENCH (MNA + HEAT PDE)</div>
           <div style={{ color: '#eceff4', fontSize: 12, fontFamily: 'monospace', lineHeight: 1.7 }}>
@@ -364,7 +378,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
               dispatch({ vddSlider: v });
               physicsClient.setParams({ vdd: v });
             }}
-            style={{ width: '100%', accentColor: '#ffc107' }}
+            style={{ width: '100%', accentColor: '#3b82f6' }}
           />
           <div style={{ color: '#aeb9c8', fontSize: 11, marginTop: 8, marginBottom: 4 }}>Q4 gate drive level</div>
           {[0, 0.6, 1.2, 1.8].map((lvl) => (
@@ -480,8 +494,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
             </div>
           )}
         </div>
-        <div style={sectionStyle}>
-          <div style={labelStyle}>LAYER VISIBILITY (KLayout-STYLE)</div>
+        <InspectorSection title="3D Stack Layer Visibility" defaultOpen={false}>
           {(['met3', 'met2', 'met1', 'via', 'li1', 'poly', 'diffusion', 'nwell', 'psub', 'substrate'] as const).map((k) => (
             <div key={k} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
               <button
@@ -505,13 +518,12 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
                   setLayerOpacity(next);
                   worldRef.current?.bay2.setLayerOpacity(k, v);
                 }}
-                style={{ width: 110, accentColor: '#ffc107' }}
+                style={{ width: 110, accentColor: '#3b82f6' }}
               />
             </div>
           ))}
-        </div>
-        <div style={sectionStyle}>
-          <div style={labelStyle}>LAYER-PEEL SLICER (L)</div>
+        </InspectorSection>
+        <InspectorSection title="Layer-Peel Slicer (L)" defaultOpen={false}>
           <button style={btnStyle(state.peelMode === 'exploded', '#ffc107')} onClick={() => dispatch({ peelMode: state.peelMode === 'exploded' ? 'assembled' : 'exploded' })}>
             {state.peelMode === 'exploded' ? 'Exploded stack' : 'Assembled stack'}
           </button>
@@ -525,11 +537,10 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
             step={1}
             value={state.peelDepth}
             onChange={(e) => dispatch({ peelDepth: parseInt(e.target.value) })}
-            style={{ width: '100%', accentColor: '#ffc107' }}
+            style={{ width: '100%', accentColor: '#3b82f6' }}
           />
-        </div>
-        <div style={sectionStyle}>
-          <div style={labelStyle}>VERIFIED SKY130A Q4 PRIMITIVES (PHASE 0)</div>
+        </InspectorSection>
+        <InspectorSection title="Verified SKY130A Q4 Primitives" defaultOpen={false}>
           {Q4_PRIMITIVES.map((p) => (
             <div key={p.cell_name} style={{ marginBottom: 8 }}>
               <div style={{ color: '#ffd98a', fontSize: 12.5, fontFamily: 'monospace' }}>{p.cell_name}</div>
@@ -539,7 +550,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
               </div>
             </div>
           ))}
-        </div>
+        </InspectorSection>
       </div>
     );
   }

@@ -158,6 +158,7 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
   const [placePkg, setPlacePkg] = useState<string>('Smd0805');
   const [selectedRef, setSelectedRef] = useState<string | null>('U2');
   const [selectedSegId, setSelectedSegId] = useState<string | null>(null);
+  const [selectedViolationIdx, setSelectedViolationIdx] = useState<number | null>(null);
   const [draggingRef, setDraggingRef] = useState<string | null>(null);
   const [routeStart, setRouteStart] = useState<{ xMm: number; yMm: number; net: string } | null>(null);
   const [visibleLayers, setVisibleLayers] = useState({
@@ -926,13 +927,38 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
           <circle cx={routeStart.xMm} cy={routeStart.yMm} r={1.1} fill="none" stroke="#22c55e" strokeWidth={0.35} />
         )}
 
-        {/* DRC Violation Markers */}
-        {(fab?.violations ?? []).map((v, idx) => (
-          <g key={idx}>
-            <circle cx={v.xMm} cy={v.yMm} r={1.6} fill="rgba(239,68,68,0.28)" stroke="#ef4444" strokeWidth={0.35} />
-            <text x={v.xMm} y={v.yMm + 0.7} textAnchor="middle" fill="#fecaca" fontSize={2.1} fontWeight="bold">!</text>
-          </g>
-        ))}
+        {/* DRC Violation Markers (click row in DRC table to highlight crosshair) */}
+        {(fab?.violations ?? []).map((v, idx) => {
+          const isFocus = selectedViolationIdx === idx;
+          return (
+            <g
+              key={idx}
+              style={{ cursor: 'pointer' }}
+              onClick={(ev) => {
+                ev.stopPropagation();
+                setSelectedViolationIdx((cur) => (cur === idx ? null : idx));
+                setPreviewTab('drc');
+              }}
+            >
+              {isFocus && (
+                <>
+                  <circle cx={v.xMm} cy={v.yMm} r={3.6} fill="rgba(239,68,68,0.12)" stroke="#facc15" strokeWidth={0.35} strokeDasharray="1 0.6" />
+                  <line x1={v.xMm - 4.8} y1={v.yMm} x2={v.xMm + 4.8} y2={v.yMm} stroke="#facc15" strokeWidth={0.22} />
+                  <line x1={v.xMm} y1={v.yMm - 4.8} x2={v.xMm} y2={v.yMm + 4.8} stroke="#facc15" strokeWidth={0.22} />
+                </>
+              )}
+              <circle
+                cx={v.xMm}
+                cy={v.yMm}
+                r={isFocus ? 2.0 : 1.6}
+                fill={isFocus ? 'rgba(239,68,68,0.45)' : 'rgba(239,68,68,0.28)'}
+                stroke={isFocus ? '#facc15' : '#ef4444'}
+                strokeWidth={isFocus ? 0.45 : 0.35}
+              />
+              <text x={v.xMm} y={v.yMm + 0.7} textAnchor="middle" fill="#fecaca" fontSize={2.1} fontWeight="bold">!</text>
+            </g>
+          );
+        })}
       </svg>
 
       {/* Selected Footprint / Trace Controls + Layer Visibility */}
@@ -1108,7 +1134,7 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
 
       {/* Signoff Summary & Gerber/BOM/CPL Inspector */}
       {fab && (
-        <div style={{ marginTop: 7, background: '#080e18', border: '1px solid #1e293b', borderRadius: 5, padding: 6 }}>
+        <div style={{ marginTop: 8, background: '#141518', border: '1px solid rgba(255,255,255,0.09)', borderRadius: 4, padding: 7 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, fontFamily: 'monospace', marginBottom: 5 }}>
             <span style={{ color: fab.signoffPass ? '#4ade80' : '#f87171', fontWeight: 700 }}>
               {fab.signoffPass ? 'SIGNOFF: PASS' : `SIGNOFF: ${fab.violations.length} DRC ERR`}
@@ -1124,9 +1150,9 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
               onClick={() => void runSipiSignoff()}
               style={{
                 flex: 1,
-                background: '#0f2942',
-                border: '1px solid #38bdf8',
-                color: '#bae6fd',
+                background: '#22242b',
+                border: '1px solid rgba(255,255,255,0.14)',
+                color: '#e4e6eb',
                 borderRadius: 4,
                 padding: '3px 6px',
                 fontSize: 10,
@@ -1156,9 +1182,9 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
                 }}
                 style={{
                   flex: 1,
-                  background: previewTab === tid ? '#1e3a5f' : '#111827',
-                  border: '1px solid #2b3a4e',
-                  color: previewTab === tid ? '#e0f2fe' : '#94a3b8',
+                  background: previewTab === tid ? '#2563eb' : '#1f2128',
+                  border: previewTab === tid ? '1px solid #3b82f6' : '1px solid rgba(255,255,255,0.09)',
+                  color: previewTab === tid ? '#ffffff' : '#9ca3af',
                   borderRadius: 3,
                   fontSize: 9.5,
                   padding: '2px 2px',
@@ -1202,23 +1228,89 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
                 <div>Click &quot;Run SI/PI + Fab Signoff&quot; to sweep S-parameters &amp; PDN Z(f).</div>
               )}
             </div>
+          ) : previewTab === 'drc' && fab.violations.length > 0 ? (
+            <div
+              data-testid="pcb-drc-table"
+              style={{
+                maxHeight: 132,
+                overflowY: 'auto',
+                background: '#101114',
+                border: '1px solid rgba(255,255,255,0.08)',
+                borderRadius: 4,
+              }}
+            >
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '112px 76px 1fr',
+                  gap: 6,
+                  padding: '4px 7px',
+                  fontSize: 9,
+                  fontFamily: 'var(--cad-font-mono)',
+                  color: '#6b7280',
+                  textTransform: 'uppercase',
+                  background: '#191a1f',
+                  borderBottom: '1px solid rgba(255,255,255,0.06)',
+                  position: 'sticky',
+                  top: 0,
+                }}
+              >
+                <span>Rule</span>
+                <span>Pos (mm)</span>
+                <span>Violation (click to locate)</span>
+              </div>
+              {fab.violations.map((v, idx) => {
+                const active = selectedViolationIdx === idx;
+                return (
+                  <button
+                    key={idx}
+                    data-testid={`pcb-drc-row-${idx}`}
+                    onClick={() => setSelectedViolationIdx((cur) => (cur === idx ? null : idx))}
+                    style={{
+                      width: '100%',
+                      display: 'grid',
+                      gridTemplateColumns: '112px 76px 1fr',
+                      gap: 6,
+                      padding: '4px 7px',
+                      border: 'none',
+                      borderBottom: '1px solid rgba(255,255,255,0.04)',
+                      borderRadius: 0,
+                      background: active ? 'rgba(239,68,68,0.18)' : 'transparent',
+                      color: active ? '#fef2f2' : '#d1d5db',
+                      fontSize: 9.5,
+                      fontFamily: 'var(--cad-font-mono)',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <span style={{ color: '#f87171', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {v.kind}
+                    </span>
+                    <span style={{ color: '#9ca3af', whiteSpace: 'nowrap' }}>
+                      {v.xMm.toFixed(1)}, {v.yMm.toFixed(1)}
+                    </span>
+                    <span style={{ color: active ? '#ffffff' : '#cbd5e1', lineHeight: 1.35 }}>
+                      {v.message}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           ) : (
           <pre
             style={{
               margin: 0,
-              maxHeight: 92,
+              maxHeight: 112,
               overflow: 'auto',
               fontSize: 9.5,
               lineHeight: 1.35,
               color: '#cbd5e1',
-              fontFamily: 'monospace',
+              fontFamily: 'var(--cad-font-mono)',
               whiteSpace: 'pre-wrap',
             }}
           >
             {previewTab === 'drc'
-              ? fab.violations.length === 0
-                ? `All IPC-2221 / Assembly DRC checks passed.\n${fab.pourSummary.map((p) => `Pour ${p.id} (${p.net} on ${p.layer}): C_plane = ${p.planeCapacitancePf.toFixed(1)} pF`).join('\n')}`
-                : fab.violations.map((v) => `[${v.kind}] (${v.xMm.toFixed(1)},${v.yMm.toFixed(1)}mm) ${v.message}`).join('\n')
+              ? `All IPC-2221 / Assembly DRC checks passed.\n${fab.pourSummary.map((p) => `Pour ${p.id} (${p.net} on ${p.layer}): C_plane = ${p.planeCapacitancePf.toFixed(1)} pF`).join('\n')}`
               : previewTab === 'fcu'
                 ? fab.gerberFCu.slice(0, 900)
                 : previewTab === 'paste'

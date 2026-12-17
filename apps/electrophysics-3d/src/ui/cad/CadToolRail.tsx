@@ -209,6 +209,7 @@ export function CadToolRail(props: Props): React.ReactElement {
       <div style={{ flex: 1 }} />
 
       {/* Compact Graphics Quality Selector */}
+      <span style={{ fontSize: 8.5, fontFamily: 'var(--cad-font-mono)', color: '#6b7280', letterSpacing: '0.06em', marginBottom: 2 }}>GFX</span>
       <select
         data-testid="graphics-preset-select"
         aria-label="Graphics quality preset"

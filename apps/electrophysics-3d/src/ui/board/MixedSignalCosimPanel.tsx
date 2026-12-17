@@ -223,7 +223,7 @@ export function MixedSignalCosimPanel({ supplyV }: Props): React.ReactElement {
       <svg
         data-testid="track4a-cosim-scope-svg"
         viewBox={`0 0 ${W} ${H}`}
-        style={{ width: '100%', height: 132, background: '#050b14', border: '1px solid #1e293b', borderRadius: 5 }}
+        style={{ width: '100%', height: 132, background: '#0b0c0f', border: '1px solid rgba(255,255,255,0.09)', borderRadius: 5 }}
       >
         {[0, 0.25, 0.5, 0.75, 1].map((f) => {
           const y = padT + ph * f;
@@ -475,7 +475,7 @@ const lblStyle: React.CSSProperties = {
   color: '#94a3b8',
 };
 const inputStyle: React.CSSProperties = {
-  background: '#0f172a',
+  background: '#141518',
   color: '#eceff4',
   border: '1px solid #2b3a4f',
   borderRadius: 4,
