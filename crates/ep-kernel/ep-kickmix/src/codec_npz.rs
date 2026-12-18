@@ -154,18 +154,14 @@ pub fn decode_npy(bytes: &[u8]) -> Result<NpyArray, String> {
 
     if is_f64 {
         let mut data = Vec::with_capacity(count);
-        for chunk in raw.chunks_exact(8) {
-            data.push(f64::from_le_bytes([
-                chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
-            ]));
+        for &chunk in raw.as_chunks::<8>().0 {
+            data.push(f64::from_le_bytes(chunk));
         }
         Ok(NpyArray::F64 { shape, data })
     } else {
         let mut data = Vec::with_capacity(count);
-        for chunk in raw.chunks_exact(8) {
-            data.push(i64::from_le_bytes([
-                chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
-            ]));
+        for &chunk in raw.as_chunks::<8>().0 {
+            data.push(i64::from_le_bytes(chunk));
         }
         Ok(NpyArray::I64 { shape, data })
     }

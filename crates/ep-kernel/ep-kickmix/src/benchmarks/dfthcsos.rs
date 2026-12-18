@@ -350,7 +350,7 @@ pub fn compile_dfthcsos_from_npz(
 
     let tree_edges: Vec<[i64; 2]> = match arrays.get("tree_edges") {
         Some(NpyArray::I64 { shape, data }) if shape.len() == 2 && shape[1] == 2 => {
-            data.chunks_exact(2).map(|c| [c[0], c[1]]).collect()
+            data.as_chunks::<2>().0.to_vec()
         }
         _ => build_balanced_givens_tree(n),
     };
