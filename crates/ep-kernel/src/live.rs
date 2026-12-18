@@ -51,12 +51,12 @@ mod live_logic_wave5;
 mod live_mcu_cosim;
 #[path = "live_spice.rs"]
 mod live_spice;
+#[path = "live_track12.rs"]
+mod live_track12;
 #[path = "live_v6.rs"]
 mod live_v6;
 #[path = "live_v6_phase2.rs"]
 mod live_v6_phase2;
-#[path = "live_track12.rs"]
-mod live_track12;
 #[path = "live_wave10.rs"]
 mod live_wave10;
 #[path = "live_wave7.rs"]

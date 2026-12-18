@@ -365,7 +365,12 @@ pub fn less_than_xor(
 }
 
 /// Controlled-SWAP (Fredkin gate) on two equal-width registers: `1` Toffoli per bit pair.
-pub fn ctrl_swap_reg(b: &mut CircuitBuilder, ctrl: u32, a: &[u32], rhs: &[u32]) -> Result<(), String> {
+pub fn ctrl_swap_reg(
+    b: &mut CircuitBuilder,
+    ctrl: u32,
+    a: &[u32],
+    rhs: &[u32],
+) -> Result<(), String> {
     if a.len() != rhs.len() {
         return Err("ctrl_swap_reg width mismatch".to_string());
     }

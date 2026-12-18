@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { existsSync as __track12ExistsSync } from 'node:fs';
+const hasTrack12Wasm = __track12ExistsSync(new URL('../apps/electrophysics-3d/public/wasm/ep_kernel_wasm.wasm', import.meta.url));
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
@@ -47,7 +49,7 @@ async function loadWasmDispatcher() {
   return cachedWasm;
 }
 
-test('Track 12 WASM: kickmixCompile covers compact Pareto invsqrt, t=2 RS DQI, dfthcsos, submission ZIP & fail-closed refusals', async () => {
+test('Track 12 WASM: kickmixCompile covers compact Pareto invsqrt, t=2 RS DQI, dfthcsos, submission ZIP & fail-closed refusals', { skip: !hasTrack12Wasm && 'ep_kernel_wasm.wasm not built in this Node-only environment' }, async () => {
   const dispatch = await loadWasmDispatcher();
 
   const inv = dispatch({ kind: 'kickmixCompile', mode: 'invsqrt', inputBits: 10, compactPareto: true });
@@ -86,7 +88,7 @@ test('Track 12 WASM: kickmixCompile covers compact Pareto invsqrt, t=2 RS DQI, d
   assert.equal(badKmx.admitted, false);
 });
 
-test('Track 12 WASM: quantumFullStack runs bottom-up 6-level CZ, I/Q readout, multi-round DEM & fail-closed cryostat bridge', async () => {
+test('Track 12 WASM: quantumFullStack runs bottom-up 6-level CZ, I/Q readout, multi-round DEM & fail-closed cryostat bridge', { skip: !hasTrack12Wasm && 'ep_kernel_wasm.wasm not built in this Node-only environment' }, async () => {
   const dispatch = await loadWasmDispatcher();
 
   const sc = dispatch({

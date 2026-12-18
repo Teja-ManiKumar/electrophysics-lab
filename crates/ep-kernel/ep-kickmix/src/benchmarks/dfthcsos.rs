@@ -48,7 +48,11 @@ pub struct DfthcArtifacts {
 
 /// Cyclic Jacobi symmetric eigensolver (pure Rust, zero LAPACK/NumPy dependency).
 /// Returns `(eigenvalues, eigenvectors_row_major)` where `A = V * diag(w) * V^T`.
-pub fn jacobi_symmetric_eigen(a_in: &[f64], n: usize, max_sweeps: usize) -> Result<(Vec<f64>, Vec<f64>), String> {
+pub fn jacobi_symmetric_eigen(
+    a_in: &[f64],
+    n: usize,
+    max_sweeps: usize,
+) -> Result<(Vec<f64>, Vec<f64>), String> {
     if a_in.len() != n * n || n == 0 {
         return Err("jacobi_symmetric_eigen requires non-empty n*n matrix".to_string());
     }
@@ -138,7 +142,10 @@ pub fn compile_dfthcsos_bundle(cfg: &DfthcCompileConfig) -> Result<DfthcArtifact
         return Err("invalid DfthcCompileConfig dimensions".to_string());
     }
     if cfg.angle_bits == 0 || cfg.angle_bits > 24 {
-        return Err(format!("angle_bits must be in 1..=24, got {}", cfg.angle_bits));
+        return Err(format!(
+            "angle_bits must be in 1..=24, got {}",
+            cfg.angle_bits
+        ));
     }
 
     let n = cfg.num_orbitals;
@@ -147,7 +154,9 @@ pub fn compile_dfthcsos_bundle(cfg: &DfthcCompileConfig) -> Result<DfthcArtifact
     // Deterministic synthetic symmetric 1-body matrix H1_I & symmetric THC core W for self-contained testing
     let mut state = cfg.seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
     let mut next_unit = || -> f64 {
-        state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
         let bits = (state >> 11) as f64 / ((1u64 << 53) as f64);
         2.0 * bits - 1.0
     };
@@ -202,11 +211,41 @@ pub fn compile_dfthcsos_bundle(cfg: &DfthcCompileConfig) -> Result<DfthcArtifact
 
     // Serialize exact submission.npz required arrays in pure Rust
     let mut arrays = BTreeMap::new();
-    arrays.insert("U".to_string(), NpyArray::F64 { shape: vec![m, n], data: u_mat.clone() });
-    arrays.insert("W".to_string(), NpyArray::F64 { shape: vec![m, m], data: w_mat });
-    arrays.insert("H2_I".to_string(), NpyArray::F64 { shape: vec![n, n], data: eigvecs });
-    arrays.insert("H1_I".to_string(), NpyArray::F64 { shape: vec![n, n], data: h1 });
-    arrays.insert("Hsym_lower".to_string(), NpyArray::F64 { shape: vec![lower_len], data: hsym_lower });
+    arrays.insert(
+        "U".to_string(),
+        NpyArray::F64 {
+            shape: vec![m, n],
+            data: u_mat.clone(),
+        },
+    );
+    arrays.insert(
+        "W".to_string(),
+        NpyArray::F64 {
+            shape: vec![m, m],
+            data: w_mat,
+        },
+    );
+    arrays.insert(
+        "H2_I".to_string(),
+        NpyArray::F64 {
+            shape: vec![n, n],
+            data: eigvecs,
+        },
+    );
+    arrays.insert(
+        "H1_I".to_string(),
+        NpyArray::F64 {
+            shape: vec![n, n],
+            data: h1,
+        },
+    );
+    arrays.insert(
+        "Hsym_lower".to_string(),
+        NpyArray::F64 {
+            shape: vec![lower_len],
+            data: hsym_lower,
+        },
+    );
     arrays.insert(
         "tree_edges".to_string(),
         NpyArray::I64 {
@@ -234,8 +273,11 @@ pub fn compile_dfthcsos_bundle(cfg: &DfthcCompileConfig) -> Result<DfthcArtifact
             } else {
                 (tree_edges[e_idx][0] as usize, tree_edges[e_idx][1] as usize)
             };
-            let theta = u_mat[r * n + q].atan2(u_mat[r * n + p]).rem_euclid(2.0 * PI);
-            let q_angle = ((theta / (2.0 * PI)) * angle_scale).round() as u64 & ((1u64 << cfg.angle_bits) - 1);
+            let theta = u_mat[r * n + q]
+                .atan2(u_mat[r * n + p])
+                .rem_euclid(2.0 * PI);
+            let q_angle = ((theta / (2.0 * PI)) * angle_scale).round() as u64
+                & ((1u64 << cfg.angle_bits) - 1);
             table.push(q_angle);
         }
 
@@ -288,7 +330,9 @@ pub fn compile_dfthcsos_from_npz(
     }
     let arrays = read_npz(npz_bytes)?;
     let (m, n, u_mat) = match arrays.get("U") {
-        Some(NpyArray::F64 { shape, data }) if shape.len() == 2 && shape[0] >= 2 && shape[1] >= 2 => {
+        Some(NpyArray::F64 { shape, data })
+            if shape.len() == 2 && shape[0] >= 2 && shape[1] >= 2 =>
+        {
             if !data.iter().all(|v| v.is_finite()) {
                 return Err("NPZ array 'U' contains non-finite values".to_string());
             }
@@ -330,8 +374,11 @@ pub fn compile_dfthcsos_from_npz(
                     (tree_edges[e_idx][1] as usize).min(n - 1),
                 )
             };
-            let theta = u_mat[r * n + q].atan2(u_mat[r * n + p]).rem_euclid(2.0 * PI);
-            let q_angle = ((theta / (2.0 * PI)) * angle_scale).round() as u64 & ((1u64 << angle_bits) - 1);
+            let theta = u_mat[r * n + q]
+                .atan2(u_mat[r * n + p])
+                .rem_euclid(2.0 * PI);
+            let q_angle =
+                ((theta / (2.0 * PI)) * angle_scale).round() as u64 & ((1u64 << angle_bits) - 1);
             table.push(q_angle);
         }
 

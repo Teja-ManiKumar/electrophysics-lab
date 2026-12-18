@@ -63,4 +63,3 @@ fn v6_ipc_quantum_cryo_stack_60db_and_quench() {
     assert_eq!(quench["data"]["driveLine"]["quench_triggered"], true);
     assert_eq!(quench["data"]["driveLine"]["quench_stage"], "15mK");
 }
-

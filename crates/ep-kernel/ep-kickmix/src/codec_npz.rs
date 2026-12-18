@@ -58,8 +58,8 @@ pub fn encode_npy(arr: &NpyArray) -> Result<Vec<u8>, String> {
         header.push(' ');
     }
     header.push('\n');
-    let hlen = u16::try_from(header.len())
-        .map_err(|_| "NPY header exceeds v1.0 u16 limit".to_string())?;
+    let hlen =
+        u16::try_from(header.len()).map_err(|_| "NPY header exceeds v1.0 u16 limit".to_string())?;
 
     let mut out = Vec::with_capacity(10 + header.len() + byte_len);
     out.extend_from_slice(b"\x93NUMPY");
@@ -103,8 +103,12 @@ pub fn decode_npy(bytes: &[u8]) -> Result<NpyArray, String> {
     }
     let header_str = std::str::from_utf8(&bytes[data_start - hlen..data_start])
         .map_err(|_| "Non-UTF8 NPY header".to_string())?;
-    if !header_str.contains("'fortran_order': False") && !header_str.contains("\"fortran_order\": False") {
-        return Err("Only C-contiguous (fortran_order: False) NPY arrays are supported".to_string());
+    if !header_str.contains("'fortran_order': False")
+        && !header_str.contains("\"fortran_order\": False")
+    {
+        return Err(
+            "Only C-contiguous (fortran_order: False) NPY arrays are supported".to_string(),
+        );
     }
 
     let is_f64 = header_str.contains("<f8");
@@ -193,10 +197,10 @@ pub fn write_zip_store(entries: &BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>, S
         let name_bytes = name.as_bytes();
         let name_len = u16::try_from(name_bytes.len())
             .map_err(|_| format!("ZIP entry name too long: {name}"))?;
-        let data_len = u32::try_from(data.len())
-            .map_err(|_| format!("ZIP entry exceeds 4 GiB: {name}"))?;
-        let local_offset = u32::try_from(out.len())
-            .map_err(|_| "ZIP archive exceeds 4 GiB".to_string())?;
+        let data_len =
+            u32::try_from(data.len()).map_err(|_| format!("ZIP entry exceeds 4 GiB: {name}"))?;
+        let local_offset =
+            u32::try_from(out.len()).map_err(|_| "ZIP archive exceeds 4 GiB".to_string())?;
         let crc = crc32_ieee(data);
 
         // Local file header (PK\x03\x04)
@@ -240,7 +244,8 @@ pub fn write_zip_store(entries: &BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>, S
     }
 
     let cd_offset = u32::try_from(out.len()).map_err(|_| "ZIP offset overflow".to_string())?;
-    let cd_size = u32::try_from(central.len()).map_err(|_| "ZIP central dir overflow".to_string())?;
+    let cd_size =
+        u32::try_from(central.len()).map_err(|_| "ZIP central dir overflow".to_string())?;
     out.extend_from_slice(&central);
 
     // End of Central Directory (PK\x05\x06)
@@ -265,17 +270,31 @@ pub fn read_zip_store(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, String>
             break;
         }
         if sig != 0x0403_4B50 {
-            return Err(format!("Unexpected ZIP header signature 0x{sig:08x} at offset {pos}"));
+            return Err(format!(
+                "Unexpected ZIP header signature 0x{sig:08x} at offset {pos}"
+            ));
         }
         if pos + 30 > bytes.len() {
             return Err("Truncated ZIP local file header".to_string());
         }
         let method = u16::from_le_bytes([bytes[pos + 8], bytes[pos + 9]]);
         if method != 0 {
-            return Err(format!("Unsupported ZIP compression method {method} (expected STORE=0)"));
+            return Err(format!(
+                "Unsupported ZIP compression method {method} (expected STORE=0)"
+            ));
         }
-        let expected_crc = u32::from_le_bytes([bytes[pos + 14], bytes[pos + 15], bytes[pos + 16], bytes[pos + 17]]);
-        let comp_size = u32::from_le_bytes([bytes[pos + 18], bytes[pos + 19], bytes[pos + 20], bytes[pos + 21]]) as usize;
+        let expected_crc = u32::from_le_bytes([
+            bytes[pos + 14],
+            bytes[pos + 15],
+            bytes[pos + 16],
+            bytes[pos + 17],
+        ]);
+        let comp_size = u32::from_le_bytes([
+            bytes[pos + 18],
+            bytes[pos + 19],
+            bytes[pos + 20],
+            bytes[pos + 21],
+        ]) as usize;
         let name_len = u16::from_le_bytes([bytes[pos + 26], bytes[pos + 27]]) as usize;
         let extra_len = u16::from_le_bytes([bytes[pos + 28], bytes[pos + 29]]) as usize;
 
@@ -320,7 +339,10 @@ pub fn read_npz(bytes: &[u8]) -> Result<BTreeMap<String, NpyArray>, String> {
     let raw_entries = read_zip_store(bytes)?;
     let mut arrays = BTreeMap::new();
     for (filename, data) in raw_entries {
-        let key = filename.strip_suffix(".npy").unwrap_or(&filename).to_string();
+        let key = filename
+            .strip_suffix(".npy")
+            .unwrap_or(&filename)
+            .to_string();
         arrays.insert(key, decode_npy(&data)?);
     }
     Ok(arrays)

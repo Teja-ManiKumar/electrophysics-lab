@@ -14,11 +14,14 @@ mod tests {
     use crate::codec_kmb::{from_kmb, to_kmb};
     use crate::codec_kmx::{from_kmx, to_kmx};
     use crate::codec_npz::{read_npz, write_npz, NpyArray};
-    use crate::ir::{turns_to_q128, z_pow_t_cost, CircuitBuilder, EIGHTH_TURN_Q128, HALF_TURN_Q128};
+    use crate::ir::{
+        turns_to_q128, z_pow_t_cost, CircuitBuilder, EIGHTH_TURN_Q128, HALF_TURN_Q128,
+    };
     use crate::sim_bitsliced::{simulate_batch_64, FiatShamirRng};
     use crate::synth::arith::{
         add_const_inplace, add_inplace, compute_leading_zero_pairs, ctrl_add_inplace,
-        less_than_xor, mul_accumulate, sub_const_inplace, sub_inplace, uncompute_leading_zero_pairs,
+        less_than_xor, mul_accumulate, sub_const_inplace, sub_inplace,
+        uncompute_leading_zero_pairs,
     };
     use crate::synth::gf::{
         gf2m_mul_xor, gf2m_square_xor, mod_add_inplace, mod_mul_accumulate, mod_sub_inplace,
@@ -77,8 +80,10 @@ mod tests {
         b.free_qubit(anc);
         let circ = b.build().unwrap();
 
-        let rep = verify_phase_oracle(&circ, &reg, &[3u64], 64, b"dirty-test", 1e-8, |_| (0.0, 1e-9))
-            .unwrap();
+        let rep = verify_phase_oracle(&circ, &reg, &[3u64], 64, b"dirty-test", 1e-8, |_| {
+            (0.0, 1e-9)
+        })
+        .unwrap();
         assert!(!rep.passed);
         assert_eq!(rep.ancilla_failures, 64);
         assert!(rep.phase_failures > 10);
@@ -419,11 +424,17 @@ mod tests {
         let sout = bsq.alloc_reg(4).unwrap();
         gf2m_square_xor(&mut bsq, spec, &sa, &sout).unwrap();
         let sq_circ = bsq.build().unwrap();
-        assert_eq!(sq_circ.stats(1e-8).toffoli_count, 0, "GF(2^m) squaring must cost 0 Toffolis");
+        assert_eq!(
+            sq_circ.stats(1e-8).toffoli_count,
+            0,
+            "GF(2^m) squaring must cost 0 Toffolis"
+        );
 
         // Verify GF(2^4) multiplication on 64 pairs
         let mut init = vec![0u64; toff_after_mul.num_qubits as usize];
-        let pairs: Vec<(u64, u64)> = (0..64).map(|k| ((k * 7 + 1) & 15, (k * 11 + 3) & 15)).collect();
+        let pairs: Vec<(u64, u64)> = (0..64)
+            .map(|k| ((k * 7 + 1) & 15, (k * 11 + 3) & 15))
+            .collect();
         for (lane, &(av, bv)) in pairs.iter().enumerate() {
             for bit in 0..4 {
                 if ((av >> bit) & 1) == 1 {
@@ -453,7 +464,10 @@ mod tests {
         }
         let sq_res = simulate_batch_64(&sq_circ, &sq_init, 16, &mut rng).unwrap();
         for lane in 0..16usize {
-            assert_eq!(sq_res.read_reg(&sout, lane), spec.mul(lane as u64, lane as u64));
+            assert_eq!(
+                sq_res.read_reg(&sout, lane),
+                spec.mul(lane as u64, lane as u64)
+            );
         }
 
         // 2. Prime field F_13 modular add, sub, and multiply-accumulate
@@ -576,13 +590,15 @@ mod tests {
         assert_eq!(out.scope_badge, "SYNTHETIC_SMALL_FIELD_BENCHMARK");
 
         // Below 1375 shot floor MUST fail closed even with 0 errors
-        let low_rep = crate::benchmarks::dqi::verify_dqi_rs_decoder(&circ, &cfg, &s0, &s1, 1024).unwrap();
+        let low_rep =
+            crate::benchmarks::dqi::verify_dqi_rs_decoder(&circ, &cfg, &s0, &s1, 1024).unwrap();
         assert!(!low_rep.passed);
         assert_eq!(low_rep.total_failures, 0);
         assert!(low_rep.refusal_reason.is_some());
 
         // Above shot floor (2048 shots) passes with 0 errors and valid R*Q^2*T score
-        let ok_rep = crate::benchmarks::dqi::verify_dqi_rs_decoder(&circ, &cfg, &s0, &s1, 2048).unwrap();
+        let ok_rep =
+            crate::benchmarks::dqi::verify_dqi_rs_decoder(&circ, &cfg, &s0, &s1, 2048).unwrap();
         assert!(ok_rep.passed, "Expected clean DQI verification: {ok_rep:?}");
         assert_eq!(ok_rep.total_failures, 0);
         assert_eq!(ok_rep.ancilla_failures, 0);
@@ -649,7 +665,10 @@ mod tests {
             comp_out.config.z_pow_eps,
         )
         .unwrap();
-        assert!(rep.passed, "Compact 10-bit invsqrt must pass all 1,023 inputs: {rep:?}");
+        assert!(
+            rep.passed,
+            "Compact 10-bit invsqrt must pass all 1,023 inputs: {rep:?}"
+        );
 
         // 2. Reversible multi-error (t=2) RS decoder verified over 2,048 weight-0/1/2 shots
         let mut t2_cfg = crate::benchmarks::dqi::DqiDecoderConfig::gf16_demo();
@@ -657,8 +676,13 @@ mod tests {
         let (t2_c, t2_regs, t2_out) =
             crate::benchmarks::dqi::compile_dqi_rs_t2_decoder(&t2_cfg).unwrap();
         assert_eq!(t2_out.scope_badge, "MULTI_ERROR_T2_GF2M_RS_DECODER");
-        let t2_rep = crate::benchmarks::dqi::verify_dqi_rs_t2_decoder(&t2_c, &t2_cfg, &t2_regs, 2048).unwrap();
-        assert!(t2_rep.passed, "t=2 RS decoder must pass with 0 errors: {t2_rep:?}");
+        let t2_rep =
+            crate::benchmarks::dqi::verify_dqi_rs_t2_decoder(&t2_c, &t2_cfg, &t2_regs, 2048)
+                .unwrap();
+        assert!(
+            t2_rep.passed,
+            "t=2 RS decoder must pass with 0 errors: {t2_rep:?}"
+        );
         assert_eq!(t2_rep.total_failures, 0);
         assert_eq!(t2_rep.ancilla_failures, 0);
 
@@ -668,7 +692,9 @@ mod tests {
         let reimported =
             crate::benchmarks::dfthcsos::compile_dfthcsos_from_npz(&chem.npz_bytes, 4, 10).unwrap();
         assert_eq!(reimported.angle_circuits.len(), 4);
-        assert!(reimported.max_angle_qubits <= crate::benchmarks::dfthcsos::MAX_ANGLE_CIRCUIT_QUBITS);
+        assert!(
+            reimported.max_angle_qubits <= crate::benchmarks::dfthcsos::MAX_ANGLE_CIRCUIT_QUBITS
+        );
         assert!((reimported.spectral_l1_norm - chem.spectral_l1_norm).abs() < 1e-10);
     }
 }

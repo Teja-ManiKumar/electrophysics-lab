@@ -45,7 +45,10 @@ fn mat3_ket_plus() -> Mat3 {
 
 fn run_kickmix_exhaustive(circ: &Circuit, input_reg: &[u32]) -> (Vec<u64>, Vec<f64>, u64) {
     let n_states = 1usize << input_reg.len();
-    assert!(n_states <= 64, "exhaustive batch supports <= 6 input qubits");
+    assert!(
+        n_states <= 64,
+        "exhaustive batch supports <= 6 input qubits"
+    );
 
     let mut init_qubits = vec![0u64; circ.num_qubits as usize];
     for lane in 0..n_states {
@@ -94,7 +97,9 @@ fn circuit_to_json(circ: &Circuit) -> serde_json::Value {
             Op::BitStore0(b) => json!({ "BitStore0": b }),
             Op::BitStore1(b) => json!({ "BitStore1": b }),
             Op::BitInvert(b) => json!({ "BitInvert": b }),
-            Op::IfPush { bit, expected } => json!({ "IfPush": { "bit": bit, "expected": expected } }),
+            Op::IfPush { bit, expected } => {
+                json!({ "IfPush": { "bit": bit, "expected": expected } })
+            }
             Op::IfPop => json!("IfPop"),
             Op::ScopeBegin(s) => json!({ "ScopeBegin": s }),
             Op::ScopeEnd => json!("ScopeEnd"),
@@ -109,8 +114,9 @@ fn circuit_to_json(circ: &Circuit) -> serde_json::Value {
 }
 
 fn main() {
-    let transmon = HardwareModalityProfile::from_kind(HardwareModalityKind::SuperconductingTransmon)
-        .expect("load verified transmon profile");
+    let transmon =
+        HardwareModalityProfile::from_kind(HardwareModalityKind::SuperconductingTransmon)
+            .expect("load verified transmon profile");
     let mut cryo_cfg = CryoDriveLineConfig::standard_60db_transmon();
     cryo_cfg.qubit_freq_hz = transmon.qubit_freq_ghz * 1.0e9;
     let n_th = analyze_cryo_drive_line(&cryo_cfg)

@@ -95,7 +95,9 @@ pub fn simulate_batch_64(
     rng: &mut FiatShamirRng,
 ) -> Result<BatchResult, String> {
     if active_lanes == 0 || active_lanes > 64 {
-        return Err(format!("active_lanes must be in 1..=64, got {active_lanes}"));
+        return Err(format!(
+            "active_lanes must be in 1..=64, got {active_lanes}"
+        ));
     }
     if init_qubits.len() != circuit.num_qubits as usize {
         return Err(format!(
@@ -140,7 +142,11 @@ pub fn simulate_batch_64(
                 qubits[b as usize] ^= diff;
             }
             Op::Z(t) => {
-                add_phase(&mut phases, active_mask & qubits[t as usize], HALF_TURN_Q128);
+                add_phase(
+                    &mut phases,
+                    active_mask & qubits[t as usize],
+                    HALF_TURN_Q128,
+                );
             }
             Op::Cz(c, t) => {
                 add_phase(
@@ -157,7 +163,11 @@ pub fn simulate_batch_64(
                 );
             }
             Op::ZPow { target, phase_q128 } => {
-                add_phase(&mut phases, active_mask & qubits[target as usize], phase_q128);
+                add_phase(
+                    &mut phases,
+                    active_mask & qubits[target as usize],
+                    phase_q128,
+                );
             }
             Op::Neg => {
                 add_phase(&mut phases, active_mask, HALF_TURN_Q128);

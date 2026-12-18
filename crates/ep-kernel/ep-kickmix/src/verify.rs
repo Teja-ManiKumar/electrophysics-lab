@@ -69,7 +69,9 @@ pub fn clopper_pearson_ucb(shots: u64, failures: u64, delta: f64) -> Result<f64,
         return Err("shots must be >= 1".to_string());
     }
     if failures > shots {
-        return Err(format!("failures ({failures}) cannot exceed shots ({shots})"));
+        return Err(format!(
+            "failures ({failures}) cannot exceed shots ({shots})"
+        ));
     }
     if !(delta > 0.0 && delta < 1.0 && delta.is_finite()) {
         return Err(format!("delta must be in (0, 1), got {delta}"));
@@ -123,10 +125,14 @@ pub fn dqi_cost(qubits: u32, toffoli_count: u64, eps_ucb: f64) -> Result<f64, St
 /// Benchmark III (FeMoCo dfthcsos) effective lambda = sqrt(E_gap * (2*Lambda - E_gap)).
 pub fn dfthcsos_lambda_eff(lambda: f64, e_gap: f64) -> Result<f64, String> {
     if lambda <= 49.0 {
-        return Err(format!("dfthcsos fail-closed: Lambda {lambda} must exceed 49.0"));
+        return Err(format!(
+            "dfthcsos fail-closed: Lambda {lambda} must exceed 49.0"
+        ));
     }
     if e_gap <= 3.914_898 {
-        return Err(format!("dfthcsos fail-closed: E_gap {e_gap} must exceed 3.914898 Ha"));
+        return Err(format!(
+            "dfthcsos fail-closed: E_gap {e_gap} must exceed 3.914898 Ha"
+        ));
     }
     let radicand = e_gap * (2.0 * lambda - e_gap);
     if radicand <= 0.0 || !radicand.is_finite() {
@@ -218,7 +224,10 @@ where
 
     let ucb = clopper_pearson_ucb(shots_checked, total_failures, DEFAULT_DELTA)?;
     let stats = circuit.stats(z_pow_eps);
-    let sha_hex = hash_bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let sha_hex = hash_bytes
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
 
     Ok(VerificationReport {
         passed: total_failures == 0,

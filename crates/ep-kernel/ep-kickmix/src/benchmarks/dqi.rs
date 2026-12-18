@@ -14,9 +14,7 @@ use crate::sim_bitsliced::{simulate_batch_64, FiatShamirRng};
 use crate::synth::gf::{gf2m_mul_xor, gf2m_square_xor, Gf2mSpec};
 use crate::synth::peephole::optimize_peephole;
 use crate::synth::qrom::qrom_load;
-use crate::verify::{
-    clopper_pearson_ucb, dqi_cost, DEFAULT_DELTA, DQI_MIN_SHOT_FLOOR,
-};
+use crate::verify::{clopper_pearson_ucb, dqi_cost, DEFAULT_DELTA, DQI_MIN_SHOT_FLOOR};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -124,49 +122,54 @@ pub fn compile_dqi_rs_decoder(
     let s0 = b.alloc_reg(m)?;
     let s1 = b.alloc_reg(m)?;
 
-    b.with_scope("rs_syndrome_decode_and_kickback", |b| -> Result<(), String> {
-        let s0_inv = b.alloc_reg(m)?;
-        let locator = b.alloc_reg(m)?;
-        let c_loc = b.alloc_reg(m)?;
+    b.with_scope(
+        "rs_syndrome_decode_and_kickback",
+        |b| -> Result<(), String> {
+            let s0_inv = b.alloc_reg(m)?;
+            let locator = b.alloc_reg(m)?;
+            let c_loc = b.alloc_reg(m)?;
 
-        // 1. s0_inv = S0^{-1} via QROM
-        b.with_scope("gf_inv_qrom", |b| qrom_load(b, &s0, &s0_inv, &inv_table))?;
-        // 2. locator = S1 * S0^{-1} = alpha^loc via reversible GF(2^m) multiplier
-        b.with_scope("gf_locator_mul", |b| {
-            gf2m_mul_xor(b, spec, &s1, &s0_inv, &locator)
-        })?;
-        // 3. c_loc = weight_vector[log_alpha(locator)] via QROM
-        b.with_scope("weight_lookup_qrom", |b| {
-            qrom_load(b, &locator, &c_loc, &weight_by_locator)
-        })?;
+            // 1. s0_inv = S0^{-1} via QROM
+            b.with_scope("gf_inv_qrom", |b| qrom_load(b, &s0, &s0_inv, &inv_table))?;
+            // 2. locator = S1 * S0^{-1} = alpha^loc via reversible GF(2^m) multiplier
+            b.with_scope("gf_locator_mul", |b| {
+                gf2m_mul_xor(b, spec, &s1, &s0_inv, &locator)
+            })?;
+            // 3. c_loc = weight_vector[log_alpha(locator)] via QROM
+            b.with_scope("weight_lookup_qrom", |b| {
+                qrom_load(b, &locator, &c_loc, &weight_by_locator)
+            })?;
 
-        // 4. Phase kickback: (-1)^{popcount(c_loc & S0)} = prod_i CZ(c_loc[i], S0[i]) (0 Toffolis!)
-        b.with_scope("phase_cancel", |b| {
-            for (&cq, &eq) in c_loc.iter().zip(s0.iter()) {
-                b.cz(cq, eq);
+            // 4. Phase kickback: (-1)^{popcount(c_loc & S0)} = prod_i CZ(c_loc[i], S0[i]) (0 Toffolis!)
+            b.with_scope("phase_cancel", |b| {
+                for (&cq, &eq) in c_loc.iter().zip(s0.iter()) {
+                    b.cz(cq, eq);
+                }
+            });
+
+            // 5. Exact clean uncomputation of c_loc, locator, and s0_inv
+            b.with_scope("weight_lookup_uncompute", |b| {
+                qrom_load(b, &locator, &c_loc, &weight_by_locator)
+            })?;
+            b.with_scope("gf_locator_uncompute", |b| {
+                gf2m_mul_xor(b, spec, &s1, &s0_inv, &locator)
+            })?;
+            b.with_scope("gf_inv_uncompute", |b| {
+                qrom_load(b, &s0, &s0_inv, &inv_table)
+            })?;
+
+            for q in c_loc.into_iter().rev() {
+                b.free_qubit(q);
             }
-        });
-
-        // 5. Exact clean uncomputation of c_loc, locator, and s0_inv
-        b.with_scope("weight_lookup_uncompute", |b| {
-            qrom_load(b, &locator, &c_loc, &weight_by_locator)
-        })?;
-        b.with_scope("gf_locator_uncompute", |b| {
-            gf2m_mul_xor(b, spec, &s1, &s0_inv, &locator)
-        })?;
-        b.with_scope("gf_inv_uncompute", |b| qrom_load(b, &s0, &s0_inv, &inv_table))?;
-
-        for q in c_loc.into_iter().rev() {
-            b.free_qubit(q);
-        }
-        for q in locator.into_iter().rev() {
-            b.free_qubit(q);
-        }
-        for q in s0_inv.into_iter().rev() {
-            b.free_qubit(q);
-        }
-        Ok(())
-    })?;
+            for q in locator.into_iter().rev() {
+                b.free_qubit(q);
+            }
+            for q in s0_inv.into_iter().rev() {
+                b.free_qubit(q);
+            }
+            Ok(())
+        },
+    )?;
 
     let raw = b.build()?;
     let opt = optimize_peephole(&raw)?;
@@ -259,8 +262,8 @@ pub fn verify_dqi_rs_decoder(
         for lane in 0..lanes {
             let val_bad = res.read_reg(s0_reg, lane) != expected_s0[lane]
                 || res.read_reg(s1_reg, lane) != expected_s1[lane];
-            let anc_bad = ((res.dirty_reset_mask >> lane) & 1) != 0
-                || !res.is_clean_outside(&keep, lane);
+            let anc_bad =
+                ((res.dirty_reset_mask >> lane) & 1) != 0 || !res.is_clean_outside(&keep, lane);
             let ph_bad = res.phases_q128[lane] != expected_phase[lane];
             if anc_bad {
                 ancilla_failures += 1;
@@ -369,7 +372,10 @@ pub fn compile_dqi_rs_t2_decoder(
     let spec = Gf2mSpec::new(cfg.field_degree, cfg.irred_poly)?;
     let field_size = 1usize << cfg.field_degree;
     if cfg.code_length < 2 || cfg.code_length >= field_size {
-        return Err(format!("code_length {} must be in 2..{}", cfg.code_length, field_size));
+        return Err(format!(
+            "code_length {} must be in 2..{}",
+            cfg.code_length, field_size
+        ));
     }
     if cfg.weight_vector.len() != cfg.code_length {
         return Err("weight_vector length must equal code_length".to_string());
@@ -401,153 +407,170 @@ pub fn compile_dqi_rs_t2_decoder(
     let s2 = b.alloc_reg(m)?;
     let s3 = b.alloc_reg(m)?;
 
-    b.with_scope("rs_t2_key_equation_and_kickback", |b| -> Result<(), String> {
-        // 1. Delta = S0 * S2 + S1^2 and flag is_w2 = (Delta != 0)
-        let delta = b.alloc_reg(m)?;
-        gf2m_square_xor(b, spec, &s1, &delta)?;
-        gf2m_mul_xor(b, spec, &s0, &s2, &delta)?;
-        let is_w2 = b.alloc_qubit()?;
-        xor_reg_nonzero(b, &delta, is_w2)?;
+    b.with_scope(
+        "rs_t2_key_equation_and_kickback",
+        |b| -> Result<(), String> {
+            // 1. Delta = S0 * S2 + S1^2 and flag is_w2 = (Delta != 0)
+            let delta = b.alloc_reg(m)?;
+            gf2m_square_xor(b, spec, &s1, &delta)?;
+            gf2m_mul_xor(b, spec, &s0, &s2, &delta)?;
+            let is_w2 = b.alloc_qubit()?;
+            xor_reg_nonzero(b, &delta, is_w2)?;
 
-        // 2. Weight-0 / Weight-1 branch (active when is_w2 == 0)
-        b.with_scope("rs_t2_weight1_branch", |b| -> Result<(), String> {
-            let s0_inv = b.alloc_reg(m)?;
-            let x0 = b.alloc_reg(m)?;
-            let c0 = b.alloc_reg(m)?;
-            qrom_load(b, &s0, &s0_inv, &inv_table)?;
-            gf2m_mul_xor(b, spec, &s1, &s0_inv, &x0)?;
-            qrom_load(b, &x0, &c0, &weight_by_locator)?;
+            // 2. Weight-0 / Weight-1 branch (active when is_w2 == 0)
+            b.with_scope("rs_t2_weight1_branch", |b| -> Result<(), String> {
+                let s0_inv = b.alloc_reg(m)?;
+                let x0 = b.alloc_reg(m)?;
+                let c0 = b.alloc_reg(m)?;
+                qrom_load(b, &s0, &s0_inv, &inv_table)?;
+                gf2m_mul_xor(b, spec, &s1, &s0_inv, &x0)?;
+                qrom_load(b, &x0, &c0, &weight_by_locator)?;
 
-            b.x(is_w2);
-            for (&cq, &eq) in c0.iter().zip(s0.iter()) {
-                b.ccz(is_w2, cq, eq);
-            }
-            b.x(is_w2);
+                b.x(is_w2);
+                for (&cq, &eq) in c0.iter().zip(s0.iter()) {
+                    b.ccz(is_w2, cq, eq);
+                }
+                b.x(is_w2);
 
-            qrom_load(b, &x0, &c0, &weight_by_locator)?;
-            gf2m_mul_xor(b, spec, &s1, &s0_inv, &x0)?;
-            qrom_load(b, &s0, &s0_inv, &inv_table)?;
-            for q in c0.into_iter().rev() {
-                b.free_qubit(q);
-            }
-            for q in x0.into_iter().rev() {
-                b.free_qubit(q);
-            }
-            for q in s0_inv.into_iter().rev() {
-                b.free_qubit(q);
-            }
-            Ok(())
-        })?;
-
-        // 3. Weight-2 branch (active when is_w2 == 1)
-        b.with_scope("rs_t2_weight2_branch", |b| -> Result<(), String> {
-            let delta_inv = b.alloc_reg(m)?;
-            let num1 = b.alloc_reg(m)?;
-            let num2 = b.alloc_reg(m)?;
-            let sigma1 = b.alloc_reg(m)?;
-            let sigma2 = b.alloc_reg(m)?;
-            let sigma1_inv = b.alloc_reg(m)?;
-            let sigma1_inv_sq = b.alloc_reg(m)?;
-            let tau = b.alloc_reg(m)?;
-            let y1 = b.alloc_reg(m)?;
-            let x1 = b.alloc_reg(m)?;
-            let x2 = b.alloc_reg(m)?;
-            let t_e1 = b.alloc_reg(m)?;
-            let e1 = b.alloc_reg(m)?;
-            let e2 = b.alloc_reg(m)?;
-            let c1 = b.alloc_reg(m)?;
-            let c2 = b.alloc_reg(m)?;
-
-            // Forward computation
-            qrom_load(b, &delta, &delta_inv, &inv_table)?;
-            gf2m_mul_xor(b, spec, &s0, &s3, &num1)?;
-            gf2m_mul_xor(b, spec, &s1, &s2, &num1)?;
-            gf2m_square_xor(b, spec, &s2, &num2)?;
-            gf2m_mul_xor(b, spec, &s1, &s3, &num2)?;
-
-            gf2m_mul_xor(b, spec, &num1, &delta_inv, &sigma1)?;
-            gf2m_mul_xor(b, spec, &num2, &delta_inv, &sigma2)?;
-
-            qrom_load(b, &sigma1, &sigma1_inv, &inv_table)?;
-            gf2m_square_xor(b, spec, &sigma1_inv, &sigma1_inv_sq)?;
-            gf2m_mul_xor(b, spec, &sigma2, &sigma1_inv_sq, &tau)?;
-            qrom_load(b, &tau, &y1, &artin_table)?;
-
-            gf2m_mul_xor(b, spec, &sigma1, &y1, &x1)?;
-            for i in 0..m {
-                b.cx(x1[i], x2[i]);
-                b.cx(sigma1[i], x2[i]);
-            }
-
-            for i in 0..m {
-                b.cx(s1[i], t_e1[i]);
-            }
-            gf2m_mul_xor(b, spec, &s0, &x2, &t_e1)?;
-            gf2m_mul_xor(b, spec, &t_e1, &sigma1_inv, &e1)?;
-            for i in 0..m {
-                b.cx(s0[i], e2[i]);
-                b.cx(e1[i], e2[i]);
-            }
-
-            qrom_load(b, &x1, &c1, &weight_by_locator)?;
-            qrom_load(b, &x2, &c2, &weight_by_locator)?;
-
-            // Controlled phase kickback for both errors
-            for i in 0..m {
-                b.ccz(is_w2, c1[i], e1[i]);
-                b.ccz(is_w2, c2[i], e2[i]);
-            }
-
-            // Exact reverse uncomputation
-            qrom_load(b, &x2, &c2, &weight_by_locator)?;
-            qrom_load(b, &x1, &c1, &weight_by_locator)?;
-            for i in (0..m).rev() {
-                b.cx(e1[i], e2[i]);
-                b.cx(s0[i], e2[i]);
-            }
-            gf2m_mul_xor(b, spec, &t_e1, &sigma1_inv, &e1)?;
-            gf2m_mul_xor(b, spec, &s0, &x2, &t_e1)?;
-            for i in (0..m).rev() {
-                b.cx(s1[i], t_e1[i]);
-            }
-            for i in (0..m).rev() {
-                b.cx(sigma1[i], x2[i]);
-                b.cx(x1[i], x2[i]);
-            }
-            gf2m_mul_xor(b, spec, &sigma1, &y1, &x1)?;
-            qrom_load(b, &tau, &y1, &artin_table)?;
-            gf2m_mul_xor(b, spec, &sigma2, &sigma1_inv_sq, &tau)?;
-            gf2m_square_xor(b, spec, &sigma1_inv, &sigma1_inv_sq)?;
-            qrom_load(b, &sigma1, &sigma1_inv, &inv_table)?;
-            gf2m_mul_xor(b, spec, &num2, &delta_inv, &sigma2)?;
-            gf2m_mul_xor(b, spec, &num1, &delta_inv, &sigma1)?;
-            gf2m_mul_xor(b, spec, &s1, &s3, &num2)?;
-            gf2m_square_xor(b, spec, &s2, &num2)?;
-            gf2m_mul_xor(b, spec, &s1, &s2, &num1)?;
-            gf2m_mul_xor(b, spec, &s0, &s3, &num1)?;
-            qrom_load(b, &delta, &delta_inv, &inv_table)?;
-
-            for reg in [
-                c2, c1, e2, e1, t_e1, x2, x1, y1, tau, sigma1_inv_sq, sigma1_inv, sigma2, sigma1,
-                num2, num1, delta_inv,
-            ] {
-                for q in reg.into_iter().rev() {
+                qrom_load(b, &x0, &c0, &weight_by_locator)?;
+                gf2m_mul_xor(b, spec, &s1, &s0_inv, &x0)?;
+                qrom_load(b, &s0, &s0_inv, &inv_table)?;
+                for q in c0.into_iter().rev() {
                     b.free_qubit(q);
                 }
+                for q in x0.into_iter().rev() {
+                    b.free_qubit(q);
+                }
+                for q in s0_inv.into_iter().rev() {
+                    b.free_qubit(q);
+                }
+                Ok(())
+            })?;
+
+            // 3. Weight-2 branch (active when is_w2 == 1)
+            b.with_scope("rs_t2_weight2_branch", |b| -> Result<(), String> {
+                let delta_inv = b.alloc_reg(m)?;
+                let num1 = b.alloc_reg(m)?;
+                let num2 = b.alloc_reg(m)?;
+                let sigma1 = b.alloc_reg(m)?;
+                let sigma2 = b.alloc_reg(m)?;
+                let sigma1_inv = b.alloc_reg(m)?;
+                let sigma1_inv_sq = b.alloc_reg(m)?;
+                let tau = b.alloc_reg(m)?;
+                let y1 = b.alloc_reg(m)?;
+                let x1 = b.alloc_reg(m)?;
+                let x2 = b.alloc_reg(m)?;
+                let t_e1 = b.alloc_reg(m)?;
+                let e1 = b.alloc_reg(m)?;
+                let e2 = b.alloc_reg(m)?;
+                let c1 = b.alloc_reg(m)?;
+                let c2 = b.alloc_reg(m)?;
+
+                // Forward computation
+                qrom_load(b, &delta, &delta_inv, &inv_table)?;
+                gf2m_mul_xor(b, spec, &s0, &s3, &num1)?;
+                gf2m_mul_xor(b, spec, &s1, &s2, &num1)?;
+                gf2m_square_xor(b, spec, &s2, &num2)?;
+                gf2m_mul_xor(b, spec, &s1, &s3, &num2)?;
+
+                gf2m_mul_xor(b, spec, &num1, &delta_inv, &sigma1)?;
+                gf2m_mul_xor(b, spec, &num2, &delta_inv, &sigma2)?;
+
+                qrom_load(b, &sigma1, &sigma1_inv, &inv_table)?;
+                gf2m_square_xor(b, spec, &sigma1_inv, &sigma1_inv_sq)?;
+                gf2m_mul_xor(b, spec, &sigma2, &sigma1_inv_sq, &tau)?;
+                qrom_load(b, &tau, &y1, &artin_table)?;
+
+                gf2m_mul_xor(b, spec, &sigma1, &y1, &x1)?;
+                for i in 0..m {
+                    b.cx(x1[i], x2[i]);
+                    b.cx(sigma1[i], x2[i]);
+                }
+
+                for i in 0..m {
+                    b.cx(s1[i], t_e1[i]);
+                }
+                gf2m_mul_xor(b, spec, &s0, &x2, &t_e1)?;
+                gf2m_mul_xor(b, spec, &t_e1, &sigma1_inv, &e1)?;
+                for i in 0..m {
+                    b.cx(s0[i], e2[i]);
+                    b.cx(e1[i], e2[i]);
+                }
+
+                qrom_load(b, &x1, &c1, &weight_by_locator)?;
+                qrom_load(b, &x2, &c2, &weight_by_locator)?;
+
+                // Controlled phase kickback for both errors
+                for i in 0..m {
+                    b.ccz(is_w2, c1[i], e1[i]);
+                    b.ccz(is_w2, c2[i], e2[i]);
+                }
+
+                // Exact reverse uncomputation
+                qrom_load(b, &x2, &c2, &weight_by_locator)?;
+                qrom_load(b, &x1, &c1, &weight_by_locator)?;
+                for i in (0..m).rev() {
+                    b.cx(e1[i], e2[i]);
+                    b.cx(s0[i], e2[i]);
+                }
+                gf2m_mul_xor(b, spec, &t_e1, &sigma1_inv, &e1)?;
+                gf2m_mul_xor(b, spec, &s0, &x2, &t_e1)?;
+                for i in (0..m).rev() {
+                    b.cx(s1[i], t_e1[i]);
+                }
+                for i in (0..m).rev() {
+                    b.cx(sigma1[i], x2[i]);
+                    b.cx(x1[i], x2[i]);
+                }
+                gf2m_mul_xor(b, spec, &sigma1, &y1, &x1)?;
+                qrom_load(b, &tau, &y1, &artin_table)?;
+                gf2m_mul_xor(b, spec, &sigma2, &sigma1_inv_sq, &tau)?;
+                gf2m_square_xor(b, spec, &sigma1_inv, &sigma1_inv_sq)?;
+                qrom_load(b, &sigma1, &sigma1_inv, &inv_table)?;
+                gf2m_mul_xor(b, spec, &num2, &delta_inv, &sigma2)?;
+                gf2m_mul_xor(b, spec, &num1, &delta_inv, &sigma1)?;
+                gf2m_mul_xor(b, spec, &s1, &s3, &num2)?;
+                gf2m_square_xor(b, spec, &s2, &num2)?;
+                gf2m_mul_xor(b, spec, &s1, &s2, &num1)?;
+                gf2m_mul_xor(b, spec, &s0, &s3, &num1)?;
+                qrom_load(b, &delta, &delta_inv, &inv_table)?;
+
+                for reg in [
+                    c2,
+                    c1,
+                    e2,
+                    e1,
+                    t_e1,
+                    x2,
+                    x1,
+                    y1,
+                    tau,
+                    sigma1_inv_sq,
+                    sigma1_inv,
+                    sigma2,
+                    sigma1,
+                    num2,
+                    num1,
+                    delta_inv,
+                ] {
+                    for q in reg.into_iter().rev() {
+                        b.free_qubit(q);
+                    }
+                }
+                Ok(())
+            })?;
+
+            // 4. Uncompute is_w2 & delta
+            xor_reg_nonzero(b, &delta, is_w2)?;
+            b.free_qubit(is_w2);
+            gf2m_mul_xor(b, spec, &s0, &s2, &delta)?;
+            gf2m_square_xor(b, spec, &s1, &delta)?;
+            for q in delta.into_iter().rev() {
+                b.free_qubit(q);
             }
             Ok(())
-        })?;
-
-        // 4. Uncompute is_w2 & delta
-        xor_reg_nonzero(b, &delta, is_w2)?;
-        b.free_qubit(is_w2);
-        gf2m_mul_xor(b, spec, &s0, &s2, &delta)?;
-        gf2m_square_xor(b, spec, &s1, &delta)?;
-        for q in delta.into_iter().rev() {
-            b.free_qubit(q);
-        }
-        Ok(())
-    })?;
+        },
+    )?;
 
     let raw = b.build()?;
     let opt = optimize_peephole(&raw)?;
@@ -616,7 +639,11 @@ pub fn verify_dqi_rs_t2_decoder(
                 let x3 = spec.mul(x2, x);
                 let sv = [e, spec.mul(e, x), spec.mul(e, x2), spec.mul(e, x3)];
                 let w = cfg.weight_vector[loc] & (field_size - 1);
-                let p = if ((w & e).count_ones() & 1) == 1 { HALF_TURN_Q128 } else { 0 };
+                let p = if ((w & e).count_ones() & 1) == 1 {
+                    HALF_TURN_Q128
+                } else {
+                    0
+                };
                 (sv, p)
             } else {
                 let l1 = ((r >> 3) as usize) % cfg.code_length;
@@ -657,8 +684,8 @@ pub fn verify_dqi_rs_t2_decoder(
         let res = simulate_batch_64(circuit, &init, lanes, &mut rng)?;
         for lane in 0..lanes {
             let val_bad = (0..4).any(|i| res.read_reg(&regs[i], lane) != exp_s[lane][i]);
-            let anc_bad = ((res.dirty_reset_mask >> lane) & 1) != 0
-                || !res.is_clean_outside(&keep, lane);
+            let anc_bad =
+                ((res.dirty_reset_mask >> lane) & 1) != 0 || !res.is_clean_outside(&keep, lane);
             let ph_bad = res.phases_q128[lane] != exp_phase[lane];
             if anc_bad {
                 ancilla_failures += 1;

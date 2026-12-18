@@ -34,9 +34,15 @@ pub fn build_submission_zip(
     dfthcsos: &DfthcArtifacts,
 ) -> Result<(Vec<u8>, SubmissionPreflightReport), String> {
     let mut entries = BTreeMap::new();
-    entries.insert("invsqrt.kmx".to_string(), to_kmx(invsqrt_circuit)?.into_bytes());
+    entries.insert(
+        "invsqrt.kmx".to_string(),
+        to_kmx(invsqrt_circuit)?.into_bytes(),
+    );
     entries.insert("dqi.kmx".to_string(), to_kmx(dqi_circuit)?.into_bytes());
-    entries.insert("dfthcsos/submission.npz".to_string(), dfthcsos.npz_bytes.clone());
+    entries.insert(
+        "dfthcsos/submission.npz".to_string(),
+        dfthcsos.npz_bytes.clone(),
+    );
 
     for (idx, circ) in dfthcsos.angle_circuits.iter().enumerate() {
         entries.insert(

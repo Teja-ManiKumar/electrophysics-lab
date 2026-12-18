@@ -89,49 +89,57 @@ pub fn from_kmx(text: &str) -> Result<Circuit, String> {
             }
             "X" if parts.len() == 2 => {
                 let q = parse_q(parts[1], line_no)?;
-                saw_q = true; max_q = max_q.max(q);
+                saw_q = true;
+                max_q = max_q.max(q);
                 ops.push(Op::X(q));
             }
             "CX" if parts.len() == 3 => {
                 let a = parse_q(parts[1], line_no)?;
                 let b = parse_q(parts[2], line_no)?;
-                saw_q = true; max_q = max_q.max(a).max(b);
+                saw_q = true;
+                max_q = max_q.max(a).max(b);
                 ops.push(Op::Cx(a, b));
             }
             "CCX" if parts.len() == 4 => {
                 let a = parse_q(parts[1], line_no)?;
                 let b = parse_q(parts[2], line_no)?;
                 let c = parse_q(parts[3], line_no)?;
-                saw_q = true; max_q = max_q.max(a).max(b).max(c);
+                saw_q = true;
+                max_q = max_q.max(a).max(b).max(c);
                 ops.push(Op::Ccx(a, b, c));
             }
             "SWAP" if parts.len() == 3 => {
                 let a = parse_q(parts[1], line_no)?;
                 let b = parse_q(parts[2], line_no)?;
-                saw_q = true; max_q = max_q.max(a).max(b);
+                saw_q = true;
+                max_q = max_q.max(a).max(b);
                 ops.push(Op::Swap(a, b));
             }
             "Z" if parts.len() == 2 => {
                 let q = parse_q(parts[1], line_no)?;
-                saw_q = true; max_q = max_q.max(q);
+                saw_q = true;
+                max_q = max_q.max(q);
                 ops.push(Op::Z(q));
             }
             "CZ" if parts.len() == 3 => {
                 let a = parse_q(parts[1], line_no)?;
                 let b = parse_q(parts[2], line_no)?;
-                saw_q = true; max_q = max_q.max(a).max(b);
+                saw_q = true;
+                max_q = max_q.max(a).max(b);
                 ops.push(Op::Cz(a, b));
             }
             "CCZ" if parts.len() == 4 => {
                 let a = parse_q(parts[1], line_no)?;
                 let b = parse_q(parts[2], line_no)?;
                 let c = parse_q(parts[3], line_no)?;
-                saw_q = true; max_q = max_q.max(a).max(b).max(c);
+                saw_q = true;
+                max_q = max_q.max(a).max(b).max(c);
                 ops.push(Op::Ccz(a, b, c));
             }
             "Z_POW" if parts.len() == 3 => {
                 let target = parse_q(parts[1], line_no)?;
-                saw_q = true; max_q = max_q.max(target);
+                saw_q = true;
+                max_q = max_q.max(target);
                 let phase_q128 = if let Some(hex) = parts[2].strip_prefix("0x") {
                     u128::from_str_radix(hex, 16)
                         .map_err(|_| format!("Line {line_no}: invalid hex phase"))?
@@ -147,33 +155,40 @@ pub fn from_kmx(text: &str) -> Result<Circuit, String> {
             "HMR" if parts.len() == 3 => {
                 let target = parse_q(parts[1], line_no)?;
                 let bit = parse_b(parts[2], line_no)?;
-                saw_q = true; max_q = max_q.max(target);
-                saw_b = true; max_b = max_b.max(bit);
+                saw_q = true;
+                max_q = max_q.max(target);
+                saw_b = true;
+                max_b = max_b.max(bit);
                 ops.push(Op::Hmr { target, bit });
             }
             "R" if parts.len() == 2 => {
                 let q = parse_q(parts[1], line_no)?;
-                saw_q = true; max_q = max_q.max(q);
+                saw_q = true;
+                max_q = max_q.max(q);
                 ops.push(Op::Reset(q));
             }
             "BIT_STORE0" if parts.len() == 2 => {
                 let b = parse_b(parts[1], line_no)?;
-                saw_b = true; max_b = max_b.max(b);
+                saw_b = true;
+                max_b = max_b.max(b);
                 ops.push(Op::BitStore0(b));
             }
             "BIT_STORE1" if parts.len() == 2 => {
                 let b = parse_b(parts[1], line_no)?;
-                saw_b = true; max_b = max_b.max(b);
+                saw_b = true;
+                max_b = max_b.max(b);
                 ops.push(Op::BitStore1(b));
             }
             "BIT_INVERT" if parts.len() == 2 => {
                 let b = parse_b(parts[1], line_no)?;
-                saw_b = true; max_b = max_b.max(b);
+                saw_b = true;
+                max_b = max_b.max(b);
                 ops.push(Op::BitInvert(b));
             }
             "IF" if parts.len() == 3 => {
                 let bit = parse_b(parts[1], line_no)?;
-                saw_b = true; max_b = max_b.max(bit);
+                saw_b = true;
+                max_b = max_b.max(bit);
                 let expected = match parts[2] {
                     "1" | "true" => true,
                     "0" | "false" => false,
@@ -189,7 +204,11 @@ pub fn from_kmx(text: &str) -> Result<Circuit, String> {
                 ops.push(Op::ScopeBegin(sid));
             }
             "SCOPE_END" if parts.len() == 1 => ops.push(Op::ScopeEnd),
-            other => return Err(format!("Line {line_no}: unsupported or malformed KMX op '{other}'")),
+            other => {
+                return Err(format!(
+                    "Line {line_no}: unsupported or malformed KMX op '{other}'"
+                ))
+            }
         }
     }
 

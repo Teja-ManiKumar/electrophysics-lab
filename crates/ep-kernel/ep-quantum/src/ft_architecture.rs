@@ -129,7 +129,10 @@ pub fn estimate_full_stack_footprint(
     profile: &HardwareModalityProfile,
     noise: &ExtractedGateNoise,
 ) -> Result<FullStackFootprintReport, String> {
-    if workload.logical_qubits == 0 || workload.toffoli_equivalent < 0.0 || !workload.toffoli_equivalent.is_finite() {
+    if workload.logical_qubits == 0
+        || workload.toffoli_equivalent < 0.0
+        || !workload.toffoli_equivalent.is_finite()
+    {
         return Err("invalid LogicalCircuitWorkload parameters".to_string());
     }
     if !(1e-18..0.5).contains(&workload.target_algorithm_error) {
@@ -138,8 +141,15 @@ pub fn estimate_full_stack_footprint(
 
     // Surface-code circuit-level threshold (boosted by heralded erasures)
     let code_threshold = 0.01 + 0.035 * profile.erasure_fraction.clamp(0.0, 0.95);
-    let p_leak_eff = noise.p_leakage.max(noise.cz_2q_report.as_ref().map(|c| c.p_leakage_2q).unwrap_or(0.0));
-    let p_eff = (noise.p_2q_total * (1.0 - 0.65 * profile.erasure_fraction) + 2.0 * p_leak_eff).clamp(1e-9, 1.0);
+    let p_leak_eff = noise.p_leakage.max(
+        noise
+            .cz_2q_report
+            .as_ref()
+            .map(|c| c.p_leakage_2q)
+            .unwrap_or(0.0),
+    );
+    let p_eff = (noise.p_2q_total * (1.0 - 0.65 * profile.erasure_fraction) + 2.0 * p_leak_eff)
+        .clamp(1e-9, 1.0);
 
     // Fail closed if physical error exceeds surface-code threshold
     if p_eff >= code_threshold {
@@ -169,12 +179,20 @@ pub fn estimate_full_stack_footprint(
     }
 
     // One QEC stabilizer cycle = 4 x 2Q gates + 2 x 1Q gates + readout
-    let cycle_time_us = (4.0 * profile.gate_2q_ns + 2.0 * profile.gate_1q_ns + profile.readout_ns) * 1.0e-3;
+    let cycle_time_us =
+        (4.0 * profile.gate_2q_ns + 2.0 * profile.gate_1q_ns + profile.readout_ns) * 1.0e-3;
     let factories = workload.num_magic_factories.max(1);
-    let target_ccz_err = (0.5 * workload.target_algorithm_error) / workload.toffoli_equivalent.max(1.0);
-    let cult = estimate_magic_state_cultivation(p_eff, profile.erasure_fraction, cycle_time_us, target_ccz_err)?;
+    let target_ccz_err =
+        (0.5 * workload.target_algorithm_error) / workload.toffoli_equivalent.max(1.0);
+    let cult = estimate_magic_state_cultivation(
+        p_eff,
+        profile.erasure_fraction,
+        cycle_time_us,
+        target_ccz_err,
+    )?;
 
-    let magic_time_s = (workload.toffoli_equivalent * cult.ccz_cycle_time_us * 1.0e-6) / (factories as f64);
+    let magic_time_s =
+        (workload.toffoli_equivalent * cult.ccz_cycle_time_us * 1.0e-6) / (factories as f64);
     let react_time_s = (workload.reaction_depth as f64) * (profile.reaction_time_us * 1.0e-6);
     let runtime_s = magic_time_s.max(react_time_s).max(cycle_time_us * 1.0e-6);
     let total_cycles = (runtime_s / (cycle_time_us * 1.0e-6)).ceil().max(1.0);
@@ -199,7 +217,10 @@ pub fn estimate_full_stack_footprint(
             workload_name: workload.name.clone(),
             modality_name: profile.name.clone(),
             feasible: false,
-            refusal_reason: Some("Required surface-code distance exceeds d=99 cap for target error budget.".to_string()),
+            refusal_reason: Some(
+                "Required surface-code distance exceeds d=99 cap for target error budget."
+                    .to_string(),
+            ),
             effective_physical_error: p_eff,
             code_threshold,
             surface_code_distance: 99,
@@ -218,13 +239,16 @@ pub fn estimate_full_stack_footprint(
     }
 
     // Rotated surface code patch = 2*d^2 physical qubits; x1.5 accounts for lattice-surgery routing corridors
-    let data_routing_phys = ((workload.logical_qubits as f64) * (2 * chosen_d * chosen_d) as f64 * 1.5).ceil() as usize;
+    let data_routing_phys =
+        ((workload.logical_qubits as f64) * (2 * chosen_d * chosen_d) as f64 * 1.5).ceil() as usize;
     let factory_phys = factories * cult.factory_physical_qubits;
     let total_phys = data_routing_phys + factory_phys;
 
     // Couple directly to dilution-refrigerator thermal model for wired cryogenic modalities
     let (cryo_rep, cryostats_required, total_mxc_mw) = if profile.cryogenic_wired {
-        let total_lines = ((total_phys as f64) * profile.lines_per_qubit).ceil().max(1.0) as usize;
+        let total_lines = ((total_phys as f64) * profile.lines_per_qubit)
+            .ceil()
+            .max(1.0) as usize;
         let mut cfg = CryoDriveLineConfig::standard_60db_transmon();
         cfg.qubit_freq_hz = profile.qubit_freq_ghz * 1.0e9;
         cfg.active_lines = total_lines;
@@ -237,7 +261,11 @@ pub fn estimate_full_stack_footprint(
             }
         }
         let rep = analyze_cryo_drive_line(&cfg)?;
-        let mxc_w = rep.stages.last().map(|s| s.total_stage_load_w).unwrap_or(0.0);
+        let mxc_w = rep
+            .stages
+            .last()
+            .map(|s| s.total_stage_load_w)
+            .unwrap_or(0.0);
         // Compute minimum number of cryostats so no stage exceeds its cooling capacity
         let mut needed = 1usize;
         for st in &rep.stages {

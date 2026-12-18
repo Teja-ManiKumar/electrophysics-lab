@@ -111,9 +111,14 @@ fn bits_needed(max_val: u64) -> usize {
 }
 
 /// Compiles a verified reversible `invsqrt` kickmix circuit and optimizes it with `optimize_peephole`.
-pub fn compile_invsqrt(cfg: &InvSqrtCompileConfig) -> Result<(Circuit, Vec<u32>, InvSqrtCompileOutput), String> {
+pub fn compile_invsqrt(
+    cfg: &InvSqrtCompileConfig,
+) -> Result<(Circuit, Vec<u32>, InvSqrtCompileOutput), String> {
     if cfg.input_bits < 4 || !cfg.input_bits.is_multiple_of(2) || cfg.input_bits > 30 {
-        return Err(format!("input_bits must be even in 4..=30, got {}", cfg.input_bits));
+        return Err(format!(
+            "input_bits must be even in 4..=30, got {}",
+            cfg.input_bits
+        ));
     }
     if cfg.index_bits < 4 || cfg.index_bits > cfg.input_bits || cfg.index_bits > 12 {
         return Err(format!(
@@ -122,7 +127,10 @@ pub fn compile_invsqrt(cfg: &InvSqrtCompileConfig) -> Result<(Circuit, Vec<u32>,
         ));
     }
     if cfg.frac_bits < 8 || cfg.frac_bits > 44 {
-        return Err(format!("frac_bits must be in 8..=44, got {}", cfg.frac_bits));
+        return Err(format!(
+            "frac_bits must be in 8..=44, got {}",
+            cfg.frac_bits
+        ));
     }
 
     let k = cfg.input_bits / 2;
@@ -206,7 +214,8 @@ pub fn compile_invsqrt(cfg: &InvSqrtCompileConfig) -> Result<(Circuit, Vec<u32>,
 
     // Address = top `index_bits` of rotated x; delta = next `w_d` bits below address
     let addr = x[(cfg.input_bits - cfg.index_bits)..cfg.input_bits].to_vec();
-    let delta_reg = x[(cfg.input_bits - cfg.index_bits - w_d)..(cfg.input_bits - cfg.index_bits)].to_vec();
+    let delta_reg =
+        x[(cfg.input_bits - cfg.index_bits - w_d)..(cfg.input_bits - cfg.index_bits)].to_vec();
 
     // 2. Allocate accumulator `y_acc` directly at full scaled width `w_a0 + (k - 1)` for in-place scaling
     let y_acc = b.alloc_reg(w_y_total)?;
@@ -215,7 +224,9 @@ pub fn compile_invsqrt(cfg: &InvSqrtCompileConfig) -> Result<(Circuit, Vec<u32>,
     // Helper closure to evaluate polynomial into `y_base` (and exact inverse to uncompute)
     let eval_poly = |b: &mut CircuitBuilder, uncompute: bool| -> Result<(), String> {
         if !uncompute {
-            b.with_scope("qrom_a0", |b| qroam_load(b, &addr, &y_base, &table_a0, copy_factor))?;
+            b.with_scope("qrom_a0", |b| {
+                qroam_load(b, &addr, &y_base, &table_a0, copy_factor)
+            })?;
         }
 
         // Linear term: - (A1 * delta) >> w_d
@@ -402,7 +413,10 @@ pub fn compile_invsqrt_compact(
     cfg: &InvSqrtCompileConfig,
 ) -> Result<(Circuit, Vec<u32>, InvSqrtCompileOutput), String> {
     if cfg.input_bits < 4 || !cfg.input_bits.is_multiple_of(2) || cfg.input_bits > 30 {
-        return Err(format!("input_bits must be even in 4..=30, got {}", cfg.input_bits));
+        return Err(format!(
+            "input_bits must be even in 4..=30, got {}",
+            cfg.input_bits
+        ));
     }
     if cfg.index_bits < 4 || cfg.index_bits > cfg.input_bits || cfg.index_bits > 12 {
         return Err(format!(
@@ -411,7 +425,10 @@ pub fn compile_invsqrt_compact(
         ));
     }
     if cfg.frac_bits < 8 || cfg.frac_bits > 44 {
-        return Err(format!("frac_bits must be in 8..=44, got {}", cfg.frac_bits));
+        return Err(format!(
+            "frac_bits must be in 8..=44, got {}",
+            cfg.frac_bits
+        ));
     }
 
     let k = cfg.input_bits / 2;
@@ -490,7 +507,8 @@ pub fn compile_invsqrt_compact(
     })?;
 
     let addr = x[(cfg.input_bits - cfg.index_bits)..cfg.input_bits].to_vec();
-    let delta_reg = x[(cfg.input_bits - cfg.index_bits - w_d)..(cfg.input_bits - cfg.index_bits)].to_vec();
+    let delta_reg =
+        x[(cfg.input_bits - cfg.index_bits - w_d)..(cfg.input_bits - cfg.index_bits)].to_vec();
 
     // Term 0: +a0 * 2^s (loaded, phased, immediately uncomputed & freed!)
     b.with_scope("compact_term0_a0", |b| -> Result<(), String> {
@@ -608,7 +626,15 @@ pub struct InvSqrtParetoPoint {
 pub fn search_invsqrt_pareto(
     input_bits: usize,
     max_rel_err: f64,
-) -> Result<(Circuit, Vec<u32>, InvSqrtCompileOutput, Vec<InvSqrtParetoPoint>), String> {
+) -> Result<
+    (
+        Circuit,
+        Vec<u32>,
+        InvSqrtCompileOutput,
+        Vec<InvSqrtParetoPoint>,
+    ),
+    String,
+> {
     let candidates: Vec<(usize, usize)> = if input_bits >= 22 {
         vec![(8, 26), (9, 26), (9, 27), (10, 27)]
     } else {

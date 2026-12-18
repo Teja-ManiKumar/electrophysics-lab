@@ -19,17 +19,35 @@ pub fn to_kmb(circuit: &Circuit) -> Result<Vec<u8>, String> {
     buf.extend_from_slice(&(circuit.ops.len() as u32).to_le_bytes());
     for &op in &circuit.ops {
         match op {
-            Op::X(q) => { buf.push(1); buf.extend_from_slice(&q.to_le_bytes()); }
-            Op::Cx(a, b) => { buf.push(2); buf.extend_from_slice(&a.to_le_bytes()); buf.extend_from_slice(&b.to_le_bytes()); }
+            Op::X(q) => {
+                buf.push(1);
+                buf.extend_from_slice(&q.to_le_bytes());
+            }
+            Op::Cx(a, b) => {
+                buf.push(2);
+                buf.extend_from_slice(&a.to_le_bytes());
+                buf.extend_from_slice(&b.to_le_bytes());
+            }
             Op::Ccx(a, b, c) => {
                 buf.push(3);
                 buf.extend_from_slice(&a.to_le_bytes());
                 buf.extend_from_slice(&b.to_le_bytes());
                 buf.extend_from_slice(&c.to_le_bytes());
             }
-            Op::Swap(a, b) => { buf.push(4); buf.extend_from_slice(&a.to_le_bytes()); buf.extend_from_slice(&b.to_le_bytes()); }
-            Op::Z(q) => { buf.push(5); buf.extend_from_slice(&q.to_le_bytes()); }
-            Op::Cz(a, b) => { buf.push(6); buf.extend_from_slice(&a.to_le_bytes()); buf.extend_from_slice(&b.to_le_bytes()); }
+            Op::Swap(a, b) => {
+                buf.push(4);
+                buf.extend_from_slice(&a.to_le_bytes());
+                buf.extend_from_slice(&b.to_le_bytes());
+            }
+            Op::Z(q) => {
+                buf.push(5);
+                buf.extend_from_slice(&q.to_le_bytes());
+            }
+            Op::Cz(a, b) => {
+                buf.push(6);
+                buf.extend_from_slice(&a.to_le_bytes());
+                buf.extend_from_slice(&b.to_le_bytes());
+            }
             Op::Ccz(a, b, c) => {
                 buf.push(7);
                 buf.extend_from_slice(&a.to_le_bytes());
@@ -47,17 +65,32 @@ pub fn to_kmb(circuit: &Circuit) -> Result<Vec<u8>, String> {
                 buf.extend_from_slice(&target.to_le_bytes());
                 buf.extend_from_slice(&bit.to_le_bytes());
             }
-            Op::Reset(q) => { buf.push(11); buf.extend_from_slice(&q.to_le_bytes()); }
-            Op::BitStore0(b) => { buf.push(12); buf.extend_from_slice(&b.to_le_bytes()); }
-            Op::BitStore1(b) => { buf.push(13); buf.extend_from_slice(&b.to_le_bytes()); }
-            Op::BitInvert(b) => { buf.push(14); buf.extend_from_slice(&b.to_le_bytes()); }
+            Op::Reset(q) => {
+                buf.push(11);
+                buf.extend_from_slice(&q.to_le_bytes());
+            }
+            Op::BitStore0(b) => {
+                buf.push(12);
+                buf.extend_from_slice(&b.to_le_bytes());
+            }
+            Op::BitStore1(b) => {
+                buf.push(13);
+                buf.extend_from_slice(&b.to_le_bytes());
+            }
+            Op::BitInvert(b) => {
+                buf.push(14);
+                buf.extend_from_slice(&b.to_le_bytes());
+            }
             Op::IfPush { bit, expected } => {
                 buf.push(15);
                 buf.extend_from_slice(&bit.to_le_bytes());
                 buf.push(u8::from(expected));
             }
             Op::IfPop => buf.push(16),
-            Op::ScopeBegin(sid) => { buf.push(17); buf.extend_from_slice(&sid.to_le_bytes()); }
+            Op::ScopeBegin(sid) => {
+                buf.push(17);
+                buf.extend_from_slice(&sid.to_le_bytes());
+            }
             Op::ScopeEnd => buf.push(18),
         }
     }

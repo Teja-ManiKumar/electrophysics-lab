@@ -4,7 +4,9 @@
 //!
 //! No unsafe; no I/O; wasm32-compatible.
 
-use crate::cryo_stack::{analyze_cryo_drive_line, bose_einstein_photons, CryoDriveLineConfig, IqMixerImbalance};
+use crate::cryo_stack::{
+    analyze_cryo_drive_line, bose_einstein_photons, CryoDriveLineConfig, IqMixerImbalance,
+};
 use crate::devices::{embedded, verify_embedded_reference, ModalityParams};
 use crate::lindblad::Mulberry32;
 use serde::{Deserialize, Serialize};
@@ -30,15 +32,24 @@ impl C3 {
     }
     #[inline]
     pub fn conj(self) -> Self {
-        Self { re: self.re, im: -self.im }
+        Self {
+            re: self.re,
+            im: -self.im,
+        }
     }
     #[inline]
     pub fn add(self, o: Self) -> Self {
-        Self { re: self.re + o.re, im: self.im + o.im }
+        Self {
+            re: self.re + o.re,
+            im: self.im + o.im,
+        }
     }
     #[inline]
     pub fn sub(self, o: Self) -> Self {
-        Self { re: self.re - o.re, im: self.im - o.im }
+        Self {
+            re: self.re - o.re,
+            im: self.im - o.im,
+        }
     }
     #[inline]
     pub fn mul(self, o: Self) -> Self {
@@ -49,7 +60,10 @@ impl C3 {
     }
     #[inline]
     pub fn scale(self, s: f64) -> Self {
-        Self { re: self.re * s, im: self.im * s }
+        Self {
+            re: self.re * s,
+            im: self.im * s,
+        }
     }
 }
 
@@ -60,7 +74,9 @@ pub struct Mat3 {
 }
 
 impl Mat3 {
-    pub const ZERO: Self = Self { m: [[C3::ZERO; 3]; 3] };
+    pub const ZERO: Self = Self {
+        m: [[C3::ZERO; 3]; 3],
+    };
 
     pub fn mul(&self, rhs: &Self) -> Self {
         let mut out = Self::ZERO;
@@ -205,12 +221,12 @@ impl HardwareModalityProfile {
             }),
             HardwareModalityKind::TrappedIonYb171 => {
                 let ion = &raw["parameters"]["trapped_ion_ytterbium171"];
-                let g2 = ion["gate_2q_error"]["typical"]
-                    .as_f64()
-                    .ok_or_else(|| "missing trapped_ion_ytterbium171.gate_2q_error.typical".to_string())?;
-                let shuttle_ms = ion["shuttle_time_ms"]["typical"]
-                    .as_f64()
-                    .ok_or_else(|| "missing trapped_ion_ytterbium171.shuttle_time_ms.typical".to_string())?;
+                let g2 = ion["gate_2q_error"]["typical"].as_f64().ok_or_else(|| {
+                    "missing trapped_ion_ytterbium171.gate_2q_error.typical".to_string()
+                })?;
+                let shuttle_ms = ion["shuttle_time_ms"]["typical"].as_f64().ok_or_else(|| {
+                    "missing trapped_ion_ytterbium171.shuttle_time_ms.typical".to_string()
+                })?;
                 Ok(Self {
                     kind,
                     name: "Trapped-Ion 171Yb+ QCCD (04-Vault)".to_string(),
@@ -347,7 +363,10 @@ pub struct QutritPulseConfig {
 }
 
 impl QutritPulseConfig {
-    pub fn from_profile_pi_pulse(profile: &HardwareModalityProfile, drag_beta: f64) -> Result<Self, String> {
+    pub fn from_profile_pi_pulse(
+        profile: &HardwareModalityProfile,
+        drag_beta: f64,
+    ) -> Result<Self, String> {
         let n_th = if profile.cryogenic_wired && profile.operating_temp_k <= 0.1 {
             let mut cryo = CryoDriveLineConfig::standard_60db_transmon();
             cryo.qubit_freq_hz = profile.qubit_freq_ghz * 1.0e9;
@@ -505,9 +524,14 @@ pub fn simulate_qutrit_drag_gate(init_rho: Mat3, cfg: &QutritPulseConfig) -> Res
     let alpha_rad_ns = 2.0 * PI * (cfg.anharmonicity_mhz * 1.0e-3);
     // True 2-level qubits (hyperfine/spin with |alpha| > 80 * Omega_max, or dual-rail photonic alpha == 0)
     // do not have an active harmonic |1> <-> |2> ladder transition.
-    let couple_level_2 = alpha_rad_ns.abs() > 1e-9 && alpha_rad_ns.abs() <= 80.0 * amp.abs().max(1e-9);
+    let couple_level_2 =
+        alpha_rad_ns.abs() > 1e-9 && alpha_rad_ns.abs() <= 80.0 * amp.abs().max(1e-9);
     let steps = if couple_level_2 {
-        cfg.steps.max(((tg * alpha_rad_ns.abs()) / 0.10).ceil().clamp(200.0, 1600.0) as usize)
+        cfg.steps.max(
+            ((tg * alpha_rad_ns.abs()) / 0.10)
+                .ceil()
+                .clamp(200.0, 1600.0) as usize,
+        )
     } else {
         cfg.steps
     };
@@ -665,10 +689,7 @@ fn apply_target_rx_dag_2x2(rho: &Mat3, theta: f64) -> [[C3; 2]; 2] {
         [u[0][0].conj(), u[1][0].conj()],
         [u[0][1].conj(), u[1][1].conj()],
     ];
-    let sub = [
-        [rho.m[0][0], rho.m[0][1]],
-        [rho.m[1][0], rho.m[1][1]],
-    ];
+    let sub = [[rho.m[0][0], rho.m[0][1]], [rho.m[1][0], rho.m[1][1]]];
     let mut tmp = [[C3::ZERO; 2]; 2];
     for i in 0..2 {
         for j in 0..2 {
@@ -686,10 +707,10 @@ fn apply_target_rx_dag_2x2(rho: &Mat3, theta: f64) -> [[C3; 2]; 2] {
 
 fn pauli_expectation(m: &[[C3; 2]; 2], pauli: usize) -> f64 {
     match pauli {
-        0 => 0.5 * (m[0][0].re + m[1][1].re),                   // 0.5 * Tr(I m)
-        1 => 0.5 * (m[0][1].re + m[1][0].re),                   // 0.5 * Tr(X m)
-        2 => 0.5 * (m[1][0].im - m[0][1].im),                   // 0.5 * Tr(Y m)
-        _ => 0.5 * (m[0][0].re - m[1][1].re),                   // 0.5 * Tr(Z m)
+        0 => 0.5 * (m[0][0].re + m[1][1].re), // 0.5 * Tr(I m)
+        1 => 0.5 * (m[0][1].re + m[1][0].re), // 0.5 * Tr(X m)
+        2 => 0.5 * (m[1][0].im - m[0][1].im), // 0.5 * Tr(Y m)
+        _ => 0.5 * (m[0][0].re - m[1][1].re), // 0.5 * Tr(Z m)
     }
 }
 
@@ -705,7 +726,11 @@ pub fn extract_gate_noise_channel(
     let ey = simulate_qutrit_drag_gate(basis_rho(3), pulse_cfg)?;
     let e2 = simulate_qutrit_drag_gate(basis_rho(4), pulse_cfg)?;
 
-    if !e0.m[0][0].re.is_finite() || !e0.m[2][2].re.is_finite() || !e1.m[2][2].re.is_finite() || !e2.m[2][2].re.is_finite() {
+    if !e0.m[0][0].re.is_finite()
+        || !e0.m[2][2].re.is_finite()
+        || !e1.m[2][2].re.is_finite()
+        || !e2.m[2][2].re.is_finite()
+    {
         return Err("non-finite density matrix encountered during 1Q PTM tomography".to_string());
     }
     let p_leakage = (0.5 * (e0.m[2][2].re + e1.m[2][2].re)).clamp(0.0, 1.0);
@@ -757,9 +782,9 @@ pub fn extract_gate_noise_channel(
 
     // Bottom-up 6-level open-system two-transmon CZ solver for superconducting modalities
     let cz_2q_report = match profile.kind {
-        HardwareModalityKind::SuperconductingTransmon | HardwareModalityKind::Fluxonium => {
-            Some(simulate_two_transmon_cz_gate(profile, pulse_cfg.n_thermal_photons)?)
-        }
+        HardwareModalityKind::SuperconductingTransmon | HardwareModalityKind::Fluxonium => Some(
+            simulate_two_transmon_cz_gate(profile, pulse_cfg.n_thermal_photons)?,
+        ),
         _ => None,
     };
 
@@ -851,13 +876,19 @@ fn eval_1q_avg_fidelity(pulse_cfg: &QutritPulseConfig) -> Result<f64, String> {
     let p_z = (0.25 * (r00 - r11 - r22 + r33)).max(0.0);
     let comp_sum = p_i + p_x + p_y + p_z;
     let target_comp = (1.0 - p_leak).max(0.0);
-    let p_i_norm = if comp_sum > 1e-15 { p_i * target_comp / comp_sum } else { 0.0 };
+    let p_i_norm = if comp_sum > 1e-15 {
+        p_i * target_comp / comp_sum
+    } else {
+        0.0
+    };
     Ok(((2.0 * p_i_norm + target_comp) / 3.0).clamp(0.0, 1.0))
 }
 
 /// Runs automated lab tune-up routines (DRAG beta sweep, Rabi, Ramsey, Hahn Echo, T1, Clifford RB)
 /// using the exact 3-level open-system solver.
-pub fn run_calibration_suite(profile: &HardwareModalityProfile) -> Result<CalibrationReport, String> {
+pub fn run_calibration_suite(
+    profile: &HardwareModalityProfile,
+) -> Result<CalibrationReport, String> {
     let base_cfg = QutritPulseConfig::from_profile_pi_pulse(profile, 0.0)?;
     let e0_zero = simulate_qutrit_drag_gate(basis_rho(0), &base_cfg)?;
     let leakage_beta_zero = e0_zero.m[2][2].re.max(0.0);
@@ -966,7 +997,9 @@ struct Mat6 {
 }
 
 impl Mat6 {
-    const ZERO: Self = Self { m: [[C3::ZERO; 6]; 6] };
+    const ZERO: Self = Self {
+        m: [[C3::ZERO; 6]; 6],
+    };
 
     fn mul(&self, rhs: &Self) -> Self {
         let mut out = Self::ZERO;
@@ -1143,9 +1176,19 @@ fn cz_interaction_lindblad_rhs(rho: &Mat6, j_t: f64, r: &CzLindbladRates) -> Mat
         }
     };
 
-    add_diss(&mut drho, &r.a1, &r.a1_dag, r.gamma1_per_ns * (1.0 + r.n_th));
+    add_diss(
+        &mut drho,
+        &r.a1,
+        &r.a1_dag,
+        r.gamma1_per_ns * (1.0 + r.n_th),
+    );
     add_diss(&mut drho, &r.a1_dag, &r.a1, r.gamma1_per_ns * r.n_th);
-    add_diss(&mut drho, &r.a2, &r.a2_dag, r.gamma1_per_ns * (1.0 + r.n_th));
+    add_diss(
+        &mut drho,
+        &r.a2,
+        &r.a2_dag,
+        r.gamma1_per_ns * (1.0 + r.n_th),
+    );
     add_diss(&mut drho, &r.a2_dag, &r.a2, r.gamma1_per_ns * r.n_th);
     add_diss(&mut drho, &r.n1, &r.n1, 2.0 * r.gamma_phi_per_ns);
     add_diss(&mut drho, &r.n2, &r.n2, 2.0 * r.gamma_phi_per_ns);
@@ -1162,7 +1205,9 @@ pub fn simulate_two_transmon_cz_gate(
     let tg = profile.gate_2q_ns.max(10.0);
     let alpha_rad_ns = 2.0 * PI * (profile.anharmonicity_mhz * 1.0e-3);
     // Adaptive substeps keep Strang splitting commutator error << 1e-5 for both Transmon and Fluxonium
-    let steps = ((tg * alpha_rad_ns.abs()) / 0.2).ceil().clamp(160.0, 1200.0) as usize;
+    let steps = ((tg * alpha_rad_ns.abs()) / 0.2)
+        .ceil()
+        .clamp(160.0, 1200.0) as usize;
     let dt = tg / (steps as f64);
     let two_pi_over_tg = 2.0 * PI / tg;
     // Exact 2*pi |11> <-> |02> exchange integral: sqrt(2) * J_max * (tg / 2) = pi
@@ -1172,7 +1217,14 @@ pub fn simulate_two_transmon_cz_gate(
     let t2_eff_us = profile.t2_us.min(2.0 * profile.t1_us);
     let gamma_phi_per_ns = ((1.0 / (t2_eff_us * 1.0e3)) - 0.5 * gamma1_per_ns).max(0.0);
     let rates = CzLindbladRates::new(alpha_rad_ns, gamma1_per_ns, gamma_phi_per_ns, n_th);
-    let diag_h0 = [0.0, 0.0, alpha_rad_ns, alpha_rad_ns, alpha_rad_ns, 3.0 * alpha_rad_ns];
+    let diag_h0 = [
+        0.0,
+        0.0,
+        alpha_rad_ns,
+        alpha_rad_ns,
+        alpha_rad_ns,
+        3.0 * alpha_rad_ns,
+    ];
 
     let j_pulse = |t: f64| -> f64 { j_max * 0.5 * (1.0 - (two_pi_over_tg * t).cos()) };
 

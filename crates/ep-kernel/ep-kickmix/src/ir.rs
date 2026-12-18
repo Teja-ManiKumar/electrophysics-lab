@@ -16,9 +16,7 @@ pub fn turns_to_q128(turns: f64) -> u128 {
     let hi_f = scaled.floor();
     let hi = (hi_f as u64) as u128;
     let rem = scaled - hi_f;
-    let lo = (rem * TWO_POW_64)
-        .round()
-        .clamp(0.0, (u64::MAX) as f64) as u64 as u128;
+    let lo = (rem * TWO_POW_64).round().clamp(0.0, (u64::MAX) as f64) as u64 as u128;
     (hi << 64) | lo
 }
 
@@ -126,13 +124,19 @@ impl Circuit {
         let mut scope_depth: i32 = 0;
         let check_q = |q: u32| -> Result<(), String> {
             if q >= self.num_qubits {
-                return Err(format!("Qubit index {q} out of range (num_qubits={})", self.num_qubits));
+                return Err(format!(
+                    "Qubit index {q} out of range (num_qubits={})",
+                    self.num_qubits
+                ));
             }
             Ok(())
         };
         let check_b = |b: u32| -> Result<(), String> {
             if b >= self.num_cbits {
-                return Err(format!("Classical bit index {b} out of range (num_cbits={})", self.num_cbits));
+                return Err(format!(
+                    "Classical bit index {b} out of range (num_cbits={})",
+                    self.num_cbits
+                ));
             }
             Ok(())
         };
@@ -144,7 +148,9 @@ impl Circuit {
                     check_q(a)?;
                     check_q(b)?;
                     if a == b {
-                        return Err(format!("Op #{idx}: duplicate qubit index {a} in 2-qubit gate"));
+                        return Err(format!(
+                            "Op #{idx}: duplicate qubit index {a} in 2-qubit gate"
+                        ));
                     }
                 }
                 Op::Ccx(a, b, c) | Op::Ccz(a, b, c) => {
@@ -152,7 +158,9 @@ impl Circuit {
                     check_q(b)?;
                     check_q(c)?;
                     if a == b || b == c || a == c {
-                        return Err(format!("Op #{idx}: duplicate qubit indices ({a},{b},{c}) in 3-qubit gate"));
+                        return Err(format!(
+                            "Op #{idx}: duplicate qubit indices ({a},{b},{c}) in 3-qubit gate"
+                        ));
                     }
                 }
                 Op::Hmr { target, bit } => {
@@ -220,7 +228,9 @@ impl Circuit {
                 }
                 Op::Cx(a, b) | Op::Cz(a, b) | Op::Swap(a, b) => {
                     clifford_count += 1;
-                    let d = q_depth[a as usize].max(q_depth[b as usize]).max(active_cond_depth);
+                    let d = q_depth[a as usize]
+                        .max(q_depth[b as usize])
+                        .max(active_cond_depth);
                     q_depth[a as usize] = d;
                     q_depth[b as usize] = d;
                 }
@@ -290,7 +300,8 @@ impl Circuit {
         }
 
         let toffoli_count = ccx_count + ccz_count;
-        let toffoli_equivalent = (toffoli_count as f64) + ((t_gate_count as f64) + synthesized_t_gates) * 0.25;
+        let toffoli_equivalent =
+            (toffoli_count as f64) + ((t_gate_count as f64) + synthesized_t_gates) * 0.25;
 
         CircuitStats {
             num_qubits: self.num_qubits,
@@ -412,7 +423,9 @@ impl CircuitBuilder {
         }
         if let Some(limit) = self.max_qubits {
             if self.num_qubits >= limit {
-                return Err(format!("Qubit budget exceeded: cannot allocate beyond {limit} logical qubits"));
+                return Err(format!(
+                    "Qubit budget exceeded: cannot allocate beyond {limit} logical qubits"
+                ));
             }
         }
         let q = self.num_qubits;
@@ -486,21 +499,39 @@ impl CircuitBuilder {
         self.ops.push(op);
     }
 
-    pub fn x(&mut self, q: u32) { self.emit(Op::X(q)); }
-    pub fn cx(&mut self, c: u32, t: u32) { self.emit(Op::Cx(c, t)); }
-    pub fn ccx(&mut self, c0: u32, c1: u32, t: u32) { self.emit(Op::Ccx(c0, c1, t)); }
-    pub fn swap(&mut self, a: u32, b: u32) { self.emit(Op::Swap(a, b)); }
-    pub fn z(&mut self, q: u32) { self.emit(Op::Z(q)); }
-    pub fn cz(&mut self, c: u32, t: u32) { self.emit(Op::Cz(c, t)); }
-    pub fn ccz(&mut self, c0: u32, c1: u32, t: u32) { self.emit(Op::Ccz(c0, c1, t)); }
+    pub fn x(&mut self, q: u32) {
+        self.emit(Op::X(q));
+    }
+    pub fn cx(&mut self, c: u32, t: u32) {
+        self.emit(Op::Cx(c, t));
+    }
+    pub fn ccx(&mut self, c0: u32, c1: u32, t: u32) {
+        self.emit(Op::Ccx(c0, c1, t));
+    }
+    pub fn swap(&mut self, a: u32, b: u32) {
+        self.emit(Op::Swap(a, b));
+    }
+    pub fn z(&mut self, q: u32) {
+        self.emit(Op::Z(q));
+    }
+    pub fn cz(&mut self, c: u32, t: u32) {
+        self.emit(Op::Cz(c, t));
+    }
+    pub fn ccz(&mut self, c0: u32, c1: u32, t: u32) {
+        self.emit(Op::Ccz(c0, c1, t));
+    }
     pub fn z_pow_turns(&mut self, target: u32, turns: f64) {
         let phase_q128 = turns_to_q128(turns);
         if phase_q128 != 0 {
             self.emit(Op::ZPow { target, phase_q128 });
         }
     }
-    pub fn neg(&mut self) { self.emit(Op::Neg); }
-    pub fn hmr(&mut self, target: u32, bit: u32) { self.emit(Op::Hmr { target, bit }); }
+    pub fn neg(&mut self) {
+        self.emit(Op::Neg);
+    }
+    pub fn hmr(&mut self, target: u32, bit: u32) {
+        self.emit(Op::Hmr { target, bit });
+    }
 
     /// Gidney logical-AND computation (1 Toffoli).
     pub fn logical_and(&mut self, a: u32, b: u32, target: u32) {

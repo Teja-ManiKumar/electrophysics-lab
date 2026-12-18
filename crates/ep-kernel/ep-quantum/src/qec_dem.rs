@@ -57,7 +57,8 @@ impl DemCircuitConfig {
         let p_x = (noise.p_x + non_erasure_2q / 3.0).clamp(0.0, 0.5);
         let p_y = (noise.p_y + non_erasure_2q / 3.0).clamp(0.0, 0.5);
         let p_z = (noise.p_z + non_erasure_2q / 3.0).clamp(0.0, 0.5);
-        let p_meas = (0.5 * (noise.readout_p_m1_given_0 + noise.readout_p_m0_given_1)).clamp(0.0, 0.5);
+        let p_meas =
+            (0.5 * (noise.readout_p_m1_given_0 + noise.readout_p_m0_given_1)).clamp(0.0, 0.5);
         Self {
             code_family,
             distance,
@@ -68,7 +69,16 @@ impl DemCircuitConfig {
             p_x,
             p_y,
             p_z,
-            p_leakage: noise.p_leakage.max(noise.cz_2q_report.as_ref().map(|c| c.p_leakage_2q).unwrap_or(0.0)).clamp(0.0, 0.5),
+            p_leakage: noise
+                .p_leakage
+                .max(
+                    noise
+                        .cz_2q_report
+                        .as_ref()
+                        .map(|c| c.p_leakage_2q)
+                        .unwrap_or(0.0),
+                )
+                .clamp(0.0, 0.5),
             p_seepage: noise.p_seepage.clamp(0.0, 1.0),
             p_erasure: noise.p_erasure.clamp(0.0, 0.75),
             p_meas,
@@ -77,7 +87,10 @@ impl DemCircuitConfig {
 
     pub fn validate(&self) -> Result<(), String> {
         if self.distance < 3 || self.distance > 15 || self.distance.is_multiple_of(2) {
-            return Err(format!("distance must be odd in 3..=15, got {}", self.distance));
+            return Err(format!(
+                "distance must be odd in 3..=15, got {}",
+                self.distance
+            ));
         }
         if self.rounds == 0 || self.rounds > 64 {
             return Err(format!("rounds must be in 1..=64, got {}", self.rounds));
@@ -133,7 +146,10 @@ fn wilson_95_interval(successes: usize, n: usize) -> (f64, f64) {
     let denom = 1.0 + z2 / nf;
     let center = (p + z2 / (2.0 * nf)) / denom;
     let half = (z * ((p * (1.0 - p) + z2 / (4.0 * nf)) / nf).sqrt()) / denom;
-    ((center - half).clamp(0.0, 1.0), (center + half).clamp(0.0, 1.0))
+    (
+        (center - half).clamp(0.0, 1.0),
+        (center + half).clamp(0.0, 1.0),
+    )
 }
 
 /// Simulates a circuit-level multi-round Detector Error Model with leakage spreading,
@@ -180,7 +196,11 @@ pub fn simulate_dem_circuit_level(cfg: &DemCircuitConfig) -> Result<DemSimulatio
                         }
                     } else {
                         // Active leakage spreads depolarizing faults to an adjacent neighbor during 2Q CNOT
-                        let nbr = if q + 1 < eff_dist { q + 1 } else { q.saturating_sub(1) };
+                        let nbr = if q + 1 < eff_dist {
+                            q + 1
+                        } else {
+                            q.saturating_sub(1)
+                        };
                         if rng.next_f64() < 0.5 {
                             data_x[nbr] = !data_x[nbr];
                         }

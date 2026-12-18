@@ -42,7 +42,6 @@ impl FuzzRng {
         }
         lo + (self.next_u64() as usize) % (hi_inclusive - lo + 1)
     }
-
 }
 
 fn lean_dir() -> PathBuf {

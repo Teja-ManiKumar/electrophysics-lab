@@ -208,7 +208,9 @@ pub fn qroam_load(
     copy_factor: usize,
 ) -> Result<(), String> {
     if copy_factor == 0 || !copy_factor.is_power_of_two() {
-        return Err(format!("copy_factor must be a power of 2, got {copy_factor}"));
+        return Err(format!(
+            "copy_factor must be a power of 2, got {copy_factor}"
+        ));
     }
     if copy_factor == 1 || table.len() <= copy_factor {
         return qrom_load(b, addr, target, table);
@@ -253,7 +255,10 @@ pub fn qroam_load(
     load_banks(b, &banks)?;
 
     // 2. Swap network driven by lo_addr moves the chosen slot into banks[0]
-    let apply_swap_network = |builder: &mut CircuitBuilder, banks_ref: &[Vec<u32>], reverse: bool| -> Result<(), String> {
+    let apply_swap_network = |builder: &mut CircuitBuilder,
+                              banks_ref: &[Vec<u32>],
+                              reverse: bool|
+     -> Result<(), String> {
         if !reverse {
             for (stage, &ctrl) in lo_addr.iter().enumerate() {
                 let stride = 1usize << stage;

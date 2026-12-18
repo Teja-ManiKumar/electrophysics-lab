@@ -137,8 +137,8 @@ pub fn dispatch_kickmix_compile(
             };
             let samples: Vec<u64> = if bits >= 22 {
                 vec![
-                    1u64, 2, 3, 4, 7, 15, 16, 63, 64, 255, 256, 1023, 1024, 4095, 4096,
-                    65_535, 65_536, 262_144, 1_000_000, 2_097_151, 3_133_451, 3_133_452,
+                    1u64, 2, 3, 4, 7, 15, 16, 63, 64, 255, 256, 1023, 1024, 4095, 4096, 65_535,
+                    65_536, 262_144, 1_000_000, 2_097_151, 3_133_451, 3_133_452,
                 ]
             } else {
                 (1u64..1024).step_by(4).collect()
@@ -281,10 +281,7 @@ pub fn dispatch_kickmix_compile(
                     );
                 }
             };
-            let first_flame = art
-                .angle_circuits
-                .first()
-                .map(|c| c.flame_chart(1e-8));
+            let first_flame = art.angle_circuits.first().map(|c| c.flame_chart(1e-8));
             let first_preview = art
                 .angle_circuits
                 .first()
@@ -341,12 +338,9 @@ pub fn dispatch_kickmix_compile(
                     None,
                     payload,
                 ),
-                Err(e) => LiveResponse::refused(
-                    req,
-                    backend,
-                    e,
-                    ProvenanceBadge::SimulatedPhysicsModel,
-                ),
+                Err(e) => {
+                    LiveResponse::refused(req, backend, e, ProvenanceBadge::SimulatedPhysicsModel)
+                }
             }
         }
         "verify_kmx" => {
@@ -583,12 +577,9 @@ pub fn dispatch_quantum_full_stack(
             None,
             payload,
         ),
-        Err(reason) => LiveResponse::refused(
-            req,
-            backend,
-            reason,
-            ProvenanceBadge::SimulatedPhysicsModel,
-        ),
+        Err(reason) => {
+            LiveResponse::refused(req, backend, reason, ProvenanceBadge::SimulatedPhysicsModel)
+        }
     }
 }
 
@@ -599,32 +590,38 @@ mod tests {
     #[test]
     fn track12_live_dispatch_covers_kickmix_and_full_stack_qpu() {
         let req_inv = r#"{"version":"ep-kernel/live/1","requestId":"t12-1","workspaceId":"quantum","payload":{"kind":"kickmixCompile","mode":"invsqrt","inputBits":10}}"#;
-        let resp_inv: serde_json::Value = serde_json::from_str(&dispatch_json(req_inv, "test")).unwrap();
+        let resp_inv: serde_json::Value =
+            serde_json::from_str(&dispatch_json(req_inv, "test")).unwrap();
         assert_eq!(resp_inv["admitted"], true);
         assert_eq!(resp_inv["data"]["verification"]["passed"], true);
 
         let req_dqi_low = r#"{"version":"ep-kernel/live/1","requestId":"t12-2","workspaceId":"quantum","payload":{"kind":"kickmixCompile","mode":"dqi","dqiShots":512}}"#;
-        let resp_dqi_low: serde_json::Value = serde_json::from_str(&dispatch_json(req_dqi_low, "test")).unwrap();
+        let resp_dqi_low: serde_json::Value =
+            serde_json::from_str(&dispatch_json(req_dqi_low, "test")).unwrap();
         assert_eq!(resp_dqi_low["admitted"], true);
         assert_eq!(resp_dqi_low["data"]["verification"]["passed"], false);
 
         let req_sub = r#"{"version":"ep-kernel/live/1","requestId":"t12-3","workspaceId":"quantum","payload":{"kind":"kickmixCompile","mode":"submission_bundle"}}"#;
-        let resp_sub: serde_json::Value = serde_json::from_str(&dispatch_json(req_sub, "test")).unwrap();
+        let resp_sub: serde_json::Value =
+            serde_json::from_str(&dispatch_json(req_sub, "test")).unwrap();
         assert_eq!(resp_sub["admitted"], true);
         assert_eq!(resp_sub["data"]["preflight"]["valid"], true);
 
         let req_kmx = r#"{"version":"ep-kernel/live/1","requestId":"t12-4","workspaceId":"quantum","payload":{"kind":"kickmixCompile","mode":"verify_kmx","runPeephole":true,"kmxSource":"QUBITS 3\nCBITS 1\nCCX q0 q1 q2\nHMR q2 b0\nIF b0 1\nCZ q0 q1\nENDIF\n"}}"#;
-        let resp_kmx: serde_json::Value = serde_json::from_str(&dispatch_json(req_kmx, "test")).unwrap();
+        let resp_kmx: serde_json::Value =
+            serde_json::from_str(&dispatch_json(req_kmx, "test")).unwrap();
         assert_eq!(resp_kmx["admitted"], true);
         assert_eq!(resp_kmx["data"]["stats"]["toffoli_count"], 1);
 
         let req_fs = r#"{"version":"ep-kernel/live/1","requestId":"t12-5","workspaceId":"quantum","payload":{"kind":"quantumFullStack","modality":"superconducting_transmon","distance":5,"rounds":3,"shots":500,"logicalQubits":36,"toffoliEquivalent":1700.0}}"#;
-        let resp_fs: serde_json::Value = serde_json::from_str(&dispatch_json(req_fs, "test")).unwrap();
+        let resp_fs: serde_json::Value =
+            serde_json::from_str(&dispatch_json(req_fs, "test")).unwrap();
         assert_eq!(resp_fs["admitted"], true);
         assert_eq!(resp_fs["data"]["footprint"]["feasible"], true);
 
         let req_fs_bad = r#"{"version":"ep-kernel/live/1","requestId":"t12-6","workspaceId":"quantum","payload":{"kind":"quantumFullStack","modality":"superconducting_transmon","overrideP2q":0.05,"shots":200}}"#;
-        let resp_fs_bad: serde_json::Value = serde_json::from_str(&dispatch_json(req_fs_bad, "test")).unwrap();
+        let resp_fs_bad: serde_json::Value =
+            serde_json::from_str(&dispatch_json(req_fs_bad, "test")).unwrap();
         assert_eq!(resp_fs_bad["admitted"], true);
         assert_eq!(resp_fs_bad["data"]["footprint"]["feasible"], false);
     }
