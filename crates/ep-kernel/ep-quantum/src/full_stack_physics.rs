@@ -507,7 +507,7 @@ pub fn simulate_qutrit_drag_gate(init_rho: Mat3, cfg: &QutritPulseConfig) -> Res
     // do not have an active harmonic |1> <-> |2> ladder transition.
     let couple_level_2 = alpha_rad_ns.abs() > 1e-9 && alpha_rad_ns.abs() <= 80.0 * amp.abs().max(1e-9);
     let steps = if couple_level_2 {
-        cfg.steps.max(((tg * alpha_rad_ns.abs()) / 0.25).ceil().clamp(200.0, 1200.0) as usize)
+        cfg.steps.max(((tg * alpha_rad_ns.abs()) / 0.10).ceil().clamp(200.0, 1600.0) as usize)
     } else {
         cfg.steps
     };

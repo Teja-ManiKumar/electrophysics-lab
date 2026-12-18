@@ -28,3 +28,6 @@ apps/electrophysics-3d/public/wasm/
 
 # Lean 4 build cache
 formal/lean/.lake/
+
+__pycache__/
+*.pyc

@@ -1,0 +1,62 @@
+# Track 12 — Independent Qiskit & SciPy Full-Stack Quantum & Kickmix Oracle
+#
+# Audits pure-Rust `ep-quantum::full_stack_physics` (3-level DRAG qutrit Lindblad,
+# 6-level tunable-coupler two-transmon CZ, stochastic dispersive I/Q readout) and
+# `ep-kickmix` (6-qubit unitary/phase-kickback & Gidney HMR measurement-based
+# uncomputation) against live Qiskit and SciPy (`solve_ivp(DOP853)`, `erfc`,
+# `QuantumCircuit`, `Statevector`, `Operator`, `DensityMatrix`).
+name: Track 12 Qiskit and SciPy quantum oracle
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  track12-qiskit-scipy-live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Qiskit, SciPy, and NumPy (fail-closed)
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install numpy scipy qiskit
+          python3 -c "import qiskit, scipy, numpy; print('Qiskit:', qiskit.__version__, 'SciPy:', scipy.__version__, 'NumPy:', numpy.__version__)"
+
+      - name: Build & emit SHA-256 sealed Track 12 quantum oracle dump
+        run: |
+          mkdir -p "$RUNNER_TEMP/track12-oracles"
+          cargo run --locked -p ep-kernel --example track12_quantum_oracle_dump \
+            > "$RUNNER_TEMP/track12-oracles/track12_quantum_oracle_dump.json"
+
+      - name: Audit Track 12 DRAG, 6-level CZ, I/Q readout & kickmix circuits in live Qiskit/SciPy
+        run: >
+          node scripts/v4-oracles/track12-qiskit-scipy-oracle.mjs
+          --dump "$RUNNER_TEMP/track12-oracles/track12_quantum_oracle_dump.json"
+          --require-live
+
+      - name: Run Track 12 oracle harness unit tests
+        run: node --test tests/track12-qiskit-scipy-oracle.test.mjs
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: track12-qiskit-scipy-oracle-dump
+          path: ${{ runner.temp }}/track12-oracles/track12_quantum_oracle_dump.json
+          retention-days: 7
