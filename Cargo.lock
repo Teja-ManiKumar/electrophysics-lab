@@ -138,6 +138,7 @@ version = "0.1.0"
 dependencies = [
  "ep-core",
  "ep-kernel",
+ "ep-quantum",
  "serde",
  "serde_json",
  "wasm-bindgen",

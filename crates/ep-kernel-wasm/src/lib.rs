@@ -215,6 +215,18 @@ pub fn verify_reference_library(
     serde_json::to_string(&report).map_err(|e| JsValue::from_str(&format!("serialize: {e}")))
 }
 
+fn export_qpu_gdsii_inner(request_json: &str) -> Result<Vec<u8>, String> {
+    let req: ep_quantum::qpu_design::QpuPhysicalDesignRequest = serde_json::from_str(request_json)
+        .map_err(|e| format!("invalid QpuPhysicalDesignRequest JSON: {e}"))?;
+    ep_quantum::qpu_design::export_qpu_gdsii(&req)
+}
+
+/// Exports a parametric superconducting QPU physical design directly to a binary GDSII stream
+/// (`Uint8Array` in JS) for browser workbench tape-out downloads.
+#[wasm_bindgen]
+pub fn export_qpu_gdsii(request_json: &str) -> Result<Vec<u8>, JsValue> {
+    export_qpu_gdsii_inner(request_json).map_err(|e| JsValue::from_str(&e))
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -251,5 +263,43 @@ mod tests {
         assert_eq!(v["admitted"], true);
         assert_eq!(v["backend"], "wasm");
         assert!((v["data"]["nodes"]["mid"].as_f64().unwrap() - 0.9).abs() < 1e-9);
+    }
+
+    #[test]
+    fn export_qpu_gdsii_emits_valid_gdsii_bytes_and_rejects_bad_input() {
+        let req = serde_json::json!({
+            "transmon": {
+                "id": "Q0",
+                "padWUm": 460.0,
+                "padHUm": 190.0,
+                "padGapUm": 40.0,
+                "jjIcNa": 30.0,
+                "substrateEr": 11.7
+            },
+            "resonator": {
+                "lengthMm": 4.2,
+                "z0Ohm": 50.0,
+                "couplingCapFf": 5.5,
+                "qExternal": 9000.0
+            },
+            "couplerCapFf": 4.0,
+            "cryo": {
+                "driveLines": 16,
+                "drivePowerDbmAt300k": -10.0,
+                "totalAttenuationDb": 60.0,
+                "mixingChamberMk": 15.0,
+                "mxcCoolingCapacityUw": 20.0
+            }
+        });
+        let bytes = export_qpu_gdsii_inner(&req.to_string()).expect("export_qpu_gdsii_inner");
+        assert!(
+            bytes.len() > 1000,
+            "unexpectedly small GDSII stream: {}",
+            bytes.len()
+        );
+        // GDSII HEADER record starts with 0x00, 0x06, 0x00, 0x02
+        assert_eq!(&bytes[..4], &[0x00, 0x06, 0x00, 0x02]);
+
+        assert!(export_qpu_gdsii_inner("{}").is_err());
     }
 }

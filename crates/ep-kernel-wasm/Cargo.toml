@@ -11,6 +11,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 ep-core = { path = "../ep-kernel/ep-core" }
 ep-kernel = { path = "../ep-kernel" }
+ep-quantum = { path = "../ep-kernel/ep-quantum" }
 wasm-bindgen = "0.2"
 serde = { workspace = true }
 serde_json = { workspace = true }
