@@ -157,6 +157,63 @@ int main(void) {
 `,
   },
   {
+    id: 'avr-timer2-ctc-isr',
+    title: 'ATmega328P Timer2 CTC Mode + COMPA ISR Counter + Live OCR2A Reload',
+    maxCycles: 500_000,
+    expectUsartUtf8: '',
+    sourceC: `
+#include <avr/io.h>
+#include <avr/interrupt.h>
+#include <stdint.h>
+
+static volatile uint8_t ctc_count = 0;
+static volatile uint8_t ctc_trace = 0x29;
+
+ISR(TIMER2_COMPA_vect) {
+    ctc_count++;
+    ctc_trace = (uint8_t)(((ctc_trace << 1) | (ctc_trace >> 7)) ^ (uint8_t)(0x35 + ctc_count));
+    PINB = (1 << PB1);
+    if (ctc_count == 5) {
+        OCR2A = 149; // live period change mid-run
+    }
+}
+
+int main(void) {
+    volatile uint8_t *mb = (volatile uint8_t *)0x0400;
+    for (uint8_t i = 0; i < 16; i++) mb[i] = 0;
+
+    DDRB = (uint8_t)((1 << PB1) | (1 << PB3));
+    PORTB = 0x00;
+
+    TCCR2A = (uint8_t)((1 << COM2A0) | (1 << WGM21)); // CTC mode, toggle OC2A on match
+    OCR2A = 99;
+    TCNT2 = 0;
+    TIFR2 = (1 << OCF2A);
+    TIMSK2 = (1 << OCIE2A);
+    sei();
+    TCCR2B = (1 << CS21); // prescaler /8
+
+    while (ctc_count < 10) {
+        __asm__ __volatile__("nop");
+    }
+    cli();
+    TCCR2B = 0; // stop Timer2 before snapshot
+
+    mb[0] = 0xC2;
+    mb[1] = ctc_count;
+    mb[2] = ctc_trace;
+    mb[3] = PORTB;
+    mb[4] = OCR2A;
+    mb[5] = TCCR2A;
+    mb[6] = TIMSK2;
+    mb[15] = 0x99;
+
+    SMCR = (1 << SE);
+    __asm__ __volatile__("sleep");
+    for (;;) {}
+}
+`,
+  },  {
     id: 'avr-usart0-tx-frame',
     title: 'ATmega328P 9600-8N1 Polled USART0 TX Frame & Checksum Mailbox',
     maxCycles: 1_500_000,
