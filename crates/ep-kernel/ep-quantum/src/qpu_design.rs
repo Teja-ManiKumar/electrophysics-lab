@@ -506,6 +506,144 @@ pub fn run_qpu_physical_design(
     })
 }
 
+/// Builds a parametric integer-nanometer superconducting QPU layout cell
+/// (ground-plane pocket, transmon capacitor pads, Josephson junction bridge,
+/// folded CPW readout resonator, coupler pad, and labels) compatible with `ep-chip` GDSII.
+pub fn build_qpu_layout(
+    req: &QpuPhysicalDesignRequest,
+) -> Result<ep_chip::layout::LayoutLibrary, String> {
+    use ep_chip::layout::{LayoutCell, LayoutLibrary, Sky130Layer};
+
+    let t = &req.transmon;
+    let r = &req.resonator;
+    if t.pad_w_um <= 0.0 || t.pad_h_um <= 0.0 || t.pad_gap_um <= 0.0 {
+        return Err("transmon geometry (padWUm, padHUm, padGapUm) must be > 0".to_string());
+    }
+    if r.length_mm <= 0.0 || req.coupler_cap_ff <= 0.0 {
+        return Err("resonator lengthMm and couplerCapFf must be > 0".to_string());
+    }
+
+    let pad_w_nm = (t.pad_w_um * 1000.0).round() as i32;
+    let pad_h_nm = (t.pad_h_um * 1000.0).round() as i32;
+    let gap_nm = (t.pad_gap_um * 1000.0).round() as i32;
+    let pocket_margin_nm = 120_000_i32; // matches 120 um pocket in run_qpu_physical_design
+
+    let sanitized_id: String =
+        t.id.chars()
+            .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '_' })
+            .collect();
+    let cell_name = if sanitized_id.is_empty() {
+        "QPU_Q0".to_string()
+    } else {
+        format!("QPU_{sanitized_id}")
+    };
+
+    let mut cell = LayoutCell::new(&cell_name);
+
+    // 1. Ground-plane pocket keepout boundary (Nwell layer)
+    let half_w = pad_w_nm / 2;
+    let half_gap = gap_nm / 2;
+    let pocket_x0 = -half_w - pocket_margin_nm;
+    let pocket_x1 = half_w + pocket_margin_nm;
+    let pocket_y0 = -(half_gap + pad_h_nm + pocket_margin_nm);
+    let pocket_y1 = half_gap + pad_h_nm + pocket_margin_nm;
+    cell.add_rect(
+        Sky130Layer::Nwell,
+        pocket_x0,
+        pocket_y0,
+        pocket_x1,
+        pocket_y1,
+    );
+
+    // 2. Transmon capacitor Pad A (bottom) and Pad B (top) on Met1
+    cell.add_rect(
+        Sky130Layer::Met1,
+        -half_w,
+        -(half_gap + pad_h_nm),
+        half_w,
+        -half_gap,
+    );
+    cell.add_rect(
+        Sky130Layer::Met1,
+        -half_w,
+        half_gap,
+        half_w,
+        half_gap + pad_h_nm,
+    );
+
+    // 3. Josephson junction bridge spanning the pad gap (Poly layer, 2 um wide)
+    let jj_half_w = 1_000_i32;
+    cell.add_rect(
+        Sky130Layer::Poly,
+        -jj_half_w,
+        -half_gap,
+        jj_half_w,
+        half_gap,
+    );
+
+    // 4. Folded CPW readout resonator (Met2) to the right of the pocket
+    let cpw_x0 = pocket_x1 + 40_000;
+    let seg_len_nm = 400_000_i32; // 400 um horizontal meander legs
+    let trace_w_nm = 20_000_i32; // 20 um CPW center conductor
+    let pitch_nm = 60_000_i32;
+    let total_len_nm = (r.length_mm * 1_000_000.0).round() as i64;
+    let n_legs = ((total_len_nm / i64::from(seg_len_nm)).max(2) as i32).min(40);
+    for leg in 0..n_legs {
+        let y0 = pocket_y0 + leg * pitch_nm;
+        cell.add_rect(
+            Sky130Layer::Met2,
+            cpw_x0,
+            y0,
+            cpw_x0 + seg_len_nm,
+            y0 + trace_w_nm,
+        );
+        if leg + 1 < n_legs {
+            let turn_x = if leg % 2 == 0 {
+                cpw_x0 + seg_len_nm - trace_w_nm
+            } else {
+                cpw_x0
+            };
+            cell.add_rect(
+                Sky130Layer::Met2,
+                turn_x,
+                y0,
+                turn_x + trace_w_nm,
+                y0 + pitch_nm + trace_w_nm,
+            );
+        }
+    }
+
+    // 5. Capacitive coupler pad (Met3) to the left of the pocket
+    let coupler_h_nm = ((req.coupler_cap_ff * 25_000.0).round() as i32).clamp(40_000, 300_000);
+    cell.add_rect(
+        Sky130Layer::Met3,
+        pocket_x0 - 60_000,
+        -coupler_h_nm / 2,
+        pocket_x0 - 20_000,
+        coupler_h_nm / 2,
+    );
+
+    // 6. Canonical layout labels
+    cell.add_label(Sky130Layer::Met1Label, 0, half_gap + pad_h_nm / 2, &t.id);
+    cell.add_label(Sky130Layer::Met1Label, 0, 0, "JJ_BRIDGE");
+    cell.add_label(
+        Sky130Layer::Met1Label,
+        cpw_x0 + seg_len_nm / 2,
+        pocket_y0 + trace_w_nm / 2,
+        "CPW_RES",
+    );
+    cell.add_label(Sky130Layer::Met1Label, pocket_x0 - 40_000, 0, "COUPLER");
+
+    let mut lib = LayoutLibrary::new("EP_QPU_LIB");
+    lib.add_cell(cell);
+    Ok(lib)
+}
+
+/// Exports a physical QPU design directly to a binary GDSII stream verified by `ep-chip`.
+pub fn export_qpu_gdsii(req: &QpuPhysicalDesignRequest) -> Result<Vec<u8>, String> {
+    let lib = build_qpu_layout(req)?;
+    Ok(ep_chip::gdsii::write_gdsii(&lib))
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -567,5 +705,56 @@ mod tests {
         assert!(rep.ej_over_ec > 30.0);
         assert!(rep.purcell_t1_us > 10.0);
         assert!(rep.cryo_budget_ok);
+    }
+
+    #[test]
+    fn qpu_gdsii_export_roundtrips_with_expected_geometry() {
+        let req = QpuPhysicalDesignRequest {
+            transmon: TransmonLayoutSpec {
+                id: "Q0".into(),
+                pad_w_um: 460.0,
+                pad_h_um: 190.0,
+                pad_gap_um: 40.0,
+                jj_ic_na: 30.0,
+                substrate_er: 11.7,
+            },
+            resonator: CpwResonatorSpec {
+                length_mm: 4.2,
+                z0_ohm: 50.0,
+                coupling_cap_ff: 5.5,
+                q_external: 9000.0,
+            },
+            coupler_cap_ff: 4.0,
+            cryo: CryoBudgetSpec {
+                drive_lines: 16,
+                drive_power_dbm_at_300k: -10.0,
+                total_attenuation_db: 60.0,
+                mixing_chamber_mk: 15.0,
+                mxc_cooling_capacity_uw: 20.0,
+            },
+        };
+
+        let bytes = export_qpu_gdsii(&req).expect("export_qpu_gdsii");
+        assert!(bytes.len() > 128, "GDSII stream too small: {}", bytes.len());
+
+        let decoded = ep_chip::gdsii::read_gdsii(&bytes).expect("read_gdsii roundtrip");
+        let cell = decoded.cell("QPU_Q0").expect("QPU_Q0 cell present");
+        assert!(
+            cell.rects.len() >= 10,
+            "expected pads + pocket + JJ + coupler + CPW meander"
+        );
+        assert_eq!(cell.labels.len(), 4);
+
+        let bbox = cell.bounding_box().expect("non-empty bounding box");
+        assert!(
+            bbox.width() > 1_000_000,
+            "width should exceed 1 mm, got {}",
+            bbox.width()
+        );
+        assert!(
+            bbox.height() > 600_000,
+            "height should exceed 600 um, got {}",
+            bbox.height()
+        );
     }
 }
