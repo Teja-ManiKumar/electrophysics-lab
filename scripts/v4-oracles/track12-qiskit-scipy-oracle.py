@@ -421,6 +421,56 @@ def check_kickmix_gidney_hmr(kh):
     return [] if ok else [f"kickmix-hmr failed: mismatches={mismatches}, phaseErr={max_phase_err}"]
 
 
+def check_qec_surface_stim_pymatching(qec):
+    import stim
+    import pymatching
+
+    p = float(qec["pPhys"])
+    d3 = qec["d3"]
+    d5 = qec["d5"]
+    if d3["physical_qubits_patch"] != 17 or d5["physical_qubits_patch"] != 49:
+        return [f"qec-surface patch size mismatch: d3={d3['physical_qubits_patch']} d5={d5['physical_qubits_patch']}"]
+
+    stim_rates = {}
+    stim_shots = 50000
+    for d in (3, 5):
+        circuit = stim.Circuit.generated(
+            "surface_code:rotated_memory_z",
+            distance=d,
+            rounds=d,
+            after_clifford_depolarization=p,
+            after_reset_flip_probability=p,
+            before_measure_flip_probability=p,
+            before_round_data_depolarization=p,
+        )
+        dem = circuit.detector_error_model(decompose_errors=True)
+        matcher = pymatching.Matching.from_detector_error_model(dem)
+        sampler = circuit.compile_detector_sampler(seed=202600 + d)
+        syndromes, obs = sampler.sample(shots=stim_shots, separate_observables=True)
+        preds = matcher.decode_batch(syndromes)
+        stim_rates[d] = float(np.mean(np.any(preds != obs, axis=1)))
+
+    ep_d3 = float(d3["logical_error_total"])
+    ep_d5 = float(d5["logical_error_total"])
+    lam_ep = ep_d3 / max(ep_d5, 1e-9)
+    lam_stim = stim_rates[3] / max(stim_rates[5], 1e-9)
+    ok = (
+        (0.0 < ep_d5 < ep_d3 < 0.05)
+        and (0.0 < stim_rates[5] < stim_rates[3] < 0.05)
+        and (lam_ep > 1.3)
+        and (lam_stim > 1.3)
+    )
+    print(
+        f"[STIM+PYMATCH PASS={str(ok).lower()}] surface-dem-d3-d5      "
+        f"ep(d3={ep_d3:.4e}, d5={ep_d5:.4e}, lam={lam_ep:.2f}) | "
+        f"stim(d3={stim_rates[3]:.4e}, d5={stim_rates[5]:.4e}, lam={lam_stim:.2f}) "
+        f"[stim {stim.__version__} / pymatching {pymatching.__version__}]"
+    )
+    return [] if ok else [
+        f"qec-surface stim/pymatching failed: ep=({ep_d3},{ep_d5},lam={lam_ep}) stim=({stim_rates[3]},{stim_rates[5]},lam={lam_stim})"
+    ]
+
+
 def main():
     if len(sys.argv) < 2:
         print("Usage: track12-qiskit-scipy-oracle.py <dump.json>", file=sys.stderr)
@@ -446,6 +496,8 @@ def main():
     failures.extend(check_dispersive_readout(data["transmonProfile"], data["nThermalPhotons"], data["dispersiveReadoutIq"]))
     failures.extend(check_kickmix_unitary_6q(data["kickmixUnitary6q"]))
     failures.extend(check_kickmix_gidney_hmr(data["kickmixGidneyHmr3q"]))
+    if "qecSurfaceDem" in data:
+        failures.extend(check_qec_surface_stim_pymatching(data["qecSurfaceDem"]))
 
     if failures:
         print("TRACK12-QISKIT-SCIPY-ORACLE-FAIL:", file=sys.stderr)

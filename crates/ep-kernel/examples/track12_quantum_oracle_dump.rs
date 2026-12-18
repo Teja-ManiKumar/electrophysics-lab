@@ -204,7 +204,39 @@ fn main() {
     hmr_3q.validate().expect("validate hmr_3q");
     let (hmr_out, hmr_phases, hmr_dirty) = run_kickmix_exhaustive(&hmr_3q, &[0, 1]);
 
+    let p_qec_phys = 0.004_f64;
+    let dem_cfg_d3 = ep_quantum::qec_dem::DemCircuitConfig {
+        code_family: ep_quantum::qec_dem::QecCodeFamily::RotatedSurface,
+        distance: 3,
+        rounds: 3,
+        shots: 50_000,
+        decoder: ep_quantum::qec_dem::DemDecoderKind::ErasureAwareMatching,
+        seed: 202_603,
+        p_x: p_qec_phys / 3.0,
+        p_y: p_qec_phys / 3.0,
+        p_z: p_qec_phys / 3.0,
+        p_leakage: 0.0,
+        p_seepage: 0.0,
+        p_erasure: 0.0,
+        p_meas: p_qec_phys,
+    };
+    let dem_cfg_d5 = ep_quantum::qec_dem::DemCircuitConfig {
+        distance: 5,
+        rounds: 5,
+        seed: 202_605,
+        ..dem_cfg_d3.clone()
+    };
+    let dem_d3 = ep_quantum::qec_dem::simulate_dem_circuit_level(&dem_cfg_d3)
+        .expect("simulate_dem_circuit_level d=3");
+    let dem_d5 = ep_quantum::qec_dem::simulate_dem_circuit_level(&dem_cfg_d5)
+        .expect("simulate_dem_circuit_level d=5");
+
     let payload = json!({
+        "qecSurfaceDem": {
+            "pPhys": p_qec_phys,
+            "d3": dem_d3,
+            "d5": dem_d5,
+        },
         "transmonProfile": transmon,
         "nThermalPhotons": n_th,
         "qutritDrag": {

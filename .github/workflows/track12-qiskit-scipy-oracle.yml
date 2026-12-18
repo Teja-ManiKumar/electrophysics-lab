@@ -36,7 +36,7 @@ jobs:
       - name: Install Qiskit, SciPy, and NumPy (fail-closed)
         run: |
           python3 -m pip install --upgrade pip
-          python3 -m pip install numpy scipy qiskit
+          python3 -m pip install numpy scipy qiskit stim pymatching
           python3 -c "import qiskit, scipy, numpy; print('Qiskit:', qiskit.__version__, 'SciPy:', scipy.__version__, 'NumPy:', numpy.__version__)"
 
       - name: Build & emit SHA-256 sealed Track 12 quantum oracle dump
