@@ -920,7 +920,7 @@ impl Atmega328p {
                 tcnt = 0;
                 continue;
             }
-            if next == ocra {
+            if wgm != 2 && next == ocra {
                 self.data[TIFR2] |= 1 << 1;
             }
             if next == ocrb {
@@ -1196,7 +1196,7 @@ impl Atmega328p {
                 let c = u8::from(self.flag(SREG_C));
                 let res = a.wrapping_add(b).wrapping_add(c);
                 self.data[d5] = res;
-                self.update_add_flags(a, b.wrapping_add(c), res);
+                self.update_add_flags(a, b, res);
                 return Ok(1);
             }
             0x2000 => {
