@@ -202,6 +202,31 @@ export function PhysicalQpuAndHamiltonianPanel({
           >
             {qpuBusy ? 'Extracting EM...' : 'Extract EM & Cryo Budget'}
           </button>
+          <button
+            data-testid="wave9-export-qpu-gdsii"
+            disabled={!(qpuResp?.admitted && typeof (qpuResp.data as Record<string, unknown> | null)?.gdsiiHex === 'string')}
+            onClick={() => {
+              const data = qpuResp?.admitted ? (qpuResp.data as Record<string, unknown> | null) : null;
+              const hex = typeof data?.gdsiiHex === 'string' ? data.gdsiiHex : '';
+              if (!hex) return;
+              const bytes = new Uint8Array(hex.length / 2);
+              for (let i = 0; i < bytes.length; i += 1) {
+                bytes[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+              }
+              const blob = new Blob([bytes], { type: 'application/octet-stream' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `${typeof data?.gdsiiCellName === 'string' ? data.gdsiiCellName : 'QPU_Q0'}.gds`;
+              document.body.appendChild(a);
+              a.click();
+              a.remove();
+              URL.revokeObjectURL(url);
+            }}
+            style={btnStyle}
+          >
+            Export GDSII (.gds)
+          </button>
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 5, fontSize: 10.5 }}>

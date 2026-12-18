@@ -35,14 +35,40 @@ pub fn dispatch_qpu_design(
     qpu_req: &QpuPhysicalDesignRequest,
 ) -> LiveResponse {
     match run_qpu_physical_design(qpu_req) {
-        Ok(report) => LiveResponse::ok(
-            req,
-            backend,
-            ProvenanceBadge::SimulatedPhysicsModel,
-            "ep-quantum/physical-qpu-em-cryo-v9",
-            None,
-            serde_json::to_value(&report).unwrap_or_default(),
-        ),
+        Ok(report) => {
+            let mut val = serde_json::to_value(&report).unwrap_or_default();
+            if let (Some(obj), Ok(gds_bytes)) = (
+                val.as_object_mut(),
+                ep_quantum::qpu_design::export_qpu_gdsii(qpu_req),
+            ) {
+                let gds_hex: String = gds_bytes.iter().map(|b| format!("{b:02x}")).collect();
+                let sanitized: String = qpu_req
+                    .transmon
+                    .id
+                    .chars()
+                    .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '_' })
+                    .collect();
+                let cell_name = if sanitized.is_empty() {
+                    "QPU_Q0".to_string()
+                } else {
+                    format!("QPU_{sanitized}")
+                };
+                obj.insert("gdsiiHex".to_string(), serde_json::Value::String(gds_hex));
+                obj.insert("gdsiiBytes".to_string(), serde_json::json!(gds_bytes.len()));
+                obj.insert(
+                    "gdsiiCellName".to_string(),
+                    serde_json::Value::String(cell_name),
+                );
+            }
+            LiveResponse::ok(
+                req,
+                backend,
+                ProvenanceBadge::SimulatedPhysicsModel,
+                "ep-quantum/physical-qpu-em-cryo-v9",
+                None,
+                val,
+            )
+        }
         Err(reason) => {
             LiveResponse::refused(req, backend, reason, ProvenanceBadge::SimulatedPhysicsModel)
         }
