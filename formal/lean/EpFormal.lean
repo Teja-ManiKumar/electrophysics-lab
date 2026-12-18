@@ -1,5 +1,4 @@
 import EpFormal.Admission
 import EpFormal.CliffordSymplectic
 import EpFormal.QecRepetition
-import EpFormal.SymplecticEnergy
 import EpFormal.OpcodeDisjoint

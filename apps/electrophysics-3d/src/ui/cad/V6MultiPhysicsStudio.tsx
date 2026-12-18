@@ -7,18 +7,16 @@ import { ComponentInventionStudioPanel } from './ComponentInventionStudioPanel.j
 import { desktopBridge } from '../../desktop/bridge.js';
 import { DEFAULT_ARDUINO_SKETCH, compileArduinoSketchToHex } from '../../bays/board/arduinoSketchCompiler.mjs';
 import { worldRef } from '../../worldRef.js';
-import { buildMechOverlayFromResponse, buildPcbOverlayFromResponse } from '../../bays/board/physicsOverlay.mjs';
+import { buildPcbOverlayFromResponse } from '../../bays/board/physicsOverlay.mjs';
 
-type V6Tool = 'mixed' | 'avr' | 'pcb' | 'packager' | 'mech' | 'cryo' | 'hil' | 'custom' | 'invention' | 'aging';
+type V6Tool = 'mixed' | 'avr' | 'pcb' | 'packager' | 'cryo' | 'custom' | 'invention' | 'aging';
 
 const TOOLS: Array<{ id: V6Tool; label: string }> = [
   { id: 'mixed', label: 'Mixed-Signal Scope' },
   { id: 'avr', label: 'AVR8 / Arduino' },
   { id: 'pcb', label: 'PCB & Gerber' },
   { id: 'packager', label: '.epic IC Packager' },
-  { id: 'mech', label: 'Mech & Heatsink' },
   { id: 'cryo', label: 'Cryo-Quantum' },
-  { id: 'hil', label: 'HIL Passport' },
   { id: 'custom', label: 'Custom AD Device' },
   { id: 'invention', label: 'Component Invention' },
   { id: 'aging', label: 'Progressive Aging' },
@@ -168,21 +166,12 @@ export function V6MultiPhysicsStudio(): React.ReactElement {
   const [pkgFootprint, setPkgFootprint] = useState<'dip28' | 'soic16' | 'qfn32'>('dip28');
   const [pkgSso, setPkgSso] = useState(8);
 
-  // Mech state
-  const [mechV, setMechV] = useState(12.0);
-  const [mechLocked, setMechLocked] = useState(false);
-  const [mechAirflow, setMechAirflow] = useState(4.0);
-  const [mechPowerW, setMechPowerW] = useState(15.0);
 
   // Cryo state
   const [cryoPowerDbm, setCryoPowerDbm] = useState(-10.0);
   const [cryoLines, setCryoLines] = useState(1);
   const [cryoIqSkew, setCryoIqSkew] = useState(0.05);
 
-  // HIL state
-  const [hilSynthetic, setHilSynthetic] = useState(false);
-  const [hilDeviceId, setHilDeviceId] = useState('unit_3');
-  const [hilTol, setHilTol] = useState(0.05);
 
   // Custom AD Device state
   const [adName, setAdName] = useState('memristor');
@@ -359,28 +348,6 @@ export function V6MultiPhysicsStudio(): React.ReactElement {
     }
   };
 
-  const runMech = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const resp = await kernelClient.dispatch('board', {
-        kind: 'mechSimulate',
-        vSupplyV: mechV,
-        tauExtNm: 0.005,
-        dtS: 1e-4,
-        steps: 2_000,
-        rotorLocked: mechLocked,
-        enclosurePowerW: mechPowerW,
-        airflowMPerS: mechAirflow,
-      });
-      worldRef.current?.bayBoard?.syncPhysicsOverlay(buildMechOverlayFromResponse(resp.data));
-      setLastResp(resp);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const runCryo = async () => {
     setBusy(true);
@@ -418,42 +385,6 @@ export function V6MultiPhysicsStudio(): React.ReactElement {
     }
   };
 
-  const runHil = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      let csv = 'time_s,voltage_v\n';
-      const sim: number[] = [];
-      for (let i = 0; i < 20; i += 1) {
-        const t = i * 1e-4;
-        const vs = 2.5 + 0.2 * Math.sin(t * 1000.0);
-        csv += `${t.toFixed(6)},${(vs + 0.01).toFixed(6)}\n`;
-        sim.push(vs);
-      }
-      const resp = await kernelClient.dispatch('board', {
-        kind: 'hilCalibrate',
-        csvText: csv,
-        simulatedValues: sim,
-        targetTolerance: hilTol,
-        provenance: {
-          instrument_model: 'Rigol-DS1054Z',
-          serial_number: 'DS1ZA260401234',
-          calibration_cert_id: 'NIST-CAL-2026-0881',
-          sample_rate_hz: 10000.0,
-          sensor_sigma: 0.005,
-          device_id: hilDeviceId,
-          train_device_ids: ['unit_1', 'unit_2'],
-          reviewer_id: 'eng-reviewer-01',
-          is_synthetic: hilSynthetic,
-        },
-      });
-      setLastResp(resp);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const runCustomAd = async () => {
     setBusy(true);
@@ -628,17 +559,6 @@ export function V6MultiPhysicsStudio(): React.ReactElement {
         </div>
       )}
 
-      {tool === 'mech' && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-          <label>V_supply (V): <input type="number" step="1" value={mechV} onChange={(e) => setMechV(Number(e.target.value))} style={{ ...inputStyle, width: 60 }} /></label>
-          <label>Heatsink (W): <input type="number" step="1" value={mechPowerW} onChange={(e) => setMechPowerW(Number(e.target.value))} style={{ ...inputStyle, width: 60 }} /></label>
-          <label>Airflow (m/s): <input type="number" step="0.5" value={mechAirflow} onChange={(e) => setMechAirflow(Number(e.target.value))} style={{ ...inputStyle, width: 60 }} /></label>
-          <label><input type="checkbox" checked={mechLocked} onChange={(e) => setMechLocked(e.target.checked)} /> Lock Rotor (Stall)</label>
-          <button data-testid="v6-run-mech" disabled={busy} onClick={runMech} style={runBtnStyle}>
-            {busy ? 'Simulating...' : 'Run Symplectic Mech'}
-          </button>
-        </div>
-      )}
 
       {tool === 'cryo' && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
@@ -651,16 +571,6 @@ export function V6MultiPhysicsStudio(): React.ReactElement {
         </div>
       )}
 
-      {tool === 'hil' && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-          <label>Holdout Device: <input type="text" value={hilDeviceId} onChange={(e) => setHilDeviceId(e.target.value)} style={{ ...inputStyle, width: 95 }} /></label>
-          <label>Target Tol (V): <input type="number" step="0.01" value={hilTol} onChange={(e) => setHilTol(Number(e.target.value))} style={{ ...inputStyle, width: 64 }} /></label>
-          <label><input type="checkbox" checked={hilSynthetic} onChange={(e) => setHilSynthetic(e.target.checked)} /> Mark Synthetic (Quarantine Test)</label>
-          <button data-testid="v6-run-hil" disabled={busy} onClick={runHil} style={runBtnStyle}>
-            {busy ? 'Evaluating...' : 'Evaluate HIL Passport'}
-          </button>
-        </div>
-      )}
 
       {tool === 'custom' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

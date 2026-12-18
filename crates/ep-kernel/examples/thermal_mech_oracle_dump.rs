@@ -9,7 +9,6 @@
 //! `expm_multiply`, `solve_ivp(Radau)`).
 
 use ep_core::admission::AdmissionController;
-use ep_mech::{simulate_dc_motor, DcMotorParams, HeatsinkEnclosure};
 use ep_thermal::cryo::{collapsed_coherence_times, verified_cryostat, DilutionCryostat};
 use ep_thermal::pde::{Scheme, ThermalGrid2D};
 use ep_thermal::{verified_materials, BoundaryMode};
@@ -235,48 +234,6 @@ fn main() {
     let (q_t1, q_t2) =
         collapsed_coherence_times(120.0, 90.0, cryo_q.temp_k(), spec.al_transition_k);
 
-    // 5. Coupled DC Motor Transient (symplectic implicit midpoint, copper TCR active)
-    let motor_p = DcMotorParams::brushed_12v_fan();
-    let motor_v = 12.0_f64;
-    let motor_tau_ext = 0.005_f64;
-    let motor_dt = 1.0e-4_f64;
-    let horizons = [500usize, 1000, 2000, 4000];
-    let mut motor_checkpoints = Vec::new();
-    let mut final_motor_rep = None;
-    for &steps in &horizons {
-        let rep = simulate_dc_motor(&motor_p, motor_v, motor_tau_ext, motor_dt, steps, false)
-            .expect("simulate nominal motor");
-        motor_checkpoints.push(json!({
-            "steps": steps,
-            "timeS": rep.final_state.time_s,
-            "currentA": rep.final_state.current_a,
-            "omegaRadS": rep.final_state.omega_rad_s,
-            "angleRad": rep.final_state.angle_rad,
-            "coilTempC": rep.final_state.coil_temp_c,
-            "rpm": rep.final_rpm,
-            "energyRelErr": rep.energy_relative_error,
-        }));
-        final_motor_rep = Some(rep);
-    }
-    let final_motor = final_motor_rep.expect("final motor report");
-
-    // 6. Locked-Rotor Stall Thermal Overtemp Negative Control
-    let mut stall_p = DcMotorParams::brushed_12v_fan();
-    stall_p.c_th_j_per_c = 0.5;
-    let stall_dt = 1.0e-3_f64;
-    let stall_steps = 10_000usize; // 10.0 s
-    let stall_rep = simulate_dc_motor(&stall_p, 12.0, 0.0, stall_dt, stall_steps, true)
-        .expect("simulate locked rotor");
-
-    // 7. Heatsink Enclosure: Forced Cooling vs Still-Air Overtemp Negative Control
-    let enc = HeatsinkEnclosure::default();
-    let enc_forced = enc
-        .evaluate_steady_state(12.0, 2.0)
-        .expect("forced enclosure");
-    let enc_still = enc
-        .evaluate_steady_state(12.0, 0.0)
-        .expect("still-air enclosure");
-
     let payload = json!({
         "thermal2dDirichlet": {
             "nx": nx1,
@@ -348,50 +305,6 @@ fn main() {
                 "t1EffUs": q_t1,
                 "t2EffUs": q_t2,
                 "samples": q_samples,
-            },
-        },
-        "mechDcMotor": {
-            "params": motor_p,
-            "vSupplyV": motor_v,
-            "tauExtNm": motor_tau_ext,
-            "dtS": motor_dt,
-            "checkpoints": motor_checkpoints,
-            "peakCurrentA": final_motor.peak_current_a,
-            "overtempFault": final_motor.overtemp_fault,
-            "traceSha256": final_motor.trace_sha256,
-        },
-        "mechLockedRotorNegctrl": {
-            "params": stall_p,
-            "vSupplyV": 12.0,
-            "dtS": stall_dt,
-            "steps": stall_steps,
-            "peakCurrentA": stall_rep.peak_current_a,
-            "finalCurrentA": stall_rep.final_state.current_a,
-            "finalOmegaRadS": stall_rep.final_state.omega_rad_s,
-            "finalCoilTempC": stall_rep.final_state.coil_temp_c,
-            "overtempFault": stall_rep.overtemp_fault,
-            "failureCodes": stall_rep.failure_codes,
-            "physicalQualification": stall_rep.physical_qualification,
-        },
-        "mechEnclosure": {
-            "params": enc,
-            "forced": {
-                "powerW": 12.0,
-                "airflowMS": 2.0,
-                "rSaEff": enc_forced.r_sa_effective_c_per_w,
-                "rJaTotal": enc_forced.r_ja_total_c_per_w,
-                "heatsinkTempC": enc_forced.heatsink_temp_c,
-                "junctionTempC": enc_forced.junction_temp_c,
-                "vaultFlagCount": enc_forced.vault_flags.len(),
-            },
-            "stillAirNegctrl": {
-                "powerW": 12.0,
-                "airflowMS": 0.0,
-                "rSaEff": enc_still.r_sa_effective_c_per_w,
-                "rJaTotal": enc_still.r_ja_total_c_per_w,
-                "heatsinkTempC": enc_still.heatsink_temp_c,
-                "junctionTempC": enc_still.junction_temp_c,
-                "vaultFlagCount": enc_still.vault_flags.len(),
             },
         },
     });

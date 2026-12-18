@@ -14,7 +14,6 @@ use ep_core::admission::{
     AdmissionController, AdmissionRequest, ARENA_MAX_BYTES, MNA_MAX_NODES, MNA_MAX_VOLTAGE_SOURCES,
     MONTE_CARLO_MAX_TRIALS, QUANTUM_INTERACTIVE_MAX_QUBITS, THERMAL_MAX_COLS, THERMAL_MAX_ROWS,
 };
-use ep_mech::motor::{step_dc_motor_midpoint, DcMotorParams, MechanicalState};
 use ep_quantum::admission::{admit_offline, dense_working_set_bytes, offline_max_qubits};
 use ep_quantum::qec::{PauliFrame, RepetitionCode};
 use std::collections::BTreeMap;
@@ -44,10 +43,6 @@ impl FuzzRng {
         lo + (self.next_u64() as usize) % (hi_inclusive - lo + 1)
     }
 
-    fn range_f64(&mut self, lo: f64, hi: f64) -> f64 {
-        let u = ((self.next_u64() >> 11) as f64) / ((1u64 << 53) as f64);
-        lo + u * (hi - lo)
-    }
 }
 
 fn lean_dir() -> PathBuf {
@@ -453,67 +448,6 @@ fn conformance_qec_repetition_lean_theorems() {
         (empirical - exact).abs() < 0.012,
         "d=3 empirical logical error rate {empirical} drifted from Lean exact 3p^2-2p^3={exact}"
     );
-}
-
-#[test]
-fn conformance_symplectic_motor_energy_conservation_fuzz() {
-    let mut rng = FuzzRng::new(0x5EED_E467);
-
-    // Fuzz 500 randomized motor parameter sets across both free-rotor and locked-rotor regimes
-    for trial in 0..500 {
-        let locked = trial % 3 == 0;
-        let k = rng.range_f64(0.005, 0.15);
-        let params = DcMotorParams {
-            label: format!("fuzz-motor-{trial}"),
-            r_ohm: rng.range_f64(0.5, 25.0),
-            l_h: rng.range_f64(0.5e-3, 50.0e-3),
-            k_t_nm_per_a: k,
-            k_e_vs_per_rad: k,
-            inertia_kg_m2: rng.range_f64(1.0e-6, 5.0e-3),
-            damping_nm_s_per_rad: rng.range_f64(1.0e-6, 1.0e-2),
-            fan_quad_k_nm_s2_per_rad2: if trial % 2 == 0 {
-                0.0
-            } else {
-                rng.range_f64(0.0, 1.0e-5)
-            },
-            alpha_cu_per_c: 0.0, // isothermal exact Lean hypothesis
-            t_ref_c: 25.0,
-            t_amb_c: 25.0,
-            r_th_c_per_w: 10.0,
-            c_th_j_per_c: 5.0,
-            max_coil_temp_c: 500.0,
-        };
-        let v_supply = rng.range_f64(-24.0, 24.0);
-        let tau_ext = if locked {
-            0.0
-        } else {
-            rng.range_f64(0.0, 0.02)
-        };
-        let dt = rng.range_f64(1.0e-5, 2.0e-2);
-
-        let mut st = MechanicalState::at_rest(25.0);
-        st.current_a = rng.range_f64(-2.0, 2.0);
-        st.omega_rad_s = if locked {
-            0.0
-        } else {
-            rng.range_f64(-100.0, 100.0)
-        };
-        let initial_stored = st.stored_energy_j(&params);
-
-        for _ in 0..8 {
-            step_dc_motor_midpoint(&params, &mut st, v_supply, tau_ext, dt, locked)
-                .expect("valid symplectic midpoint step");
-        }
-
-        let lhs = st.total_accounted_energy_j(&params) - initial_stored;
-        let rhs = st.energy_in_j;
-        let scale = 1.0 + lhs.abs().max(rhs.abs());
-        let rel_err = (lhs - rhs).abs() / scale;
-        assert!(
-            rel_err < 1e-11,
-            "SymplecticEnergy violation at trial {trial} (locked={locked}): lhs={lhs}, rhs={rhs}, rel_err={rel_err}"
-        );
-    }
 }
 
 #[test]

@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {
   thermalColorHex,
   buildPcbOverlayFromResponse,
-  buildMechOverlayFromResponse,
 } from '../apps/electrophysics-3d/src/bays/board/physicsOverlay.mjs';
 
 test('Phase 5: thermalColorHex shifts from cool blue at 25C to hot red at 150C', () => {
@@ -27,16 +26,6 @@ test('Phase 5: buildPcbOverlayFromResponse maps thermal traces and DRC halos', (
   assert.equal(overlay.drcHalos[0].colorHex, 0xff3b30);
 });
 
-test('Phase 5: buildMechOverlayFromResponse flags locked rotor stall halo', () => {
-  const stalled = buildMechOverlayFromResponse({
-    motor: { final_omega_rad_s: 0.0 },
-    enclosure: { junction_temp_c: 92.0 },
-  });
-  assert.equal(stalled.kind, 'mech');
-  assert.equal(stalled.rotor.stalled, true);
-  assert.equal(stalled.drcHalos.length, 1);
-  assert.equal(stalled.drcHalos[0].rule, 'ROTOR_STALL');
-});
 
 test('Phase 5/v6.1: buildPcbOverlayFromResponse accepts live_v6 thermalReports key', () => {
   const overlay = buildPcbOverlayFromResponse({

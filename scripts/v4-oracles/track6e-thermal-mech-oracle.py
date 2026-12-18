@@ -207,123 +207,10 @@ def check_cryo_dilution(c):
     return failures
 
 
-def check_mech_dc_motor(c):
-    p = c["params"]
-    v_sup = c["vSupplyV"]
-    tau_ext = c["tauExtNm"]
-    checkpoints = c["checkpoints"]
-    t_eval = [cp["timeS"] for cp in checkpoints]
-
-    def r_at(temp_c):
-        return p["r_ohm"] * max(0.2, 1.0 + p["alpha_cu_per_c"] * (temp_c - p["t_ref_c"]))
-
-    def rhs(_t, y):
-        i, w, _th, tc = y
-        r = r_at(tc)
-        di = (v_sup - r * i - p["k_e_vs_per_rad"] * w) / p["l_h"]
-        dw = (
-            p["k_t_nm_per_a"] * i
-            - p["damping_nm_s_per_rad"] * w
-            - p["fan_quad_k_nm_s2_per_rad2"] * w * abs(w)
-            - tau_ext
-        ) / p["inertia_kg_m2"]
-        dth = w
-        dtc = (r * i * i - (tc - p["t_amb_c"]) / p["r_th_c_per_w"]) / p["c_th_j_per_c"]
-        return [di, dw, dth, dtc]
-
-    sol = solve_ivp(rhs, [0.0, t_eval[-1]], [0.0, 0.0, 0.0, p["t_amb_c"]], method="Radau", t_eval=t_eval, rtol=1e-10, atol=1e-12)
-
-    max_i_err = max(abs(cp["currentA"] - float(sol.y[0, idx])) for idx, cp in enumerate(checkpoints))
-    max_w_err = max(abs(cp["omegaRadS"] - float(sol.y[1, idx])) for idx, cp in enumerate(checkpoints))
-    max_th_err = max(abs(cp["angleRad"] - float(sol.y[2, idx])) for idx, cp in enumerate(checkpoints))
-    max_tc_err = max(abs(cp["coilTempC"] - float(sol.y[3, idx])) for idx, cp in enumerate(checkpoints))
-    max_e_err = max(cp["energyRelErr"] for cp in checkpoints)
-
-    ok = (
-        (max_i_err < 1e-3)
-        and (max_w_err < 0.1)
-        and (max_th_err < 1e-2)
-        and (max_tc_err < 5e-3)
-        and (max_e_err < 1e-10)
-        and (c["overtempFault"] is False)
-        and (len(c["traceSha256"]) == 64)
-    )
-    print(
-        f"[SCIPY-ODE PASS={str(ok).lower()}] mech-dc-motor-coupled     "
-        f"maxIErr={max_i_err:.2e}A maxWErr={max_w_err:.2e}rad/s maxTErr={max_tc_err:.2e}C | "
-        f"dE/E={max_e_err:.2e} RPM={checkpoints[-1]['rpm']:.1f}"
-    )
-    return [] if ok else [f"mech-dc-motor failed: i={max_i_err}, w={max_w_err}, tc={max_tc_err}, e={max_e_err}"]
-
-
-def check_mech_locked_rotor(c):
-    p = c["params"]
-    v_sup = c["vSupplyV"]
-    t_end = c["dtS"] * c["steps"]
-
-    def r_at(temp_c):
-        return p["r_ohm"] * max(0.2, 1.0 + p["alpha_cu_per_c"] * (temp_c - p["t_ref_c"]))
-
-    def rhs(_t, y):
-        i, tc = y
-        r = r_at(tc)
-        di = (v_sup - r * i) / p["l_h"]
-        dtc = (r * i * i - (tc - p["t_amb_c"]) / p["r_th_c_per_w"]) / p["c_th_j_per_c"]
-        return [di, dtc]
-
-    sol = solve_ivp(rhs, [0.0, t_end], [0.0, p["t_amb_c"]], method="Radau", rtol=1e-10, atol=1e-12)
-    ref_i = float(sol.y[0, -1])
-    ref_tc = float(sol.y[1, -1])
-    i_err = abs(c["finalCurrentA"] - ref_i)
-    tc_err = abs(c["finalCoilTempC"] - ref_tc)
-
-    codes = set(c["failureCodes"])
-    ok = (
-        (i_err < 1e-3)
-        and (tc_err < 0.05)
-        and (c["finalOmegaRadS"] == 0.0)
-        and (c["finalCoilTempC"] > p["max_coil_temp_c"])
-        and (c["overtempFault"] is True)
-        and ("MECH_COIL_OVERTEMP" in codes)
-        and ("MECH_ROTOR_STALLED" in codes)
-        and c["physicalQualification"].startswith("UNQUALIFIED_NO_GO")
-    )
-    print(
-        f"[SCIPY-ODE PASS={str(ok).lower()}] mech-locked-rotor-negctrl "
-        f"epT={c['finalCoilTempC']:.2f}C refT={ref_tc:.2f}C err={tc_err:.2e}C | "
-        f"I={c['finalCurrentA']:.4f}A (err={i_err:.2e}A) faults={sorted(codes)}"
-    )
-    return [] if ok else [f"mech-locked-rotor failed: i_err={i_err}, tc_err={tc_err}, codes={codes}"]
-
-
-def check_enclosure_and_admission(enc_c, adm_c):
-    p = enc_c["params"]
-    failures = []
-
-    def eval_ref(power_w, airflow):
-        v_norm = airflow / max(p["v_char_m_per_s"], 1e-3)
-        r_sa = p["r_sa_min_c_per_w"] + (p["r_sa_still_c_per_w"] - p["r_sa_min_c_per_w"]) / (1.0 + math.sqrt(v_norm))
-        r_ja = p["r_jc_c_per_w"] + p["r_cs_c_per_w"] + r_sa
-        return p["t_amb_c"] + power_w * r_ja
-
-    f_ref = eval_ref(enc_c["forced"]["powerW"], enc_c["forced"]["airflowMS"])
-    s_ref = eval_ref(enc_c["stillAirNegctrl"]["powerW"], enc_c["stillAirNegctrl"]["airflowMS"])
-    err = max(abs(enc_c["forced"]["junctionTempC"] - f_ref), abs(enc_c["stillAirNegctrl"]["junctionTempC"] - s_ref))
-    ok = (
-        (err < 1e-12)
-        and (enc_c["forced"]["vaultFlagCount"] == 0)
-        and (enc_c["stillAirNegctrl"]["vaultFlagCount"] > 0)
-        and (adm_c["oversizeGridRefused"] is True)
-    )
-    print(
-        f"[SCIPY-CHK PASS={str(ok).lower()}] mech-enclosure+admission  "
-        f"TjForced={enc_c['forced']['junctionTempC']:.2f}C(flags=0) "
-        f"TjStill={enc_c['stillAirNegctrl']['junctionTempC']:.2f}C(flags={enc_c['stillAirNegctrl']['vaultFlagCount']}) "
-        f"err={err:.2e}C | oversizeRefused={adm_c['oversizeGridRefused']}"
-    )
-    if not ok:
-        failures.append(f"enclosure/admission failed: err={err}, forcedFlags={enc_c['forced']['vaultFlagCount']}, stillFlags={enc_c['stillAirNegctrl']['vaultFlagCount']}")
-    return failures
+def check_thermal_admission(adm_c):
+    ok = adm_c["oversizeGridRefused"] is True
+    print(f"[SCIPY-CHK PASS={str(ok).lower()}] thermal-admission-gate    oversizeRefused={adm_c['oversizeGridRefused']}")
+    return [] if ok else ["thermal admission gate failed to refuse oversize grid"]
 
 
 def main():
@@ -345,19 +232,17 @@ def main():
     failures.extend(check_thermal_2d_dirichlet(data["thermal2dDirichlet"]))
     failures.extend(check_thermal_2d_insulated(data["thermal2dInsulated"]))
     failures.extend(check_cryo_dilution(data["cryoDilution"]))
-    failures.extend(check_mech_dc_motor(data["mechDcMotor"]))
-    failures.extend(check_mech_locked_rotor(data["mechLockedRotorNegctrl"]))
-    failures.extend(check_enclosure_and_admission(data["mechEnclosure"], data["thermalAdmissionNegctrl"]))
+    failures.extend(check_thermal_admission(data["thermalAdmissionNegctrl"]))
 
     if failures:
-        print("TRACK6E-THERMAL-MECH-ORACLE-FAIL:", file=sys.stderr)
+        print("TRACK6E-THERMAL-ORACLE-FAIL:", file=sys.stderr)
         for f in failures:
             print("  -", f, file=sys.stderr)
         sys.exit(1)
 
     print(
-        f"TRACK6E-THERMAL-MECH-ORACLE-PASS: 6 ep-thermal/ep-mech PDE, cryo-quench & symplectic motor benchmarks + "
-        f"3 fail-closed negative controls verified against SciPy {scipy.__version__} / NumPy {np.__version__}."
+        f"TRACK6E-THERMAL-ORACLE-PASS: 3 ep-thermal PDE & cryo-quench benchmarks + "
+        f"fail-closed admission gate verified against SciPy {scipy.__version__} / NumPy {np.__version__}."
     )
 
 

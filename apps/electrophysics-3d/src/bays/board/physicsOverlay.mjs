@@ -83,37 +83,3 @@ export function buildPcbOverlayFromResponse(data) {
 /**
  * Build a 3D BoardPhysicsOverlay descriptor from a live `mechSimulate` response.
  */
-export function buildMechOverlayFromResponse(data) {
-  if (!data || typeof data !== 'object') return null;
-  const motor = data.motor ?? {};
-  const enc = data.enclosure ?? {};
-  const omegaRadS = Number(motor.final_omega_rad_s ?? motor.finalOmegaRadS ?? 0);
-  const tempC = Number(enc.junction_temp_c ?? enc.junctionTempC ?? 25);
-  const stalled = Math.abs(omegaRadS) < 0.05;
-
-  return {
-    kind: 'mech',
-    maxTempC: tempC,
-    heatTraces: [],
-    drcHalos: stalled
-      ? [
-          {
-            id: 'mech_stall',
-            rule: 'ROTOR_STALL',
-            severity: 'error',
-            message: 'Locked rotor / thermal stall condition',
-            x: 0,
-            z: 0,
-            radius: 0.65,
-            colorHex: 0xff3b30,
-          },
-        ]
-      : [],
-    rotor: {
-      omegaRadS,
-      tempC,
-      colorHex: thermalColorHex(tempC),
-      stalled,
-    },
-  };
-}

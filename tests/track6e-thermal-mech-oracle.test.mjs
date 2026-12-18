@@ -8,9 +8,7 @@ function makeValidEnvelope() {
     thermal2dInsulated: { energyStartJ: 1.0, energyEndJ: 1.0 },
     thermalAdmissionNegctrl: { oversizeGridRefused: true },
     cryoDilution: { nominal: { isQuench: false } },
-    mechDcMotor: { overtempFault: false },
-    mechLockedRotorNegctrl: { overtempFault: true },
-    mechEnclosure: { forced: { vaultFlagCount: 0 } },
+
   };
   const payloadJson = JSON.stringify(payloadObj);
   return {

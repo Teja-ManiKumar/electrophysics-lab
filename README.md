@@ -54,7 +54,7 @@ Each physics and EDA engine lives in its own Rust crate under `crates/ep-kernel/
 
 ## Verification & Honest Scope Limits
 
-- **Differential External-Tool Checks (CI):** Core solvers are cross-checked in GitHub Actions against `ngspice`, `KLayout`, `OpenSTA`, `KiCad CLI`, `avr-gcc`/`simavr`, `Icarus Verilog`, `SciPy`, and `NumPy`, plus 25 machine-checked Lean 4 theorems in `formal/lean/`. See [docs/TRACK6_EXTERNAL_ORACLE_ROADMAP.md](docs/TRACK6_EXTERNAL_ORACLE_ROADMAP.md).
+- **Differential External-Tool Checks (CI):** Core solvers are cross-checked in GitHub Actions against `ngspice`, `KLayout`, `OpenSTA`, `KiCad CLI`, `avr-gcc`/`simavr`, `Icarus Verilog`, `SciPy`, and `NumPy`, plus 23 machine-checked Lean 4 theorems in `formal/lean/`. See [docs/TRACK6_EXTERNAL_ORACLE_ROADMAP.md](docs/TRACK6_EXTERNAL_ORACLE_ROADMAP.md).
 - **Simulation Only (Not Physical Signoff):** All outputs are computational models. None of the circuit, silicon, PCB, or quantum results constitute foundry signoff or physical hardware validation until matched against independent laboratory measurements.
 - **Standalone Benchmarks & External Files:** While core kernels pass differential checks on representative circuits and layouts, this project is not a drop-in replacement for decades-old industrial suites on arbitrary production designs. External bug reports and real-world test files (`.sp`, `.v`, `.kicad_pcb`, `.qasm`, `.npz`) are welcome - see [CONTRIBUTING.md](CONTRIBUTING.md).
 

@@ -186,7 +186,6 @@ test('Wave 7B (3.12): Lean-4-to-Rust conformance fuzzer covers all 5 EpFormal mo
     'conformance_admission_lean_constants_and_fuzz_boundaries',
     'conformance_clifford_symplectic_exhaustive_and_multiword_fuzz',
     'conformance_qec_repetition_lean_theorems',
-    'conformance_symplectic_motor_energy_conservation_fuzz',
     'conformance_avr_opcode_disjoint_exhaustive_and_live_cpu_fuzz',
   ]) {
     assert.ok(confSrc.includes(fnName), `Missing conformance fuzz test: ${fnName}`);

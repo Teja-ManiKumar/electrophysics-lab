@@ -49,9 +49,7 @@ export function verifyTrack6eDumpIntegrity(envelope) {
     'thermal2dInsulated',
     'thermalAdmissionNegctrl',
     'cryoDilution',
-    'mechDcMotor',
-    'mechLockedRotorNegctrl',
-    'mechEnclosure',
+
   ];
   for (const key of requiredSections) {
     if (!(key in payload)) errors.push(`missing required section: ${key}`);
@@ -101,8 +99,8 @@ export function runTrack6eOracle({ dumpPath, requireLive = false }) {
     timeout: 60_000,
   });
   process.stdout.write(out);
-  if (!out.includes('TRACK6E-THERMAL-MECH-ORACLE-PASS:')) {
-    throw new Error('SciPy oracle did not emit TRACK6E-THERMAL-MECH-ORACLE-PASS');
+  if (!out.includes('TRACK6E-THERMAL-ORACLE-PASS:')) {
+    throw new Error('SciPy oracle did not emit TRACK6E-THERMAL-ORACLE-PASS');
   }
   return { skipped: false, passed: true, python: py };
 }

@@ -138,20 +138,7 @@ test('v6.0 WASM: mixedSignalRun, avrRun, pcbAnalyze, and packagerCompile execute
   assert.equal(pkg.data.aluCampaign.verified_alus, 0);
 });
 
-test('v6.0 WASM: mechSimulate, quantumCryoStack, and hilCalibrate execute end-to-end', { skip: !hasWasm }, async () => {
-  const mech = await dispatchWasm({
-    kind: 'mechSimulate',
-    vSupplyV: 12.0,
-    tauExtNm: 0.005,
-    dtS: 1e-4,
-    steps: 1_000,
-    enclosurePowerW: 15.0,
-    airflowMPerS: 4.0,
-  });
-  assert.equal(mech.admitted, true);
-  assert.ok(mech.data.motor.energy_relative_error < 1e-9);
-  assert.equal(mech.data.enclosure.vault_flags.length, 0);
-
+test('v6.0 WASM: quantumCryoStack executes end-to-end', { skip: !hasWasm }, async () => {
   const cryo = await dispatchWasm({
     kind: 'quantumCryoStack',
     iqImbalance: { gain_mismatch: 0.05, phase_skew_rad: 0.05, dc_offset_i: 0.0, dc_offset_q: 0.0 },
@@ -167,35 +154,6 @@ test('v6.0 WASM: mechSimulate, quantumCryoStack, and hilCalibrate execute end-to
   assert.equal(cryo.admitted, true);
   assert.equal(cryo.data.driveLine.quench_triggered, false);
   assert.ok(cryo.data.driveLine.n_photons_mxc < 0.01);
-
-  let csv = 'time_s,voltage_v\n';
-  const sim = [];
-  for (let i = 0; i < 20; i++) {
-    const t = i * 1e-4;
-    const vs = 2.5 + 0.2 * Math.sin(t * 1000.0);
-    csv += `${t.toFixed(6)},${(vs + 0.01).toFixed(6)}\n`;
-    sim.push(vs);
-  }
-  const hil = await dispatchWasm({
-    kind: 'hilCalibrate',
-    csvText: csv,
-    simulatedValues: sim,
-    targetTolerance: 0.05,
-    provenance: {
-      instrument_model: 'Rigol-DS1054Z',
-      serial_number: 'SN-001',
-      calibration_cert_id: 'CERT-2026',
-      sample_rate_hz: 10000.0,
-      sensor_sigma: 0.005,
-      device_id: 'unit_3',
-      train_device_ids: ['unit_1', 'unit_2'],
-      reviewer_id: 'rev-1',
-      is_synthetic: false,
-    },
-  });
-  assert.equal(hil.admitted, true);
-  assert.equal(hil.data.passport.upgraded_to_tier4, false);
-  assert.equal(hil.data.passport.tier, 'MeasurementComparisonPassedProvenanceUnverified');
 });
 
 test('v6.0 WASM Phase 3: ep_wasm_dispatch_binary emits valid zero-JSON EPWF buffer', { skip: !hasWasm }, async () => {

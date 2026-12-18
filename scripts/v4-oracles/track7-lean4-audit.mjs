@@ -42,8 +42,7 @@ export const EXPECTED_THEOREMS = [
   'EpFormal.QecRepetition.decode3_fails_all_weight_ge_2',
   'EpFormal.QecRepetition.decode5_corrects_all_weight_le_2',
   'EpFormal.QecRepetition.decode5_fails_all_weight_ge_3',
-  'EpFormal.SymplecticEnergy.motor_midpoint_energy_conservation',
-  'EpFormal.SymplecticEnergy.locked_rotor_rl_energy_conservation',
+
   'EpFormal.OpcodeDisjoint.avrCoreRules_count',
   'EpFormal.OpcodeDisjoint.avrCoreRules_all_canonical',
   'EpFormal.OpcodeDisjoint.avrCoreRules_pairwise_disjoint',

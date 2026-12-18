@@ -824,15 +824,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ep-hil"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "sha2 0.10.9",
-]
-
-[[package]]
 name = "ep-kernel"
 version = "0.1.0"
 dependencies = [
@@ -841,10 +832,8 @@ dependencies = [
  "ep-circuit",
  "ep-core",
  "ep-em",
- "ep-hil",
  "ep-kickmix",
  "ep-logic",
- "ep-mech",
  "ep-mixed",
  "ep-packager",
  "ep-pcb",
@@ -875,24 +864,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "ep-mech"
-version = "0.1.0"
-dependencies = [
- "ep-core",
- "ep-thermal",
- "serde",
- "serde_json",
- "sha2 0.10.9",
-]
-
-[[package]]
 name = "ep-mixed"
 version = "0.1.0"
 dependencies = [
  "ep-circuit",
  "ep-core",
  "ep-logic",
- "ep-mech",
  "ep-thermal",
  "serde",
  "serde_json",

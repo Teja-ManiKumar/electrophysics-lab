@@ -478,31 +478,14 @@ export type LivePayload =
       ssoSwitchingOutputs?: number;
       aluReceipts?: Array<Record<string, unknown>>;
     }
-  | {
-      kind: 'mechSimulate';
-      motor?: Record<string, unknown>;
-      vSupplyV?: number;
-      tauExtNm?: number;
-      dtS?: number;
-      steps?: number;
-      rotorLocked?: boolean;
-      enclosurePowerW?: number | null;
-      airflowMPerS?: number;
-    }
+
   | {
       kind: 'quantumCryoStack';
       driveLine?: Record<string, unknown>;
       iqImbalance?: Record<string, unknown>;
       readoutParams?: Record<string, unknown> | null;
     }
-  | {
-      kind: 'hilCalibrate';
-      csvText: string;
-      simulatedValues: number[];
-      provenance: Record<string, unknown>;
-      priorBiasSigma?: number;
-      targetTolerance?: number;
-    }
+
   | {
       kind: 'customDeviceSweep';
       name: string;

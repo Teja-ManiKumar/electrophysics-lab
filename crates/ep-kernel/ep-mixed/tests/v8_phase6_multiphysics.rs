@@ -1,53 +1,24 @@
 use ep_mixed::{run_coupled_multiphysics, MultiphysicsConfig};
 
 #[test]
-fn v8_p6_free_spin_fan_passes_electro_thermal_mechanical_signoff() {
-    let cfg = MultiphysicsConfig::brushed_fan_12v_nominal();
-    let rep = run_coupled_multiphysics(&cfg).expect("coupled multiphysics run must succeed");
-
-    assert!(
-        rep.signoff_pass,
-        "unexpected failure codes: {:?}",
-        rep.failure_codes
-    );
-    assert!(
-        rep.final_rpm > 1000.0,
-        "expected spinning fan RPM > 1000, got {}",
-        rep.final_rpm
-    );
-    assert!(rep.peak_coil_temp_c < cfg.max_coil_temp_c);
-    assert!(rep.peak_pcb_temp_c < cfg.max_pcb_temp_c);
-    assert!(
-        rep.energy_relative_error < 0.02,
-        "energy residual too large: {}",
-        rep.energy_relative_error
-    );
-    assert_eq!(rep.signoff_sha256.len(), 64);
-
-    // Determinism check
-    let rep2 = run_coupled_multiphysics(&cfg).unwrap();
-    assert_eq!(rep.signoff_sha256, rep2.signoff_sha256);
+fn v8_p6_nominal_driver_pcb_load_passes_electro_thermal_signoff() {
+    let cfg = MultiphysicsConfig::driver_pcb_12v_nominal();
+    let rep = run_coupled_multiphysics(&cfg).expect("nominal electro-thermal run");
+    assert!(rep.signoff_passed, "nominal load must pass: {:?}", rep.failure_codes);
+    assert!(rep.peak_current_a > 0.5 && rep.peak_current_a < cfg.max_current_a);
+    assert!(rep.max_pcb_temp_c < cfg.max_pcb_temp_c);
+    assert_eq!(rep.trace_sha256.len(), 64);
 }
 
 #[test]
-fn v8_p6_locked_rotor_loses_forced_airflow_and_triggers_thermal_signoff_fault() {
-    let mut locked = MultiphysicsConfig::brushed_fan_12v_nominal();
-    locked.rotor_locked = true;
-    locked.dt_s = 2.0e-3;
-    locked.steps = 15000; // 30 seconds locked-rotor stall at 12V
-    let rep = run_coupled_multiphysics(&locked).expect("locked-rotor run must complete");
-
-    assert!(!rep.signoff_pass, "locked rotor stall must fail signoff");
-    assert_eq!(rep.final_rpm, 0.0);
-    assert!(rep
-        .failure_codes
-        .contains(&"LOCKED_ROTOR_STALL".to_string()));
-    assert!(
-        rep.failure_codes
-            .contains(&"COIL_INSULATION_OVERTEMP".to_string()),
-        "expected coil overtemp under sustained stall, peak_coil={:.1} C",
-        rep.peak_coil_temp_c
-    );
-    // Positive copper TCR increases winding resistance as coil heats up
-    assert!(rep.final_r_coil_ohm > locked.motor.r_ohm * 1.4);
+fn v8_p6_shorted_load_trips_overcurrent_and_overtemp_signoff_fail_closed() {
+    let mut cfg = MultiphysicsConfig::driver_pcb_12v_nominal();
+    cfg.pwm_duty = 1.0;
+    cfg.r_load_25c_ohm = 1.2;
+    cfg.c_th_pcb_j_per_c = 0.25;
+    cfg.steps = 5_000;
+    let rep = run_coupled_multiphysics(&cfg).expect("fault electro-thermal run");
+    assert!(!rep.signoff_passed);
+    assert!(rep.failure_codes.iter().any(|c| c == "MP_OVERCURRENT"));
+    assert!(rep.failure_codes.iter().any(|c| c == "MP_PCB_OVERTEMP"));
 }

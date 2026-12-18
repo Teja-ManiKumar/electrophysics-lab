@@ -23,8 +23,6 @@ import EpFormal
 #print axioms EpFormal.QecRepetition.decode5_corrects_all_weight_le_2
 #print axioms EpFormal.QecRepetition.decode5_fails_all_weight_ge_3
 
-#print axioms EpFormal.SymplecticEnergy.motor_midpoint_energy_conservation
-#print axioms EpFormal.SymplecticEnergy.locked_rotor_rl_energy_conservation
 
 #print axioms EpFormal.OpcodeDisjoint.avrCoreRules_count
 #print axioms EpFormal.OpcodeDisjoint.avrCoreRules_all_canonical
