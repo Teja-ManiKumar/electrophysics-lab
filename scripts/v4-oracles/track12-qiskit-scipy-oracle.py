@@ -471,6 +471,40 @@ def check_qec_surface_stim_pymatching(qec):
     ]
 
 
+def check_qpu_gdsii_klayout(qpu):
+    import os
+    import tempfile
+    import klayout.db as pya
+
+    raw = bytes.fromhex(qpu["gdsiiHex"])
+    if len(raw) != int(qpu["byteLength"]):
+        return [f"qpu-gdsii byte length mismatch: {len(raw)} != {qpu['byteLength']}"]
+
+    fd, tmp_path = tempfile.mkstemp(suffix=".gds")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(raw)
+        layout = pya.Layout()
+        layout.read(tmp_path)
+    finally:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+
+    cell = layout.cell(qpu["cellName"])
+    if cell is None:
+        return [f"qpu-gdsii missing cell {qpu['cellName']}"]
+
+    bbox = cell.bbox()
+    total_shapes = sum(cell.shapes(li).size() for li in layout.layer_indices())
+    ok = (total_shapes >= 14) and (bbox.width() > 1_000_000) and (bbox.height() > 600_000)
+    print(
+        f"[KLAYOUT-GDS  PASS={str(ok).lower()}] qpu-transmon-gdsii     "
+        f"cell={qpu['cellName']} bytes={len(raw)} shapes={total_shapes} "
+        f"bbox_nm=({bbox.width()}x{bbox.height()})"
+    )
+    return [] if ok else [f"qpu-gdsii klayout check failed: shapes={total_shapes}, bbox={bbox}"]
+
+
 def main():
     if len(sys.argv) < 2:
         print("Usage: track12-qiskit-scipy-oracle.py <dump.json>", file=sys.stderr)
@@ -496,6 +530,8 @@ def main():
     failures.extend(check_dispersive_readout(data["transmonProfile"], data["nThermalPhotons"], data["dispersiveReadoutIq"]))
     failures.extend(check_kickmix_unitary_6q(data["kickmixUnitary6q"]))
     failures.extend(check_kickmix_gidney_hmr(data["kickmixGidneyHmr3q"]))
+    if "qpuGdsii" in data:
+        failures.extend(check_qpu_gdsii_klayout(data["qpuGdsii"]))
     if "qecSurfaceDem" in data:
         failures.extend(check_qec_surface_stim_pymatching(data["qecSurfaceDem"]))
 

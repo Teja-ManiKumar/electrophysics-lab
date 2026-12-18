@@ -756,5 +756,8 @@ mod tests {
             "height should exceed 600 um, got {}",
             bbox.height()
         );
+
+        let drc = ep_chip::layout::run_drc(cell);
+        assert!(drc.clean, "QPU GDSII DRC violations: {:?}", drc.violations);
     }
 }

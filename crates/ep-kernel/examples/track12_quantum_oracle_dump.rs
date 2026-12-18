@@ -231,7 +231,40 @@ fn main() {
     let dem_d5 = ep_quantum::qec_dem::simulate_dem_circuit_level(&dem_cfg_d5)
         .expect("simulate_dem_circuit_level d=5");
 
+    let qpu_req = ep_quantum::qpu_design::QpuPhysicalDesignRequest {
+        transmon: ep_quantum::qpu_design::TransmonLayoutSpec {
+            id: "Q0".into(),
+            pad_w_um: 460.0,
+            pad_h_um: 190.0,
+            pad_gap_um: 40.0,
+            jj_ic_na: 30.0,
+            substrate_er: 11.7,
+        },
+        resonator: ep_quantum::qpu_design::CpwResonatorSpec {
+            length_mm: 4.2,
+            z0_ohm: 50.0,
+            coupling_cap_ff: 5.5,
+            q_external: 9000.0,
+        },
+        coupler_cap_ff: 4.0,
+        cryo: ep_quantum::qpu_design::CryoBudgetSpec {
+            drive_lines: 16,
+            drive_power_dbm_at_300k: -10.0,
+            total_attenuation_db: 60.0,
+            mixing_chamber_mk: 15.0,
+            mxc_cooling_capacity_uw: 20.0,
+        },
+    };
+    let qpu_gds_bytes =
+        ep_quantum::qpu_design::export_qpu_gdsii(&qpu_req).expect("export_qpu_gdsii");
+    let qpu_gds_hex: String = qpu_gds_bytes.iter().map(|b| format!("{b:02x}")).collect();
+
     let payload = json!({
+        "qpuGdsii": {
+            "cellName": "QPU_Q0",
+            "gdsiiHex": qpu_gds_hex,
+            "byteLength": qpu_gds_bytes.len(),
+        },
         "qecSurfaceDem": {
             "pPhys": p_qec_phys,
             "d3": dem_d3,
