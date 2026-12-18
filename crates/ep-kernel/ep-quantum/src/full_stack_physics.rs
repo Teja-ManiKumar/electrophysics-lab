@@ -1204,10 +1204,10 @@ pub fn simulate_two_transmon_cz_gate(
 ) -> Result<TwoQubitCzReport, String> {
     let tg = profile.gate_2q_ns.max(10.0);
     let alpha_rad_ns = 2.0 * PI * (profile.anharmonicity_mhz * 1.0e-3);
-    // Adaptive substeps keep Strang splitting commutator error << 1e-5 for both Transmon and Fluxonium
-    let steps = ((tg * alpha_rad_ns.abs()) / 0.2)
+    // Adaptive substeps keep 3*|alpha|*dt <= 0.15 rad so Strang commutator phase error stays < 1e-4
+    let steps = ((tg * alpha_rad_ns.abs()) / 0.05)
         .ceil()
-        .clamp(160.0, 1200.0) as usize;
+        .clamp(400.0, 3200.0) as usize;
     let dt = tg / (steps as f64);
     let two_pi_over_tg = 2.0 * PI / tg;
     // Exact 2*pi |11> <-> |02> exchange integral: sqrt(2) * J_max * (tg / 2) = pi
