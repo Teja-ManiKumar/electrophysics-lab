@@ -1230,10 +1230,8 @@ pub fn simulate_two_transmon_cz_gate(
 
     // Initial uniform superposition |++> = 0.5*(|00> + |01> + |10> + |11>)
     let mut rho = Mat6::ZERO;
-    for i in 0..4 {
-        for j in 0..4 {
-            rho.m[i][j] = C3::new(0.25, 0.0);
-        }
+    for row in &mut rho.m[..4] {
+        row[..4].fill(C3::new(0.25, 0.0));
     }
 
     for s in 0..steps {
