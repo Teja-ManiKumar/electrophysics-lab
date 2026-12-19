@@ -779,13 +779,21 @@ impl Atmega328p {
 
         for _ in 0..ticks {
             let next = tcnt.wrapping_add(1);
-            // CTC mode (WGM=2): clear on OCR0A match
+            // CTC mode (WGM=2): clear on OCR0A match without double-firing OCF0A
             if wgm == 2 && tcnt == ocra {
-                self.data[TIFR0] |= 1 << 1; // OCF0A
                 if com_a == 1 {
                     self.timer0.oc_a_out = !self.timer0.oc_a_out;
                 }
+                if tcnt == 0xFF {
+                    self.data[TIFR0] |= 1 << 0; // TOV0 on MAX wrap
+                }
                 tcnt = 0;
+                if tcnt == ocra {
+                    self.data[TIFR0] |= 1 << 1;
+                }
+                if tcnt == ocrb {
+                    self.data[TIFR0] |= 1 << 2;
+                }
                 continue;
             }
             if next == ocra {

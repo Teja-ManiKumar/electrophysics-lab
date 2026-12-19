@@ -323,6 +323,80 @@ int main(void) {
 }
 `,
   },  {
+    id: 'avr-timer0-ctc-lpm',
+    title: 'ATmega328P Timer0 CTC COMPA/COMPB + PROGMEM LPM & 16-bit ADIW/SBIW',
+    maxCycles: 400_000,
+    expectUsartUtf8: '',
+    sourceC: `
+#include <avr/io.h>
+#include <avr/interrupt.h>
+#include <avr/pgmspace.h>
+#include <stdint.h>
+
+static const uint8_t lut[16] PROGMEM = {
+    0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88,
+    0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xF1, 0x0D
+};
+
+static volatile uint8_t t0_compa = 0;
+static volatile uint8_t t0_compb = 0;
+
+ISR(TIMER0_COMPA_vect) {
+    t0_compa++;
+    PINB = (1 << PB0);
+}
+
+ISR(TIMER0_COMPB_vect) {
+    t0_compb++;
+    PINB = (1 << PB1);
+}
+
+int main(void) {
+    volatile uint8_t *mb = (volatile uint8_t *)0x0400;
+    for (uint8_t i = 0; i < 16; i++) mb[i] = 0;
+
+    uint16_t sum = 0;
+    uint8_t xacc = 0;
+    for (uint8_t i = 0; i < 16; i++) {
+        uint8_t v = pgm_read_byte(&lut[i]);
+        sum += (uint16_t)v * (uint16_t)(i + 1);
+        xacc ^= v;
+    }
+
+    DDRB = (uint8_t)((1 << PB0) | (1 << PB1));
+    PORTB = 0x00;
+
+    TCCR0A = (uint8_t)(1 << WGM01); // CTC (TOP = OCR0A)
+    TCCR0B = 0x00;
+    TCNT0 = 0;
+    OCR0A = 99;
+    OCR0B = 49;
+    TIFR0 = (uint8_t)((1 << OCF0A) | (1 << OCF0B) | (1 << TOV0));
+    TIMSK0 = (uint8_t)((1 << OCIE0A) | (1 << OCIE0B));
+    sei();
+    TCCR0B = (uint8_t)(1 << CS01); // prescaler /8
+
+    while (t0_compa < 10) {
+        __asm__ __volatile__("nop");
+    }
+    cli();
+    TCCR0B = 0;
+
+    mb[0] = 0xE0;
+    mb[1] = t0_compa;
+    mb[2] = t0_compb;
+    mb[3] = (uint8_t)(sum & 0xFF);
+    mb[4] = (uint8_t)((sum >> 8) & 0xFF);
+    mb[5] = xacc;
+    mb[6] = PORTB;
+    mb[15] = 0x55;
+
+    SMCR = (1 << SE);
+    __asm__ __volatile__("sleep");
+    for (;;) {}
+}
+`,
+  },  {
     id: 'avr-usart0-tx-frame',
     title: 'ATmega328P 9600-8N1 Polled USART0 TX Frame & Checksum Mailbox',
     maxCycles: 1_500_000,
