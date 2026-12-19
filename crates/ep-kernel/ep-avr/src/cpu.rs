@@ -840,17 +840,33 @@ impl Atmega328p {
         let ocra = ((self.data[OCR1AH] as u16) << 8) | (self.data[OCR1AL] as u16);
         let ocrb = ((self.data[OCR1BH] as u16) << 8) | (self.data[OCR1BL] as u16);
         let wgm = ((tccr_b & 0x18) >> 1) | (tccr_a & 0x03);
+        let icr1 = ((self.data[ICR1H] as u16) << 8) | (self.data[ICR1L] as u16);
+        let is_ctc = matches!(wgm, 4 | 12);
         let top: u16 = match wgm {
+            4 => ocra,
             5 => 0x00FF,
             6 => 0x01FF,
             7 => 0x03FF,
-            14 => (((self.data[ICR1H] as u16) << 8) | (self.data[ICR1L] as u16)).max(1),
-            4 | 15 => ocra.max(1),
+            12 => icr1,
+            14 => icr1.max(1),
+            15 => ocra.max(1),
             _ => 0xFFFF,
         };
 
         for _ in 0..ticks {
-            if tcnt >= top {
+            if is_ctc {
+                if tcnt == top {
+                    if tcnt == 0xFFFF {
+                        self.data[TIFR1] |= 1 << 0;
+                    }
+                    tcnt = 0;
+                } else {
+                    tcnt = tcnt.wrapping_add(1);
+                    if tcnt == 0 {
+                        self.data[TIFR1] |= 1 << 0;
+                    }
+                }
+            } else if tcnt >= top {
                 tcnt = 0;
                 self.data[TIFR1] |= 1 << 0;
             } else {
@@ -1148,7 +1164,7 @@ impl Atmega328p {
                 let (a, b) = (self.data[d5], self.data[r5]);
                 let c = u8::from(self.flag(SREG_C));
                 let res = a.wrapping_sub(b).wrapping_sub(c);
-                self.update_sub_flags(a, b.wrapping_add(c), res, true);
+                self.update_sub_flags(a, b, res, true);
                 return Ok(1);
             }
             0x0800 => {
@@ -1157,7 +1173,7 @@ impl Atmega328p {
                 let c = u8::from(self.flag(SREG_C));
                 let res = a.wrapping_sub(b).wrapping_sub(c);
                 self.data[d5] = res;
-                self.update_sub_flags(a, b.wrapping_add(c), res, true);
+                self.update_sub_flags(a, b, res, true);
                 return Ok(1);
             }
             0x0C00 => {
@@ -1247,7 +1263,7 @@ impl Atmega328p {
                 let c = u8::from(self.flag(SREG_C));
                 let res = a.wrapping_sub(imm_k).wrapping_sub(c);
                 self.data[imm_d] = res;
-                self.update_sub_flags(a, imm_k.wrapping_add(c), res, true);
+                self.update_sub_flags(a, imm_k, res, true);
                 return Ok(1);
             }
             0x5000 => {

@@ -45,8 +45,8 @@ test('Track 6D AVR differential comparator passes identical snapshots and fails 
   assert.match(badUart.diffs[0], /USART0 TX hex mismatch/);
 });
 
-test('Track 6D Intel HEX corruptor flips record checksum nibble and firmware suite includes all 4 benchmarks', () => {
-  assert.equal(AVR_FIRMWARE_CASES.length, 4);
+test('Track 6D Intel HEX corruptor flips record checksum nibble and firmware suite includes all 5 benchmarks', () => {
+  assert.equal(AVR_FIRMWARE_CASES.length, 5);
   const sampleHex = ':020000000000FE\n:00000001FF\n';
   const corrupted = corruptIntelHexChecksum(sampleHex);
   assert.notEqual(corrupted, sampleHex);

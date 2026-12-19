@@ -214,6 +214,97 @@ int main(void) {
 }
 `,
   },  {
+    id: 'avr-timer1-ctc-sbc',
+    title: 'ATmega328P 16-bit Timer1 CTC COMPA/COMPB/TOIE1 + 32-bit SBC/CPC Borrow Chain',
+    maxCycles: 500_000,
+    expectUsartUtf8: '',
+    sourceC: `
+#include <avr/io.h>
+#include <avr/interrupt.h>
+#include <stdint.h>
+
+static volatile uint8_t t1_compa = 0;
+static volatile uint8_t t1_compb = 0;
+static volatile uint8_t t1_ovf = 0;
+static volatile uint32_t acc = 0x00010000UL;
+
+ISR(TIMER1_COMPA_vect) {
+    t1_compa++;
+    acc -= 0x0000FFFFUL; // exercises SBC across b=0xFF with incoming borrow C=1
+    PINB = (1 << PB0);
+}
+
+ISR(TIMER1_COMPB_vect) {
+    t1_compb++;
+    PINB = (1 << PB2);
+}
+
+ISR(TIMER1_OVF_vect) {
+    t1_ovf++; // must stay 0 in CTC mode when OCR1A < 0xFFFF
+}
+
+int main(void) {
+    volatile uint8_t *mb = (volatile uint8_t *)0x0400;
+    for (uint8_t i = 0; i < 16; i++) mb[i] = 0;
+
+    volatile uint32_t a1 = 0x00010000UL;
+    volatile uint32_t b1 = 0x0000FFFFUL;
+    volatile uint32_t d1 = a1 - b1; // 0x00000001 (borrow propagation through 0xFF)
+
+    volatile uint32_t a2 = 0x00000000UL;
+    volatile uint32_t b2 = 0x0000FFFFUL;
+    volatile uint32_t d2 = a2 - b2; // 0xFFFF0001 (multi-byte borrow wrap)
+
+    volatile uint32_t c_lo = 0x0000FFFFUL;
+    volatile uint32_t c_hi = 0x00010000UL;
+    uint8_t cmp_flags = 0;
+    if (c_lo < c_hi) cmp_flags |= 0x01;
+    if (c_hi > c_lo) cmp_flags |= 0x02;
+    if (d1 == 1UL) cmp_flags |= 0x04;
+    if (d2 == 0xFFFF0001UL) cmp_flags |= 0x08;
+
+    DDRB = (uint8_t)((1 << PB0) | (1 << PB2));
+    PORTB = 0x00;
+
+    TCCR1A = 0x00;
+    TCCR1B = 0x00;
+    TCNT1 = 0;
+    OCR1A = 499;
+    OCR1B = 249;
+    TIFR1 = (uint8_t)((1 << OCF1A) | (1 << OCF1B) | (1 << TOV1));
+    TIMSK1 = (uint8_t)((1 << OCIE1A) | (1 << OCIE1B) | (1 << TOIE1));
+    sei();
+    TCCR1B = (uint8_t)((1 << WGM12) | (1 << CS11)); // CTC (TOP=OCR1A), prescaler /8
+
+    while (t1_compa < 6) {
+        __asm__ __volatile__("nop");
+    }
+    cli();
+    TCCR1B = 0;
+
+    uint32_t final_acc = acc;
+    mb[0] = 0xD1;
+    mb[1] = t1_compa;
+    mb[2] = t1_compb;
+    mb[3] = t1_ovf;
+    mb[4] = cmp_flags;
+    mb[5] = (uint8_t)(d1 & 0xFF);
+    mb[6] = (uint8_t)((d1 >> 16) & 0xFF);
+    mb[7] = (uint8_t)(d2 & 0xFF);
+    mb[8] = (uint8_t)((d2 >> 16) & 0xFF);
+    mb[9] = (uint8_t)(final_acc & 0xFF);
+    mb[10] = (uint8_t)((final_acc >> 8) & 0xFF);
+    mb[11] = (uint8_t)((final_acc >> 16) & 0xFF);
+    mb[12] = (uint8_t)((final_acc >> 24) & 0xFF);
+    mb[13] = PORTB;
+    mb[15] = 0xAA;
+
+    SMCR = (1 << SE);
+    __asm__ __volatile__("sleep");
+    for (;;) {}
+}
+`,
+  },  {
     id: 'avr-usart0-tx-frame',
     title: 'ATmega328P 9600-8N1 Polled USART0 TX Frame & Checksum Mailbox',
     maxCycles: 1_500_000,
