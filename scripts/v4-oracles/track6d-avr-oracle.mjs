@@ -285,11 +285,14 @@ int main(void) {
     TCCR1B = 0;
 
     // Phase 2: Normal-mode MAX overflow (0xFF80 -> 0xFFFF -> 0x0000) exercises TIMER1_OVF_vect.
+    // Start Normal mode (/1) before preloading TCNT1 so libsimavr 1.6 schedules TOV1 from TCNT1
+    // rather than resetting to a full 65536-tick period on TCCR1B clock start.
+    TCNT1 = 0;
+    TCCR1B = (uint8_t)(1 << CS10);
     TCNT1 = 0xFF80;
     TIFR1 = (uint8_t)((1 << OCF1A) | (1 << OCF1B) | (1 << TOV1));
     TIMSK1 = (uint8_t)(1 << TOIE1);
     sei();
-    TCCR1B = (uint8_t)(1 << CS11);
 
     while (t1_ovf < 1) {
         __asm__ __volatile__("nop");
