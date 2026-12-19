@@ -12,6 +12,7 @@ function makeValidEnvelope() {
   const payloadObj = {
     logicFullAdder: { vectors: [] },
     logicCounter3: { epSequence: [] },
+    logicShift4: { epSequence: [] },
     logicQ4CounterInv: { epSequence: [] },
     logicNegctrls: { setupViolationCaught: true, holdViolationCaught: true, badRtlRefused: true },
     mixedRcBridge: { epAdcCrossNs: 123.4 },

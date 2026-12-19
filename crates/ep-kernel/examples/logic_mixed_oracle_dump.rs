@@ -305,6 +305,59 @@ endmodule
         cnt3_seq.push(val);
     }
 
+    let shift4_behavioral = r#"module shift4(
+  input clk,
+  input rst,
+  input din,
+  output reg [3:0] q
+);
+  always @(posedge clk) begin
+    if (rst)
+      q <= 4'b0000;
+    else
+      q <= {q[2:0], din};
+  end
+endmodule
+"#;
+    let mut shift4_opts = VerilogSynthOptions {
+        clock_period_ps: 200,
+        gate_delay_ps: 15,
+        t_setup_ps: 10,
+        t_hold_ps: 5,
+        tco_ps: 10,
+        ..Default::default()
+    };
+    shift4_opts.input_overrides.insert("rst".into(), 0);
+    shift4_opts.input_overrides.insert("din".into(), 1);
+    let shift4_synth = synthesize_verilog(shift4_behavioral, shift4_opts).expect("shift4 synth");
+    let shift4_run = run_logic(
+        &shift4_synth.diagram,
+        RunOptions {
+            max_events: 20_000,
+            max_ticks: 1_500,
+        },
+    )
+    .expect("run shift4");
+    let shift4_sta = analyze_static_timing(&shift4_synth.diagram, Some(200));
+    let shift4_dyn = check_dynamic_timing(&shift4_synth.diagram, &shift4_run);
+    let shift4_exported_v =
+        export_verilog(&shift4_synth.diagram, "shift4_ep").expect("export shift4");
+    let shift4_vcd = export_vcd(&shift4_synth.diagram, &shift4_run, "shift4_ep");
+
+    let p_q0 = probe(&shift4_run, "P_q_0");
+    let p_q1 = probe(&shift4_run, "P_q_1");
+    let p_q2 = probe(&shift4_run, "P_q_2");
+    let p_q3 = probe(&shift4_run, "P_q_3");
+    let mut shift4_seq = Vec::new();
+    for cycle in 0..6u64 {
+        let sample_tick = cycle * 200 + 150;
+        let val = sample_probe_at(p_q0, sample_tick)
+            | (sample_probe_at(p_q1, sample_tick) << 1)
+            | (sample_probe_at(p_q2, sample_tick) << 2)
+            | (sample_probe_at(p_q3, sample_tick) << 3);
+        shift4_seq.push(val);
+    }
+
     // -----------------------------------------------------------------------
     // 3. ep-logic: Multi-Radix Q4 Counter + Inverter (Verilog-2005 + VCD)
     // -----------------------------------------------------------------------
@@ -623,7 +676,16 @@ endmodule
             "dynamicViolations": cnt3_dyn.violations,
             "epSequence": cnt3_seq,
         },
-        "logicQ4CounterInv": {
+        "logicShift4": {
+            "behavioralVerilog": shift4_behavioral,
+            "exportedVerilog": shift4_exported_v,
+            "vcdHeaderPresent": shift4_vcd.contains("$timescale") && shift4_vcd.contains("$var wire 1"),
+            "staTimingMet": shift4_sta.timing_met,
+            "staCriticalPathPs": shift4_sta.critical_path_ps,
+            "dynamicClean": shift4_dyn.clean,
+            "dynamicViolations": shift4_dyn.violations,
+            "epSequence": shift4_seq,
+        },        "logicQ4CounterInv": {
             "exportedVerilog": q4_exported_v,
             "vcdHeaderPresent": q4_vcd.contains("$timescale 1ps $end") && q4_vcd.contains("$var wire 2 ! q_inv $end"),
             "epSequence": q4_seq,

@@ -296,6 +296,75 @@ endmodule
   }
 }
 
+function auditShift4(workDir, s4) {
+  const ports = parseVerilogModulePorts(s4.exportedVerilog);
+  const pClk = findPortBySuffix(ports.inputs, 'clk');
+  const pRst = findPortBySuffix(ports.inputs, 'rst');
+  const pDin = findPortBySuffix(ports.inputs, 'din');
+  const pQ0 = findPortBySuffix(ports.outputs, 'q_0');
+  const pQ1 = findPortBySuffix(ports.outputs, 'q_1');
+  const pQ2 = findPortBySuffix(ports.outputs, 'q_2');
+  const pQ3 = findPortBySuffix(ports.outputs, 'q_3');
+
+  const tb = `\`timescale 1ps / 1ps
+module tb_shift4;
+  reg clk, rst, din;
+  wire [3:0] q_beh;
+  wire q0_ep, q1_ep, q2_ep, q3_ep;
+  wire [3:0] q_ep = {q3_ep, q2_ep, q1_ep, q0_ep};
+  reg [7:0] pattern;
+  shift4 u_beh(.clk(clk), .rst(rst), .din(din), .q(q_beh));
+  shift4_ep u_ep(.${pClk}(clk), .${pRst}(rst), .${pDin}(din), .${pQ0}(q0_ep), .${pQ1}(q1_ep), .${pQ2}(q2_ep), .${pQ3}(q3_ep));
+  integer k;
+  initial begin
+    pattern = 8'b00101101; // LSB-first: 1, 0, 1, 1, 0, 1, 0, 0
+    clk = 0; rst = 0; din = 0;
+    #10; rst = 1; #40; clk = 1; #50; clk = 0;
+    rst = 0;
+    for (k = 0; k < 8; k = k + 1) begin
+      din = pattern[k];
+      #50; clk = 1; #20;
+      $display("SH4 %0d %0d %0d", k, q_beh, q_ep);
+      #30; clk = 0;
+    end
+    $finish;
+  end
+endmodule
+`;
+  const simOut = runIverilogSim(
+    workDir,
+    'shift4',
+    { 'shift4_beh.v': s4.behavioralVerilog, 'shift4_ep.v': s4.exportedVerilog },
+    tb,
+  );
+  const rows = [];
+  for (const line of simOut.split(/\r?\n/)) {
+    const m = line.match(/^SH4\s+(\d+)\s+(\d+)\s+(\d+)$/);
+    if (m) rows.push({ k: Number(m[1]), beh: Number(m[2]), ep: Number(m[3]) });
+  }
+  const behSeq = rows.map((r) => r.beh);
+  const gateSeq = rows.map((r) => r.ep);
+  const expected = [1, 2, 5, 11, 6, 13, 10, 4];
+  const simMatch =
+    rows.length === 8 &&
+    behSeq.every((v, i) => v === expected[i]) &&
+    gateSeq.every((v, i) => v === expected[i]);
+
+  const epSeq = s4.epSequence;
+  const epShiftValid =
+    epSeq.length >= 6 &&
+    epSeq[epSeq.length - 1] === 15 &&
+    epSeq.every((v, i) => i === 0 || v === (((epSeq[i - 1] << 1) | 1) & 0x0f));
+  const ok = simMatch && epShiftValid && s4.staTimingMet && s4.dynamicClean && s4.vcdHeaderPresent;
+  console.log(
+    `[IVERILOG PASS=${ok}] logic-shift4-synth       seq=${JSON.stringify(gateSeq)} | epSeq=${JSON.stringify(epSeq)} | crit=${s4.staCriticalPathPs}ps`,
+  );
+  if (!ok) {
+    throw new Error(
+      `shift4 failed: simMatch=${simMatch} epShiftValid=${epShiftValid} beh=${behSeq} gate=${gateSeq} ep=${epSeq}`,
+    );
+  }
+}
 function auditQ4CounterInv(workDir, q4) {
   const tb = `\`timescale 1ps / 1ps
 module tb_q4;
@@ -499,6 +568,7 @@ export function runTrack6gOracle({ dumpPath, requireLive = false }) {
   try {
     auditFullAdder(workDir, data.logicFullAdder);
     auditCounter3(workDir, data.logicCounter3);
+    auditShift4(workDir, data.logicShift4);
     auditQ4CounterInv(workDir, data.logicQ4CounterInv);
     auditMixedRcBridge(workDir, data.mixedRcBridge);
     auditMixedRingOsc(workDir, data.mixedRingOsc);
@@ -508,7 +578,7 @@ export function runTrack6gOracle({ dumpPath, requireLive = false }) {
   }
 
   console.log(
-    `TRACK6G-LOGIC-MIXED-ORACLE-PASS: 3 ep-logic Verilog-2005 RTL suites matched live ${tools.iverilog} and 3 ep-mixed analog/digital boundary circuits matched live ngspice with all fail-closed negative controls verified.`,
+    `TRACK6G-LOGIC-MIXED-ORACLE-PASS: 4 ep-logic Verilog-2005 RTL suites matched live ${tools.iverilog} and 3 ep-mixed analog/digital boundary circuits matched live ngspice with all fail-closed negative controls verified.`,
   );
   return { skipped: false, passed: true, tools };
 }
