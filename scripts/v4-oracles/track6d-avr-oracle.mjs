@@ -271,12 +271,27 @@ int main(void) {
     TCNT1 = 0;
     OCR1A = 499;
     OCR1B = 249;
+    // Phase 1: CTC (TOP=OCR1A, prescaler /8). TOIE1 is masked during CTC because
+    // libsimavr 1.6 erroneously raises TOV1 on CTC TOP wrap instead of MAX (0xFFFF).
     TIFR1 = (uint8_t)((1 << OCF1A) | (1 << OCF1B) | (1 << TOV1));
-    TIMSK1 = (uint8_t)((1 << OCIE1A) | (1 << OCIE1B) | (1 << TOIE1));
+    TIMSK1 = (uint8_t)((1 << OCIE1A) | (1 << OCIE1B));
     sei();
-    TCCR1B = (uint8_t)((1 << WGM12) | (1 << CS11)); // CTC (TOP=OCR1A), prescaler /8
+    TCCR1B = (uint8_t)((1 << WGM12) | (1 << CS11));
 
     while (t1_compa < 6) {
+        __asm__ __volatile__("nop");
+    }
+    cli();
+    TCCR1B = 0;
+
+    // Phase 2: Normal-mode MAX overflow (0xFF80 -> 0xFFFF -> 0x0000) exercises TIMER1_OVF_vect.
+    TCNT1 = 0xFF80;
+    TIFR1 = (uint8_t)((1 << OCF1A) | (1 << OCF1B) | (1 << TOV1));
+    TIMSK1 = (uint8_t)(1 << TOIE1);
+    sei();
+    TCCR1B = (uint8_t)(1 << CS11);
+
+    while (t1_ovf < 1) {
         __asm__ __volatile__("nop");
     }
     cli();
