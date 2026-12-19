@@ -358,6 +358,92 @@ endmodule
         shift4_seq.push(val);
     }
 
+    let alu_behavioral = r#"module alu_sub_acc(
+  input clk,
+  input rst,
+  input sub_en,
+  input [3:0] step,
+  output reg [3:0] acc,
+  output reg zero_flag,
+  output reg par_flag,
+  output [3:0] xnor_out,
+  output all_ones,
+  output neq_step
+);
+  wire [3:0] next_acc;
+  assign next_acc = sub_en ? (acc - step) : (acc + step);
+  assign xnor_out = acc ~^ step;
+  assign all_ones = (&acc) && !(acc == 4'd0);
+  assign neq_step = (acc != step) && (|step);
+  always @(posedge clk) begin
+    if (rst) begin
+      acc <= 4'd0;
+      zero_flag <= 1'b1;
+      par_flag <= 1'b0;
+    end else begin
+      acc <= next_acc;
+      zero_flag <= !next_acc;
+      par_flag <= ^next_acc;
+    end
+  end
+endmodule
+"#;
+    let mut alu_opts = VerilogSynthOptions {
+        clock_period_ps: 500,
+        gate_delay_ps: 15,
+        t_setup_ps: 10,
+        t_hold_ps: 5,
+        tco_ps: 10,
+        ..Default::default()
+    };
+    alu_opts.input_overrides.insert("rst".into(), 0);
+    alu_opts.input_overrides.insert("sub_en".into(), 1);
+    alu_opts.input_overrides.insert("step".into(), 4);
+    let alu_synth =
+        synthesize_verilog(alu_behavioral, alu_opts.clone()).expect("alu_sub_acc synth");
+    let alu_exported_v =
+        export_verilog(&alu_synth.diagram, "alu_sub_acc_ep").expect("export alu_sub_acc");
+    let mut alu_synth_deterministic = true;
+    for _ in 0..5 {
+        let again =
+            synthesize_verilog(alu_behavioral, alu_opts.clone()).expect("alu_sub_acc repeat");
+        let v_again = export_verilog(&again.diagram, "alu_sub_acc_ep").expect("export repeat");
+        if v_again != alu_exported_v {
+            alu_synth_deterministic = false;
+        }
+    }
+    let alu_run = run_logic(
+        &alu_synth.diagram,
+        RunOptions {
+            max_events: 40_000,
+            max_ticks: 3_500,
+        },
+    )
+    .expect("run alu_sub_acc");
+    let alu_sta = analyze_static_timing(&alu_synth.diagram, Some(500));
+    let alu_dyn = check_dynamic_timing(&alu_synth.diagram, &alu_run);
+    let alu_vcd = export_vcd(&alu_synth.diagram, &alu_run, "alu_sub_acc_ep");
+
+    let p_a0 = probe(&alu_run, "P_acc_0");
+    let p_a1 = probe(&alu_run, "P_acc_1");
+    let p_a2 = probe(&alu_run, "P_acc_2");
+    let p_a3 = probe(&alu_run, "P_acc_3");
+    let p_zf = probe(&alu_run, "P_zero_flag");
+    let p_pf = probe(&alu_run, "P_par_flag");
+    let mut alu_acc_seq = Vec::new();
+    let mut alu_zf_seq = Vec::new();
+    let mut alu_pf_seq = Vec::new();
+    for cycle in 0..6u64 {
+        let sample_tick = cycle * 500 + 400;
+        let val = sample_probe_at(p_a0, sample_tick)
+            | (sample_probe_at(p_a1, sample_tick) << 1)
+            | (sample_probe_at(p_a2, sample_tick) << 2)
+            | (sample_probe_at(p_a3, sample_tick) << 3);
+        alu_acc_seq.push(val);
+        alu_zf_seq.push(sample_probe_at(p_zf, sample_tick));
+        alu_pf_seq.push(sample_probe_at(p_pf, sample_tick));
+    }
+
     // -----------------------------------------------------------------------
     // 3. ep-logic: Multi-Radix Q4 Counter + Inverter (Verilog-2005 + VCD)
     // -----------------------------------------------------------------------
@@ -685,6 +771,18 @@ endmodule
             "dynamicClean": shift4_dyn.clean,
             "dynamicViolations": shift4_dyn.violations,
             "epSequence": shift4_seq,
+        },        "logicAluSubAcc": {
+            "behavioralVerilog": alu_behavioral,
+            "exportedVerilog": alu_exported_v,
+            "synthDeterministic": alu_synth_deterministic,
+            "vcdHeaderPresent": alu_vcd.contains("$timescale") && alu_vcd.contains("$var wire 1"),
+            "staTimingMet": alu_sta.timing_met,
+            "staCriticalPathPs": alu_sta.critical_path_ps,
+            "dynamicClean": alu_dyn.clean,
+            "dynamicViolations": alu_dyn.violations,
+            "epSequence": alu_acc_seq,
+            "epZeroSeq": alu_zf_seq,
+            "epParSeq": alu_pf_seq,
         },        "logicQ4CounterInv": {
             "exportedVerilog": q4_exported_v,
             "vcdHeaderPresent": q4_vcd.contains("$timescale 1ps $end") && q4_vcd.contains("$var wire 2 ! q_inv $end"),

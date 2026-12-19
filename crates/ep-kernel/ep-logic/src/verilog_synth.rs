@@ -7,7 +7,7 @@ use crate::components::{BlockParams, ComponentKind};
 use crate::engine::{Block, LogicDiagram, PortRef, Wire};
 use crate::radix::Radix;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerilogSynthError {
@@ -1572,7 +1572,7 @@ impl Elaborator {
                 if let Some(es) = else_s {
                     self.eval_seq_stmt(es, read_env, decls, &mut else_map)?;
                 }
-                let mut touched: HashSet<String> = HashSet::new();
+                let mut touched: BTreeSet<String> = BTreeSet::new();
                 for k in then_map.keys() {
                     touched.insert(k.clone());
                 }
@@ -1597,7 +1597,7 @@ impl Elaborator {
     }
 }
 
-fn collect_seq_targets(stmt: &SeqStmt, out: &mut HashSet<String>) {
+fn collect_seq_targets(stmt: &SeqStmt, out: &mut BTreeSet<String>) {
     match stmt {
         SeqStmt::Block(list) => {
             for s in list {
@@ -1721,7 +1721,7 @@ pub fn synthesize_verilog(
     let mut seq_reg_ff_ids: HashMap<String, Vec<String>> = HashMap::new();
     let mut seq_reg_clk: HashMap<String, String> = HashMap::new();
     for ab in &module.always_blocks {
-        let mut targets = HashSet::new();
+        let mut targets = BTreeSet::new();
         collect_seq_targets(&ab.body, &mut targets);
         for reg_name in targets {
             let decl = decls.get(&reg_name).ok_or_else(|| VerilogSynthError {
@@ -1825,7 +1825,7 @@ pub fn synthesize_verilog(
     // 4. Elaborate sequential `always` blocks and wire D, CLK, RST, EN into each DffRst
     for ab in &module.always_blocks {
         let mut next_state: HashMap<String, Vec<SigRef>> = HashMap::new();
-        let mut targets = HashSet::new();
+        let mut targets = BTreeSet::new();
         collect_seq_targets(&ab.body, &mut targets);
         for t in &targets {
             if let Some(cur_q) = env.get(t) {

@@ -54,6 +54,8 @@ export function verifyTrack6gDumpIntegrity(envelope) {
   for (const key of [
     'logicFullAdder',
     'logicCounter3',
+    'logicShift4',
+    'logicAluSubAcc',
     'logicQ4CounterInv',
     'logicNegctrls',
     'mixedRcBridge',
@@ -365,6 +367,136 @@ endmodule
     );
   }
 }
+function auditAluSubAcc(workDir, alu) {
+  const ports = parseVerilogModulePorts(alu.exportedVerilog);
+  const pClk = findPortBySuffix(ports.inputs, 'clk');
+  const pRst = findPortBySuffix(ports.inputs, 'rst');
+  const pSub = findPortBySuffix(ports.inputs, 'sub_en');
+  const pS0 = findPortBySuffix(ports.inputs, 'step_0');
+  const pS1 = findPortBySuffix(ports.inputs, 'step_1');
+  const pS2 = findPortBySuffix(ports.inputs, 'step_2');
+  const pS3 = findPortBySuffix(ports.inputs, 'step_3');
+  const pA0 = findPortBySuffix(ports.outputs, 'acc_0');
+  const pA1 = findPortBySuffix(ports.outputs, 'acc_1');
+  const pA2 = findPortBySuffix(ports.outputs, 'acc_2');
+  const pA3 = findPortBySuffix(ports.outputs, 'acc_3');
+  const pZf = findPortBySuffix(ports.outputs, 'zero_flag');
+  const pPf = findPortBySuffix(ports.outputs, 'par_flag');
+  const pX0 = findPortBySuffix(ports.outputs, 'xnor_out_0');
+  const pX1 = findPortBySuffix(ports.outputs, 'xnor_out_1');
+  const pX2 = findPortBySuffix(ports.outputs, 'xnor_out_2');
+  const pX3 = findPortBySuffix(ports.outputs, 'xnor_out_3');
+  const pAll1 = findPortBySuffix(ports.outputs, 'all_ones');
+  const pNeq = findPortBySuffix(ports.outputs, 'neq_step');
+
+  const tb = `\`timescale 1ps / 1ps
+module tb_alu_sub_acc;
+  reg clk, rst, sub_en;
+  reg [3:0] step;
+  wire [3:0] acc_beh, xnor_beh;
+  wire zf_beh, pf_beh, all1_beh, neq_beh;
+  wire a0, a1, a2, a3, x0, x1, x2, x3;
+  wire zf_ep, pf_ep, all1_ep, neq_ep;
+  wire [3:0] acc_ep = {a3, a2, a1, a0};
+  wire [3:0] xnor_ep = {x3, x2, x1, x0};
+  reg [9:0] sub_vec;
+  reg [3:0] step_vec [0:9];
+  alu_sub_acc u_beh(
+    .clk(clk), .rst(rst), .sub_en(sub_en), .step(step),
+    .acc(acc_beh), .zero_flag(zf_beh), .par_flag(pf_beh),
+    .xnor_out(xnor_beh), .all_ones(all1_beh), .neq_step(neq_beh)
+  );
+  alu_sub_acc_ep u_ep(
+    .${pClk}(clk), .${pRst}(rst), .${pSub}(sub_en),
+    .${pS0}(step[0]), .${pS1}(step[1]), .${pS2}(step[2]), .${pS3}(step[3]),
+    .${pA0}(a0), .${pA1}(a1), .${pA2}(a2), .${pA3}(a3),
+    .${pZf}(zf_ep), .${pPf}(pf_ep),
+    .${pX0}(x0), .${pX1}(x1), .${pX2}(x2), .${pX3}(x3),
+    .${pAll1}(all1_ep), .${pNeq}(neq_ep)
+  );
+  integer k;
+  initial begin
+    sub_vec = 10'b1010111100; // k=0..9: 0,0,1,1,1,1,0,1,0,1
+    step_vec[0] = 4'd5;  step_vec[1] = 4'd10; step_vec[2] = 4'd0;  step_vec[3] = 4'd7;  step_vec[4] = 4'd8;
+    step_vec[5] = 4'd3;  step_vec[6] = 4'd6;  step_vec[7] = 4'd3;  step_vec[8] = 4'd15; step_vec[9] = 4'd14;
+    clk = 0; rst = 1; sub_en = 0; step = 4'd0;
+    #50; clk = 1; #50; clk = 0;
+    rst = 0;
+    for (k = 0; k < 10; k = k + 1) begin
+      sub_en = sub_vec[k];
+      step = step_vec[k];
+      #50; clk = 1; #20;
+      $display("ALU %0d %0d %0d %0d %0d %0d %0d | %0d %0d %0d %0d %0d %0d",
+        k, acc_beh, zf_beh, pf_beh, xnor_beh, all1_beh, neq_beh,
+        acc_ep, zf_ep, pf_ep, xnor_ep, all1_ep, neq_ep);
+      #30; clk = 0;
+    end
+    $finish;
+  end
+endmodule
+`;
+  const simOut = runIverilogSim(
+    workDir,
+    'alu_sub_acc',
+    { 'alu_beh.v': alu.behavioralVerilog, 'alu_ep.v': alu.exportedVerilog },
+    tb,
+  );
+  const expected = [
+    [5, 0, 0, 15, 0, 0],
+    [15, 0, 0, 10, 1, 1],
+    [15, 0, 0, 0, 1, 0],
+    [8, 0, 1, 0, 0, 1],
+    [0, 1, 0, 7, 0, 1],
+    [13, 0, 1, 1, 0, 1],
+    [3, 0, 0, 10, 0, 1],
+    [0, 1, 0, 12, 0, 1],
+    [15, 0, 0, 15, 1, 0],
+    [1, 0, 1, 0, 0, 1],
+  ];
+  const rows = [];
+  for (const line of simOut.split(/\r?\n/)) {
+    const m = line.match(
+      /^ALU\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+\|\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)$/,
+    );
+    if (m) {
+      rows.push({
+        k: Number(m[1]),
+        beh: [Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6]), Number(m[7])],
+        ep: [Number(m[8]), Number(m[9]), Number(m[10]), Number(m[11]), Number(m[12]), Number(m[13])],
+      });
+    }
+  }
+  const simMatch =
+    rows.length === expected.length &&
+    rows.every(
+      (r, i) =>
+        r.beh.every((v, j) => v === expected[i][j]) &&
+        r.ep.every((v, j) => v === expected[i][j]),
+    );
+  const expEpAcc = [12, 8, 4, 0, 12, 8];
+  const expEpZf = [0, 0, 0, 1, 0, 0];
+  const expEpPf = [0, 1, 1, 0, 0, 1];
+  const epMatch =
+    alu.epSequence.length === expEpAcc.length &&
+    alu.epSequence.every((v, i) => v === expEpAcc[i]) &&
+    alu.epZeroSeq.every((v, i) => v === expEpZf[i]) &&
+    alu.epParSeq.every((v, i) => v === expEpPf[i]);
+  const ok =
+    simMatch &&
+    epMatch &&
+    alu.synthDeterministic === true &&
+    alu.staTimingMet &&
+    alu.dynamicClean &&
+    alu.vcdHeaderPresent;
+  console.log(
+    `[IVERILOG PASS=${ok}] logic-alu-sub-acc-synth  vectors=${rows.length}/10 | epAcc=${JSON.stringify(alu.epSequence)} | det=${alu.synthDeterministic} | crit=${alu.staCriticalPathPs}ps`,
+  );
+  if (!ok) {
+    throw new Error(
+      `alu_sub_acc failed: simMatch=${simMatch} epMatch=${epMatch} det=${alu.synthDeterministic} rows=${JSON.stringify(rows)} ep=${JSON.stringify(alu.epSequence)}`,
+    );
+  }
+}
 function auditQ4CounterInv(workDir, q4) {
   const tb = `\`timescale 1ps / 1ps
 module tb_q4;
@@ -569,6 +701,7 @@ export function runTrack6gOracle({ dumpPath, requireLive = false }) {
     auditFullAdder(workDir, data.logicFullAdder);
     auditCounter3(workDir, data.logicCounter3);
     auditShift4(workDir, data.logicShift4);
+    auditAluSubAcc(workDir, data.logicAluSubAcc);
     auditQ4CounterInv(workDir, data.logicQ4CounterInv);
     auditMixedRcBridge(workDir, data.mixedRcBridge);
     auditMixedRingOsc(workDir, data.mixedRingOsc);
@@ -578,7 +711,7 @@ export function runTrack6gOracle({ dumpPath, requireLive = false }) {
   }
 
   console.log(
-    `TRACK6G-LOGIC-MIXED-ORACLE-PASS: 4 ep-logic Verilog-2005 RTL suites matched live ${tools.iverilog} and 3 ep-mixed analog/digital boundary circuits matched live ngspice with all fail-closed negative controls verified.`,
+    `TRACK6G-LOGIC-MIXED-ORACLE-PASS: 5 ep-logic Verilog-2005 RTL suites matched live ${tools.iverilog} and 3 ep-mixed analog/digital boundary circuits matched live ngspice with all fail-closed negative controls verified.`,
   );
   return { skipped: false, passed: true, tools };
 }
