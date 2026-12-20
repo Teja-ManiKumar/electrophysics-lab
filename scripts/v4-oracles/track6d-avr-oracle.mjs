@@ -621,7 +621,7 @@ int main(void) {
   },
   {
     id: 'avr-eeprom-timer1-temp',
-    title: 'ATmega328P Internal 1KB EEPROM (<avr/eeprom.h> + EEPM + EEMPE Gate) & Timer1 16-bit TEMP/ICR1 CTC',
+    title: 'ATmega328P Internal 1KB EEPROM (<avr/eeprom.h> + 10-bit EEARH + EEMPE Gate) & Timer1 16-bit TEMP/ICR1 CTC',
     maxCycles: 600_000,
     expectUsartUtf8: '',
     sourceC: `
@@ -657,22 +657,16 @@ int main(void) {
     eeprom_write_word((uint16_t *)0x0020, 0xBEEFu);
     uint16_t rd_word = eeprom_read_word((const uint16_t *)0x0020);
 
-    // 4. Write-only mode (EEPM1=1, EEPM0=0): 0xA5 & 0x3C = 0x24
-    eeprom_busy_wait();
-    EEAR = 0x0010;
-    EEDR = 0x3C;
-    cli();
-    EECR = (uint8_t)((1 << EEPM1) | (1 << EEMPE));
-    EECR = (uint8_t)((1 << EEPM1) | (1 << EEPE));
-    eeprom_busy_wait();
-    uint8_t after_wo = eeprom_read_byte((const uint8_t *)0x0010);
+    // 4. eeprom_update_byte overwrite + 10-bit EEARH high-bank addressing (0x03A5 vs 0x00A5).
+    // Note: libsimavr 1.6 avr_eeprom.c ignores EEPM[1:0] (always performs erase+write from EEDR);
+    // ep-avr's EEPM=01 (erase-only) and EEPM=10 (write-only) datasheet modes are locked in Rust unit tests.
+    eeprom_update_byte((uint8_t *)0x0010, 0x3C);
+    eeprom_update_byte((uint8_t *)0x0010, 0x3C); // no-op update
+    uint8_t after_update = eeprom_read_byte((const uint8_t *)0x0010);
 
-    // 5. Erase-only mode (EEPM1=0, EEPM0=1): resets 0x0010 back to 0xFF
-    EEAR = 0x0010;
-    EECR = (uint8_t)((1 << EEPM0) | (1 << EEMPE));
-    EECR = (uint8_t)((1 << EEPM0) | (1 << EEPE));
-    eeprom_busy_wait();
-    uint8_t after_erase = eeprom_read_byte((const uint8_t *)0x0010);
+    eeprom_write_byte((uint8_t *)0x03A5, 0x7E);
+    uint8_t rd_hi = eeprom_read_byte((const uint8_t *)0x03A5);
+    uint8_t rd_alias = eeprom_read_byte((const uint8_t *)0x00A5);
 
     // 6. Timer1 16-bit TEMP atomic write/read + CTC mode 12 (TOP = ICR1, OCR1A < ICR1)
     TCCR1A = 0;
@@ -701,11 +695,12 @@ int main(void) {
     mb[3] = rd_byte;
     mb[4] = (uint8_t)(rd_word & 0xFF);
     mb[5] = (uint8_t)(rd_word >> 8);
-    mb[6] = after_wo;
-    mb[7] = after_erase;
-    mb[8] = t1_icr_compa;
-    mb[9] = (uint8_t)(icr_rb & 0xFF);
-    mb[10] = (uint8_t)(icr_rb >> 8);
+    mb[6] = after_update;
+    mb[7] = rd_hi;
+    mb[8] = rd_alias;
+    mb[9] = t1_icr_compa;
+    mb[10] = (uint8_t)(icr_rb & 0xFF);
+    mb[11] = (uint8_t)(icr_rb >> 8);
     mb[15] = 0xAA;
 
     SMCR = (1 << SE);

@@ -373,3 +373,61 @@ fn timer1_16bit_temp_register_latches_atomic_reads_and_writes() {
         "TCNT1H read must return TEMP snapshot from TCNT1L read"
     );
 }
+
+#[test]
+fn eeprom_erase_only_high_bank_and_ee_ready_isr() {
+    let mut mcu = Atmega328p::new(16_000_000);
+    mcu.load_words(0x0000, &[rjmp(0x0034 - 1)]);
+    mcu.load_words(VEC_EE_READY, &[rjmp((0x0050 - VEC_EE_READY - 1) as i16)]);
+
+    // Write 0x7E to high-bank address 0x03A5 (EEARH=3, EEARL=0xA5) and verify 0x00A5 stays 0xFF.
+    mcu.write_data(EEARH, 0x03);
+    mcu.write_data(EEARL, 0xA5);
+    mcu.write_data(EEDR, 0x7E);
+    mcu.write_data(EECR, 1 << 2);
+    mcu.write_data(EECR, 1 << 1);
+
+    // Enable EERIE + SEI; ISR must fire once EEPE clears after 3.4 ms, increment r24, and clear EERIE.
+    let main = vec![
+        ldi(24, 0),
+        ldi(16, 1 << 3), // EERIE
+        io_out((EECR - 0x20) as u8, 16),
+        SEI,
+        rjmp(-1),
+    ];
+    let isr = vec![
+        inc(24),
+        ldi(16, 0x00),
+        io_out((EECR - 0x20) as u8, 16), // disable EERIE
+        BREAK,
+    ];
+    mcu.load_words(0x0034, &main);
+    mcu.load_words(0x0050, &isr);
+
+    mcu.run_cycles(70_000).unwrap();
+    assert!(
+        mcu.halted,
+        "EE_READY ISR must fire once EEPROM write completes"
+    );
+    assert_eq!(mcu.reg(24), 1);
+    assert_eq!(mcu.eeprom[0x3A5], 0x7E);
+    assert_eq!(
+        mcu.eeprom[0x0A5], 0xFF,
+        "10-bit EEARH must not alias to 0x00A5"
+    );
+
+    // Erase-only mode (EEPM=01) must reset 0x03A5 back to 0xFF without writing EEDR.
+    mcu.halted = false;
+    mcu.pc = 0x0000;
+    mcu.load_words(0x0000, &[rjmp(-1)]);
+    mcu.write_data(EEDR, 0x11);
+    mcu.write_data(EEARH, 0x03);
+    mcu.write_data(EEARL, 0xA5);
+    mcu.write_data(EECR, (0b01 << 4) | (1 << 2));
+    mcu.write_data(EECR, (0b01 << 4) | (1 << 1));
+    mcu.run_cycles(35_000).unwrap();
+    assert_eq!(
+        mcu.eeprom[0x3A5], 0xFF,
+        "EEPM=01 erase-only must restore 0xFF"
+    );
+}
