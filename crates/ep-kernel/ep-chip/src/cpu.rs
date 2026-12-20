@@ -28,7 +28,7 @@
 
 use crate::custom::CustomIsaHook;
 use crate::isa::decode;
-use ep_core::ProvenanceBadge;
+use ep_core::{parse_elf32, ElfArch, ProvenanceBadge};
 use serde::{Deserialize, Serialize};
 
 /// ISA profile. The M extension is opt-in (`tests/rv32m.test.mjs`:
@@ -221,6 +221,101 @@ impl Cpu {
         })
     }
 
+    /// Construct a CPU directly from a raw `EM_RISCV` ELF32 binary.
+    ///
+    /// Maps every loadable `PT_LOAD` segment (including zero-initialized `.bss`
+    /// tails where `memsz > filesz`) into flat RAM and starts execution at the
+    /// ELF entry point.
+    ///
+    /// # Errors
+    /// [`CpuError::Config`] when the ELF is invalid, non-RISC-V32, has no
+    /// loadable segments, overflows `memory_bytes`, or has a misaligned entry.
+    pub fn from_elf32(
+        elf_bytes: &[u8],
+        memory_bytes: usize,
+        max_trace: usize,
+        isa: CpuIsa,
+    ) -> Result<Self, CpuError> {
+        if !(64..=MAX_MEMORY).contains(&memory_bytes) {
+            return Err(CpuError::Config("Invalid RV32I memory size".to_string()));
+        }
+        if max_trace > 10_000 {
+            return Err(CpuError::Config("Invalid trace cap".to_string()));
+        }
+        let image = parse_elf32(elf_bytes).map_err(CpuError::Config)?;
+        if image.arch != ElfArch::Riscv32 {
+            return Err(CpuError::Config(format!(
+                "expected EM_RISCV ELF32 binary, got {:?}",
+                image.arch
+            )));
+        }
+        let base = image
+            .segments
+            .iter()
+            .filter(|s| s.memsz > 0 || !s.data.is_empty())
+            .map(|s| s.vaddr)
+            .min()
+            .ok_or_else(|| CpuError::Config("RV32 ELF32 has no loadable segments".to_string()))?
+            & !3;
+
+        let mut mem = vec![0_u8; memory_bytes];
+        for seg in &image.segments {
+            let span = (seg.memsz as usize).max(seg.data.len());
+            if span == 0 {
+                continue;
+            }
+            let rel =
+                seg.vaddr.checked_sub(base).ok_or_else(|| {
+                    CpuError::Config("RV32 ELF segment vaddr below base".to_string())
+                })? as usize;
+            let end = rel
+                .checked_add(span)
+                .filter(|&e| e <= memory_bytes)
+                .ok_or_else(|| {
+                    CpuError::Config(format!(
+                        "RV32 ELF segment at 0x{:08x} ({span} bytes) exceeds RAM ({memory_bytes} bytes)",
+                        seg.vaddr
+                    ))
+                })?;
+            if !seg.data.is_empty() {
+                mem[rel..rel + seg.data.len()].copy_from_slice(&seg.data);
+            }
+            debug_assert!(end <= memory_bytes);
+        }
+
+        if !image.entry_point.is_multiple_of(4) {
+            return Err(CpuError::Config(
+                "RV32I instruction base and entry point must be 4-byte aligned".to_string(),
+            ));
+        }
+        let entry_rel = image
+            .entry_point
+            .checked_sub(base)
+            .ok_or_else(|| CpuError::Config("RV32 ELF entry point below base".to_string()))?
+            as usize;
+        if entry_rel.saturating_add(4) > memory_bytes {
+            return Err(CpuError::Config(
+                "RV32 ELF entry point outside RAM".to_string(),
+            ));
+        }
+
+        Ok(Self {
+            isa,
+            base,
+            pc: image.entry_point,
+            mem,
+            regs: [0; 32],
+            traces: Vec::new(),
+            max_trace,
+            retired: 0,
+            halted: false,
+            stop_reason: None,
+            trap: None,
+            writes: Vec::new(),
+            custom_hook: None,
+        })
+    }
+
     /// Attach the custom-ISA hook (custom-0/custom-1 opcode dispatch).
     pub fn set_custom_hook(&mut self, hook: Box<dyn CustomIsaHook>) {
         self.custom_hook = Some(hook);
@@ -325,7 +420,8 @@ impl Cpu {
                 return Ok(StepOutcome::Stopped(t));
             }
         };
-        if word.is_multiple_of(4) {
+        // RISC-V Unprivileged Spec §1.2: standard 32-bit instructions have bits[1:0] == 0b11.
+        if (word & 0b11) != 0b11 {
             let t = self.stop(
                 "illegal-instruction",
                 "compressed instruction unsupported in RV32I".into(),

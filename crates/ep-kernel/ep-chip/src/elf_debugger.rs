@@ -167,7 +167,8 @@ impl Rv32ElfDebugger {
 
         let mut flat = vec![0u8; ram_len];
         for seg in &image.segments {
-            if seg.data.is_empty() {
+            let span = (seg.memsz as usize).max(seg.data.len());
+            if span == 0 {
                 continue;
             }
             let rel = seg
@@ -175,16 +176,18 @@ impl Rv32ElfDebugger {
                 .checked_sub(base)
                 .ok_or("RV32 ELF segment vaddr below base")? as usize;
             let end = rel
-                .checked_add(seg.data.len())
+                .checked_add(span)
                 .filter(|&e| e <= ram_len.saturating_sub(0x1000))
                 .ok_or_else(|| {
                     format!(
-                        "RV32 ELF segment at 0x{:08X} ({} bytes) overlaps MMIO window or exceeds RAM",
-                        seg.vaddr,
-                        seg.data.len()
+                        "RV32 ELF segment at 0x{:08X} ({span} bytes) overlaps MMIO window or exceeds RAM",
+                        seg.vaddr
                     )
                 })?;
-            flat[rel..end].copy_from_slice(&seg.data);
+            if !seg.data.is_empty() {
+                flat[rel..rel + seg.data.len()].copy_from_slice(&seg.data);
+            }
+            debug_assert!(end <= ram_len);
         }
 
         let words: Vec<u32> = flat
