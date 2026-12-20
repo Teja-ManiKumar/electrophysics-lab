@@ -93,6 +93,7 @@ pub struct DacPinState {
     transition_start_ps: u64,
     transition_end_ps: u64,
     high_z: bool,
+    enabling_from_hz: bool,
 }
 
 impl DacPinState {
@@ -109,6 +110,7 @@ impl DacPinState {
             transition_start_ps: 0,
             transition_end_ps: 0,
             high_z: hz,
+            enabling_from_hz: false,
         }
     }
 
@@ -149,19 +151,27 @@ impl DacPinState {
         if self.level == new_level {
             return false;
         }
+        let was_high_z = self.high_z;
         let current = self.alpha_at(now_ps);
         self.level = new_level;
         match new_level {
             MixedLogicLevel::Digit(d) => {
                 let target = self.config.radix.digit_to_alpha(d);
                 self.high_z = false;
-                self.prev_alpha = current;
+                if was_high_z {
+                    self.enabling_from_hz = true;
+                    self.prev_alpha = target;
+                } else {
+                    self.enabling_from_hz = false;
+                    self.prev_alpha = current;
+                }
                 self.target_alpha = target;
                 self.transition_start_ps = now_ps;
                 self.transition_end_ps = now_ps.saturating_add(self.config.tau_rise_ps);
             }
             MixedLogicLevel::HighZ | MixedLogicLevel::MetastableX => {
                 self.high_z = true;
+                self.enabling_from_hz = false;
                 self.prev_alpha = 0.0;
                 self.target_alpha = 0.0;
                 self.transition_start_ps = now_ps;
@@ -187,13 +197,28 @@ impl DacPinState {
         let alpha = self.alpha_at(now_ps).clamp(0.0, 1.0);
         let r_on = (alpha * self.config.r_on_high_ohm + (1.0 - alpha) * self.config.r_on_low_ohm)
             .max(1e-3);
+        let scale = if self.enabling_from_hz {
+            if now_ps >= self.transition_end_ps
+                || self.transition_end_ps <= self.transition_start_ps
+            {
+                1.0
+            } else if now_ps <= self.transition_start_ps {
+                0.0
+            } else {
+                ((now_ps - self.transition_start_ps) as f64
+                    / (self.transition_end_ps - self.transition_start_ps) as f64)
+                    .clamp(0.0, 1.0)
+            }
+        } else {
+            1.0
+        };
         RailNortonStamp {
             label: self.config.id.clone(),
             pin_node: self.config.pin_node,
             vdd_node: self.config.vdd_node,
             vss_node: self.config.vss_node,
-            g_pu: alpha / r_on,
-            g_pd: (1.0 - alpha) / r_on,
+            g_pu: scale * alpha / r_on,
+            g_pd: scale * (1.0 - alpha) / r_on,
             g_leak,
         }
     }

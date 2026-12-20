@@ -61,6 +61,7 @@ export function verifyTrack6gDumpIntegrity(envelope) {
     'mixedRcBridge',
     'mixedRingOsc',
     'mixedBusContentionNegctrl',
+    'mixedTristateBus',
   ]) {
     if (!(key in payload)) errors.push(`missing required section: ${key}`);
   }
@@ -670,7 +671,61 @@ quit
   if (!ok) throw new Error(`bus contention failed: vErr=${vErr}, iHiErr=${iHiErr}, iLoErr=${iLoErr}`);
 }
 
-export function runTrack6gOracle({ dumpPath, requireLive = false }) {
+export function auditMixedTristateBus(workDir, tri) {
+  const deck = `* Track 6G ep-mixed Tri-State Pull-Up Release + HighZ -> HIGH Handoff
+Vdd vdd 0 DC ${tri.vddV}
+Rpu vdd bus ${tri.rPuOhm}
+Cbus bus 0 ${tri.cBusF} IC=0
+Rleak1 bus 0 ${tri.rLeakOhm}
+Rleak2 bus 0 ${tri.rLeakOhm}
+Ven_a en_a 0 PWL(0 1 ${tri.releaseNs - 0.001}n 1 ${tri.releaseNs}n 0)
+Bdrva bus 0 I = v(bus) * v(en_a) / ${tri.rOnOhm}
+Ven_b en_b 0 PWL(0 0 ${tri.enableStartNs}n 0 ${tri.enableEndNs}n 1)
+Bdrvb bus vdd I = (v(bus) - v(vdd)) * v(en_b) / ${tri.rOnOhm}
+.control
+set noaskquit
+tran 0.2n 250n uic
+meas tran v15 find v(bus) at=15n
+meas tran v50 find v(bus) at=50n
+meas tran v100 find v(bus) at=100n
+meas tran v150 find v(bus) at=150n
+meas tran v200 find v(bus) at=200n
+meas tran v201 find v(bus) at=201n
+meas tran v205 find v(bus) at=205n
+meas tran v250 find v(bus) at=250n
+meas tran tcross when v(bus)=${tri.adcVihV} rise=1
+quit
+.endc
+.end
+`;
+  const ngOut = runNgspiceDeck(workDir, 'mixed_tristate_bus', deck);
+  const s = parseNgspiceScalars(ngOut);
+  const ngVs = [s.v15, s.v50, s.v100, s.v150, s.v200, s.v201, s.v205, s.v250];
+  let maxErrV = 0;
+  for (let i = 0; i < ngVs.length; i++) {
+    if (!Number.isFinite(ngVs[i])) {
+      throw new Error(`ngspice mixed_tristate_bus missing probe index ${i}:\n${ngOut}`);
+    }
+    maxErrV = Math.max(maxErrV, Math.abs(tri.epBusV[i] - ngVs[i]));
+  }
+  const ngCrossNs = s.tcross * 1e9;
+  const crossErrNs = Math.abs(tri.epAdcCrossNs - ngCrossNs);
+  const ok =
+    maxErrV < 0.025 &&
+    crossErrNs < 0.5 &&
+    tri.epMinVDuringEnable >= 4.15 &&
+    tri.adcTransitionsCount === 1 &&
+    tri.soaViolationCount === 0;
+  console.log(
+    `[NGSPICE  PASS=${ok}] mixed-tristate-bus      maxVErr=${(maxErrV * 1e3).toFixed(3)}mV | adcCross ep=${tri.epAdcCrossNs.toFixed(2)}ns ng=${ngCrossNs.toFixed(2)}ns | minEnV=${tri.epMinVDuringEnable.toFixed(3)}V | soa=${tri.soaViolationCount}`,
+  );
+  if (!ok) {
+    throw new Error(
+      `mixed_tristate_bus failed: maxErrV=${maxErrV} crossErrNs=${crossErrNs} minEnV=${tri.epMinVDuringEnable} adcCnt=${tri.adcTransitionsCount} soa=${tri.soaViolationCount} ep=${JSON.stringify(tri.epBusV)} ng=${JSON.stringify(ngVs)}`,
+    );
+  }
+}
+function runTrack6gOracle({ dumpPath, requireLive = false }) {
   const envelope = JSON.parse(readFileSync(dumpPath, 'utf8'));
   const check = verifyTrack6gDumpIntegrity(envelope);
   if (!check.ok) {
@@ -706,12 +761,13 @@ export function runTrack6gOracle({ dumpPath, requireLive = false }) {
     auditMixedRcBridge(workDir, data.mixedRcBridge);
     auditMixedRingOsc(workDir, data.mixedRingOsc);
     auditMixedBusContention(workDir, data.mixedBusContentionNegctrl);
+    auditMixedTristateBus(workDir, data.mixedTristateBus);
   } finally {
     rmSync(workDir, { recursive: true, force: true });
   }
 
   console.log(
-    `TRACK6G-LOGIC-MIXED-ORACLE-PASS: 5 ep-logic Verilog-2005 RTL suites matched live ${tools.iverilog} and 3 ep-mixed analog/digital boundary circuits matched live ngspice with all fail-closed negative controls verified.`,
+    `TRACK6G-LOGIC-MIXED-ORACLE-PASS: 5 ep-logic Verilog-2005 RTL suites matched live ${tools.iverilog} and 4 ep-mixed analog/digital boundary circuits matched live ngspice with all fail-closed negative controls verified.`,
   );
   return { skipped: false, passed: true, tools };
 }

@@ -261,3 +261,60 @@ fn sprint1_test4_q4_multiradix_and_esd_inductive_kickback() {
         "expected SOA_ESD_CLAMP_ACTIVE on inductive flyback"
     );
 }
+
+#[test]
+fn tristate_highz_to_high_handoff_has_zero_pulldown_glitch() {
+    let mut nl = Netlist::new(&["gnd", "vdd", "bus"]);
+    nl.add_v_source("vdd", "gnd", 5.0, "Vdd");
+    nl.add_resistor("vdd", "bus", 1_000.0, "R_pu");
+    let mut tc = TransientCircuit::new(nl);
+    tc.add_capacitor("bus", "gnd", 100e-12, Some(0.0), "C_bus")
+        .unwrap();
+    let vdd = tc.node_index("vdd").unwrap();
+    let gnd = tc.node_index("gnd").unwrap();
+    let bus = tc.node_index("bus").unwrap();
+
+    let mut sched = MixedScheduler::new(tc, TransientOptions::default(), SoaPinLimits::default());
+    let mut drv_a = DacPinConfig::cmos_5v("drv_a", bus, vdd, gnd);
+    drv_a.c_pin_f = 0.0;
+    drv_a.tau_rise_ps = 2_000;
+    let mut drv_b = DacPinConfig::cmos_5v("drv_b", bus, vdd, gnd);
+    drv_b.c_pin_f = 0.0;
+    drv_b.tau_rise_ps = 2_000;
+    sched.add_dac_pin(drv_a, MixedLogicLevel::Digit(0)).unwrap();
+    sched.add_dac_pin(drv_b, MixedLogicLevel::HighZ).unwrap();
+    let mut adc = AdcPinConfig::cmos_binary("bus_adc", bus, vdd, gnd);
+    adc.c_in_f = 0.0;
+    sched.add_adc_pin(adc).unwrap();
+
+    sched
+        .schedule_dac_level(20_000, "drv_a", MixedLogicLevel::HighZ)
+        .unwrap();
+    sched
+        .schedule_dac_level(200_000, "drv_b", MixedLogicLevel::Digit(1))
+        .unwrap();
+    sched.initialize().unwrap();
+    let sum = sched.run_until(250_000).unwrap();
+
+    let min_v_during_enable = sum
+        .samples
+        .iter()
+        .filter(|s| s.time_ps >= 200_000 && s.time_ps <= 210_000)
+        .map(|s| s.node_voltages[bus])
+        .fold(f64::INFINITY, f64::min);
+    assert!(
+        min_v_during_enable >= 4.15,
+        "HighZ -> HIGH enable drooped bus to {min_v_during_enable:.4} V"
+    );
+    assert!(
+        sum.soa_violations.is_empty(),
+        "unexpected SOA violations during clean tri-state handoff: {:?}",
+        sum.soa_violations
+    );
+    let adc_high_events = sched
+        .adc_transitions
+        .iter()
+        .filter(|(_, id, _)| id == "bus_adc")
+        .count();
+    assert_eq!(adc_high_events, 1, "bus_adc should transition cleanly once");
+}

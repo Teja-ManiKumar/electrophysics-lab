@@ -746,6 +746,66 @@ endmodule
         .iter()
         .any(|v| v.kind == SoaViolationKind::BusContentionDetected);
 
+    // -----------------------------------------------------------------------
+    // 8. ep-mixed: Tri-State Bus Pull-Up Release + Glitch-Free HighZ -> HIGH
+    // -----------------------------------------------------------------------
+    let mut tri_nl = Netlist::new(&["gnd", "vdd", "bus"]);
+    tri_nl.add_v_source("vdd", "gnd", 5.0, "Vdd");
+    tri_nl.add_resistor("vdd", "bus", 1_000.0, "R_pu");
+    let mut tri_tc = TransientCircuit::new(tri_nl);
+    tri_tc
+        .add_capacitor("bus", "gnd", 100e-12, Some(0.0), "C_bus")
+        .unwrap();
+    let t_vdd = tri_tc.node_index("vdd").unwrap();
+    let t_gnd = tri_tc.node_index("gnd").unwrap();
+    let t_bus = tri_tc.node_index("bus").unwrap();
+    let mut tri_sched =
+        MixedScheduler::new(tri_tc, TransientOptions::default(), SoaPinLimits::default());
+    let mut tri_a = DacPinConfig::cmos_5v("drv_a", t_bus, t_vdd, t_gnd);
+    tri_a.c_pin_f = 0.0;
+    tri_a.tau_rise_ps = 2_000;
+    let mut tri_b = DacPinConfig::cmos_5v("drv_b", t_bus, t_vdd, t_gnd);
+    tri_b.c_pin_f = 0.0;
+    tri_b.tau_rise_ps = 2_000;
+    tri_sched
+        .add_dac_pin(tri_a, MixedLogicLevel::Digit(0))
+        .unwrap();
+    tri_sched
+        .add_dac_pin(tri_b, MixedLogicLevel::HighZ)
+        .unwrap();
+    let mut tri_adc = AdcPinConfig::cmos_binary("bus_adc", t_bus, t_vdd, t_gnd);
+    tri_adc.c_in_f = 0.0;
+    tri_sched.add_adc_pin(tri_adc).unwrap();
+    tri_sched
+        .schedule_dac_level(20_000, "drv_a", MixedLogicLevel::HighZ)
+        .unwrap();
+    tri_sched
+        .schedule_dac_level(200_000, "drv_b", MixedLogicLevel::Digit(1))
+        .unwrap();
+    tri_sched.initialize().unwrap();
+    let tri_sum = tri_sched.run_until(250_000).unwrap();
+    let tri_probe_ns = [15u64, 50, 100, 150, 200, 201, 205, 250];
+    let tri_probe_v: Vec<f64> = tri_probe_ns
+        .iter()
+        .map(|&ns| interp_voltage_at_ps(&tri_sum.samples, t_bus, ns * 1_000))
+        .collect();
+    let tri_cross_ps = tri_sched
+        .adc_transitions
+        .iter()
+        .find(|(_, id, lvl)| id == "bus_adc" && *lvl == MixedLogicLevel::Digit(1))
+        .map(|(t, _, _)| *t)
+        .expect("bus_adc rising transition");
+    let tri_adc_count = tri_sched
+        .adc_transitions
+        .iter()
+        .filter(|(_, id, _)| id == "bus_adc")
+        .count();
+    let tri_min_v_enable = tri_sum
+        .samples
+        .iter()
+        .filter(|s| s.time_ps >= 200_000 && s.time_ps <= 210_000)
+        .map(|s| s.node_voltages[t_bus])
+        .fold(f64::INFINITY, f64::min);
     let payload = json!({
         "logicFullAdder": {
             "behavioralVerilog": fa_behavioral,
@@ -827,6 +887,23 @@ endmodule
             "epILoA": bus_last.dac_currents_a[1],
             "overcurrentFault": bus_overcurrent,
             "contentionFault": bus_contention,
+        },
+        "mixedTristateBus": {
+            "vddV": 5.0,
+            "rOnOhm": 25.0,
+            "rLeakOhm": 100.0e6,
+            "rPuOhm": 1_000.0,
+            "cBusF": 100.0e-12,
+            "adcVihV": 3.5,
+            "releaseNs": 20.0,
+            "enableStartNs": 200.0,
+            "enableEndNs": 202.0,
+            "probeTimesNs": tri_probe_ns,
+            "epBusV": tri_probe_v,
+            "epAdcCrossNs": (tri_cross_ps as f64) * 1e-3,
+            "epMinVDuringEnable": tri_min_v_enable,
+            "adcTransitionsCount": tri_adc_count,
+            "soaViolationCount": tri_sum.soa_violations.len(),
         },
     });
 
