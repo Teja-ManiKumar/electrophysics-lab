@@ -619,6 +619,102 @@ int main(void) {
 }
 `,
   },
+  {
+    id: 'avr-eeprom-timer1-temp',
+    title: 'ATmega328P Internal 1KB EEPROM (<avr/eeprom.h> + EEPM + EEMPE Gate) & Timer1 16-bit TEMP/ICR1 CTC',
+    maxCycles: 600_000,
+    expectUsartUtf8: '',
+    sourceC: `
+#include <stdint.h>
+#include <avr/io.h>
+#include <avr/interrupt.h>
+#include <avr/eeprom.h>
+
+static volatile uint8_t t1_icr_compa = 0;
+
+ISR(TIMER1_COMPA_vect) {
+    t1_icr_compa++;
+}
+
+int main(void) {
+    volatile uint8_t *mb = (volatile uint8_t *)0x0400;
+    for (uint8_t i = 0; i < 16; i++) mb[i] = 0;
+
+    // 1. Unprogrammed EEPROM byte at 0x0010 must read 0xFF
+    uint8_t unprog = eeprom_read_byte((const uint8_t *)0x0010);
+
+    // 2. Hardware EEMPE gate: attempting EEPE without EEMPE must NOT modify EEPROM
+    eeprom_busy_wait();
+    EEAR = 0x0010;
+    EEDR = 0x5A;
+    EECR = (uint8_t)(1 << EEPE);
+    uint8_t after_ungated = eeprom_read_byte((const uint8_t *)0x0010);
+
+    // 3. Standard <avr/eeprom.h> byte & 16-bit word round-trips
+    eeprom_write_byte((uint8_t *)0x0010, 0xA5);
+    uint8_t rd_byte = eeprom_read_byte((const uint8_t *)0x0010);
+
+    eeprom_write_word((uint16_t *)0x0020, 0xBEEFu);
+    uint16_t rd_word = eeprom_read_word((const uint16_t *)0x0020);
+
+    // 4. Write-only mode (EEPM1=1, EEPM0=0): 0xA5 & 0x3C = 0x24
+    eeprom_busy_wait();
+    EEAR = 0x0010;
+    EEDR = 0x3C;
+    cli();
+    EECR = (uint8_t)((1 << EEPM1) | (1 << EEMPE));
+    EECR = (uint8_t)((1 << EEPM1) | (1 << EEPE));
+    eeprom_busy_wait();
+    uint8_t after_wo = eeprom_read_byte((const uint8_t *)0x0010);
+
+    // 5. Erase-only mode (EEPM1=0, EEPM0=1): resets 0x0010 back to 0xFF
+    EEAR = 0x0010;
+    EECR = (uint8_t)((1 << EEPM0) | (1 << EEMPE));
+    EECR = (uint8_t)((1 << EEPM0) | (1 << EEPE));
+    eeprom_busy_wait();
+    uint8_t after_erase = eeprom_read_byte((const uint8_t *)0x0010);
+
+    // 6. Timer1 16-bit TEMP atomic write/read + CTC mode 12 (TOP = ICR1, OCR1A < ICR1)
+    TCCR1A = 0;
+    TCCR1B = 0;
+    TCNT1 = 0x0000;
+    ICR1 = 0x0120;
+    OCR1A = 0x0090;
+    uint16_t icr_rb = ICR1;
+    TIFR1 = (uint8_t)((1 << OCF1A) | (1 << TOV1));
+    TIMSK1 = (uint8_t)(1 << OCIE1A);
+    sei();
+    TCCR1B = (uint8_t)((1 << WGM13) | (1 << WGM12) | (1 << CS11)); // Mode 12, /8
+
+    while (t1_icr_compa < 4) {
+        __asm__ __volatile__("nop");
+    }
+    TCCR1B = 0;
+    cli();
+
+    DDRB = 0x0F;
+    PORTB = (uint8_t)(t1_icr_compa & 0x0F);
+
+    mb[0] = 0xEE;
+    mb[1] = unprog;
+    mb[2] = after_ungated;
+    mb[3] = rd_byte;
+    mb[4] = (uint8_t)(rd_word & 0xFF);
+    mb[5] = (uint8_t)(rd_word >> 8);
+    mb[6] = after_wo;
+    mb[7] = after_erase;
+    mb[8] = t1_icr_compa;
+    mb[9] = (uint8_t)(icr_rb & 0xFF);
+    mb[10] = (uint8_t)(icr_rb >> 8);
+    mb[15] = 0xAA;
+
+    SMCR = (1 << SE);
+    cli();
+    __asm__ __volatile__("sleep");
+    for (;;) {}
+}
+`,
+  },
 ];
 
 export function sha256Hex(buf) {

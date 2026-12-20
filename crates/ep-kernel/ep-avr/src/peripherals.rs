@@ -190,6 +190,18 @@ pub struct Timer16State {
     pub presc_accum: u64,
     pub oc_a_out: bool,
     pub oc_b_out: bool,
+    /// Shared 8-bit TEMP register for atomic 16-bit Timer1 reads/writes (ATmega328P §16.3).
+    pub temp_reg: u8,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct EepromState {
+    /// Remaining CPU cycles before hardware clears EECR[EEMPE] (4-cycle window).
+    pub eempe_cycles_remaining: u64,
+    /// Suppresses decrement on the exact instruction that armed EEMPE.
+    pub eempe_just_armed: bool,
+    /// Remaining CPU cycles for an active EEPROM erase/write operation (EECR[EEPE] = 1).
+    pub write_cycles_remaining: u64,
 }
 
 #[derive(Debug, Clone, Default)]

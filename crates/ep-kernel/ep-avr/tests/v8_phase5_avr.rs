@@ -290,3 +290,86 @@ fn timer2_ctc_matches_on_entry_and_handles_ocr2b_zero() {
         "OCF2A must not double-fire on CTC clear"
     );
 }
+
+#[test]
+fn eeprom_eempe_gate_modes_and_reset_persistence() {
+    let mut mcu = Atmega328p::new(16_000_000);
+    mcu.load_words(0x0000, &[rjmp(-1)]);
+
+    // 1. Unprogrammed EEPROM reads 0xFF.
+    mcu.write_data(EEARH, 0x00);
+    mcu.write_data(EEARL, 0x10);
+    mcu.write_data(EECR, 1 << 0); // EERE
+    assert_eq!(mcu.read_data(EEDR), 0xFF);
+
+    // 2. Writing EEPE without EEMPE must be rejected by hardware gate.
+    mcu.write_data(EEDR, 0xA5);
+    mcu.write_data(EECR, 1 << 1); // EEPE without EEMPE
+    assert_eq!(mcu.eeprom[0x10], 0xFF);
+    assert_eq!(mcu.read_data(EECR) & (1 << 1), 0);
+
+    // 3. Arm EEMPE, wait > 4 cycles, then assert EEPE -> expired gate must reject write.
+    mcu.write_data(EECR, 1 << 2); // EEMPE
+    mcu.run_cycles(6).unwrap();
+    assert_eq!(
+        mcu.read_data(EECR) & (1 << 2),
+        0,
+        "EEMPE must expire after 4 cycles"
+    );
+    mcu.write_data(EECR, 1 << 1);
+    assert_eq!(mcu.eeprom[0x10], 0xFF);
+
+    // 4. Atomic Erase+Write (EEPM=00): EEMPE -> EEPE within 4 cycles writes 0xA5.
+    mcu.write_data(EEDR, 0xA5);
+    mcu.write_data(EECR, 1 << 2);
+    mcu.write_data(EECR, 1 << 1);
+    assert_ne!(
+        mcu.read_data(EECR) & (1 << 1),
+        0,
+        "EEPE must remain busy during write"
+    );
+    mcu.run_cycles(60_000).unwrap();
+    assert_eq!(
+        mcu.read_data(EECR) & (1 << 1),
+        0,
+        "EEPE must clear after 3.4 ms"
+    );
+
+    // 5. Write-only mode (EEPM=10): bitwise AND 0xA5 & 0x3C = 0x24 without erasing.
+    mcu.write_data(EEDR, 0x3C);
+    mcu.write_data(EECR, (0b10 << 4) | (1 << 2));
+    mcu.write_data(EECR, (0b10 << 4) | (1 << 1));
+    mcu.run_cycles(35_000).unwrap();
+    assert_eq!(mcu.eeprom[0x10], 0x24);
+
+    // 6. Non-volatile persistence across MCU reset().
+    mcu.reset(MCUSR_EXTRF);
+    mcu.write_data(EEARL, 0x10);
+    mcu.write_data(EECR, 1 << 0);
+    assert_eq!(mcu.read_data(EEDR), 0x24);
+}
+
+#[test]
+fn timer1_16bit_temp_register_latches_atomic_reads_and_writes() {
+    let mut mcu = Atmega328p::new(16_000_000);
+
+    // Writing TCNT1H must buffer in TEMP without mutating live TCNT1H until TCNT1L is written.
+    mcu.write_data(TCNT1H, 0x12);
+    assert_eq!(
+        mcu.data[TCNT1H], 0x00,
+        "TCNT1H write must wait for TCNT1L commit"
+    );
+    mcu.write_data(TCNT1L, 0x34);
+    assert_eq!(mcu.data[TCNT1H], 0x12);
+    assert_eq!(mcu.data[TCNT1L], 0x34);
+
+    // Reading TCNT1L must latch TCNT1H into TEMP so a subsequent TCNT1H read sees the snapshot
+    // even if live TCNT1H rolls over in between.
+    assert_eq!(mcu.read_data(TCNT1L), 0x34);
+    mcu.data[TCNT1H] = 0x99; // simulate rollover after low-byte read
+    assert_eq!(
+        mcu.read_data(TCNT1H),
+        0x12,
+        "TCNT1H read must return TEMP snapshot from TCNT1L read"
+    );
+}

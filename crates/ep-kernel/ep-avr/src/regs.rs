@@ -32,6 +32,12 @@ pub const TIFR0: usize = 0x35;
 pub const TIFR1: usize = 0x36;
 pub const TIFR2: usize = 0x37;
 
+// EEPROM (1 KB Internal)
+pub const EECR: usize = 0x3F;
+pub const EEDR: usize = 0x40;
+pub const EEARL: usize = 0x41;
+pub const EEARH: usize = 0x42;
+
 // Timer0
 pub const TCCR0A: usize = 0x44;
 pub const TCCR0B: usize = 0x45;
@@ -128,4 +134,5 @@ pub const VEC_TIMER0_OVF: u16 = 0x0020;
 pub const VEC_USART_RX: u16 = 0x0024;
 pub const VEC_SPI_STC: u16 = 0x0022;
 pub const VEC_ADC: u16 = 0x002A;
+pub const VEC_EE_READY: u16 = 0x002C;
 pub const VEC_TWI: u16 = 0x0030;

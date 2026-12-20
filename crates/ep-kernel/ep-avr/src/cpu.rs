@@ -2,8 +2,9 @@
 
 use crate::hex_loader::{parse_intel_hex, FlashImage, HexError, FLASH_WORDS};
 use crate::peripherals::{
-    gpio_r_on_ohm, AdcState, AnalogChannelInput, BodLevel, BodResetEvent, PinElectricalMode,
-    PwmOverrides, SpiState, Timer16State, Timer8State, TwiState, UsartState, ATMEGA328P_PULLUP_OHM,
+    gpio_r_on_ohm, AdcState, AnalogChannelInput, BodLevel, BodResetEvent, EepromState,
+    PinElectricalMode, PwmOverrides, SpiState, Timer16State, Timer8State, TwiState, UsartState,
+    ATMEGA328P_PULLUP_OHM,
 };
 use crate::regs::*;
 use serde::{Deserialize, Serialize};
@@ -76,6 +77,7 @@ pub struct Atmega328p {
     pub usart0: UsartState,
     pub spi: SpiState,
     pub twi: TwiState,
+    pub eeprom_ctrl: EepromState,
     pub pwm: PwmOverrides,
     sei_delay: bool,
 }
@@ -112,6 +114,7 @@ impl Atmega328p {
             usart0: UsartState::default(),
             spi: SpiState::default(),
             twi: TwiState::default(),
+            eeprom_ctrl: EepromState::default(),
             pwm: PwmOverrides::default(),
             sei_delay: false,
         };
@@ -132,6 +135,7 @@ impl Atmega328p {
         self.timer1 = Timer16State::default();
         self.timer2 = Timer8State::default();
         self.adc = AdcState::default();
+        self.eeprom_ctrl = EepromState::default();
         self.pwm = PwmOverrides::default();
     }
 
@@ -323,6 +327,17 @@ impl Atmega328p {
             PINB => self.compute_pin_read(PortId::B, 0, DDRB, PORTB),
             PINC => self.compute_pin_read(PortId::C, 1, DDRC, PORTC),
             PIND => self.compute_pin_read(PortId::D, 2, DDRD, PORTD),
+            // Timer1 16-bit atomic reads via shared TEMP register (ATmega328P §16.3)
+            TCNT1L => {
+                self.timer1.temp_reg = self.data[TCNT1H];
+                self.data[TCNT1L]
+            }
+            TCNT1H => self.timer1.temp_reg,
+            ICR1L => {
+                self.timer1.temp_reg = self.data[ICR1H];
+                self.data[ICR1L]
+            }
+            ICR1H => self.timer1.temp_reg,
             ADCL => {
                 self.adc.latched_low_read = true;
                 self.data[ADCL]
@@ -424,6 +439,90 @@ impl Atmega328p {
             TIFR2 => self.data[TIFR2] &= !val,
             EIFR => self.data[EIFR] &= !val,
             PCIFR => self.data[PCIFR] &= !val,
+            // Timer1 16-bit atomic writes via shared TEMP register (ATmega328P §16.3)
+            TCNT1H | OCR1AH | OCR1BH | ICR1H => {
+                self.timer1.temp_reg = val;
+            }
+            TCNT1L => {
+                self.data[TCNT1L] = val;
+                self.data[TCNT1H] = self.timer1.temp_reg;
+            }
+            OCR1AL => {
+                self.data[OCR1AL] = val;
+                self.data[OCR1AH] = self.timer1.temp_reg;
+            }
+            OCR1BL => {
+                self.data[OCR1BL] = val;
+                self.data[OCR1BH] = self.timer1.temp_reg;
+            }
+            ICR1L => {
+                self.data[ICR1L] = val;
+                self.data[ICR1H] = self.timer1.temp_reg;
+            }
+            EEARH => {
+                // ATmega328P has 1024 bytes of EEPROM (10-bit address: EEARH[1:0])
+                self.data[EEARH] = val & 0x03;
+            }
+            EECR => {
+                let busy = self.eeprom_ctrl.write_cycles_remaining > 0;
+                // Bits 5:3 (EEPM1, EEPM0, EERIE) are software-writable; bits 7:6 are reserved (0).
+                let mut next_eecr = (self.data[EECR] & 0x06) | (val & 0x38);
+                let req_eere = (val & (1 << 0)) != 0;
+                let req_eepe = (val & (1 << 1)) != 0;
+                let req_eempe = (val & (1 << 2)) != 0;
+
+                if !busy {
+                    if req_eempe && !req_eepe {
+                        next_eecr |= 1 << 2;
+                        self.eeprom_ctrl.eempe_cycles_remaining = 4;
+                        self.eeprom_ctrl.eempe_just_armed = true;
+                    }
+                    if req_eepe
+                        && (self.data[EECR] & (1 << 2)) != 0
+                        && self.eeprom_ctrl.eempe_cycles_remaining > 0
+                    {
+                        let ee_addr = ((((self.data[EEARH] & 0x03) as usize) << 8)
+                            | (self.data[EEARL] as usize))
+                            & 0x3FF;
+                        let eepm = (next_eecr >> 4) & 0x03;
+                        match eepm {
+                            0b00 => {
+                                // Atomic Erase and Write (3.4 ms)
+                                self.eeprom[ee_addr] = self.data[EEDR];
+                                self.eeprom_ctrl.write_cycles_remaining =
+                                    ((self.f_cpu_hz as f64) * 3.4e-3).round().max(1.0) as u64;
+                                next_eecr |= 1 << 1;
+                            }
+                            0b01 => {
+                                // Erase Only (1.8 ms)
+                                self.eeprom[ee_addr] = 0xFF;
+                                self.eeprom_ctrl.write_cycles_remaining =
+                                    ((self.f_cpu_hz as f64) * 1.8e-3).round().max(1.0) as u64;
+                                next_eecr |= 1 << 1;
+                            }
+                            0b10 => {
+                                // Write Only (1.8 ms): clears programmed 0 bits without erasing
+                                self.eeprom[ee_addr] &= self.data[EEDR];
+                                self.eeprom_ctrl.write_cycles_remaining =
+                                    ((self.f_cpu_hz as f64) * 1.8e-3).round().max(1.0) as u64;
+                                next_eecr |= 1 << 1;
+                            }
+                            _ => {}
+                        }
+                        // EEMPE is cleared once write commences
+                        next_eecr &= !(1 << 2);
+                        self.eeprom_ctrl.eempe_cycles_remaining = 0;
+                        self.eeprom_ctrl.eempe_just_armed = false;
+                    } else if req_eere {
+                        // Synchronous EEPROM read (EERE clears immediately)
+                        let ee_addr = ((((self.data[EEARH] & 0x03) as usize) << 8)
+                            | (self.data[EEARL] as usize))
+                            & 0x3FF;
+                        self.data[EEDR] = self.eeprom[ee_addr];
+                    }
+                }
+                self.data[EECR] = next_eecr;
+            }
             ADCSRA => {
                 // Bit 4 (ADIF) is write-1-to-clear
                 let prev_adif = self.data[ADCSRA] & (1 << 4);
@@ -741,6 +840,10 @@ impl Atmega328p {
             self.data[ADCSRA] &= !(1 << 4);
             return Some(VEC_ADC);
         }
+        // EEPROM Ready Interrupt (EERIE=1 and EEPE=0)
+        if (self.data[EECR] & (1 << 3)) != 0 && (self.data[EECR] & (1 << 1)) == 0 {
+            return Some(VEC_EE_READY);
+        }
         // TWI (I2C) Interrupt
         if (self.data[TWCR] & 1) != 0 && (self.data[TWCR] & (1 << 7)) != 0 {
             return Some(VEC_TWI);
@@ -787,6 +890,7 @@ impl Atmega328p {
         self.advance_adc(cycles);
         self.advance_usart(cycles);
         self.advance_spi(cycles);
+        self.advance_eeprom(cycles);
     }
 
     fn advance_timer0(&mut self, cycles: u64) {
@@ -1069,6 +1173,27 @@ impl Atmega328p {
                 self.data[SPSR] |= 1 << 7; // SPIF
             } else {
                 self.spi.transfer_cycles_remaining -= cycles;
+            }
+        }
+    }
+
+    fn advance_eeprom(&mut self, cycles: u64) {
+        if self.eeprom_ctrl.eempe_just_armed {
+            self.eeprom_ctrl.eempe_just_armed = false;
+        } else if self.eeprom_ctrl.eempe_cycles_remaining > 0 {
+            if cycles >= self.eeprom_ctrl.eempe_cycles_remaining {
+                self.eeprom_ctrl.eempe_cycles_remaining = 0;
+                self.data[EECR] &= !(1 << 2); // Clear EEMPE after 4-cycle window
+            } else {
+                self.eeprom_ctrl.eempe_cycles_remaining -= cycles;
+            }
+        }
+        if self.eeprom_ctrl.write_cycles_remaining > 0 {
+            if cycles >= self.eeprom_ctrl.write_cycles_remaining {
+                self.eeprom_ctrl.write_cycles_remaining = 0;
+                self.data[EECR] &= !(1 << 1); // Clear EEPE on completion
+            } else {
+                self.eeprom_ctrl.write_cycles_remaining -= cycles;
             }
         }
     }
