@@ -118,16 +118,21 @@ impl DacPinState {
         self.high_z
     }
 
-    pub fn alpha_at(&self, now_ps: u64) -> f64 {
-        if now_ps >= self.transition_end_ps || self.transition_end_ps <= self.transition_start_ps {
+    fn alpha_at_f64(&self, now_ps: f64) -> f64 {
+        let start = self.transition_start_ps as f64;
+        let end = self.transition_end_ps as f64;
+        if now_ps >= end || end <= start {
             self.target_alpha
-        } else if now_ps <= self.transition_start_ps {
+        } else if now_ps <= start {
             self.prev_alpha
         } else {
-            let frac = (now_ps - self.transition_start_ps) as f64
-                / (self.transition_end_ps - self.transition_start_ps) as f64;
+            let frac = ((now_ps - start) / (end - start)).clamp(0.0, 1.0);
             self.prev_alpha + (self.target_alpha - self.prev_alpha) * frac
         }
+    }
+
+    pub fn alpha_at(&self, now_ps: u64) -> f64 {
+        self.alpha_at_f64(now_ps as f64)
     }
 
     pub fn target_alpha(&self) -> f64 {
@@ -181,7 +186,7 @@ impl DacPinState {
         true
     }
 
-    pub fn stamp_at(&self, now_ps: u64) -> RailNortonStamp {
+    pub fn stamp_at_f64(&self, now_ps: f64) -> RailNortonStamp {
         let g_leak = 1.0 / self.config.r_leak_ohm.max(1e3);
         if self.high_z {
             return RailNortonStamp {
@@ -194,20 +199,18 @@ impl DacPinState {
                 g_leak,
             };
         }
-        let alpha = self.alpha_at(now_ps).clamp(0.0, 1.0);
+        let alpha = self.alpha_at_f64(now_ps).clamp(0.0, 1.0);
         let r_on = (alpha * self.config.r_on_high_ohm + (1.0 - alpha) * self.config.r_on_low_ohm)
             .max(1e-3);
         let scale = if self.enabling_from_hz {
-            if now_ps >= self.transition_end_ps
-                || self.transition_end_ps <= self.transition_start_ps
-            {
+            let start = self.transition_start_ps as f64;
+            let end = self.transition_end_ps as f64;
+            if now_ps >= end || end <= start {
                 1.0
-            } else if now_ps <= self.transition_start_ps {
+            } else if now_ps <= start {
                 0.0
             } else {
-                ((now_ps - self.transition_start_ps) as f64
-                    / (self.transition_end_ps - self.transition_start_ps) as f64)
-                    .clamp(0.0, 1.0)
+                ((now_ps - start) / (end - start)).clamp(0.0, 1.0)
             }
         } else {
             1.0
@@ -221,5 +224,9 @@ impl DacPinState {
             g_pd: scale * (1.0 - alpha) / r_on,
             g_leak,
         }
+    }
+
+    pub fn stamp_at(&self, now_ps: u64) -> RailNortonStamp {
+        self.stamp_at_f64(now_ps as f64)
     }
 }

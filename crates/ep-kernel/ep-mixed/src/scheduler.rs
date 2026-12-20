@@ -223,6 +223,7 @@ pub struct MixedScheduler {
     pub max_analog_step_ps: u64,
     pub max_total_steps: u64,
     pub now_ps: u64,
+    suggested_step_ps: u64,
     queue: MixedEventQueue,
     adc_fanout: Vec<Vec<FanoutTarget>>,
     gate_fanout: Vec<Vec<FanoutTarget>>,
@@ -254,6 +255,7 @@ impl MixedScheduler {
             max_analog_step_ps: 2_000, // 2 ns default ceiling
             max_total_steps: 500_000,
             now_ps: 0,
+            suggested_step_ps: u64::MAX,
             queue: MixedEventQueue::default(),
             adc_fanout: Vec::new(),
             gate_fanout: Vec::new(),
@@ -468,7 +470,8 @@ impl MixedScheduler {
             self.drain_events_at(self.now_ps);
 
             // 2. Choose next analog target timestamp.
-            let mut target_ps = end_ps.min(self.now_ps.saturating_add(self.max_analog_step_ps));
+            let step_cap_ps = self.suggested_step_ps.clamp(1, self.max_analog_step_ps);
+            let mut target_ps = end_ps.min(self.now_ps.saturating_add(step_cap_ps));
             if let Some(ev_t) = self.queue.peek_time() {
                 if ev_t > self.now_ps {
                     target_ps = target_ps.min(ev_t);
@@ -476,7 +479,7 @@ impl MixedScheduler {
             }
             for dac in &self.dac_pins {
                 if let Some(ramp_end) = dac.next_ramp_end_ps(self.now_ps) {
-                    let fine_step = (dac.config.tau_rise_ps / 4).max(1);
+                    let fine_step = (dac.config.tau_rise_ps / 16).max(1);
                     target_ps = target_ps
                         .min(ramp_end)
                         .min(self.now_ps.saturating_add(fine_step));
@@ -489,10 +492,16 @@ impl MixedScheduler {
             // 3. Tentative analog step from `now_ps` to `target_ps`.
             let prev_state = self.state.as_ref().unwrap().clone();
             let dt_ps = target_ps - self.now_ps;
-            let stamps = self.stamps_at(target_ps);
+            let start_ps = self.now_ps as f64;
             let mut cand_state = prev_state.clone();
-            self.circuit
-                .step(&mut cand_state, (dt_ps as f64) * 1e-12, &stamps, &self.opts)
+            let step_report = self
+                .circuit
+                .step_with_stamps(
+                    &mut cand_state,
+                    (dt_ps as f64) * 1e-12,
+                    |offset_s| self.stamps_at_f64(start_ps + offset_s * 1e12),
+                    &self.opts,
+                )
                 .map_err(MixedError::Circuit)?;
 
             // 4. Secant threshold-crossing check across all ADC bridges.
@@ -514,30 +523,36 @@ impl MixedScheduler {
             }
 
             // Roll back and re-step accurately to `t_cross_ps` if crossing occurred mid-step.
-            let final_ps = if let Some(u) = earliest_u {
+            let (final_ps, rolled_back) = if let Some(u) = earliest_u {
                 let offset_ps = ((u * (dt_ps as f64)).ceil() as u64).clamp(1, dt_ps);
                 let t_cross = self.now_ps + offset_ps;
                 if t_cross < target_ps {
                     self.threshold_rollbacks += 1;
                     let sub_dt_ps = t_cross - self.now_ps;
-                    let sub_stamps = self.stamps_at(t_cross);
                     let mut rolled = prev_state;
                     self.circuit
-                        .step(
+                        .step_with_stamps(
                             &mut rolled,
                             (sub_dt_ps as f64) * 1e-12,
-                            &sub_stamps,
+                            |offset_s| self.stamps_at_f64(start_ps + offset_s * 1e12),
                             &self.opts,
                         )
                         .map_err(MixedError::Circuit)?;
                     cand_state = rolled;
-                    t_cross
+                    (t_cross, true)
                 } else {
-                    target_ps
+                    (target_ps, false)
                 }
             } else {
-                target_ps
+                (target_ps, false)
             };
+
+            if !rolled_back {
+                let next_ps = (step_report.suggested_next_dt_s * 1e12).round();
+                if next_ps.is_finite() && next_ps >= 1.0 {
+                    self.suggested_step_ps = (next_ps as u64).clamp(1, self.max_analog_step_ps);
+                }
+            }
 
             let step_dt_s = ((final_ps - self.now_ps) as f64) * 1e-12;
             self.now_ps = final_ps;
@@ -605,10 +620,15 @@ impl MixedScheduler {
             self.digital_events += 1;
             match ev {
                 MixedEvent::SetDac { dac_idx, level } => {
-                    if self.dac_pins[dac_idx].set_level(time_ps, level) {
+                    if self.dac_pins[dac_idx].set_level(time_ps, level)
+                        && !self.dac_pins[dac_idx].is_ramping(time_ps)
+                    {
                         if let Some(st) = self.state.as_mut() {
                             st.damping_steps_remaining = 2;
                         }
+                        self.suggested_step_ps = self
+                            .suggested_step_ps
+                            .min((self.max_analog_step_ps / 8).max(1));
                     }
                 }
                 MixedEvent::SetGateInput {
@@ -674,6 +694,13 @@ impl MixedScheduler {
 
     fn stamps_at(&self, time_ps: u64) -> Vec<RailNortonStamp> {
         self.dac_pins.iter().map(|d| d.stamp_at(time_ps)).collect()
+    }
+
+    fn stamps_at_f64(&self, time_ps: f64) -> Vec<RailNortonStamp> {
+        self.dac_pins
+            .iter()
+            .map(|d| d.stamp_at_f64(time_ps))
+            .collect()
     }
 
     fn record_sample(&mut self, time_ps: u64, dt_s: f64) {

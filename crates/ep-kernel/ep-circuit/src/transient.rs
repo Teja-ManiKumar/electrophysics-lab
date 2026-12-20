@@ -487,8 +487,64 @@ impl TransientCircuit {
 
         while remaining > 1e-18 {
             let h = sub_dt.min(remaining);
-            match self.try_single_step(state, h, stamps, opts) {
+            match self.try_single_step(state, h, stamps, stamps, opts) {
                 Ok(rep) => {
+                    remaining -= h;
+                    last_report = Some(rep);
+                }
+                Err(TransientError::NonConvergence { residual_norm, .. }) => {
+                    sub_dt *= 0.5;
+                    if sub_dt < opts.min_dt_s {
+                        return Err(TransientError::NonConvergence {
+                            time_s: state.time_s,
+                            dt_s: sub_dt,
+                            residual_norm,
+                        });
+                    }
+                }
+                Err(e) => return Err(e),
+            }
+        }
+
+        Ok(last_report.expect("positive dt_s performs at least one step"))
+    }
+
+    /// Advance the circuit by `dt_s` seconds with stage-accurate time-varying Norton stamps.
+    /// `stamps_at_offset` receives the elapsed offset in seconds within `(0, dt_s]`.
+    pub fn step_with_stamps<F>(
+        &self,
+        state: &mut TransientState,
+        dt_s: f64,
+        mut stamps_at_offset: F,
+        opts: &TransientOptions,
+    ) -> Result<TransientStepReport, TransientError>
+    where
+        F: FnMut(f64) -> Vec<RailNortonStamp>,
+    {
+        if !dt_s.is_finite() || dt_s <= 0.0 {
+            return Err(TransientError::InvalidParameter(
+                "dt_s must be finite and > 0".to_string(),
+            ));
+        }
+
+        let mut elapsed = 0.0_f64;
+        let mut remaining = dt_s;
+        let mut sub_dt = dt_s;
+        let mut last_report: Option<TransientStepReport> = None;
+
+        while remaining > 1e-18 {
+            let h = sub_dt.min(remaining);
+            let res = if state.damping_steps_remaining > 0 {
+                let s_end = stamps_at_offset(elapsed + h);
+                self.try_single_step(state, h, &s_end, &s_end, opts)
+            } else {
+                let s_g = stamps_at_offset(elapsed + TRBDF2_GAMMA * h);
+                let s_end = stamps_at_offset(elapsed + h);
+                self.try_single_step(state, h, &s_g, &s_end, opts)
+            };
+            match res {
+                Ok(rep) => {
+                    elapsed += h;
                     remaining -= h;
                     last_report = Some(rep);
                 }
@@ -513,7 +569,8 @@ impl TransientCircuit {
         &self,
         state: &mut TransientState,
         dt_s: f64,
-        stamps: &[RailNortonStamp],
+        stamps_stage1: &[RailNortonStamp],
+        stamps_stage2: &[RailNortonStamp],
         opts: &TransientOptions,
     ) -> Result<TransientStepReport, TransientError> {
         let method = if state.damping_steps_remaining > 0 {
@@ -556,7 +613,7 @@ impl TransientCircuit {
                     &mut x_cand,
                     &cap_comp,
                     &ind_comp,
-                    stamps,
+                    stamps_stage2,
                     &state.thermal_c,
                     opts,
                 );
@@ -612,7 +669,7 @@ impl TransientCircuit {
                     &mut x_g,
                     &cap_comp_1,
                     &ind_comp_1,
-                    stamps,
+                    stamps_stage1,
                     &state.thermal_c,
                     opts,
                 );
@@ -658,7 +715,7 @@ impl TransientCircuit {
                     &mut x_new,
                     &cap_comp_2,
                     &ind_comp_2,
-                    stamps,
+                    stamps_stage2,
                     &state.thermal_c,
                     opts,
                 );
