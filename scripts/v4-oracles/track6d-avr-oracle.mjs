@@ -448,6 +448,177 @@ int main(void) {
 }
 `,
   },
+  {
+    id: 'avr-extint-pcint-spi',
+    title: 'ATmega328P INT0/INT1 + PCINT0/1 + SPI Master Polled/ISR + MULS/ASR/ROR/NEG/BST/ICALL',
+    maxCycles: 400_000,
+    expectUsartUtf8: '',
+    sourceC: `
+#include <stdint.h>
+#include <avr/io.h>
+#include <avr/interrupt.h>
+
+static volatile uint8_t int0_cnt = 0;
+static volatile uint8_t int1_cnt = 0;
+static volatile uint8_t pcint0_cnt = 0;
+static volatile uint8_t pcint1_cnt = 0;
+static volatile uint8_t spi_stc_cnt = 0;
+
+ISR(INT0_vect) { int0_cnt++; }
+ISR(INT1_vect) { int1_cnt++; }
+ISR(PCINT0_vect) { pcint0_cnt++; }
+ISR(PCINT1_vect) { pcint1_cnt++; }
+ISR(SPI_STC_vect) { spi_stc_cnt++; }
+
+static inline void wait_nops(void) {
+    __asm__ __volatile__("nop\\n\\tnop\\n\\tnop\\n\\tnop\\n\\t");
+}
+
+static uint8_t icall_fn_a(uint8_t x) { return (uint8_t)(x ^ 0x5Au); }
+static uint8_t icall_fn_b(uint8_t x) { return (uint8_t)(x + 0x13u); }
+
+int main(void) {
+    volatile uint8_t *mb = (volatile uint8_t *)0x0400;
+    for (uint8_t i = 0; i < 16; i++) mb[i] = 0;
+
+    // 1. Configure GPIO outputs for software-driven INT0 (PD2), INT1 (PD3),
+    //    PCINT0 (PB0; PB1 unmasked), PCINT1 (PC0), and SPI Master (PB2=SS high, PB3=MOSI, PB5=SCK).
+    DDRB = (uint8_t)((1 << PB0) | (1 << PB1) | (1 << PB2) | (1 << PB3) | (1 << PB5));
+    PORTB = (uint8_t)(1 << PB2);
+    DDRC = (uint8_t)(1 << PC0);
+    PORTC = 0;
+    DDRD = (uint8_t)((1 << PD2) | (1 << PD3));
+    PORTD = 0;
+    wait_nops();
+
+    // INT0 = rising edge (ISC0=11), INT1 = falling edge (ISC1=10)
+    EICRA = (uint8_t)((1 << ISC01) | (1 << ISC00) | (1 << ISC11));
+    EIFR = (uint8_t)((1 << INTF0) | (1 << INTF1));
+    EIMSK = (uint8_t)((1 << INT0) | (1 << INT1));
+
+    // PCINT0 on PB0 only; PCINT1 on PC0 only
+    PCMSK0 = (uint8_t)(1 << PCINT0);
+    PCMSK1 = (uint8_t)(1 << PCINT8);
+    PCIFR = (uint8_t)((1 << PCIF0) | (1 << PCIF1));
+    PCICR = (uint8_t)((1 << PCIE0) | (1 << PCIE1));
+    sei();
+
+    // Drive INT0 rising (fires), falling (ignored), then PIND toggle 0->1 (fires #2)
+    PORTD |= (uint8_t)(1 << PD2);
+    wait_nops();
+    PORTD &= (uint8_t)~(1 << PD2);
+    wait_nops();
+    PIND = (uint8_t)(1 << PD2);
+    wait_nops();
+
+    // Drive INT1 rising (ignored), falling (fires #1)
+    PORTD |= (uint8_t)(1 << PD3);
+    wait_nops();
+    PORTD &= (uint8_t)~(1 << PD3);
+    wait_nops();
+
+    // Drive PCINT0 on PB0 (2 edges -> 2 fires) and unmasked PB1 (2 edges -> 0 fires)
+    PORTB |= (uint8_t)(1 << PB0);
+    wait_nops();
+    PORTB &= (uint8_t)~(1 << PB0);
+    wait_nops();
+    PORTB |= (uint8_t)(1 << PB1);
+    wait_nops();
+    PORTB &= (uint8_t)~(1 << PB1);
+    wait_nops();
+
+    // Drive PCINT1 on PC0 (3 edges -> 3 fires)
+    PORTC |= (uint8_t)(1 << PC0);
+    wait_nops();
+    PORTC &= (uint8_t)~(1 << PC0);
+    wait_nops();
+    PORTC |= (uint8_t)(1 << PC0);
+    wait_nops();
+
+    EIMSK = 0;
+    PCICR = 0;
+
+    // 2. SPI Master Phase A: Polled transfer (fosc/16) + SPSR->SPDR SPIF clear
+    SPSR = 0;
+    SPCR = (uint8_t)((1 << SPE) | (1 << MSTR) | (1 << SPR0));
+    SPDR = 0x5A;
+    while (!(SPSR & (1 << SPIF))) {
+        __asm__ __volatile__("nop");
+    }
+    uint8_t spif_before = (uint8_t)((SPSR & (1 << SPIF)) ? 1 : 0);
+    volatile uint8_t spi_sink = SPDR;
+    (void)spi_sink;
+    uint8_t spif_after = (uint8_t)((SPSR & (1 << SPIF)) ? 1 : 0);
+
+    // 3. SPI Master Phase B: Interrupt-driven (SPIE=1, SPI2X=1 -> fosc/2)
+    SPSR = (uint8_t)(1 << SPI2X);
+    SPCR = (uint8_t)((1 << SPIE) | (1 << SPE) | (1 << MSTR));
+    static const uint8_t TX_BYTES[3] = { 0xA1, 0xB2, 0xC3 };
+    for (uint8_t k = 0; k < 3; k++) {
+        SPDR = TX_BYTES[k];
+        while (spi_stc_cnt < (uint8_t)(k + 1)) {
+            __asm__ __volatile__("nop");
+        }
+    }
+    uint8_t spi2x_flag = (uint8_t)((SPSR & (1 << SPI2X)) ? 1 : 0);
+    SPCR = 0;
+
+    // 4. Extended ISA audit: MULS, ASR, ROR, SWAP, BST/BLD, NEG, and indirect ICALL
+    cli();
+    uint8_t muls_lo = 0, muls_hi = 0, muls_sreg = 0;
+    uint8_t ma = (uint8_t)(-7), mb_op = 11;
+    __asm__ __volatile__(
+        "muls %3, %4\\n\\t"
+        "in %2, __SREG__\\n\\t"
+        "mov %0, r0\\n\\t"
+        "mov %1, r1\\n\\t"
+        "clr __zero_reg__\\n\\t"
+        : "=&r"(muls_lo), "=&r"(muls_hi), "=&r"(muls_sreg)
+        : "d"(ma), "d"(mb_op)
+        : "r0"
+    );
+
+    uint8_t isa_val = 0xE9, isa_sreg = 0;
+    __asm__ __volatile__(
+        "asr %0\\n\\t"
+        "ror %0\\n\\t"
+        "swap %0\\n\\t"
+        "bst %0, 7\\n\\t"
+        "bld %0, 4\\n\\t"
+        "neg %0\\n\\t"
+        "in %1, __SREG__\\n\\t"
+        : "+r"(isa_val), "=r"(isa_sreg)
+    );
+
+    typedef uint8_t (*op_fn)(uint8_t);
+    volatile op_fn fn_a = icall_fn_a;
+    volatile op_fn fn_b = icall_fn_b;
+    uint8_t icall_res = fn_b(fn_a(0x3C));
+
+    mb[0] = 0xE7;
+    mb[1] = int0_cnt;
+    mb[2] = int1_cnt;
+    mb[3] = pcint0_cnt;
+    mb[4] = pcint1_cnt;
+    mb[5] = spif_before;
+    mb[6] = spif_after;
+    mb[7] = spi_stc_cnt;
+    mb[8] = spi2x_flag;
+    mb[9] = muls_lo;
+    mb[10] = muls_hi;
+    mb[11] = (uint8_t)(muls_sreg & 0x03);
+    mb[12] = isa_val;
+    mb[13] = (uint8_t)(isa_sreg & 0x7F);
+    mb[14] = icall_res;
+    mb[15] = 0x55;
+
+    SMCR = (1 << SE);
+    cli();
+    __asm__ __volatile__("sleep");
+    for (;;) {}
+}
+`,
+  },
 ];
 
 export function sha256Hex(buf) {

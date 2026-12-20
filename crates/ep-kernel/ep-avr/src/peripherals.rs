@@ -207,6 +207,8 @@ pub struct SpiState {
     pub transfer_cycles_remaining: u64,
     /// When enabled, MOSI loops directly into MISO if `rx_queue` is empty.
     pub loopback: bool,
+    /// Armed after reading SPSR with SPIF/WCOL set; cleared on subsequent SPDR access.
+    pub spif_clear_armed: bool,
 }
 
 impl SpiState {

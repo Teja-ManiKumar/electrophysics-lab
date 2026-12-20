@@ -341,6 +341,20 @@ impl Atmega328p {
                     0
                 }
             }
+            SPSR => {
+                let spsr = self.data[SPSR];
+                if (spsr & ((1 << 7) | (1 << 6))) != 0 {
+                    self.spi.spif_clear_armed = true;
+                }
+                spsr
+            }
+            SPDR => {
+                if self.spi.spif_clear_armed {
+                    self.data[SPSR] &= !((1 << 7) | (1 << 6));
+                    self.spi.spif_clear_armed = false;
+                }
+                self.data[SPDR]
+            }
             _ => {
                 if addr < self.data.len() {
                     self.data[addr]
@@ -436,16 +450,36 @@ impl Atmega328p {
                     self.data[UCSR0A] &= !(1 << 6); // clear TXC0
                 }
             }
+            SREG => {
+                let was_i = (self.data[SREG] & (1 << SREG_I)) != 0;
+                let now_i = (val & (1 << SREG_I)) != 0;
+                if !was_i && now_i {
+                    self.sei_delay = true;
+                }
+                self.data[SREG] = val;
+            }
+            SPSR => {
+                // SPIF (bit 7) and WCOL (bit 6) are read-only hardware flags; only SPI2X (bit 0) is writable.
+                self.data[SPSR] = (self.data[SPSR] & 0xC0) | (val & 0x01);
+            }
             SPDR => {
+                if self.spi.spif_clear_armed {
+                    self.data[SPSR] &= !((1 << 7) | (1 << 6));
+                    self.spi.spif_clear_armed = false;
+                }
                 self.data[SPDR] = val;
                 if (self.data[SPCR] & (1 << 6)) != 0 {
-                    self.spi.last_tx.push(val);
-                    if self.spi.loopback && self.spi.rx_queue.is_empty() {
-                        self.spi.rx_queue.push_back(val);
+                    if self.spi.transfer_cycles_remaining > 0 {
+                        self.data[SPSR] |= 1 << 6; // WCOL write collision
+                    } else {
+                        self.spi.last_tx.push(val);
+                        if self.spi.loopback && self.spi.rx_queue.is_empty() {
+                            self.spi.rx_queue.push_back(val);
+                        }
+                        self.data[SPSR] &= !(1 << 7);
+                        self.spi.transfer_cycles_remaining =
+                            SpiState::transfer_cycles(self.data[SPCR], self.data[SPSR]);
                     }
-                    self.data[SPSR] &= !(1 << 7);
-                    self.spi.transfer_cycles_remaining =
-                        SpiState::transfer_cycles(self.data[SPCR], self.data[SPSR]);
                 }
             }
             TWCR => {
@@ -695,6 +729,7 @@ impl Atmega328p {
         // SPI Serial Transfer Complete
         if (self.data[SPCR] & (1 << 7)) != 0 && (self.data[SPSR] & (1 << 7)) != 0 {
             self.data[SPSR] &= !(1 << 7);
+            self.spi.spif_clear_armed = false;
             return Some(VEC_SPI_STC);
         }
         // USART0 RX
@@ -936,15 +971,24 @@ impl Atmega328p {
         let ocrb = self.data[OCR2B];
         for _ in 0..ticks {
             let next = tcnt.wrapping_add(1);
+            // CTC mode (WGM=2): clear on OCR2A match without double-firing OCF2A
             if wgm == 2 && tcnt == ocra {
-                self.data[TIFR2] |= 1 << 1;
                 if com_a == 1 {
                     self.timer2.oc_a_out = !self.timer2.oc_a_out;
                 }
+                if tcnt == 0xFF {
+                    self.data[TIFR2] |= 1 << 0; // TOV2 on MAX wrap
+                }
                 tcnt = 0;
+                if tcnt == ocra {
+                    self.data[TIFR2] |= 1 << 1;
+                }
+                if tcnt == ocrb {
+                    self.data[TIFR2] |= 1 << 2;
+                }
                 continue;
             }
-            if wgm != 2 && next == ocra {
+            if next == ocra {
                 self.data[TIFR2] |= 1 << 1;
             }
             if next == ocrb {
@@ -1097,6 +1141,7 @@ impl Atmega328p {
             }
             0x9518 => {
                 self.pc = self.pop_pc();
+                self.sei_delay = true;
                 self.set_flag(SREG_I, true);
                 return Ok(4);
             }
