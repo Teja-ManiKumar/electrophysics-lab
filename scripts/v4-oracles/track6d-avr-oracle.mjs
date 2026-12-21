@@ -860,6 +860,10 @@ static volatile uint8_t wdt_acc = 0x33;
 ISR(WDT_vect) {
     wdt_hits++;
     wdt_acc = (uint8_t)((wdt_acc << 1) ^ 0x2B);
+    // Re-arm WDIE in Interrupt + System Reset mode so the next timeout fires WDT_vect
+    if (wdt_hits < 2) {
+        WDTCSR |= (uint8_t)(1 << WDIE);
+    }
 }
 
 int main(void) {
@@ -869,9 +873,9 @@ int main(void) {
     cli();
     wdt_reset();
     MCUSR &= (uint8_t)~(1 << WDRF);
-    // 4-cycle WDCE timed sequence: enable WDT Interrupt Mode (WDIE=1, WDE=0, WDP=0 -> 16 ms)
+    // 4-cycle WDCE timed sequence: enable WDT Interrupt + System Reset Mode (WDIE=1, WDE=1, WDP=0 -> 16 ms)
     WDTCSR = (uint8_t)((1 << WDCE) | (1 << WDE));
-    WDTCSR = (uint8_t)(1 << WDIE);
+    WDTCSR = (uint8_t)((1 << WDIE) | (1 << WDE));
     sei();
 
     // Pet the watchdog before 16 ms -> must NOT fire prematurely
