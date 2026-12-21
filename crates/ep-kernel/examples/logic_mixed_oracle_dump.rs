@@ -5,6 +5,9 @@
 //! waveforms for live cross-verification against Icarus Verilog (`iverilog`/`vvp`)
 //! and `ngspice -b` on Ubuntu CI.
 
+use ep_avr::asm::{io_out, ldi, rjmp};
+use ep_avr::regs::{ADCH, ADCL, ADCSRA, ADMUX, DDRD, OCR0A, TCCR0A, TCCR0B};
+use ep_avr::{Atmega328p, PinElectricalMode, PortId};
 use ep_circuit::{Netlist, TransientCircuit, TransientOptions};
 use ep_logic::components::{BlockParams, ComponentKind};
 use ep_logic::{
@@ -905,6 +908,7 @@ endmodule
             "adcTransitionsCount": tri_adc_count,
             "soaViolationCount": tri_sum.soa_violations.len(),
         },
+        "mixedAvrPwmRcAdc": build_avr_pwm_rc_adc_payload(),
     });
 
     let payload_json = serde_json::to_string(&payload).expect("serialize payload");
@@ -918,4 +922,110 @@ endmodule
         "{}",
         serde_json::to_string(&envelope).expect("serialize envelope")
     );
+}
+
+fn build_avr_pwm_rc_adc_payload() -> serde_json::Value {
+    let mut mcu = Atmega328p::new(16_000_000);
+    let prog = vec![
+        ldi(16, 1 << 6),
+        io_out((DDRD - 0x20) as u8, 16),
+        ldi(16, 127), // 50% duty (128/256)
+        io_out((OCR0A - 0x20) as u8, 16),
+        ldi(16, 0x83), // Fast PWM non-inverting on OC0A (PD6)
+        io_out((TCCR0A - 0x20) as u8, 16),
+        ldi(16, 0x01), // prescaler /1 -> 62.5 kHz PWM (16 us period)
+        io_out((TCCR0B - 0x20) as u8, 16),
+        rjmp(-1),
+    ];
+    mcu.load_words(0, &prog);
+
+    let mut nl = Netlist::new(&["gnd", "vdd", "pd6", "v_filt"]);
+    nl.add_v_source("vdd", "gnd", 5.0, "Vdd");
+    nl.add_resistor("pd6", "v_filt", 1_000.0, "R_lpf");
+    let mut tc = TransientCircuit::new(nl);
+    tc.add_capacitor("v_filt", "gnd", 47e-9, Some(0.0), "C_lpf")
+        .expect("add C_lpf");
+
+    let vdd = tc.node_index("vdd").unwrap();
+    let gnd = tc.node_index("gnd").unwrap();
+    let pd6 = tc.node_index("pd6").unwrap();
+    let v_filt = tc.node_index("v_filt").unwrap();
+
+    let mut sched = MixedScheduler::new(tc, TransientOptions::default(), SoaPinLimits::default());
+    sched.max_analog_step_ps = 1_000_000; // 1 us max analog step
+    let mut dac = DacPinConfig::cmos_5v("avr_pd6", pd6, vdd, gnd);
+    dac.tau_rise_ps = 5_000;
+    sched
+        .add_dac_pin(dac, MixedLogicLevel::Digit(0))
+        .expect("add DAC");
+    sched.initialize().expect("init mixed scheduler");
+
+    let ps_per_cycle: u64 = 62_500;
+    let total_cycles: u64 = 4_096; // 256 us = 16 full PWM cycles
+    let mut last_level = MixedLogicLevel::Digit(0);
+    let mut pwm_edges_ns: Vec<serde_json::Value> = Vec::new();
+    while mcu.cycles < total_cycles {
+        mcu.step().expect("step AVR");
+        let next_lvl = match mcu.pin_electrical_mode(PortId::D, 6) {
+            PinElectricalMode::OutputHigh { .. } => MixedLogicLevel::Digit(1),
+            PinElectricalMode::OutputLow { .. } => MixedLogicLevel::Digit(0),
+            _ => MixedLogicLevel::HighZ,
+        };
+        if next_lvl != last_level {
+            last_level = next_lvl;
+            let t_ps = mcu.cycles * ps_per_cycle;
+            sched
+                .schedule_dac_level(t_ps, "avr_pd6", next_lvl)
+                .expect("schedule PWM edge");
+            let v_lvl = if next_lvl == MixedLogicLevel::Digit(1) {
+                5.0
+            } else {
+                0.0
+            };
+            pwm_edges_ns.push(json!([t_ps as f64 * 1e-3, v_lvl]));
+        }
+    }
+
+    let summary = sched
+        .run_until(total_cycles * ps_per_cycle)
+        .expect("run AVR PWM RC");
+
+    let probe_times_us = [32.0_f64, 64.0, 128.0, 192.0, 240.0, 256.0];
+    let mut ep_v_filt: Vec<f64> = Vec::with_capacity(probe_times_us.len());
+    for &t_us in &probe_times_us {
+        let target_ps = (t_us * 1_000_000.0) as u64;
+        let sample = summary
+            .samples
+            .iter()
+            .min_by_key(|s| s.time_ps.abs_diff(target_ps))
+            .expect("probe sample");
+        ep_v_filt.push(sample.node_voltages[v_filt]);
+    }
+
+    // Feed live ep-mixed v_filt(240 us) back into ep-avr's 10-bit SAR ADC
+    let v_at_240 = ep_v_filt[4];
+    mcu.set_adc_input(0, v_at_240, 1_000.0);
+    mcu.write_data(ADMUX, 1 << 6); // AVCC=5.0V, CH0
+    mcu.write_data(ADCSRA, (1 << 7) | (1 << 6) | 7); // ADEN | ADSC | /128
+    for _ in 0..4_000 {
+        mcu.step().expect("step ADC");
+        if (mcu.read_data(ADCSRA) & (1 << 6)) == 0 {
+            break;
+        }
+    }
+    let adc_lo = mcu.read_data(ADCL) as u16;
+    let adc_hi = mcu.read_data(ADCH) as u16;
+    let ep_adc_code = (adc_hi << 8) | adc_lo;
+
+    json!({
+        "vddV": 5.0,
+        "rOnOhm": 25.0,
+        "rRcOhm": 1_000.0,
+        "cRcF": 47.0e-9,
+        "probeTimesUs": probe_times_us,
+        "epVFiltV": ep_v_filt,
+        "epAdcSampleTimeUs": 240.0,
+        "epAdcCode": ep_adc_code,
+        "pwmEdgesNs": pwm_edges_ns,
+    })
 }

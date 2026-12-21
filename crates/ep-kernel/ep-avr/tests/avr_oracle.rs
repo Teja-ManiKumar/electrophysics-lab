@@ -305,3 +305,205 @@ fn sprint2_test6_atmega328p_pwm_drives_analog_rc_filter_via_ep_mixed() {
         "expected realistic PWM switching ripple (~0.41 Vpp), got {ripple:.3} Vpp"
     );
 }
+
+/// Pass L10 (TODO 4.2.1): TWI NACK (0x20/0x30/0x48), Repeated START after NACK (0x10),
+/// TWSR prescaler preservation, and Bus Error (0x00 -> 0xF8) recovery.
+#[test]
+fn pass_l10_twi_nack_bus_error_and_repeated_start() {
+    let mut mcu = Atmega328p::new(16_000_000);
+    mcu.register_twi_slave(0x50, &[0xAB, 0xCD]);
+    mcu.set_twi_slave_nack_after(0x50, 1);
+
+    // Prescaler bits TWPS[1:0] = 0b10 must survive status transitions
+    mcu.write_data(TWSR, 0x02);
+    assert_eq!(mcu.read_data(TWSR), 0xFA);
+
+    // START -> 0x08 | 0x02
+    mcu.write_data(TWCR, (1 << 7) | (1 << 5) | (1 << 2));
+    assert_eq!(mcu.read_data(TWSR), 0x0A);
+
+    // SLA+W to missing slave 0x22 -> NACK (0x20 | 0x02)
+    mcu.write_data(TWDR, 0x22 << 1);
+    mcu.write_data(TWCR, (1 << 7) | (1 << 2));
+    assert_eq!(mcu.read_data(TWSR), 0x22);
+
+    // Repeated START directly after NACK -> must be 0x10 (not 0x08)
+    mcu.write_data(TWCR, (1 << 7) | (1 << 5) | (1 << 2));
+    assert_eq!(mcu.read_data(TWSR), 0x12);
+
+    // SLA+W to valid slave 0x50 -> ACK (0x18 | 0x02)
+    mcu.write_data(TWDR, 0x50 << 1);
+    mcu.write_data(TWCR, (1 << 7) | (1 << 2));
+    assert_eq!(mcu.read_data(TWSR), 0x1A);
+
+    // First data byte ACK (0x28 | 0x02), second byte exceeds nack_after -> NACK (0x30 | 0x02)
+    mcu.write_data(TWDR, 0x11);
+    mcu.write_data(TWCR, (1 << 7) | (1 << 2));
+    assert_eq!(mcu.read_data(TWSR), 0x2A);
+    mcu.write_data(TWDR, 0x22);
+    mcu.write_data(TWCR, (1 << 7) | (1 << 2));
+    assert_eq!(mcu.read_data(TWSR), 0x32);
+
+    // STOP+START simultaneous (Table 22-2) -> fresh START (0x08 | 0x02)
+    mcu.write_data(TWCR, (1 << 7) | (1 << 5) | (1 << 4) | (1 << 2));
+    assert_eq!(mcu.read_data(TWSR), 0x0A);
+
+    // Inject Bus Error -> TWSR status 0x00, persists until TWSTO recovery -> 0xF8
+    mcu.inject_twi_bus_error();
+    assert_eq!(mcu.read_data(TWSR) & 0xF8, 0x00);
+    mcu.write_data(TWCR, (1 << 7) | (1 << 2)); // no TWSTO -> stays in Bus Error
+    assert_eq!(mcu.read_data(TWSR) & 0xF8, 0x00);
+    mcu.write_data(TWCR, (1 << 7) | (1 << 4) | (1 << 2)); // TWINT|TWSTO|TWEN -> idle 0xF8
+    assert_eq!(mcu.read_data(TWSR), 0xFA);
+    assert_eq!(mcu.read_data(TWCR) & (1 << 7), 0);
+}
+
+/// Pass L10 (TODO 4.2.1): Watchdog Timer WDCE timed sequence, WDR pet, Interrupt Mode,
+/// and System Reset Mode with MCUSR[WDRF] sticky-WDE latch.
+#[test]
+fn pass_l10_watchdog_wdce_wdr_interrupt_and_system_reset() {
+    let mut mcu = Atmega328p::new(16_000_000);
+    // Reset vector -> main @ 0x0020, VEC_WDT (0x000C) -> isr @ 0x0040
+    mcu.load_words(0x0000, &[rjmp(0x0020 - 1)]);
+    mcu.load_words(VEC_WDT, &[rjmp((0x0040 - VEC_WDT - 1) as i16)]);
+
+    // Main: arm WDCE+WDE, enable Interrupt+SystemReset mode (WDIE|WDE, WDP=0 -> 256k cyc), SEI, spin
+    let mut main = vec![ldi(16, (1 << 4) | (1 << 3))];
+    main.extend_from_slice(&sts(WDTCSR as u16, 16));
+    main.push(ldi(16, (1 << 6) | (1 << 3))); // WDIE | WDE (two-stage: 1st timeout ISR, 2nd timeout reset)
+    main.extend_from_slice(&sts(WDTCSR as u16, 16));
+    main.push(SEI);
+    main.push(rjmp(-1));
+    mcu.load_words(0x0020, &main);
+
+    // WDT ISR at 0x0040: store 0x5A into SRAM 0x0400, RETI
+    let mut isr = vec![ldi(20, 0x5A)];
+    isr.extend_from_slice(&sts(0x0400, 20));
+    isr.push(RETI);
+    mcu.load_words(0x0040, &isr);
+
+    // Run 150k cycles (< 256k) -> no ISR yet
+    mcu.run_cycles(150_000).unwrap();
+    assert_eq!(mcu.data[0x0400], 0);
+    assert_eq!(mcu.wdt.reset_count, 0);
+
+    // Run past 256k -> 1st timeout fires WDT ISR and clears WDIE
+    mcu.run_cycles(130_000).unwrap();
+    assert_eq!(mcu.data[0x0400], 0x5A);
+    assert_eq!(mcu.data[WDTCSR] & (1 << 6), 0);
+    assert_eq!(mcu.wdt.reset_count, 0);
+
+    // Run another 270k -> 2nd timeout triggers WDT System Reset (MCUSR[WDRF]=1, WDE=1)
+    mcu.run_cycles(270_000).unwrap();
+    assert!(mcu.wdt.reset_count >= 1);
+    assert_eq!(mcu.data[MCUSR] & MCUSR_WDRF, MCUSR_WDRF);
+    assert_ne!(mcu.data[WDTCSR] & (1 << 3), 0);
+}
+
+/// Pass L10 (TODO 4.2.2): Closed-loop ATmega328P Timer0 Fast PWM -> ep-mixed analog RC filter
+/// -> 10-bit SAR ADC feedback dynamically stepping PWM duty from 50% (2.50 V) to 75% (3.75 V).
+#[test]
+fn pass_l10_closed_loop_pwm_rc_filter_to_sar_adc_feedback() {
+    let mut mcu = Atmega328p::new(16_000_000);
+    // Firmware configures PD6 Fast PWM at 50% (OCR0A=127), then busy-loops while host feeds
+    // live RC voltage into ADC0 and firmware converts & updates duty to 75% (OCR0A=191).
+    let prog = vec![
+        ldi(16, 1 << 6),
+        io_out((DDRD - 0x20) as u8, 16),
+        ldi(16, 127), // 50% duty
+        io_out((OCR0A - 0x20) as u8, 16),
+        ldi(16, 0x83),
+        io_out((TCCR0A - 0x20) as u8, 16),
+        ldi(16, 0x01), // 62.5 kHz PWM
+        io_out((TCCR0B - 0x20) as u8, 16),
+        rjmp(-1),
+    ];
+    mcu.load_words(0, &prog);
+
+    let mut nl = Netlist::new(&["gnd", "vdd", "pd6", "v_filt"]);
+    nl.add_v_source("vdd", "gnd", 5.0, "Vdd");
+    nl.add_resistor("pd6", "v_filt", 1_000.0, "R_lpf");
+    let mut tc = TransientCircuit::new(nl);
+    tc.add_capacitor("v_filt", "gnd", 47e-9, Some(0.0), "C_lpf")
+        .unwrap();
+
+    let vdd = tc.node_index("vdd").unwrap();
+    let gnd = tc.node_index("gnd").unwrap();
+    let pd6 = tc.node_index("pd6").unwrap();
+    let v_filt = tc.node_index("v_filt").unwrap();
+
+    let mut sched = MixedScheduler::new(tc, TransientOptions::default(), SoaPinLimits::default());
+    sched.max_analog_step_ps = 2_000_000;
+    let mut dac = DacPinConfig::cmos_5v("avr_pd6", pd6, vdd, gnd);
+    dac.tau_rise_ps = 5_000;
+    sched.add_dac_pin(dac, MixedLogicLevel::Digit(0)).unwrap();
+    sched.initialize().unwrap();
+
+    let ps_per_cycle: u64 = 62_500;
+    let mut last_level = MixedLogicLevel::Digit(0);
+    let sample_adc0 = |mcu_ref: &mut Atmega328p, v_analog: f64| -> u16 {
+        mcu_ref.set_adc_input(0, v_analog, 1_000.0);
+        mcu_ref.write_data(ADMUX, 1 << 6); // AVCC = 5.0 V, CH0
+        mcu_ref.write_data(ADCSRA, (1 << 7) | (1 << 6) | 7); // ADEN | ADSC | /128
+        for _ in 0..4_000 {
+            mcu_ref.step().unwrap();
+            if (mcu_ref.read_data(ADCSRA) & (1 << 6)) == 0 {
+                break;
+            }
+        }
+        let lo = mcu_ref.read_data(ADCL) as u16;
+        let hi = mcu_ref.read_data(ADCH) as u16;
+        (hi << 8) | lo
+    };
+
+    // Phase 1: 240 us at 50% duty -> expect ~2.50 V (ADC ~512)
+    while mcu.cycles < 3_840 {
+        mcu.step().unwrap();
+        let next_lvl = match mcu.pin_electrical_mode(PortId::D, 6) {
+            PinElectricalMode::OutputHigh { .. } => MixedLogicLevel::Digit(1),
+            PinElectricalMode::OutputLow { .. } => MixedLogicLevel::Digit(0),
+            _ => MixedLogicLevel::HighZ,
+        };
+        if next_lvl != last_level {
+            last_level = next_lvl;
+            sched
+                .schedule_dac_level(mcu.cycles * ps_per_cycle, "avr_pd6", next_lvl)
+                .unwrap();
+        }
+    }
+    let sum1 = sched.run_until(3_840 * ps_per_cycle).unwrap();
+    let v1 = sum1.samples.last().unwrap().node_voltages[v_filt];
+    let adc1 = sample_adc0(&mut mcu, v1);
+    assert!(
+        (adc1 as i32 - 512).abs() < 60,
+        "Phase 1 (50% PWM) SAR ADC code expected ~512, got {adc1} (v_filt={v1:.3} V)"
+    );
+
+    // Closed-loop controller reacts to ADC1 < 600 by raising duty cycle to 75% (OCR0A = 191)
+    assert!(adc1 < 600);
+    mcu.write_data(OCR0A, 191);
+    let phase2_start_cyc = mcu.cycles;
+    let phase2_end_cyc = phase2_start_cyc + 3_840;
+    while mcu.cycles < phase2_end_cyc {
+        mcu.step().unwrap();
+        let next_lvl = match mcu.pin_electrical_mode(PortId::D, 6) {
+            PinElectricalMode::OutputHigh { .. } => MixedLogicLevel::Digit(1),
+            PinElectricalMode::OutputLow { .. } => MixedLogicLevel::Digit(0),
+            _ => MixedLogicLevel::HighZ,
+        };
+        if next_lvl != last_level {
+            last_level = next_lvl;
+            sched
+                .schedule_dac_level(mcu.cycles * ps_per_cycle, "avr_pd6", next_lvl)
+                .unwrap();
+        }
+    }
+    let sum2 = sched.run_until(phase2_end_cyc * ps_per_cycle).unwrap();
+    let v2 = sum2.samples.last().unwrap().node_voltages[v_filt];
+    let adc2 = sample_adc0(&mut mcu, v2);
+    assert!(
+        (adc2 as i32 - 768).abs() < 60,
+        "Phase 2 (75% PWM) SAR ADC code expected ~768, got {adc2} (v_filt={v2:.3} V)"
+    );
+    assert!(adc2 > adc1 + 150, "closed-loop step must raise ADC reading");
+}

@@ -20,6 +20,7 @@ function makeValidEnvelope() {
     mixedRingOsc: { epPeriodNs: 204.2 },
     mixedBusContentionNegctrl: { epBusV: 2.5 },
     mixedTristateBus: { epAdcCrossNs: 137.9 },
+    mixedAvrPwmRcAdc: { epAdcCode: 512 },
   };
   const payloadJson = JSON.stringify(payloadObj);
   return {

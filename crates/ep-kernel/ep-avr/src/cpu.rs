@@ -4,7 +4,7 @@ use crate::hex_loader::{parse_intel_hex, FlashImage, HexError, FLASH_WORDS};
 use crate::peripherals::{
     gpio_r_on_ohm, AdcState, AnalogChannelInput, BodLevel, BodResetEvent, EepromState,
     PinElectricalMode, PwmOverrides, SpiState, Timer16State, Timer8State, TwiState, UsartState,
-    ATMEGA328P_PULLUP_OHM,
+    WdtState, ATMEGA328P_PULLUP_OHM,
 };
 use crate::regs::*;
 use serde::{Deserialize, Serialize};
@@ -78,6 +78,7 @@ pub struct Atmega328p {
     pub spi: SpiState,
     pub twi: TwiState,
     pub eeprom_ctrl: EepromState,
+    pub wdt: WdtState,
     pub pwm: PwmOverrides,
     sei_delay: bool,
 }
@@ -115,6 +116,7 @@ impl Atmega328p {
             spi: SpiState::default(),
             twi: TwiState::default(),
             eeprom_ctrl: EepromState::default(),
+            wdt: WdtState::default(),
             pwm: PwmOverrides::default(),
             sei_delay: false,
         };
@@ -131,11 +133,32 @@ impl Atmega328p {
         self.data[MCUSR] = mcusr_flag;
         // USART0 UDRE0 = 1 (data register empty ready for TX)
         self.data[UCSR0A] = 1 << 5;
+        // TWI TWSR idle state = 0xF8 (ATmega328P datasheet §22.9.2)
+        self.data[TWSR] = 0xF8;
         self.timer0 = Timer8State::default();
         self.timer1 = Timer16State::default();
         self.timer2 = Timer8State::default();
         self.adc = AdcState::default();
         self.eeprom_ctrl = EepromState::default();
+        self.twi.active_addr = None;
+        self.twi.bus_active = false;
+        self.twi.expecting_addr = false;
+        self.twi.read_mode = false;
+        self.twi.bus_error = false;
+        let prev_wdt_resets = self.wdt.reset_count;
+        let prev_wdr_count = self.wdt.wdr_count;
+        self.wdt = WdtState {
+            reset_count: prev_wdt_resets,
+            wdr_count: prev_wdr_count,
+            ..WdtState::default()
+        };
+        if (mcusr_flag & MCUSR_WDRF) != 0 {
+            // Datasheet §10.9.2: WDRF forces WDE=1 until software clears WDRF
+            self.data[WDTCSR] = 1 << 3;
+            let period = WdtState::timeout_cycles(self.data[WDTCSR], self.f_cpu_hz);
+            self.wdt.period_cycles = period;
+            self.wdt.cycles_remaining = period;
+        }
         self.pwm = PwmOverrides::default();
     }
 
@@ -298,6 +321,34 @@ impl Atmega328p {
         let entry = self.twi.slave_rx.entry(addr_7bit & 0x7F).or_default();
         entry.extend(rx_bytes.iter().copied());
         self.twi.slave_tx.entry(addr_7bit & 0x7F).or_default();
+    }
+
+    /// Configure a registered virtual TWI slave to NACK (0x30) MT writes after `ack_limit` bytes.
+    pub fn set_twi_slave_nack_after(&mut self, addr_7bit: u8, ack_limit: usize) {
+        self.twi
+            .slave_nack_after
+            .insert(addr_7bit & 0x7F, ack_limit);
+    }
+
+    /// Inject a TWI illegal START/STOP bus error (`TWSR = 0x00`, `TWINT = 1`).
+    /// Software recovers by writing `TWINT | TWSTO | TWEN` to `TWCR`.
+    pub fn inject_twi_bus_error(&mut self) {
+        self.twi.bus_error = true;
+        self.twi.bus_active = false;
+        self.twi.active_addr = None;
+        self.twi.expecting_addr = false;
+        self.twi.read_mode = false;
+        let presc = self.data[TWSR] & 0x03;
+        self.data[TWSR] = presc; // status bits 7:3 = 0x00 (Bus Error)
+        self.data[TWCR] |= 1 << 7; // TWINT
+    }
+
+    /// Set analog voltage and Thevenin source impedance on an ADC channel (A0..A7).
+    pub fn set_adc_input(&mut self, channel: usize, voltage_v: f64, source_impedance_ohm: f64) {
+        if channel < self.adc_inputs.len() {
+            self.adc_inputs[channel].voltage_v = voltage_v;
+            self.adc_inputs[channel].source_impedance_ohm = source_impedance_ohm.max(0.0);
+        }
     }
 
     pub fn push_usart_rx(&mut self, byte: u8) {
@@ -533,6 +584,63 @@ impl Atmega328p {
                     self.adc.start_conversion(self.data[ADCSRA]);
                 }
             }
+            WDTCSR => {
+                let prev = self.data[WDTCSR];
+                let wdif = if (val & (1 << 7)) != 0 {
+                    0
+                } else {
+                    prev & (1 << 7)
+                };
+                let wdrf_set = (self.data[MCUSR] & MCUSR_WDRF) != 0;
+                // Arming 4-cycle WDCE window: writing WDCE=1 and WDE=1
+                if (val & ((1 << 4) | (1 << 3))) == ((1 << 4) | (1 << 3))
+                    && self.wdt.wdce_cycles_remaining == 0
+                {
+                    let next = (prev & 0x27) | wdif | (val & (1 << 6)) | (1 << 4) | (1 << 3);
+                    self.data[WDTCSR] = next;
+                    self.wdt.wdce_cycles_remaining = 4;
+                    self.wdt.wdce_just_armed = true;
+                } else if self.wdt.wdce_cycles_remaining > 0 {
+                    // Within 4-cycle WDCE change window: allow changing WDE and WDP[3:0]
+                    let mut next = (val & 0x6F) | wdif;
+                    if wdrf_set {
+                        next |= 1 << 3;
+                    }
+                    self.data[WDTCSR] = next;
+                    self.wdt.wdce_cycles_remaining = 0;
+                    self.wdt.wdce_just_armed = false;
+                    if (next & ((1 << 6) | (1 << 3))) != 0 {
+                        let period = WdtState::timeout_cycles(next, self.f_cpu_hz);
+                        self.wdt.period_cycles = period;
+                        self.wdt.cycles_remaining = period;
+                    } else {
+                        self.wdt.period_cycles = 0;
+                        self.wdt.cycles_remaining = 0;
+                    }
+                } else {
+                    // Outside WDCE window: WDP[3:0] locked, WDE cannot be cleared, WDIE & WDIF(W1C) writable
+                    let wde =
+                        (prev & (1 << 3)) | (val & (1 << 3)) | if wdrf_set { 1 << 3 } else { 0 };
+                    let next = (prev & 0x27) | wdif | (val & (1 << 6)) | wde;
+                    self.data[WDTCSR] = next;
+                    if (next & ((1 << 6) | (1 << 3))) != 0 && self.wdt.cycles_remaining == 0 {
+                        let period = WdtState::timeout_cycles(next, self.f_cpu_hz);
+                        self.wdt.period_cycles = period;
+                        self.wdt.cycles_remaining = period;
+                    }
+                }
+            }
+            UCSR0A => {
+                // RXC0 (7), UDRE0 (5), FE0 (4), DOR0 (3), UPE0 (2) are read-only; TXC0 (6) is write-1-to-clear;
+                // U2X0 (1) and MPCM0 (0) are writable (ATmega328P §20.11.2).
+                let prev = self.data[UCSR0A];
+                let new_txc = if (val & (1 << 6)) != 0 {
+                    0
+                } else {
+                    prev & (1 << 6)
+                };
+                self.data[UCSR0A] = (prev & 0xBC) | new_txc | (val & 0x03);
+            }
             UDR0 => {
                 self.data[UDR0] = val;
                 if (self.data[UCSR0B] & (1 << 3)) != 0 {
@@ -581,6 +689,10 @@ impl Atmega328p {
                     }
                 }
             }
+            TWSR => {
+                // Status bits [7:3] are read-only; only TWPS[1:0] prescaler bits are writable.
+                self.data[TWSR] = (self.data[TWSR] & 0xF8) | (val & 0x03);
+            }
             TWCR => {
                 self.data[TWCR] = val;
                 let twint = (val & (1 << 7)) != 0;
@@ -588,22 +700,44 @@ impl Atmega328p {
                 let twsta = (val & (1 << 5)) != 0;
                 let twsto = (val & (1 << 4)) != 0;
                 let twen = (val & (1 << 2)) != 0;
+                let presc = self.data[TWSR] & 0x03;
                 if twint && twen {
-                    if twsta {
-                        let status = if self.twi.active_addr.is_some() {
-                            0x10
+                    if self.twi.bus_error {
+                        if twsto {
+                            // Datasheet §22.7.1: TWINT | TWSTO | TWEN releases bus from error (0x00 -> 0xF8)
+                            self.twi.bus_error = false;
+                            self.twi.bus_active = false;
+                            self.twi.active_addr = None;
+                            self.twi.expecting_addr = false;
+                            self.twi.read_mode = false;
+                            self.data[TWSR] = 0xF8 | presc;
+                            self.data[TWCR] = val & !(1 << 4) & !(1 << 7);
                         } else {
-                            0x08
-                        };
+                            // Remain in Bus Error state until STOP recovery is issued
+                            self.data[TWSR] = presc;
+                            self.data[TWCR] = (val & !(1 << 5) & !(1 << 4)) | (1 << 7);
+                        }
+                    } else if twsta && twsto {
+                        // Datasheet Table 22-2: STOP followed immediately by fresh START (0x08)
+                        self.twi.active_addr = None;
+                        self.twi.bus_active = true;
                         self.twi.expecting_addr = true;
                         self.twi.read_mode = false;
-                        self.data[TWSR] = status;
+                        self.data[TWSR] = 0x08 | presc;
+                        self.data[TWCR] = (val & !(1 << 5) & !(1 << 4)) | (1 << 7);
+                    } else if twsta {
+                        let status = if self.twi.bus_active { 0x10 } else { 0x08 };
+                        self.twi.bus_active = true;
+                        self.twi.expecting_addr = true;
+                        self.twi.read_mode = false;
+                        self.data[TWSR] = status | presc;
                         self.data[TWCR] = (val & !(1 << 5) & !(1 << 4)) | (1 << 7);
                     } else if twsto {
                         self.twi.active_addr = None;
+                        self.twi.bus_active = false;
                         self.twi.expecting_addr = false;
                         self.twi.read_mode = false;
-                        self.data[TWSR] = 0xF8;
+                        self.data[TWSR] = 0xF8 | presc;
                         self.data[TWCR] = val & !(1 << 4) & !(1 << 7);
                     } else if !self.twi.slave_rx.is_empty() {
                         if self.twi.expecting_addr {
@@ -615,10 +749,12 @@ impl Atmega328p {
                             if self.twi.slave_rx.contains_key(&addr7) {
                                 self.twi.active_addr = Some(addr7);
                                 self.twi.read_mode = is_read;
-                                self.data[TWSR] = if is_read { 0x40 } else { 0x18 };
+                                let st = if is_read { 0x40 } else { 0x18 };
+                                self.data[TWSR] = st | presc;
                             } else {
                                 self.twi.active_addr = None;
-                                self.data[TWSR] = if is_read { 0x48 } else { 0x20 };
+                                let st = if is_read { 0x48 } else { 0x20 };
+                                self.data[TWSR] = st | presc;
                             }
                         } else if self.twi.read_mode {
                             let byte = self
@@ -629,20 +765,29 @@ impl Atmega328p {
                                 .or_else(|| self.twi.rx_queue.pop_front())
                                 .unwrap_or(0xFF);
                             self.data[TWDR] = byte;
-                            self.data[TWSR] = if twea { 0x50 } else { 0x58 };
+                            let st = if twea { 0x50 } else { 0x58 };
+                            self.data[TWSR] = st | presc;
                         } else {
                             let d = self.data[TWDR];
                             self.twi.tx_log.push(d);
                             if let Some(a) = self.twi.active_addr {
-                                self.twi.slave_tx.entry(a).or_default().push(d);
+                                let nack_limit = self.twi.slave_nack_after.get(&a).copied();
+                                let tx_vec = self.twi.slave_tx.entry(a).or_default();
+                                if nack_limit.is_some_and(|lim| tx_vec.len() >= lim) {
+                                    self.data[TWSR] = 0x30 | presc; // Data transmitted, NACK received
+                                } else {
+                                    tx_vec.push(d);
+                                    self.data[TWSR] = 0x28 | presc; // Data transmitted, ACK received
+                                }
+                            } else {
+                                self.data[TWSR] = 0x30 | presc; // Unaddressed MT write -> NACK
                             }
-                            self.data[TWSR] = 0x28;
                         }
                         self.data[TWCR] = (val & !(1 << 5) & !(1 << 4)) | (1 << 7);
                     } else {
                         // Legacy direct TX mode (backwards-compatible with Sprint 2 oracle)
                         self.twi.tx_log.push(self.data[TWDR]);
-                        self.data[TWSR] = 0x28;
+                        self.data[TWSR] = 0x28 | presc;
                         self.data[TWCR] = (val & !(1 << 5) & !(1 << 4)) | (1 << 7);
                     }
                 }
@@ -780,6 +925,15 @@ impl Atmega328p {
             self.data[PCIFR] &= !4;
             return Some(VEC_PCINT2);
         }
+        // Watchdog Time-out Interrupt (WDTCSR: WDIE=bit 6, WDIF=bit 7 auto-cleared on vector entry;
+        // in Interrupt+SystemReset mode WDE=1, hardware clears WDIE so the next timeout resets)
+        if (self.data[WDTCSR] & (1 << 6)) != 0 && (self.data[WDTCSR] & (1 << 7)) != 0 {
+            self.data[WDTCSR] &= !(1 << 7);
+            if (self.data[WDTCSR] & (1 << 3)) != 0 {
+                self.data[WDTCSR] &= !(1 << 6);
+            }
+            return Some(VEC_WDT);
+        }
         // Timer2
         let t2m = self.data[TIMSK2];
         let t2f = self.data[TIFR2];
@@ -891,6 +1045,7 @@ impl Atmega328p {
         self.advance_usart(cycles);
         self.advance_spi(cycles);
         self.advance_eeprom(cycles);
+        self.advance_wdt(cycles);
     }
 
     fn advance_timer0(&mut self, cycles: u64) {
@@ -1198,6 +1353,49 @@ impl Atmega328p {
         }
     }
 
+    fn advance_wdt(&mut self, cycles: u64) {
+        if self.wdt.wdce_just_armed {
+            self.wdt.wdce_just_armed = false;
+        } else if self.wdt.wdce_cycles_remaining > 0 {
+            if cycles >= self.wdt.wdce_cycles_remaining {
+                self.wdt.wdce_cycles_remaining = 0;
+                self.data[WDTCSR] &= !(1 << 4); // Clear WDCE after 4-cycle window
+            } else {
+                self.wdt.wdce_cycles_remaining -= cycles;
+            }
+        }
+
+        let wdtcsr = self.data[WDTCSR];
+        let wdie = (wdtcsr & (1 << 6)) != 0;
+        let wde = (wdtcsr & (1 << 3)) != 0;
+        if !wdie && !wde {
+            return;
+        }
+        if self.wdt.period_cycles == 0 {
+            let period = WdtState::timeout_cycles(wdtcsr, self.f_cpu_hz);
+            self.wdt.period_cycles = period;
+            self.wdt.cycles_remaining = period;
+        }
+        if cycles >= self.wdt.cycles_remaining {
+            if wdie {
+                // Escalate to System Reset if a prior WDIF was never serviced (e.g. interrupts masked)
+                if wde && (self.data[WDTCSR] & (1 << 7)) != 0 {
+                    self.wdt.reset_count += 1;
+                    self.reset(MCUSR_WDRF);
+                } else {
+                    self.data[WDTCSR] |= 1 << 7; // WDIF
+                    self.wdt.cycles_remaining = self.wdt.period_cycles;
+                }
+            } else if wde {
+                // System Reset Mode: latch WDRF and reboot to reset vector 0x0000
+                self.wdt.reset_count += 1;
+                self.reset(MCUSR_WDRF);
+            }
+        } else {
+            self.wdt.cycles_remaining -= cycles;
+        }
+    }
+
     fn is_two_word_opcode(w: u16) -> bool {
         (w & 0xFE0F) == 0x9000
             || (w & 0xFE0F) == 0x9200
@@ -1259,7 +1457,15 @@ impl Atmega328p {
     fn exec_opcode(&mut self, pc_cur: u16, op: u16) -> Result<u64, AvrError> {
         // Exact fixed opcodes
         match op {
-            0x0000 | 0x9588 | 0x9598 | 0x95A8 => return Ok(1),
+            0x0000 | 0x9588 | 0x9598 => return Ok(1),
+            0x95A8 => {
+                // WDR: Watchdog Timer Reset
+                self.wdt.wdr_count += 1;
+                if self.wdt.period_cycles > 0 {
+                    self.wdt.cycles_remaining = self.wdt.period_cycles;
+                }
+                return Ok(1);
+            }
             0x9508 => {
                 self.pc = self.pop_pc();
                 return Ok(4);

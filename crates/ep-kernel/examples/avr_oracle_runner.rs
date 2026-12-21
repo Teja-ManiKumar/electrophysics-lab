@@ -42,16 +42,45 @@ fn bytes_to_hex(bytes: &[u8]) -> String {
     out
 }
 
-fn run_hex_snapshot(hex_str: &str, max_cycles: u64) -> Result<serde_json::Value, String> {
+struct RunnerStimulus {
+    usart_rx_start_cycle: u64,
+    usart_rx_step_cycles: u64,
+    usart_rx_bytes: Vec<u8>,
+    adc_mv: Vec<(usize, u32)>,
+}
+
+fn run_hex_snapshot(
+    hex_str: &str,
+    max_cycles: u64,
+    stim: Option<&RunnerStimulus>,
+) -> Result<serde_json::Value, String> {
     let mut mcu = Atmega328p::new(16_000_000);
     let img = mcu
         .load_intel_hex(hex_str)
         .map_err(|e| format!("Intel HEX load error: {e}"))?;
 
+    if let Some(s) = stim {
+        for &(ch, mv) in &s.adc_mv {
+            if ch < 8 {
+                mcu.set_adc_input(ch, (mv as f64) * 1e-3, 1_000.0);
+            }
+        }
+    }
+
+    let mut next_rx_idx: usize = 0;
+    let mut next_rx_cycle: u64 = stim.map_or(u64::MAX, |s| s.usart_rx_start_cycle);
+
     let mut halted_cleanly = false;
     let mut halt_reason = "cycle_budget";
 
     while mcu.cycles < max_cycles {
+        if let Some(s) = stim {
+            if next_rx_idx < s.usart_rx_bytes.len() && mcu.cycles >= next_rx_cycle {
+                mcu.push_usart_rx(s.usart_rx_bytes[next_rx_idx]);
+                next_rx_idx += 1;
+                next_rx_cycle = next_rx_cycle.saturating_add(s.usart_rx_step_cycles);
+            }
+        }
         match mcu.step() {
             Ok(StepStatus::BreakHit) => {
                 halted_cleanly = true;
@@ -129,7 +158,7 @@ fn run_builtin_self_test() -> Result<serde_json::Value, String> {
     words.push(rjmp(-2));
 
     let hex = encode_words_to_intel_hex(0, &words);
-    let snap = run_hex_snapshot(&hex, 10_000)?;
+    let snap = run_hex_snapshot(&hex, 10_000, None)?;
     if snap["haltedCleanly"] != true || snap["gpio"]["portb"] != 0x44 {
         return Err(format!("self-test snapshot mismatch: {snap}"));
     }
@@ -142,7 +171,7 @@ fn run_builtin_self_test() -> Result<serde_json::Value, String> {
         bytes[idx] = if bytes[idx] == b'0' { b'1' } else { b'0' };
         bad_hex = String::from_utf8(bytes).expect("ascii hex");
     }
-    let bad_rejected = run_hex_snapshot(&bad_hex, 10_000).is_err();
+    let bad_rejected = run_hex_snapshot(&bad_hex, 10_000, None).is_err();
     if !bad_rejected {
         return Err("corrupted Intel HEX checksum was unexpectedly accepted".into());
     }
@@ -159,6 +188,12 @@ fn main() {
     let mut hex_path: Option<String> = None;
     let mut max_cycles: u64 = 2_000_000;
     let mut self_test = false;
+    let mut stim = RunnerStimulus {
+        usart_rx_start_cycle: u64::MAX,
+        usart_rx_step_cycles: 25_000,
+        usart_rx_bytes: Vec::new(),
+        adc_mv: Vec::new(),
+    };
 
     let mut i = 0;
     while i < args.len() {
@@ -169,6 +204,25 @@ fn main() {
             }
             "--max-cycles" if i + 1 < args.len() => {
                 max_cycles = args[i + 1].parse::<u64>().unwrap_or(2_000_000);
+                i += 2;
+            }
+            "--usart-rx" if i + 1 < args.len() => {
+                // Format: "<start_cycle>:<step_cycles>:<ascii_payload>"
+                let parts: Vec<&str> = args[i + 1].splitn(3, ':').collect();
+                if parts.len() == 3 {
+                    stim.usart_rx_start_cycle = parts[0].parse::<u64>().unwrap_or(10_000);
+                    stim.usart_rx_step_cycles = parts[1].parse::<u64>().unwrap_or(25_000);
+                    stim.usart_rx_bytes = parts[2].as_bytes().to_vec();
+                }
+                i += 2;
+            }
+            "--adc-mv" if i + 1 < args.len() => {
+                // Format: "ch0_mv,ch1_mv,ch2_mv,..."
+                for (ch, tok) in args[i + 1].split(',').enumerate() {
+                    if let Ok(mv) = tok.trim().parse::<u32>() {
+                        stim.adc_mv.push((ch, mv));
+                    }
+                }
                 i += 2;
             }
             "--self-test" => {
@@ -187,7 +241,7 @@ fn main() {
     } else if let Some(path) = hex_path {
         fs::read_to_string(&path)
             .map_err(|e| format!("failed to read {path}: {e}"))
-            .and_then(|s| run_hex_snapshot(&s, max_cycles))
+            .and_then(|s| run_hex_snapshot(&s, max_cycles, Some(&stim)))
     } else {
         Err("Usage: avr_oracle_runner --hex <path> [--max-cycles N] | --self-test".into())
     };

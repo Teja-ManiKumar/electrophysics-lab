@@ -250,9 +250,38 @@ pub struct TwiState {
     /// Virtual 7-bit I2C slave devices (addr -> canned RX bytes & recorded TX log).
     pub slave_rx: BTreeMap<u8, VecDeque<u8>>,
     pub slave_tx: BTreeMap<u8, Vec<u8>>,
+    /// Optional MT data byte cap per slave after which subsequent writes receive NACK (0x30).
+    pub slave_nack_after: BTreeMap<u8, usize>,
     pub active_addr: Option<u8>,
+    pub bus_active: bool,
     pub expecting_addr: bool,
     pub read_mode: bool,
+    pub bus_error: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct WdtState {
+    /// Remaining CPU cycles before hardware clears WDTCSR[WDCE] (4-cycle change window).
+    pub wdce_cycles_remaining: u64,
+    /// Suppresses decrement on the exact instruction that armed WDCE.
+    pub wdce_just_armed: bool,
+    /// Remaining CPU cycles until the next Watchdog timeout event.
+    pub cycles_remaining: u64,
+    /// Configured timeout period in CPU cycles.
+    pub period_cycles: u64,
+    /// Total Watchdog system resets triggered since construction.
+    pub reset_count: u64,
+    /// Total WDR instructions executed since construction.
+    pub wdr_count: u64,
+}
+
+impl WdtState {
+    /// ATmega328P Watchdog timeout in CPU cycles from `WDTCSR` (`WDP[3:0]`, nominal 128 kHz WDT osc).
+    pub fn timeout_cycles(wdtcsr: u8, f_cpu_hz: u64) -> u64 {
+        let wdp = (((wdtcsr & 0x20) >> 2) | (wdtcsr & 0x07)).min(9);
+        let wdt_ticks = 2048u64 << wdp;
+        ((wdt_ticks as u128 * f_cpu_hz.max(128_000) as u128) / 128_000u128) as u64
+    }
 }
 
 /// Snapshot of Timer0/1/2 PWM output pin overrides for a single cycle.

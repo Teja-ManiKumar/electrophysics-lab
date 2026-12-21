@@ -710,7 +710,204 @@ int main(void) {
 }
 `,
   },
-];
+  {
+    id: 'avr-usart0-rx-isr',
+    title: 'ATmega328P USART0 RX + RXCIE0 Interrupt Handler + Checksum & Echo TX',
+    maxCycles: 600_000,
+    expectUsartUtf8: 'RX:OK\n',
+    usartRxSpec: '10000:25000:EP42!',
+    sourceC: `
+#include <avr/io.h>
+#include <avr/interrupt.h>
+#include <stdint.h>
+
+static volatile uint8_t rx_buf[8];
+static volatile uint8_t rx_cnt = 0;
+
+ISR(USART_RX_vect) {
+    uint8_t b = UDR0;
+    if (rx_cnt < 8) {
+        rx_buf[rx_cnt++] = b;
+    }
+}
+
+static void uart_putc(uint8_t c) {
+    while (!(UCSR0A & (1 << UDRE0))) {}
+    UDR0 = c;
+}
+
+int main(void) {
+    volatile uint8_t *mb = (volatile uint8_t *)0x0400;
+    for (uint8_t i = 0; i < 16; i++) mb[i] = 0;
+
+    UBRR0H = 0;
+    UBRR0L = 103; // 9600 baud @ 16 MHz
+    UCSR0A = 0;
+    UCSR0C = (uint8_t)((1 << UCSZ01) | (1 << UCSZ00));
+    UCSR0B = (uint8_t)((1 << RXEN0) | (1 << TXEN0) | (1 << RXCIE0));
+    sei();
+
+    while (rx_cnt < 5) {
+        __asm__ __volatile__("nop");
+    }
+    cli();
+
+    uint8_t xsum = 0;
+    for (uint8_t i = 0; i < 5; i++) {
+        mb[2 + i] = rx_buf[i];
+        xsum ^= rx_buf[i];
+    }
+    mb[0] = 0x52;
+    mb[1] = rx_cnt;
+    mb[7] = xsum;
+    mb[15] = 0xD1;
+
+    const char *reply = "RX:OK\\n";
+    for (const char *p = reply; *p; p++) uart_putc((uint8_t)*p);
+    while (!(UCSR0A & (1 << TXC0))) {}
+
+    DDRB = 0xFF;
+    PORTB = xsum;
+    SMCR = (1 << SE);
+    cli();
+    __asm__ __volatile__("sleep");
+    for (;;) {}
+}
+`,
+  },
+  {
+    id: 'avr-sar-adc-isr',
+    title: 'ATmega328P 10-Bit SAR ADC + ADIE Interrupt + ADLAR Across 4 Channels',
+    maxCycles: 600_000,
+    expectUsartUtf8: '',
+    adcMvSpec: '1000,2000,3300,5000',
+    sourceC: `
+#include <avr/io.h>
+#include <avr/interrupt.h>
+#include <stdint.h>
+
+static volatile uint16_t adc_val = 0;
+static volatile uint8_t adc_done = 0;
+static volatile uint8_t isr_hits = 0;
+
+ISR(ADC_vect) {
+    uint8_t lo = ADCL;
+    uint8_t hi = ADCH;
+    adc_val = (uint16_t)lo | ((uint16_t)hi << 8);
+    isr_hits++;
+    adc_done = 1;
+}
+
+static uint16_t read_channel_isr(uint8_t mux_bits) {
+    ADMUX = (uint8_t)((1 << REFS0) | mux_bits);
+    adc_done = 0;
+    ADCSRA = (uint8_t)((1 << ADEN) | (1 << ADSC) | (1 << ADIE) | (1 << ADPS2) | (1 << ADPS1) | (1 << ADPS0));
+    while (!adc_done) {
+        __asm__ __volatile__("nop");
+    }
+    return adc_val;
+}
+
+int main(void) {
+    volatile uint8_t *mb = (volatile uint8_t *)0x0400;
+    for (uint8_t i = 0; i < 16; i++) mb[i] = 0;
+
+    sei();
+    uint16_t c0 = read_channel_isr(0); // 1000 mV -> 204 (0x00CC)
+    uint16_t c1 = read_channel_isr(1); // 2000 mV -> 409 (0x0199)
+    uint16_t c2 = read_channel_isr(2); // 3300 mV -> 675 (0x02A3)
+    uint16_t c3 = read_channel_isr(3); // 5000 mV -> 1023 (0x03FF)
+    // Left-adjusted 8-bit conversion on CH2 (ADLAR=1): ADCH = 675 >> 2 = 168 (0xA8)
+    uint16_t c2_lar = read_channel_isr((uint8_t)((1 << ADLAR) | 2));
+
+    mb[0] = 0xAD;
+    mb[1] = isr_hits;
+    mb[2] = (uint8_t)(c0 & 0xFF);
+    mb[3] = (uint8_t)(c0 >> 8);
+    mb[4] = (uint8_t)(c1 & 0xFF);
+    mb[5] = (uint8_t)(c1 >> 8);
+    mb[6] = (uint8_t)(c2 & 0xFF);
+    mb[7] = (uint8_t)(c2 >> 8);
+    mb[8] = (uint8_t)(c3 & 0xFF);
+    mb[9] = (uint8_t)(c3 >> 8);
+    mb[10] = (uint8_t)(c2_lar & 0xFF);
+    mb[11] = (uint8_t)(c2_lar >> 8);
+    mb[15] = 0xC4;
+
+    DDRB = 0xFF;
+    PORTB = (uint8_t)(c2_lar >> 8);
+    SMCR = (1 << SE);
+    cli();
+    __asm__ __volatile__("sleep");
+    for (;;) {}
+}
+`,
+  },
+  {
+    id: 'avr-wdt-isr-wdr',
+    title: 'ATmega328P Watchdog Timer WDCE Sequence + WDR Pet + WDT_vect Interrupt Mode',
+    maxCycles: 1_500_000,
+    expectUsartUtf8: '',
+    sourceC: `
+#include <avr/io.h>
+#include <avr/interrupt.h>
+#include <avr/wdt.h>
+#include <stdint.h>
+
+static volatile uint8_t wdt_hits = 0;
+static volatile uint8_t wdt_acc = 0x33;
+
+ISR(WDT_vect) {
+    wdt_hits++;
+    wdt_acc = (uint8_t)((wdt_acc << 1) ^ 0x2B);
+}
+
+int main(void) {
+    volatile uint8_t *mb = (volatile uint8_t *)0x0400;
+    for (uint8_t i = 0; i < 16; i++) mb[i] = 0;
+
+    cli();
+    wdt_reset();
+    MCUSR &= (uint8_t)~(1 << WDRF);
+    // 4-cycle WDCE timed sequence: enable WDT Interrupt Mode (WDIE=1, WDE=0, WDP=0 -> 16 ms)
+    WDTCSR = (uint8_t)((1 << WDCE) | (1 << WDE));
+    WDTCSR = (uint8_t)(1 << WDIE);
+    sei();
+
+    // Pet the watchdog before 16 ms -> must NOT fire prematurely
+    for (uint16_t k = 0; k < 4000; k++) {
+        __asm__ __volatile__("nop");
+    }
+    wdt_reset();
+    uint8_t early_hits = wdt_hits;
+
+    // Wait for 2 real 16 ms WDT interrupts
+    while (wdt_hits < 2) {
+        __asm__ __volatile__("nop");
+    }
+
+    // Disable WDT cleanly via 4-cycle WDCE sequence
+    cli();
+    wdt_reset();
+    WDTCSR = (uint8_t)((1 << WDCE) | (1 << WDE));
+    WDTCSR = 0;
+
+    mb[0] = 0x57;
+    mb[1] = early_hits;
+    mb[2] = wdt_hits;
+    mb[3] = wdt_acc;
+    mb[4] = WDTCSR;
+    mb[15] = 0xD7;
+
+    DDRB = 0xFF;
+    PORTB = wdt_acc;
+    SMCR = (1 << SE);
+    cli();
+    __asm__ __volatile__("sleep");
+    for (;;) {}
+}
+`,
+  },];
 
 export function sha256Hex(buf) {
   return createHash('sha256').update(buf).digest('hex');
@@ -864,14 +1061,18 @@ export function runTrack6dAvrOracle({ runnerPath = null, requireLive = false } =
       const hexText = readFileSync(hexPath, 'utf8');
       const hexSha = sha256Hex(Buffer.from(hexText, 'utf8')).slice(0, 12);
 
+      const stimArgs = [];
+      if (fw.usartRxSpec) stimArgs.push('--usart-rx', fw.usartRxSpec);
+      if (fw.adcMvSpec) stimArgs.push('--adc-mv', fw.adcMvSpec);
+
       const epJson = execFileSync(
         runner.bin,
-        [...runner.prefixArgs, '--hex', hexPath, '--max-cycles', String(fw.maxCycles)],
+        [...runner.prefixArgs, '--hex', hexPath, '--max-cycles', String(fw.maxCycles), ...stimArgs],
         { cwd: repoRoot, encoding: 'utf8', timeout: 60_000 },
       );
       const epSnap = JSON.parse(epJson);
 
-      const simJson = execFileSync(simavrBin, [hexPath, String(fw.maxCycles)], {
+      const simJson = execFileSync(simavrBin, [hexPath, String(fw.maxCycles), ...stimArgs], {
         encoding: 'utf8',
         timeout: 60_000,
       });

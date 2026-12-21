@@ -15,6 +15,7 @@
 #include <simavr/sim_avr.h>
 #include <simavr/sim_hex.h>
 #include <simavr/avr_uart.h>
+#include <simavr/avr_adc.h>
 
 #define MAILBOX_ADDR 0x0400
 #define MAILBOX_LEN 16
@@ -59,7 +60,40 @@ int main(int argc, char **argv) {
         return 2;
     }
     const char *hex_path = argv[1];
-    uint64_t max_cycles = (argc >= 3) ? strtoull(argv[2], NULL, 10) : 2000000ULL;
+    uint64_t max_cycles = (argc >= 3 && argv[2][0] != '-') ? strtoull(argv[2], NULL, 10) : 2000000ULL;
+    uint64_t rx_start_cycle = 0;
+    uint64_t rx_step_cycles = 25000ULL;
+    const char *rx_payload = NULL;
+    size_t rx_len = 0;
+    uint32_t adc_mv[8] = {0};
+    int adc_has[8] = {0};
+
+    for (int ai = 2; ai < argc; ai++) {
+        if (strcmp(argv[ai], "--usart-rx") == 0 && ai + 1 < argc) {
+            const char *spec = argv[++ai];
+            const char *c1 = strchr(spec, ':');
+            const char *c2 = c1 ? strchr(c1 + 1, ':') : NULL;
+            if (c1 && c2) {
+                rx_start_cycle = strtoull(spec, NULL, 10);
+                rx_step_cycles = strtoull(c1 + 1, NULL, 10);
+                rx_payload = c2 + 1;
+                rx_len = strlen(rx_payload);
+            }
+        } else if (strcmp(argv[ai], "--adc-mv") == 0 && ai + 1 < argc) {
+            const char *p = argv[++ai];
+            int ch = 0;
+            while (*p && ch < 8) {
+                char *endp = NULL;
+                unsigned long mv = strtoul(p, &endp, 10);
+                if (endp == p) break;
+                adc_mv[ch] = (uint32_t)mv;
+                adc_has[ch] = 1;
+                ch++;
+                if (*endp == ',') p = endp + 1;
+                else break;
+            }
+        }
+    }
 
     avr_t *avr = avr_make_mcu_by_name("atmega328p");
     if (!avr) {
@@ -98,10 +132,27 @@ int main(int argc, char **argv) {
         avr_irq_register_notify(tx_irq, uart_tx_cb, &uart_cap);
     }
 
+    avr_irq_t *rx_irq = avr_io_getirq(avr, AVR_IOCTL_UART_GETIRQ('0'), UART_IRQ_INPUT);
+    for (int ch = 0; ch < 8; ch++) {
+        if (adc_has[ch]) {
+            avr_irq_t *adc_irq = avr_io_getirq(avr, AVR_IOCTL_ADC_GETIRQ, ADC_IRQ_ADC0 + ch);
+            if (adc_irq) {
+                avr_raise_irq(adc_irq, adc_mv[ch]);
+            }
+        }
+    }
+
+    size_t next_rx_idx = 0;
+    uint64_t next_rx_cycle = rx_start_cycle;
     int halted_cleanly = 0;
     const char *halt_reason = "cycle_budget";
     avr->state = cpu_Running;
     while (avr->cycle < max_cycles) {
+        if (rx_irq && rx_payload && next_rx_idx < rx_len && avr->cycle >= next_rx_cycle) {
+            avr_raise_irq(rx_irq, (uint8_t)rx_payload[next_rx_idx]);
+            next_rx_idx++;
+            next_rx_cycle += rx_step_cycles;
+        }
         int st = avr_run(avr);
         if (st == cpu_Done) {
             halted_cleanly = 1;

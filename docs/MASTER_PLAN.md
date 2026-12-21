@@ -85,8 +85,8 @@
 
 ### Task 4.2 — Embedded MCU & Mixed-Signal Firmware Co-Simulation (Pass L10 Next)
 - [x] 8 / 8 byte-for-byte AVR microcontroller instruction and peripheral benchmarks (`Track 6D`) + ELF32/DWARF source debugger (`Track 10E`): ALU/CRC8/LPM, GPIO, Timer0/1/2 CTC & PWM, USART0 TX, INT0/INT1/PCINT0/1, SPI, `RETI`/`SREG`, 1 KB EEPROM, Timer1 16-bit `TEMP`.
-- [ ] **TODO 4.2.1 (Pass L10):** Differential verification of `SAR ADC`, `USART0 RX` + `RXCIE0`, `TWI` NACK/bus-error edge cases, and Watchdog Timer (`WDT`).
-- [ ] **TODO 4.2.2 (Pass L10):** Closed-loop `ep-avr` PWM -> `ep-mixed` analog RC filter -> `SAR ADC` feedback differential benchmark.
+- [x] **TODO 4.2.1 (Pass L10):** Differential verification of `SAR ADC`, `USART0 RX` + `RXCIE0`, `TWI` NACK/bus-error edge cases, and Watchdog Timer (`WDT`).
+- [x] **TODO 4.2.2 (Pass L10):** Closed-loop `ep-avr` PWM -> `ep-mixed` analog RC filter -> `SAR ADC` feedback differential benchmark.
 
 **Acceptance:** `cargo test -p ep-chip -p ep-avr --locked` + `v4 chip CI oracles`, `Track 6D`, `Track 10E` CI green.
 

@@ -58,6 +58,9 @@ pub const SPL: usize = 0x5D;
 pub const SPH: usize = 0x5E;
 pub const SREG: usize = 0x5F;
 
+// Watchdog Timer
+pub const WDTCSR: usize = 0x60;
+
 // Timer1 (16-bit)
 pub const TIMSK1: usize = 0x6F;
 pub const TCCR1A: usize = 0x80;
@@ -115,6 +118,7 @@ pub const SREG_I: u8 = 7;
 pub const MCUSR_PORF: u8 = 1 << 0;
 pub const MCUSR_EXTRF: u8 = 1 << 1;
 pub const MCUSR_BORF: u8 = 1 << 2;
+pub const MCUSR_WDRF: u8 = 1 << 3;
 
 // ATmega328P Interrupt Vector Word Addresses
 pub const VEC_INT0: u16 = 0x0002;
@@ -122,6 +126,7 @@ pub const VEC_INT1: u16 = 0x0004;
 pub const VEC_PCINT0: u16 = 0x0006;
 pub const VEC_PCINT1: u16 = 0x0008;
 pub const VEC_PCINT2: u16 = 0x000A;
+pub const VEC_WDT: u16 = 0x000C;
 pub const VEC_TIMER2_COMPA: u16 = 0x000E;
 pub const VEC_TIMER2_COMPB: u16 = 0x0010;
 pub const VEC_TIMER2_OVF: u16 = 0x0012;

@@ -62,6 +62,7 @@ export function verifyTrack6gDumpIntegrity(envelope) {
     'mixedRingOsc',
     'mixedBusContentionNegctrl',
     'mixedTristateBus',
+    'mixedAvrPwmRcAdc',
   ]) {
     if (!(key in payload)) errors.push(`missing required section: ${key}`);
   }
@@ -725,6 +726,59 @@ quit
     );
   }
 }
+function auditMixedAvrPwmRcAdc(workDir, pwm) {
+  const pwlPts = ['0 0'];
+  let prevV = 0;
+  for (const [tNs, v] of pwm.pwmEdgesNs) {
+    const tPre = Math.max(0, tNs - 0.5);
+    const tPost = tNs + 5.0; // matches 5 ns DAC edge
+    pwlPts.push(`${tPre.toFixed(3)}n ${prevV.toFixed(3)}`);
+    pwlPts.push(`${tPost.toFixed(3)}n ${v.toFixed(3)}`);
+    prevV = v;
+  }
+  pwlPts.push(`260u ${prevV.toFixed(3)}`);
+
+  const measLines = pwm.probeTimesUs
+    .map((tUs, idx) => `meas tran vp${idx} find v(v_filt) at=${tUs.toFixed(3)}u`)
+    .join('\n');
+
+  const deck = `* Track 6G Pass L10: ep-avr Timer0 Fast PWM -> ep-mixed 1k/47nF RC -> SAR ADC
+Vpwm src 0 PWL(${pwlPts.join(' ')})
+Rdrv src pd6 ${pwm.rOnOhm}
+Rrc pd6 v_filt ${pwm.rRcOhm}
+Crc v_filt 0 ${pwm.cRcF} ic=0
+.tran 50n 260u 0 50n uic
+.control
+run
+${measLines}
+.endc
+.end
+`;
+  const ngOut = runNgspiceDeck(workDir, 'mixed_avr_pwm_rc_adc.cir', deck);
+  const s = parseNgspiceScalars(ngOut);
+  let maxErrV = 0;
+  const ngVs = [];
+  for (let i = 0; i < pwm.probeTimesUs.length; i++) {
+    const vNg = s[`vp${i}`];
+    if (!Number.isFinite(vNg)) {
+      throw new Error(`ngspice mixed_avr_pwm_rc_adc missing probe vp${i}:\n${ngOut}`);
+    }
+    ngVs.push(vNg);
+    maxErrV = Math.max(maxErrV, Math.abs(pwm.epVFiltV[i] - vNg));
+  }
+  const ngAdcCode = Math.max(0, Math.min(1023, Math.floor((ngVs[4] / pwm.vddV) * 1024)));
+  const adcErrLsb = Math.abs(pwm.epAdcCode - ngAdcCode);
+  const ok = maxErrV < 0.025 && adcErrLsb <= 5;
+  console.log(
+    `[NGSPICE  PASS=${ok}] mixed-avr-pwm-rc-adc    maxVErr=${(maxErrV * 1e3).toFixed(3)}mV | ADC@240us ep=${pwm.epAdcCode} ng=${ngAdcCode} (err=${adcErrLsb} LSB)`,
+  );
+  if (!ok) {
+    throw new Error(
+      `mixed_avr_pwm_rc_adc failed: maxErrV=${maxErrV} adcErrLsb=${adcErrLsb} ep=${JSON.stringify(pwm.epVFiltV)} ng=${JSON.stringify(ngVs)}`,
+    );
+  }
+}
+
 function runTrack6gOracle({ dumpPath, requireLive = false }) {
   const envelope = JSON.parse(readFileSync(dumpPath, 'utf8'));
   const check = verifyTrack6gDumpIntegrity(envelope);
@@ -762,12 +816,13 @@ function runTrack6gOracle({ dumpPath, requireLive = false }) {
     auditMixedRingOsc(workDir, data.mixedRingOsc);
     auditMixedBusContention(workDir, data.mixedBusContentionNegctrl);
     auditMixedTristateBus(workDir, data.mixedTristateBus);
+    auditMixedAvrPwmRcAdc(workDir, data.mixedAvrPwmRcAdc);
   } finally {
     rmSync(workDir, { recursive: true, force: true });
   }
 
   console.log(
-    `TRACK6G-LOGIC-MIXED-ORACLE-PASS: 5 ep-logic Verilog-2005 RTL suites matched live ${tools.iverilog} and 4 ep-mixed analog/digital boundary circuits matched live ngspice with all fail-closed negative controls verified.`,
+    `TRACK6G-LOGIC-MIXED-ORACLE-PASS: 5 ep-logic Verilog-2005 RTL suites matched live ${tools.iverilog} and 5 ep-mixed analog/digital boundary circuits (including AVR PWM->RC->SAR ADC) matched live ngspice with all fail-closed negative controls verified.`,
   );
   return { skipped: false, passed: true, tools };
 }
