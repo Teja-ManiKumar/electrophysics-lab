@@ -27,6 +27,8 @@ Build a **complete, self-contained, physically honest open-source engineering la
 
 ## Living Trackers
 
+- **Canonical Master Plan (Sections -> Tasks -> TODOs — Single Source of Truth):** [`docs/MASTER_PLAN.md`](docs/MASTER_PLAN.md)
+
 - **Master 96-Phase & v8.0 EDA Roadmap:** [`ROADMAP.md`](ROADMAP.md)
 - **v8.0 Independent EDA Checklist (Complete):** [`docs/V8_INDEPENDENT_EDA_ROADMAP.md`](docs/V8_INDEPENDENT_EDA_ROADMAP.md)
 - **Track 6 Live External-Tool Oracles (6A-6G Complete — 7/7 Green):** [`docs/TRACK6_EXTERNAL_ORACLE_ROADMAP.md`](docs/TRACK6_EXTERNAL_ORACLE_ROADMAP.md)
