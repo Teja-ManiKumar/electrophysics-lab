@@ -321,6 +321,20 @@ pub enum LivePayload {
         cryo_load_w: Option<f64>,
         #[serde(rename = "uncalibratedComponents", default)]
         uncalibrated_components: Vec<String>,
+        #[serde(rename = "labScope", default)]
+        lab_scope: Option<String>,
+        #[serde(rename = "drcLvsViolations", default)]
+        drc_lvs_violations: Option<u32>,
+        #[serde(rename = "socMaxPowerW", default)]
+        soc_max_power_w: Option<f64>,
+        #[serde(rename = "socPowerBudgetW", default)]
+        soc_power_budget_w: Option<f64>,
+        #[serde(rename = "pcbSiPiViolations", default)]
+        pcb_si_pi_violations: Option<u32>,
+        #[serde(rename = "qecPhysicalErrorRate", default)]
+        qec_physical_error_rate: Option<f64>,
+        #[serde(rename = "qecThresholdRate", default)]
+        qec_threshold_rate: Option<f64>,
     },
     McuRun {
         #[serde(default = "default_mcu_firmware")]
@@ -1344,6 +1358,13 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             junction_temp_c,
             cryo_load_w,
             uncalibrated_components,
+            lab_scope,
+            drc_lvs_violations,
+            soc_max_power_w,
+            soc_power_budget_w,
+            pcb_si_pi_violations,
+            qec_physical_error_rate,
+            qec_threshold_rate,
         } => dispatch_yield_report(
             req,
             backend,
@@ -1366,6 +1387,13 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             *junction_temp_c,
             *cryo_load_w,
             uncalibrated_components,
+            lab_scope.as_deref(),
+            *drc_lvs_violations,
+            *soc_max_power_w,
+            *soc_power_budget_w,
+            *pcb_si_pi_violations,
+            *qec_physical_error_rate,
+            *qec_threshold_rate,
         ),
         LivePayload::McuRun {
             firmware,
@@ -2721,7 +2749,31 @@ fn dispatch_yield_report(
     junction_temp_c: Option<f64>,
     cryo_load_w: Option<f64>,
     uncalibrated_components: &[String],
+    lab_scope: Option<&str>,
+    drc_lvs_violations: Option<u32>,
+    soc_max_power_w: Option<f64>,
+    soc_power_budget_w: Option<f64>,
+    pcb_si_pi_violations: Option<u32>,
+    qec_physical_error_rate: Option<f64>,
+    qec_threshold_rate: Option<f64>,
 ) -> LiveResponse {
+    for (name, val) in [
+        ("socMaxPowerW", soc_max_power_w),
+        ("socPowerBudgetW", soc_power_budget_w),
+        ("qecPhysicalErrorRate", qec_physical_error_rate),
+        ("qecThresholdRate", qec_threshold_rate),
+    ] {
+        if let Some(v) = val {
+            if !v.is_finite() || v < 0.0 {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    format!("{name} must be finite and >= 0 (got {v})"),
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                );
+            }
+        }
+    }
     let device_family = match ep_circuit::MonteCarloDeviceFamily::parse(device_family_str) {
         Ok(f) => f,
         Err(msg) => {
@@ -2866,6 +2918,62 @@ fn dispatch_yield_report(
             }
         }
 
+        if let Some(v_count) = drc_lvs_violations.filter(|&c| c > 0) {
+            flags.push(ep_core::TrialFailureFlag {
+                domain: ep_core::FailureDomain::SiliconDrcLvsViolation,
+                component_id: "SILICON_LAYOUT".into(),
+                node_id: "drc_lvs_check".into(),
+                corner: corner_str.into(),
+                margin_shortfall: f64::from(v_count),
+                unit: "violations".into(),
+            });
+        }
+
+        if let (Some(p_nom), Some(p_budget)) = (soc_max_power_w, soc_power_budget_w) {
+            let v_ratio = if nominal_vdd_v > 0.0 {
+                t.vdd_v / nominal_vdd_v
+            } else {
+                1.0
+            };
+            let p_trial = p_nom * v_ratio * v_ratio * (1.0 + (dt_trial * 0.002).max(-0.2));
+            if p_trial > p_budget {
+                flags.push(ep_core::TrialFailureFlag {
+                    domain: ep_core::FailureDomain::ChipSocDvfsThermalViolation,
+                    component_id: "SOC_TILE_ARRAY".into(),
+                    node_id: "dvfs_power_rail".into(),
+                    corner: corner_str.into(),
+                    margin_shortfall: p_trial - p_budget,
+                    unit: "W".into(),
+                });
+            }
+        }
+
+        if let Some(pcb_v) = pcb_si_pi_violations.filter(|&c| c > 0) {
+            flags.push(ep_core::TrialFailureFlag {
+                domain: ep_core::FailureDomain::PcbSiPiDrcViolation,
+                component_id: "PCB_STACKUP".into(),
+                node_id: "si_pi_net".into(),
+                corner: corner_str.into(),
+                margin_shortfall: f64::from(pcb_v),
+                unit: "violations".into(),
+            });
+        }
+
+        if let Some(p_phys) = qec_physical_error_rate {
+            let p_th = qec_threshold_rate.unwrap_or(0.01);
+            let p_trial = p_phys * (1.0 + (dt_trial / 300.0).max(-0.2));
+            if p_trial >= p_th {
+                flags.push(ep_core::TrialFailureFlag {
+                    domain: ep_core::FailureDomain::QuantumQecLogicalThreshold,
+                    component_id: "QPU_SURFACE_PATCH".into(),
+                    node_id: "logical_qec_patch".into(),
+                    corner: corner_str.into(),
+                    margin_shortfall: (p_trial - p_th).max(1e-6),
+                    unit: "p_err".into(),
+                });
+            }
+        }
+
         records.push(ep_core::TrialDomainRecord {
             evaluated_domains: Vec::new(),
             trial_index: t.index,
@@ -2887,11 +2995,16 @@ fn dispatch_yield_report(
         seed,
     };
 
-    let report = match ep_core::aggregate_yield_report(
+    let resolved_scope = lab_scope
+        .map(ep_core::LabScope::parse)
+        .unwrap_or_else(|| ep_core::LabScope::parse(&req.workspace_id));
+    let report = match ep_core::aggregate_yield_report_for_lab(
         trials,
         &records,
+        &[],
         uncalibrated_components,
         envelope,
+        resolved_scope,
     ) {
         Ok(r) => r,
         Err(err) => {

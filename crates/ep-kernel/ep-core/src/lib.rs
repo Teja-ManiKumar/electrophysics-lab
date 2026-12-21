@@ -27,10 +27,12 @@ pub use schema_types::{
 };
 pub use units::{Ampere, Celsius, Kelvin, Meter, Ohm, Second, Volt, Watt};
 pub use yield_report::{
-    aggregate_yield_report, aggregate_yield_report_with_required_domains, wilson_score_95,
-    ConditionalSimulatedYield, FailureDomain, HardwareQualificationStatus,
-    PhysicalHardwareQualification, RankedFailureAttribution, TestedEnvelope, TrialDomainRecord,
-    TrialFailureFlag, WilsonInterval, YieldReport, YieldStatus, WILSON_Z_95, YIELD_REPORT_FORMAT,
+    aggregate_yield_report, aggregate_yield_report_for_lab,
+    aggregate_yield_report_with_required_domains, wilson_score_95, ConditionalSimulatedYield,
+    FailureDomain, HardwareQualificationStatus, LabScope, PhysicalHardwareQualification,
+    PhysicsBuildSuccessReport, RankedFailureAttribution, TestedEnvelope, TrialDomainRecord,
+    TrialFailureFlag, ValidationTier, WilsonInterval, YieldReport, YieldStatus, WILSON_Z_95,
+    YIELD_REPORT_FORMAT,
 };
 
 pub use elf_dwarf::{

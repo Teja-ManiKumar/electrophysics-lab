@@ -33,6 +33,10 @@ pub enum FailureDomain {
     SiliconThermalRunaway,
     TimingSetupViolation,
     CryoQuench,
+    SiliconDrcLvsViolation,
+    ChipSocDvfsThermalViolation,
+    PcbSiPiDrcViolation,
+    QuantumQecLogicalThreshold,
 }
 
 impl FailureDomain {
@@ -45,6 +49,10 @@ impl FailureDomain {
             Self::SiliconThermalRunaway => "Silicon Thermal Runaway (>= 200 C)",
             Self::TimingSetupViolation => "Timing / Setup Violation",
             Self::CryoQuench => "Cryogenic Mixing-Chamber Quench (> 12 mW)",
+            Self::SiliconDrcLvsViolation => "Silicon Physical DRC / LVS Violation",
+            Self::ChipSocDvfsThermalViolation => "Processor / SoC Power & DVFS Envelope Exceeded",
+            Self::PcbSiPiDrcViolation => "PCB Clearance / SI-PI Impedance Violation",
+            Self::QuantumQecLogicalThreshold => "Quantum QEC Physical Error Above Threshold",
         }
     }
 
@@ -56,9 +64,112 @@ impl FailureDomain {
             Self::Fr4Delamination => "06_failure_physics_thresholds.json (FR-4 delamination 260 C)",
             Self::SiliconThermalRunaway => "06_failure_physics_thresholds.json (Si thermal runaway 200 C)",
             Self::TimingSetupViolation => "02_semiconductor_pdk_silicon.json (BSIM multi-corner propagation delay)",
-            Self::CryoQuench => "06_failure_physics_thresholds.json (Bluefors XLD400 15 mK stage 12 mW)",
+            Self::CryoQuench => "06_failure_physics_thresholds.json (15 mK mixing-chamber cooling budget 12 mW)",
+            Self::SiliconDrcLvsViolation => "ep-chip DRC/LVS physical geometry and netlist equivalence rules",
+            Self::ChipSocDvfsThermalViolation => "ep-chip SoC thermal-DVFS and power budget envelope",
+            Self::PcbSiPiDrcViolation => "ep-pcb copper clearance, differential impedance, and PDN SI-PI rules",
+            Self::QuantumQecLogicalThreshold => "ep-quantum DEM QEC threshold (p_phys < p_th required for suppression)",
         }
     }
+}
+
+/// Hardware laboratory scope covered by a unified `PhysicsBuildSuccessReport`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LabScope {
+    Logic,
+    Silicon,
+    ChipsSoc,
+    Pcb,
+    Quantum,
+    FullSystem,
+}
+
+impl LabScope {
+    #[must_use]
+    pub fn parse(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "logic" | "digital" | "multiradix" => Self::Logic,
+            "silicon" | "circuit" | "transistor" | "transistors" => Self::Silicon,
+            "chip" | "chips" | "soc" | "chips_soc" | "processor" | "accelerator" | "mcu" => {
+                Self::ChipsSoc
+            }
+            "pcb" | "board" | "package" | "packager" => Self::Pcb,
+            "quantum" | "qpu" | "cryo" => Self::Quantum,
+            _ => Self::FullSystem,
+        }
+    }
+
+    #[must_use]
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Logic => "Digital Logic Lab",
+            Self::Silicon => "Silicon & Circuit Lab",
+            Self::ChipsSoc => "Processors, Accelerators & SoC Lab",
+            Self::Pcb => "Packaging & PCB Lab",
+            Self::Quantum => "Quantum Hardware Lab",
+            Self::FullSystem => "Full-Stack 5-Lab System",
+        }
+    }
+
+    /// Explicit physical factors not yet anchored to measured bench/fab datasets.
+    #[must_use]
+    pub fn default_unmodeled_risk_disclosures(&self) -> Vec<String> {
+        match self {
+            Self::Logic => vec![
+                "Unmodeled interconnect crosstalk from unrouted downstream physical layout".into(),
+                "Physical threshold drift across non-ideal power-rail bounce on real silicon"
+                    .into(),
+            ],
+            Self::Silicon => vec![
+                "Random wafer defect density (D0) and lithographic edge-placement variation".into(),
+                "Die-to-package bondwire / bump stray inductance outside extracted netlist".into(),
+            ],
+            Self::ChipsSoc => vec![
+                "Silicon wafer-lot leakage spread and package thermal-interface aging".into(),
+                "Board-level VRM transient droop during simultaneous multi-tile wakeups".into(),
+            ],
+            Self::Pcb => vec![
+                "Reflow solder-joint voiding, fiberglass weave skew, and assembly tolerance".into(),
+                "Enclosure airflow turbulence and real connector contact resistance".into(),
+            ],
+            Self::Quantum => vec![
+                "Time-varying two-level-system (TLS) defects and quasiparticle bursts".into(),
+                "Real cryostat infrared radiation leaks and coaxial thermalization variance".into(),
+            ],
+            Self::FullSystem => vec![
+                "Wafer random defect density (D0) and unmeasured lot-to-lot process skew".into(),
+                "PCB reflow solder-joint variance and stray package/connector parasitics".into(),
+                "Environmental drift (airflow, EMI ambient, cryogenic TLS fluctuations)".into(),
+            ],
+        }
+    }
+}
+
+/// Explicit honesty tier separating physics-predicted survival from hardware-calibrated evidence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ValidationTier {
+    ModelPredictedPreHardware,
+    HardwareCalibrated,
+    PhysicallyQualified,
+}
+
+/// Unified 5-lab physics-calculated real-world build success report (MASTER_PLAN Section 1).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhysicsBuildSuccessReport {
+    pub lab_scope: LabScope,
+    pub validation_tier: ValidationTier,
+    pub predicted_build_success_pct: f64,
+    pub wilson_95_lower_pct: f64,
+    pub wilson_95_upper_pct: f64,
+    pub wilson_95_half_width_pct: f64,
+    pub passed_trials: usize,
+    pub failed_trials: usize,
+    pub total_trials: usize,
+    pub dominant_failure_modes: Vec<RankedFailureAttribution>,
+    pub unmodeled_risk_disclosures: Vec<String>,
 }
 
 /// One failure flag emitted during a single Monte Carlo trial.
@@ -212,6 +323,7 @@ pub struct PhysicalHardwareQualification {
 pub struct YieldReport {
     pub format: String,
     pub conditional_simulated_yield: ConditionalSimulatedYield,
+    pub physics_build_success: PhysicsBuildSuccessReport,
     pub ranked_failures: Vec<RankedFailureAttribution>,
     pub domain_failure_counts: BTreeMap<FailureDomain, usize>,
     pub physical_hardware_qualification: PhysicalHardwareQualification,
@@ -247,6 +359,27 @@ pub fn aggregate_yield_report_with_required_domains(
     required_domains: &[FailureDomain],
     uncalibrated_components: &[String],
     tested_envelope: TestedEnvelope,
+) -> Result<YieldReport, String> {
+    aggregate_yield_report_for_lab(
+        total_trials,
+        records,
+        required_domains,
+        uncalibrated_components,
+        tested_envelope,
+        LabScope::FullSystem,
+    )
+}
+
+/// Unified 5-lab yield aggregator computing both the legacy WP-9.3 fail-closed
+/// conditional yield block and the unified `PhysicsBuildSuccessReport` with
+/// Wilson 95% confidence bounds, validation tier, and unmodeled risk disclosures.
+pub fn aggregate_yield_report_for_lab(
+    total_trials: usize,
+    records: &[TrialDomainRecord],
+    required_domains: &[FailureDomain],
+    uncalibrated_components: &[String],
+    tested_envelope: TestedEnvelope,
+    lab_scope: LabScope,
 ) -> Result<YieldReport, String> {
     if total_trials == 0 {
         return Err("yield aggregator: total_trials must be >= 1".into());
@@ -387,6 +520,31 @@ pub fn aggregate_yield_report_with_required_domains(
         authenticated_measurement_sha256: None,
     };
 
+    let ci = wilson_score_95(passed_trials, total_trials)?;
+    let mut disclosures = lab_scope.default_unmodeled_risk_disclosures();
+    if !uncalibrated_components.is_empty() {
+        disclosures.insert(
+            0,
+            format!(
+                "Uncalibrated component tolerances assumed nominal/unverified ({})",
+                uncalibrated_components.join(", ")
+            ),
+        );
+    }
+    let physics_build_success = PhysicsBuildSuccessReport {
+        lab_scope,
+        validation_tier: ValidationTier::ModelPredictedPreHardware,
+        predicted_build_success_pct: ci.point_estimate * 100.0,
+        wilson_95_lower_pct: ci.lower_95 * 100.0,
+        wilson_95_upper_pct: ci.upper_95 * 100.0,
+        wilson_95_half_width_pct: ((ci.upper_95 - ci.lower_95) * 0.5) * 100.0,
+        passed_trials,
+        failed_trials,
+        total_trials,
+        dominant_failure_modes: ranked.clone(),
+        unmodeled_risk_disclosures: disclosures,
+    };
+
     if !uncalibrated_components.is_empty() {
         return Ok(YieldReport {
             format: YIELD_REPORT_FORMAT.into(),
@@ -405,13 +563,13 @@ pub fn aggregate_yield_report_with_required_domains(
                 uncalibrated_components: uncalibrated_components.to_vec(),
                 tested_envelope,
             },
+            physics_build_success,
             ranked_failures: ranked,
             domain_failure_counts,
             physical_hardware_qualification,
         });
     }
 
-    let ci = wilson_score_95(passed_trials, total_trials)?;
     Ok(YieldReport {
         format: YIELD_REPORT_FORMAT.into(),
         conditional_simulated_yield: ConditionalSimulatedYield {
@@ -426,6 +584,7 @@ pub fn aggregate_yield_report_with_required_domains(
             uncalibrated_components: Vec::new(),
             tested_envelope,
         },
+        physics_build_success,
         ranked_failures: ranked,
         domain_failure_counts,
         physical_hardware_qualification,

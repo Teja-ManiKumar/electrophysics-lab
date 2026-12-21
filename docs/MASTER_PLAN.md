@@ -31,12 +31,12 @@
 ### Task 1.1 — Unified Statistical Yield & Build-Success Engine
 - [x] Deterministic Latin-Hypercube / seeded Monte Carlo corner sweeps in `ep-circuit/src/monte_carlo.rs` with native-vs-WASM bit-identical digests (`monte_carlo_oracle.rs`).
 - [x] Unified 7-mode failure aggregation without trial double-counting in `ep-core/src/yield_report.rs` (`yield_aggregator_oracle.rs`).
-- [ ] **TODO 1.1.1:** Expose a unified `PhysicsBuildSuccessReport` across **all 5 labs** (Logic, Silicon, Chips/SoC, PCB, Quantum) returning:
+- [x] **TODO 1.1.1:** Expose a unified `PhysicsBuildSuccessReport` across **all 5 labs** (Logic, Silicon, Chips/SoC, PCB, Quantum) returning:
   1. `predicted_build_success_pct` with Wilson 95% confidence interval (`XX.X% +/- Y.Y%`) computed from PVT corners, noise/voltage margin survival, thermal headroom, DRC/LVS/SI-PI rules, and QEC thresholds.
   2. `validation_tier`: `MODEL_PREDICTED_PRE_HARDWARE` vs. `HARDWARE_CALIBRATED` vs. `PHYSICALLY_QUALIFIED`.
   3. `dominant_failure_modes`: ranked breakdown pinpointing which corner, node, trace, hotspot, or qubit limits yield.
   4. `unmodeled_risk_disclosures`: explicit list of physical factors not yet anchored to lab measurements (e.g., wafer defect density, solder-joint variance, stray package parasitics).
-- [ ] **TODO 1.1.2:** Wire live `PhysicsBuildSuccessReport` into the 3D workbench HUD so every design edit updates the predicted real-world build success % in real time.
+- [x] **TODO 1.1.2:** Wire live `PhysicsBuildSuccessReport` into the 3D workbench HUD so every design edit updates the predicted real-world build success % in real time.
 
 **Acceptance:** `cargo test -p ep-core -p ep-circuit -p ep-kernel --test monte_carlo_oracle --test yield_aggregator_oracle --locked`
 

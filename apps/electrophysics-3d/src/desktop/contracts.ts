@@ -274,6 +274,13 @@ export type LivePayload =
       junctionTempC?: number | null;
       cryoLoadW?: number | null;
       uncalibratedComponents?: string[];
+      labScope?: 'logic' | 'silicon' | 'chips_soc' | 'pcb' | 'quantum' | 'full_system';
+      drcLvsViolations?: number | null;
+      socMaxPowerW?: number | null;
+      socPowerBudgetW?: number | null;
+      pcbSiPiViolations?: number | null;
+      qecPhysicalErrorRate?: number | null;
+      qecThresholdRate?: number | null;
     }
   | {
       kind: 'mcuRun';
@@ -976,6 +983,20 @@ export interface RankedFailureAttribution {
   citation: string;
 }
 
+export interface PhysicsBuildSuccessReportData {
+  labScope: 'logic' | 'silicon' | 'chips_soc' | 'pcb' | 'quantum' | 'full_system';
+  validationTier: 'MODEL_PREDICTED_PRE_HARDWARE' | 'HARDWARE_CALIBRATED' | 'PHYSICALLY_QUALIFIED';
+  predictedBuildSuccessPct: number;
+  wilson95LowerPct: number;
+  wilson95UpperPct: number;
+  wilson95HalfWidthPct: number;
+  passedTrials: number;
+  failedTrials: number;
+  totalTrials: number;
+  dominantFailureModes: RankedFailureAttribution[];
+  unmodeledRiskDisclosures: string[];
+}
+
 export interface YieldReportData {
   format: 'invention-lab/yield-report/1';
   conditionalSimulatedYield: {
@@ -998,6 +1019,7 @@ export interface YieldReportData {
       seed: number;
     };
   };
+  physicsBuildSuccess?: PhysicsBuildSuccessReportData;
   rankedFailures: RankedFailureAttribution[];
   domainFailureCounts: Record<string, number>;
   physicalHardwareQualification: {

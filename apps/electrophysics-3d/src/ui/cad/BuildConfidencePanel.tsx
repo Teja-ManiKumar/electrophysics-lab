@@ -129,6 +129,16 @@ export function BuildConfidencePanel({ onOpenCoInventor }: Props): React.ReactEl
         minNoiseMarginV: active.minNoiseMarginV,
         cryoLoadW: state.drivePowerMW > 12 ? state.drivePowerMW / 1000 : null,
         uncalibratedComponents: uncal,
+        labScope:
+          state.workspace === 'logic'
+            ? 'logic'
+            : state.workspace === 'quantum'
+              ? 'quantum'
+              : state.workspace === 'board'
+                ? 'pcb'
+                : state.workspace === 'soc'
+                  ? 'chips_soc'
+                  : 'silicon',
       });
       setBackend(resp.backend);
       setBadge(resp.provenance?.badge ?? 'SIMULATED_PHYSICS_MODEL');
@@ -150,7 +160,16 @@ export function BuildConfidencePanel({ onOpenCoInventor }: Props): React.ReactEl
 
   const highlightFailureIn3D = (item: RankedFailureAttribution) => {
     setHighlighted(item);
-    const targetWorkspace = item.domain === 'cryo_quench' ? 'quantum' : 'silicon';
+    const targetWorkspace =
+      item.domain === 'cryo_quench' || item.domain === 'quantum_qec_logical_threshold'
+        ? 'quantum'
+        : item.domain === 'pcb_si_pi_drc_violation' || item.domain === 'fr4_delamination'
+          ? 'board'
+          : item.domain === 'chip_soc_dvfs_thermal_violation'
+            ? 'soc'
+            : item.domain === 'multi_radix_noise_margin_collapse'
+              ? 'logic'
+              : 'silicon';
     if (store.get().workspace !== targetWorkspace) {
       store.set({ workspace: targetWorkspace });
     }
@@ -222,6 +241,7 @@ export function BuildConfidencePanel({ onOpenCoInventor }: Props): React.ReactEl
   };
 
   const sim = report?.conditionalSimulatedYield;
+  const pbs = report?.physicsBuildSuccess;
   const hw = report?.physicalHardwareQualification;
   const isCalibrated = sim?.status === 'CALIBRATED' && sim.buildSuccessPct !== null;
   const pct = isCalibrated && !isStale ? sim.buildSuccessPct! : 0;
@@ -320,6 +340,35 @@ export function BuildConfidencePanel({ onOpenCoInventor }: Props): React.ReactEl
             Envelope: {sim.testedEnvelope.pdk} ({sim.testedEnvelope.corners.join('/')}) ·{' '}
             {sim.testedEnvelope.tempMinC.toFixed(0)}..{sim.testedEnvelope.tempMaxC.toFixed(0)} °C ·{' '}
             VDD {sim.testedEnvelope.vddNominalV.toFixed(2)} V ±{sim.testedEnvelope.supplyRipplePct.toFixed(0)}%
+          </div>
+        )}
+
+        {pbs && !isStale && (
+          <div
+            data-testid="physics-build-success-summary"
+            style={{
+              marginTop: 6,
+              padding: '5px 7px',
+              borderRadius: 5,
+              background: 'rgba(14,165,233,0.10)',
+              border: '1px solid rgba(56,189,248,0.35)',
+              fontSize: 10,
+              fontFamily: 'monospace',
+              color: '#e0f2fe',
+              lineHeight: 1.4,
+            }}
+          >
+            <div>
+              Physics Build Success: <b>{pbs.predictedBuildSuccessPct.toFixed(1)}% +/- {pbs.wilson95HalfWidthPct.toFixed(1)}%</b>
+            </div>
+            <div data-testid="physics-validation-tier" style={{ color: '#93c5fd' }}>
+              Tier: <b>{pbs.validationTier}</b> ({pbs.labScope})
+            </div>
+            {pbs.unmodeledRiskDisclosures.length > 0 && (
+              <div data-testid="physics-unmodeled-risks" style={{ color: '#cbd5e1', marginTop: 2 }}>
+                Unmodeled: {pbs.unmodeledRiskDisclosures[0]}
+              </div>
+            )}
           </div>
         )}
 

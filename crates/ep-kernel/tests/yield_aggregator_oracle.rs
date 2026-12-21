@@ -251,3 +251,135 @@ fn live_yield_report_dispatch_attributes_overvoltage_thermal_and_cryo_failures()
         ranked.len()
     );
 }
+
+#[test]
+fn physics_build_success_covers_all_five_labs_and_discloses_unmodeled_risks() {
+    // 1. Verify unified PhysicsBuildSuccessReport across all 5 lab scopes + fail-closed physics limits
+    let cases = [
+        (
+            "logic",
+            serde_json::json!({
+                "kind": "yieldReport",
+                "labScope": "logic",
+                "trials": 80,
+                "seed": 11,
+                "nominalVddV": 1.8,
+                "radix": 4,
+                "minNoiseMarginV": 0.45
+            }),
+            "logic",
+            "multi_radix_noise_margin_collapse",
+        ),
+        (
+            "silicon",
+            serde_json::json!({
+                "kind": "yieldReport",
+                "labScope": "silicon",
+                "trials": 80,
+                "seed": 12,
+                "drcLvsViolations": 3
+            }),
+            "silicon",
+            "silicon_drc_lvs_violation",
+        ),
+        (
+            "soc",
+            serde_json::json!({
+                "kind": "yieldReport",
+                "labScope": "chips_soc",
+                "trials": 80,
+                "seed": 13,
+                "socMaxPowerW": 28.0,
+                "socPowerBudgetW": 15.0
+            }),
+            "chips_soc",
+            "chip_soc_dvfs_thermal_violation",
+        ),
+        (
+            "board",
+            serde_json::json!({
+                "kind": "yieldReport",
+                "labScope": "pcb",
+                "trials": 80,
+                "seed": 14,
+                "pcbSiPiViolations": 2
+            }),
+            "pcb",
+            "pcb_si_pi_drc_violation",
+        ),
+        (
+            "quantum",
+            serde_json::json!({
+                "kind": "yieldReport",
+                "labScope": "quantum",
+                "trials": 80,
+                "seed": 15,
+                "qecPhysicalErrorRate": 0.02,
+                "qecThresholdRate": 0.01
+            }),
+            "quantum",
+            "quantum_qec_logical_threshold",
+        ),
+    ];
+
+    for (ws, payload, expected_scope, expected_domain) in cases {
+        let req = serde_json::json!({
+            "version": KERNEL_PROTOCOL_VERSION,
+            "requestId": format!("pbs-{ws}"),
+            "workspaceId": ws,
+            "payload": payload,
+        });
+        let out: serde_json::Value =
+            serde_json::from_str(&dispatch_json(&req.to_string(), "native-rust")).unwrap();
+        assert_eq!(out["admitted"], true, "lab {ws} must be admitted");
+        let pbs = &out["data"]["physicsBuildSuccess"];
+        assert_eq!(pbs["labScope"], expected_scope);
+        assert_eq!(pbs["validationTier"], "MODEL_PREDICTED_PRE_HARDWARE");
+        assert!(pbs["predictedBuildSuccessPct"].as_f64().unwrap() < 100.0);
+        assert!(pbs["wilson95HalfWidthPct"].as_f64().unwrap() > 0.0);
+        assert!(
+            !pbs["unmodeledRiskDisclosures"]
+                .as_array()
+                .unwrap()
+                .is_empty(),
+            "lab {ws} must disclose unmodeled risks"
+        );
+        let modes = pbs["dominantFailureModes"].as_array().unwrap();
+        assert!(
+            modes.iter().any(|m| m["domain"] == expected_domain),
+            "lab {ws} expected dominant failure mode {expected_domain}, got {modes:?}"
+        );
+    }
+
+    // 2. Even with uncalibrated components (legacy conditionalSimulatedYield=UNKNOWN),
+    // PhysicsBuildSuccessReport still provides a transparent MODEL_PREDICTED_PRE_HARDWARE
+    // estimate plus explicit disclosure of the uncalibrated component.
+    let req_uncal = serde_json::json!({
+        "version": KERNEL_PROTOCOL_VERSION,
+        "requestId": "pbs-uncal",
+        "workspaceId": "silicon",
+        "payload": {
+            "kind": "yieldReport",
+            "labScope": "silicon",
+            "trials": 60,
+            "seed": 99,
+            "nominalVddV": 1.8,
+            "uncalibratedComponents": ["INVENTED_Q4_GATE"]
+        }
+    });
+    let out_uncal: serde_json::Value =
+        serde_json::from_str(&dispatch_json(&req_uncal.to_string(), "native-rust")).unwrap();
+    assert_eq!(out_uncal["admitted"], true);
+    assert_eq!(
+        out_uncal["data"]["conditionalSimulatedYield"]["status"],
+        "UNKNOWN"
+    );
+    let pbs_uncal = &out_uncal["data"]["physicsBuildSuccess"];
+    assert_eq!(pbs_uncal["validationTier"], "MODEL_PREDICTED_PRE_HARDWARE");
+    assert!(pbs_uncal["predictedBuildSuccessPct"].as_f64().is_some());
+    assert!(pbs_uncal["unmodeledRiskDisclosures"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d.as_str().unwrap_or("").contains("INVENTED_Q4_GATE")));
+}
