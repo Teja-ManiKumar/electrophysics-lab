@@ -22,7 +22,6 @@ members = [
     "crates/ep-kernel/ep-pcb",
     "crates/ep-kernel/ep-packager",
     "crates/ep-kernel/ep-em",
-    "crates/ep-kernel/ep-kickmix",
     "crates/ep-kernel-wasm",
 ]
 

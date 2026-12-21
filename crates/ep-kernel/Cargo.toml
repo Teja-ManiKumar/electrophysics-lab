@@ -17,7 +17,6 @@ ep-avr = { path = "ep-avr" }
 ep-pcb = { path = "ep-pcb" }
 ep-packager = { path = "ep-packager" }
 ep-em = { path = "ep-em" }
-ep-kickmix = { path = "ep-kickmix" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('Track 12 Quantum Lab: FT Kickmix compiler, t=2 DQI, logical-to-cryostat handoff & Full-Stack QPU', async ({ page }) => {
+test('Track 12 Quantum Lab: Full-Stack QPU 6-level CZ, I/Q readout, DEM QEC & cryostat bridge', async ({ page }) => {
   test.setTimeout(120_000);
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
@@ -19,19 +19,8 @@ test('Track 12 Quantum Lab: FT Kickmix compiler, t=2 DQI, logical-to-cryostat ha
   }
   await expect(page.getByTestId('quantum-studio')).toBeVisible({ timeout: 15_000 });
 
-  // 1. FT Kickmix tab: compile compact Pareto invsqrt
-  await page.getByTestId('quantum-tab-kickmix').click();
-  await expect(page.getByTestId('quantum-panel-kickmix')).toBeVisible();
-  await page.getByTestId('kickmix-run-btn').click();
-  await expect(page.getByTestId('kickmix-result')).toContainText('PASS (0 errors)', { timeout: 30_000 });
-
-  // 2. Run multi-error t=2 DQI decoder
-  await page.getByTestId('kickmix-mode-dqi').click();
-  await page.getByTestId('kickmix-run-btn').click();
-  await expect(page.getByTestId('kickmix-result')).toContainText('PASS (0 errors)', { timeout: 30_000 });
-
-  // 3. One-click logical-to-cryostat handoff -> Full-Stack QPU tab
-  await page.getByTestId('kickmix-send-to-bridge').click();
+  // Open Full-Stack QPU tab and run calibration + DEM + cryostat bridge
+  await page.getByTestId('quantum-tab-fullstack').click();
   await expect(page.getByTestId('quantum-panel-fullstack')).toBeVisible();
   await page.getByTestId('fullstack-run-btn').click();
   await expect(page.getByTestId('fullstack-result')).toContainText('6-Lvl CZ:', { timeout: 30_000 });

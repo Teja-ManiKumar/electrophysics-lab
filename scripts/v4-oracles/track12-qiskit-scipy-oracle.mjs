@@ -50,8 +50,6 @@ export function verifyTrack12DumpIntegrity(envelope) {
     'qutritDrag',
     'twoTransmonCz',
     'dispersiveReadoutIq',
-    'kickmixUnitary6q',
-    'kickmixGidneyHmr3q',
   ]) {
     if (!(key in payload)) errors.push(`missing required section: ${key}`);
   }

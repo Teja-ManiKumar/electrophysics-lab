@@ -1,43 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { kernelClient } from '../../desktop/kernelClient.js';
 import type { LiveResponse } from '../../desktop/contracts.js';
 
-export interface HandedFtWorkload {
-  name: string;
-  logicalQubits: number;
-  toffoliEquivalent: number;
-  reactionDepth: number;
-}
-
-interface FlameNode {
-  name: string;
-  self_toffoli_eq: number;
-  total_toffoli_eq: number;
-  self_ops: number;
-  total_ops: number;
-  children: FlameNode[];
-}
-
 interface Props {
-  mode: 'kickmix' | 'fullstack';
-  handedWorkload?: HandedFtWorkload | null;
-  onSendToFullStack?: (w: HandedFtWorkload) => void;
   onSyncRigModality?: (rig: 'fridge' | 'mzi' | 'tweezer') => void;
 }
-
-const DEFAULT_CUSTOM_KMX = `# Custom Kickmix Circuit (Gidney Logical-AND + HMR Uncomputation)
-QUBITS 3
-CBITS 1
-SCOPE_DEF gidney_cc_t
-SCOPE_BEGIN 0
-CCX q0 q1 q2
-Z_POW q2 0.125
-HMR q2 b0
-IF b0 1
-CZ q0 q1
-ENDIF
-SCOPE_END
-`;
 
 const inputStyle: React.CSSProperties = {
   background: '#0c1118',
@@ -71,40 +38,7 @@ function btnStyle(active: boolean, accent = '#3b82f6'): React.CSSProperties {
   };
 }
 
-function FlameChartView({ node, rootTotal }: { node: FlameNode; rootTotal: number }) {
-  const denom = Math.max(rootTotal, 1e-9);
-  const pct = Math.min(100, Math.max(2, (node.total_toffoli_eq / denom) * 100));
-  return (
-    <div style={{ marginLeft: node.name === 'root' ? 0 : 8, marginTop: 3 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, fontFamily: 'monospace', color: '#cfe0f3' }}>
-        <span>{node.name}</span>
-        <span>{node.total_toffoli_eq.toFixed(1)} T_eq ({node.total_ops} ops)</span>
-      </div>
-      <div style={{ height: 5, background: '#1a2330', borderRadius: 3, overflow: 'hidden' }}>
-        <div style={{ width: `${pct}%`, height: '100%', background: 'linear-gradient(90deg, #38bdf8, #f59e0b)' }} />
-      </div>
-      {node.children.slice(0, 8).map((child, idx) => (
-        <FlameChartView key={`${child.name}-${idx}`} node={child} rootTotal={rootTotal} />
-      ))}
-    </div>
-  );
-}
-
-export function QuantumFullStackPanel({ mode, handedWorkload, onSendToFullStack, onSyncRigModality }: Props) {
-  // Kickmix Compiler State
-  const [kmMode, setKmMode] = useState<'invsqrt' | 'dqi' | 'dfthcsos' | 'submission_bundle' | 'verify_kmx'>('invsqrt');
-  const [invBits, setInvBits] = useState<number>(10);
-  const [compactPareto, setCompactPareto] = useState<boolean>(true);
-  const [dqiShots, setDqiShots] = useState<number>(2048);
-  const [dqiWeight, setDqiWeight] = useState<number>(2);
-  const [numOrbitals, setNumOrbitals] = useState<number>(8);
-  const [thcRank, setThcRank] = useState<number>(16);
-  const [numLoaders, setNumLoaders] = useState<number>(4);
-  const [kmxSource, setKmxSource] = useState<string>(DEFAULT_CUSTOM_KMX);
-  const [runPeephole, setRunPeephole] = useState<boolean>(true);
-  const [kmResp, setKmResp] = useState<LiveResponse | null>(null);
-  const [kmBusy, setKmBusy] = useState<boolean>(false);
-
+export function QuantumFullStackPanel({ onSyncRigModality }: Props) {
   // Full-Stack Physics-to-Cryo State
   const [modality, setModality] = useState<
     | 'superconducting_transmon'
@@ -119,45 +53,13 @@ export function QuantumFullStackPanel({ mode, handedWorkload, onSendToFullStack,
   const [distance, setDistance] = useState<number>(5);
   const [rounds, setRounds] = useState<number>(5);
   const [demShots, setDemShots] = useState<number>(2000);
-  const [wlName, setWlName] = useState<string>(handedWorkload?.name ?? 'invsqrt_sota');
-  const [logicalQubits, setLogicalQubits] = useState<number>(handedWorkload?.logicalQubits ?? 36);
-  const [toffoliEq, setToffoliEq] = useState<number>(handedWorkload?.toffoliEquivalent ?? 1700);
-  const [reactionDepth, setReactionDepth] = useState<number>(handedWorkload?.reactionDepth ?? 120);
+  const [wlName, setWlName] = useState<string>('ft_qpu_workload');
+  const [logicalQubits, setLogicalQubits] = useState<number>(36);
+  const [toffoliEq, setToffoliEq] = useState<number>(1700);
+  const [reactionDepth, setReactionDepth] = useState<number>(120);
   const [numFactories, setNumFactories] = useState<number>(2);
   const [fsResp, setFsResp] = useState<LiveResponse | null>(null);
   const [fsBusy, setFsBusy] = useState<boolean>(false);
-
-  useEffect(() => {
-    if (handedWorkload) {
-      setWlName(handedWorkload.name);
-      setLogicalQubits(handedWorkload.logicalQubits);
-      setToffoliEq(Math.round(handedWorkload.toffoliEquivalent));
-      setReactionDepth(handedWorkload.reactionDepth);
-    }
-  }, [handedWorkload]);
-
-  const runKickmix = async () => {
-    setKmBusy(true);
-    try {
-      const resp = await kernelClient.dispatch('quantum', {
-        kind: 'kickmixCompile',
-        mode: kmMode,
-        inputBits: invBits,
-        compactPareto,
-        dqiShots,
-        dqiErrorWeight: dqiWeight,
-        numOrbitals,
-        thcRank,
-        numAngleLoaders: numLoaders,
-        angleBits: 10,
-        kmxSource: kmMode === 'verify_kmx' ? kmxSource : undefined,
-        runPeephole,
-      });
-      setKmResp(resp);
-    } finally {
-      setKmBusy(false);
-    }
-  };
 
   const runFullStack = async () => {
     setFsBusy(true);
@@ -187,205 +89,6 @@ export function QuantumFullStackPanel({ mode, handedWorkload, onSendToFullStack,
       setFsBusy(false);
     }
   };
-
-  if (mode === 'kickmix') {
-    const data = (kmResp?.data ?? null) as Record<string, unknown> | null;
-    const stats = (data?.stats ?? null) as Record<string, number> | null;
-    const verification = (data?.verification ?? null) as Record<string, unknown> | null;
-    const preflight = (data?.preflight ?? null) as Record<string, unknown> | null;
-    const flame = (data?.flameChart ?? null) as FlameNode | null;
-
-    return (
-      <div data-testid="quantum-panel-kickmix">
-        <div style={cardStyle}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: '#e2effc', marginBottom: 6 }}>
-            Fault-Tolerant Kickmix Compiler &amp; Bit-Sliced Verifier (Pure Rust)
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4, marginBottom: 8 }}>
-            <button data-testid="kickmix-mode-invsqrt" style={btnStyle(kmMode === 'invsqrt')} onClick={() => setKmMode('invsqrt')}>InvSqrt (Fusion)</button>
-            <button data-testid="kickmix-mode-dqi" style={btnStyle(kmMode === 'dqi')} onClick={() => setKmMode('dqi')}>DQI (RS Decode)</button>
-            <button data-testid="kickmix-mode-dfthcsos" style={btnStyle(kmMode === 'dfthcsos')} onClick={() => setKmMode('dfthcsos')}>DF-THC (FeMoCo)</button>
-            <button data-testid="kickmix-mode-submission" style={btnStyle(kmMode === 'submission_bundle', '#10b981')} onClick={() => setKmMode('submission_bundle')}>Submission ZIP</button>
-            <button data-testid="kickmix-mode-kmx" style={btnStyle(kmMode === 'verify_kmx', '#8b5cf6')} onClick={() => setKmMode('verify_kmx')}>Custom .kmx</button>
-          </div>
-
-          {kmMode === 'invsqrt' && (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginBottom: 8 }}>
-              <label style={{ fontSize: 10, color: '#9bb3cc' }}>
-                Input Width (bits)
-                <select style={inputStyle} value={invBits} onChange={(e) => setInvBits(Number(e.target.value))}>
-                  <option value={10}>10-bit (Fast Exhaustive)</option>
-                  <option value={22}>22-bit (Competition Domain 3.13M)</option>
-                </select>
-              </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 10, color: '#9bb3cc', alignSelf: 'end' }}>
-                <input type="checkbox" checked={compactPareto} onChange={(e) => setCompactPareto(e.target.checked)} />
-                Compact Pareto Search
-              </label>
-            </div>
-          )}
-
-          {kmMode === 'dqi' && (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginBottom: 8 }}>
-              <label style={{ fontSize: 10, color: '#9bb3cc' }}>
-                Error Weight (t)
-                <select style={inputStyle} value={dqiWeight} onChange={(e) => setDqiWeight(Number(e.target.value))}>
-                  <option value={1}>t = 1 (Single Error)</option>
-                  <option value={2}>t = 2 (PGZ / Artin-Schreier)</option>
-                </select>
-              </label>
-              <label style={{ fontSize: 10, color: '#9bb3cc' }}>
-                Shots (Floor: 1,375)
-                <input
-                  type="number"
-                  style={inputStyle}
-                  value={dqiShots}
-                  min={64}
-                  max={32768}
-                  step={256}
-                  onChange={(e) => setDqiShots(Number(e.target.value))}
-                />
-              </label>
-            </div>
-          )}
-
-          {kmMode === 'dfthcsos' && (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6, marginBottom: 8 }}>
-              <label style={{ fontSize: 10, color: '#9bb3cc' }}>
-                Orbitals
-                <input type="number" style={inputStyle} value={numOrbitals} min={4} max={24} onChange={(e) => setNumOrbitals(Number(e.target.value))} />
-              </label>
-              <label style={{ fontSize: 10, color: '#9bb3cc' }}>
-                THC Rank
-                <input type="number" style={inputStyle} value={thcRank} min={4} max={64} onChange={(e) => setThcRank(Number(e.target.value))} />
-              </label>
-              <label style={{ fontSize: 10, color: '#9bb3cc' }}>
-                ANGLE Loaders
-                <input type="number" style={inputStyle} value={numLoaders} min={1} max={16} onChange={(e) => setNumLoaders(Number(e.target.value))} />
-              </label>
-            </div>
-          )}
-
-          {kmMode === 'verify_kmx' && (
-            <div style={{ marginBottom: 8 }}>
-              <textarea
-                rows={7}
-                style={{ ...inputStyle, fontFamily: 'monospace', fontSize: 10 }}
-                value={kmxSource}
-                onChange={(e) => setKmxSource(e.target.value)}
-              />
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10, color: '#9bb3cc', marginTop: 4 }}>
-                <input type="checkbox" checked={runPeephole} onChange={(e) => setRunPeephole(e.target.checked)} />
-                Run fail-closed peephole optimizer (cancel involutions &amp; merge Z_POW)
-              </label>
-            </div>
-          )}
-
-          <button
-            data-testid="kickmix-run-btn"
-            style={{ ...btnStyle(true, '#0ea5e9'), width: '100%', padding: '6px 8px', fontSize: 11 }}
-            disabled={kmBusy}
-            onClick={() => void runKickmix()}
-          >
-            {kmBusy ? 'Compiling & Verifying...' : `Compile & Verify (${kmMode})`}
-          </button>
-        </div>
-
-        {kmResp && !kmResp.admitted && (
-          <div style={{ ...cardStyle, borderColor: '#ef4444', color: '#fca5a5', fontSize: 11 }}>
-            Refused: {kmResp.reason}
-          </div>
-        )}
-
-        {kmResp?.admitted && data && (
-          <div style={cardStyle} data-testid="kickmix-result">
-            <div style={{ fontSize: 10, fontFamily: 'monospace', color: '#93c5fd', marginBottom: 6 }}>
-              wire={String(data.wireFormatProvenance ?? preflight?.wire_format_provenance ?? 'INTERNAL_EP_KICKMIX_V1')}
-              {' · '}solver={kmResp.provenance.solver}
-            </div>
-
-            {stats && (
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4, fontSize: 10, fontFamily: 'monospace', color: '#dbeafe', marginBottom: 6 }}>
-                <div>Logical Q: <b>{stats.num_qubits}</b></div>
-                <div>Toffolis: <b>{stats.toffoli_count}</b></div>
-                <div>T_eq Cost: <b>{Number(stats.toffoli_equivalent).toFixed(2)}</b></div>
-                <div>Reaction Depth: <b>{stats.reaction_depth}</b></div>
-                <div>HMR Uncomp: <b>{stats.hmr_count}</b></div>
-                <div>Total Ops: <b>{stats.total_ops}</b></div>
-              </div>
-            )}
-
-            {verification && (
-              <div
-                style={{
-                  padding: 6,
-                  borderRadius: 4,
-                  marginBottom: 6,
-                  fontSize: 10,
-                  fontFamily: 'monospace',
-                  background: verification.passed ? 'rgba(16,185,129,0.12)' : 'rgba(239,68,68,0.15)',
-                  border: `1px solid ${verification.passed ? '#10b981' : '#ef4444'}`,
-                  color: verification.passed ? '#a7f3d0' : '#fca5a5',
-                }}
-              >
-                <div>
-                  Verify: <b>{verification.passed ? 'PASS (0 errors)' : 'FAIL-CLOSED'}</b>
-                  {' · '}shots={String(verification.shots_checked)}
-                  {' · '}UCB={Number(verification.clopper_pearson_ucb ?? 0).toExponential(2)}
-                </div>
-                {verification.refusal_reason ? <div>reason: {String(verification.refusal_reason)}</div> : null}
-                {data.costQTimesC ? <div>Cost (Q×C): {Number(data.costQTimesC).toFixed(1)}</div> : null}
-                {verification.dqi_cost_r_q2_t ? <div>DQI Cost (R·Q²·T): {Number(verification.dqi_cost_r_q2_t).toFixed(1)}</div> : null}
-              </div>
-            )}
-
-            {preflight && (
-              <div style={{ fontSize: 10, fontFamily: 'monospace', color: '#a7f3d0', marginBottom: 6 }}>
-                <div>ZIP Preflight: <b>{preflight.valid ? 'VALID' : 'REFUSED'}</b> ({String(preflight.archive_bytes)} B)</div>
-                <div>SHA-256: {String(preflight.archive_sha256).slice(0, 24)}...</div>
-                <div>NPZ Keys: {Array.isArray(preflight.npz_keys) ? preflight.npz_keys.join(', ') : ''}</div>
-                <div>ANGLE Loaders: {String(preflight.dfthcsos_angle_count)} (max {String(preflight.dfthcsos_max_angle_qubits)}q / 128q cap)</div>
-              </div>
-            )}
-
-            {data.mode === 'dfthcsos' && (
-              <div style={{ fontSize: 10, fontFamily: 'monospace', color: '#dbeafe', marginBottom: 6 }}>
-                <div>ANGLE Loaders: <b>{String(data.numAngleLoaders)}</b> · Max Q: <b>{String(data.maxAngleQubits)}/128</b></div>
-                <div>Total ANGLE Toffolis: <b>{String(data.totalAngleToffolis)}</b> · NPZ: <b>{String(data.npzBytes)} B</b></div>
-                <div>Spectral L1 Norm: <b>{Number(data.spectralL1Norm ?? 0).toFixed(4)}</b></div>
-              </div>
-            )}
-
-            {stats && onSendToFullStack && (
-              <button
-                data-testid="kickmix-send-to-bridge"
-                style={{ ...btnStyle(true, '#10b981'), width: '100%', marginBottom: 6 }}
-                onClick={() =>
-                  onSendToFullStack({
-                    name: `${kmMode}_${stats.num_qubits}q`,
-                    logicalQubits: stats.num_qubits,
-                    toffoliEquivalent: stats.toffoli_equivalent,
-                    reactionDepth: stats.reaction_depth,
-                  })
-                }
-              >
-                Send ({stats.num_qubits}q, {Number(stats.toffoli_equivalent).toFixed(0)} T_eq) → Full-Stack QPU Bridge
-              </button>
-            )}
-
-            {flame && (
-              <div style={{ borderTop: '1px solid #253345', paddingTop: 6, marginTop: 4 }}>
-                <div style={{ fontSize: 10, fontWeight: 600, color: '#93c5fd', marginBottom: 2 }}>
-                  Toffoli Flame Chart
-                </div>
-                <FlameChartView node={flame} rootTotal={flame.total_toffoli_eq} />
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-    );
-  }
 
   // mode === 'fullstack'
   const fsData = (fsResp?.data ?? null) as Record<string, unknown> | null;

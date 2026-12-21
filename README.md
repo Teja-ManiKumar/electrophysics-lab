@@ -5,7 +5,7 @@ An open-source, deterministic Rust + WebAssembly + 3D workbench for simulating h
 1. **Digital Logic (`ep-logic`)** - Binary, ternary, quaternary (Q4), and custom-radix 7-state event simulation, Verilog-2005 RTL synthesis, static timing analysis (STA), VCD export, and ROBDD/ROMDD equivalence checking.
 2. **Silicon Chips & SoC (`ep-chip`, `ep-circuit`, `ep-thermal`, `ep-packager`)** - SKY130A / GF180 PDK corner MNA, DRC/LVS/RCX, binary GDSII v6.0 stream export, multi-corner STA, RV32IM / SIMT GPU / systolic TPU execution with ELF/DWARF debugging, coupled 2D/3D thermal PDEs, and Latin-Hypercube Monte Carlo yield analysis.
 3. **PCBs & Embedded Boards (`ep-pcb`, `ep-em`, `ep-avr`, `ep-mixed`)** - 2D schematic capture with ERC, 2L/4L PCB routing, bidirectional KiCad 7/8 `.kicad_pcb` and `.kicad_sch` round-trip, STEP 3D, Gerber/Excellon/BOM export, 2D/3D Laplace-Poisson EM extraction, S-parameters/PDN analysis, SPICE (`OP`/`DC`/`AC`/`TRAN`/`NOISE`/`FFT`), and cycle-accurate ATmega328P / Arduino C co-simulation.
-4. **Quantum Systems & Fault-Tolerant Compilation (`ep-quantum`, `ep-kickmix`)** - 3-level DRAG and 6-level two-transmon CZ open-system Lindblad solvers (Strang splitting), stochastic dispersive I/Q readout demodulation, 6 hardware modality models, multi-round DEM QEC (surface, color, qLDPC), magic-state cultivation + cryostat heat-load bridging, and a pure-Rust fault-tolerant reversible compiler (`ep-kickmix`) with bit-sliced Fiat-Shamir verification.
+4. **Quantum Systems & QPU Hardware (`ep-quantum`)** - 3-level DRAG and 6-level two-transmon CZ open-system Lindblad solvers (Strang splitting), stochastic dispersive I/Q readout demodulation, 6 hardware modality models, multi-round DEM QEC (surface, color, qLDPC), magic-state cultivation + cryostat heat-load bridging, and parametric superconducting QPU GDSII layout.
 
 Every solver compiles to both **native Rust** (Tauri v2 desktop) and **WebAssembly** (`ep_kernel_wasm.wasm`) from a single codebase with zero external runtime dependencies.
 
@@ -47,7 +47,7 @@ Each physics and EDA engine lives in its own Rust crate under `crates/ep-kernel/
 | **Logic** | `ep-logic` | 7-state multi-radix simulator, Verilog-2005 synthesis, STA, VCD, ROBDD |
 | **Chips & SoC** | `ep-chip`, `ep-circuit`, `ep-thermal`, `ep-packager` | Sparse/nonlinear SPICE MNA, SKY130A GDSII/DRC/LVS/RCX, RV32IM/GPU/TPU, ELF/DWARF, Fourier thermal PDE |
 | **PCBs & Board Lab** | `ep-pcb`, `ep-em`, `ep-avr`, `ep-mixed` | KiCad 7/8 S-expr, Gerber/Excellon/STEP, 2D/3D EM solver, SI/PI, ATmega328P + Arduino C co-sim |
-| **Quantum** | `ep-quantum`, `ep-kickmix` | 3-level DRAG, 6-level CZ, I/Q readout, DEM QEC, cryostat bridge, FT compiler (`invsqrt`, RS `dqi`, `dfthcsos`) |
+| **Quantum** | `ep-quantum` | 3-level DRAG, 6-level CZ, I/Q readout, DEM QEC, cryostat bridge, parametric QPU GDSII |
 | **Dispatch & UI** | `ep-kernel`, `ep-kernel-wasm`, `apps/electrophysics-3d` | Unified JSON/binary live protocol shared identically by native Tauri IPC and browser WASM |
 
 ---

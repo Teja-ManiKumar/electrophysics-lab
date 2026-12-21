@@ -6,8 +6,6 @@ Cross-checks the SHA-256-sealed output of `track12_quantum_oracle_dump` against:
   1. SciPy `solve_ivp(DOP853)` + Qiskit `DensityMatrix`/`state_fidelity` for 3-level DRAG qutrit Lindblad.
   2. SciPy `solve_ivp(DOP853)` + Qiskit `QuantumCircuit`/`Statevector` for 6-level two-transmon CZ gate.
   3. SciPy `scipy.special.erfc` exact analytical theory for stochastic dispersive I/Q readout.
-  4. Qiskit 2.6.2 `QuantumCircuit`/`Statevector`/`Operator` for `ep-kickmix` reversible,
-     phase-kickback, and Gidney HMR measurement-based uncomputation circuits.
 """
 
 import hashlib
@@ -270,157 +268,6 @@ def check_dispersive_readout(profile, n_th, ro_wrap):
     return [] if ok else [f"dispersive readout mismatch: ep={fid_ep} ref={fid_ref} keys={sorted(ro.keys())}"]
 
 
-def phase_dist_turns(a, b):
-    diff = (a - b) % 1.0
-    return min(diff, 1.0 - diff)
-
-
-def apply_kickmix_op_to_qc(qc, op):
-    if isinstance(op, str):
-        if op == "Neg":
-            qc.global_phase += math.pi
-            return
-        raise ValueError(f"Unexpected string op: {op}")
-    if "X" in op:
-        qc.x(op["X"])
-    elif "Cx" in op:
-        c, t = op["Cx"]
-        qc.cx(c, t)
-    elif "Ccx" in op:
-        a, b, c = op["Ccx"]
-        qc.ccx(a, b, c)
-    elif "Swap" in op:
-        a, b = op["Swap"]
-        qc.swap(a, b)
-    elif "Z" in op:
-        qc.z(op["Z"])
-    elif "Cz" in op:
-        a, b = op["Cz"]
-        qc.cz(a, b)
-    elif "Ccz" in op:
-        a, b, c = op["Ccz"]
-        qc.ccz(a, b, c)
-    elif "ZPow" in op:
-        zp = op["ZPow"]
-        turns = int(zp["phase_q128"]) / TWO_POW_128
-        qc.p(2.0 * math.pi * turns, zp["target"])
-    else:
-        raise ValueError(f"Non-unitary or unknown op in unitary builder: {op}")
-
-
-def check_kickmix_unitary_6q(k6):
-    circ = k6["circuit"]
-    n = circ["num_qubits"]
-    qc = QuantumCircuit(n)
-    for op in circ["ops"]:
-        apply_kickmix_op_to_qc(qc, op)
-
-    U = Operator(qc).data
-    assert U.shape == (64, 64)
-    unitarity_err = float(np.linalg.norm(U.conj().T @ U - np.eye(64), ord="fro"))
-
-    mismatches = 0
-    max_phase_err = 0.0
-    for inp in range(64):
-        sv_out = Statevector.from_int(inp, dims=64).evolve(qc).data
-        probs = np.abs(sv_out) ** 2
-        out_idx = int(np.argmax(probs))
-        assert abs(probs[out_idx] - 1.0) < 1e-12, f"non-basis output on input {inp}"
-        qk_turns = (math.atan2(sv_out[out_idx].imag, sv_out[out_idx].real) / (2.0 * math.pi)) % 1.0
-        ep_out = k6["outStates"][inp]
-        ep_turns = k6["outPhasesTurns"][inp]
-        if out_idx != ep_out:
-            mismatches += 1
-        max_phase_err = max(max_phase_err, phase_dist_turns(ep_turns, qk_turns))
-
-    ok = (
-        (mismatches == 0)
-        and (max_phase_err < 1e-12)
-        and (unitarity_err < 1e-12)
-        and (k6["dirtyResetMask"] == 0)
-    )
-    print(
-        f"[QISKIT-UNIT  PASS={str(ok).lower()}] kickmix-6q-exhaustive  "
-        f"basisMatch={64 - mismatches}/64 maxPhaseErr={max_phase_err:.2e}turns | "
-        f"unitarityErr={unitarity_err:.2e}"
-    )
-    return [] if ok else [f"kickmix-6q failed: mismatches={mismatches}, phaseErr={max_phase_err}"]
-
-
-def check_kickmix_gidney_hmr(kh):
-    circ = kh["circuit"]
-    n = circ["num_qubits"]
-    ops = circ["ops"]
-    # Split at Hmr: unitary prefix -> H(target) + Born projection m in {0,1} -> conditional postfix
-    hmr_idx = next(i for i, o in enumerate(ops) if isinstance(o, dict) and "Hmr" in o)
-    hmr_target = ops[hmr_idx]["Hmr"]["target"]
-    hmr_bit = ops[hmr_idx]["Hmr"]["bit"]
-
-    qc_pre = QuantumCircuit(n)
-    for op in ops[:hmr_idx]:
-        apply_kickmix_op_to_qc(qc_pre, op)
-    qc_pre.h(hmr_target)
-
-    # Build conditional postfix for m=0 and m=1
-    def build_postfix(meas_bit_val):
-        qc_post = QuantumCircuit(n)
-        active = True
-        stack = []
-        for op in ops[hmr_idx + 1:]:
-            if isinstance(op, dict) and "IfPush" in op:
-                stack.append(active)
-                cond = (meas_bit_val == 1) == op["IfPush"]["expected"]
-                assert op["IfPush"]["bit"] == hmr_bit
-                active = active and cond
-            elif op == "IfPop":
-                active = stack.pop()
-            elif isinstance(op, dict) and "Reset" in op:
-                pass  # ancilla already projected & reset to |0>
-            elif active:
-                apply_kickmix_op_to_qc(qc_post, op)
-        return qc_post
-
-    qc_post_0 = build_postfix(0)
-    qc_post_1 = build_postfix(1)
-
-    mismatches = 0
-    max_phase_err = 0.0
-    branches_checked = 0
-    for inp in range(4):
-        sv_mid = Statevector.from_int(inp, dims=1 << n).evolve(qc_pre).data
-        for m in (0, 1):
-            # Project qubit hmr_target onto |m>, renormalize, and reset to |0>
-            proj = np.zeros_like(sv_mid)
-            for idx in range(1 << n):
-                if ((idx >> hmr_target) & 1) == m:
-                    reset_idx = idx & ~(1 << hmr_target)
-                    proj[reset_idx] += sv_mid[idx]
-            norm = float(np.linalg.norm(proj))
-            assert abs(norm - (1.0 / math.sqrt(2.0))) < 1e-12
-            proj /= norm
-
-            sv_fin = Statevector(proj).evolve(qc_post_0 if m == 0 else qc_post_1).data
-            probs = np.abs(sv_fin) ** 2
-            out_idx = int(np.argmax(probs))
-            assert abs(probs[out_idx] - 1.0) < 1e-12
-            # Verify ancilla (bit 2) is clean |0>
-            anc_bit = (out_idx >> hmr_target) & 1
-            data_out = out_idx & 0b11
-            qk_turns = (math.atan2(sv_fin[out_idx].imag, sv_fin[out_idx].real) / (2.0 * math.pi)) % 1.0
-            if anc_bit != 0 or data_out != kh["outStates"][inp]:
-                mismatches += 1
-            max_phase_err = max(max_phase_err, phase_dist_turns(kh["outPhasesTurns"][inp], qk_turns))
-            branches_checked += 1
-
-    ok = (mismatches == 0) and (max_phase_err < 1e-12) and (kh["dirtyResetMask"] == 0)
-    print(
-        f"[QISKIT-HMR   PASS={str(ok).lower()}] kickmix-gidney-hmr-3q  "
-        f"branchesMatch={branches_checked - mismatches}/{branches_checked} (both m=0,1) "
-        f"maxPhaseErr={max_phase_err:.2e}turns | dirtyReset={kh['dirtyResetMask']}"
-    )
-    return [] if ok else [f"kickmix-hmr failed: mismatches={mismatches}, phaseErr={max_phase_err}"]
-
-
 def check_qec_surface_stim_pymatching(qec):
     import stim
     import pymatching
@@ -528,8 +375,6 @@ def main():
     failures.extend(check_qutrit_drag(data["qutritDrag"]))
     failures.extend(check_two_transmon_cz(data["transmonProfile"], data["nThermalPhotons"], data["twoTransmonCz"]))
     failures.extend(check_dispersive_readout(data["transmonProfile"], data["nThermalPhotons"], data["dispersiveReadoutIq"]))
-    failures.extend(check_kickmix_unitary_6q(data["kickmixUnitary6q"]))
-    failures.extend(check_kickmix_gidney_hmr(data["kickmixGidneyHmr3q"]))
     if "qpuGdsii" in data:
         failures.extend(check_qpu_gdsii_klayout(data["qpuGdsii"]))
     if "qecSurfaceDem" in data:
@@ -543,7 +388,7 @@ def main():
 
     print(
         f"TRACK12-QISKIT-SCIPY-ORACLE-PASS: 3-level DRAG, 6-level CZ, dispersive I/Q readout, "
-        f"6q kickmix unitary & Gidney HMR uncomputation verified against "
+        f"QEC DEM & QPU GDSII verified against "
         f"Qiskit {qiskit.__version__} / SciPy {scipy.__version__} / NumPy {np.__version__}."
     )
 

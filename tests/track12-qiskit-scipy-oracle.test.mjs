@@ -9,8 +9,6 @@ function makeValidEnvelope() {
     qutritDrag: { dragConfig: {}, rhoFromKet0: {} },
     twoTransmonCz: { cz_gate_fidelity: 0.9996 },
     dispersiveReadoutIq: { shotsPerState: 20000, report: {} },
-    kickmixUnitary6q: { outStates: [] },
-    kickmixGidneyHmr3q: { outStates: [] },
   };
   const payloadJson = JSON.stringify(payloadObj);
   return {
@@ -45,5 +43,5 @@ test('Track 12 dump integrity verifier fails closed on wrong schema or missing s
   };
   const res = verifyTrack12DumpIntegrity(partialEnv);
   assert.equal(res.ok, false);
-  assert.ok(res.errors.some((e) => e.includes('kickmixGidneyHmr3q')));
+  assert.ok(res.errors.some((e) => e.includes('dispersiveReadoutIq')));
 });

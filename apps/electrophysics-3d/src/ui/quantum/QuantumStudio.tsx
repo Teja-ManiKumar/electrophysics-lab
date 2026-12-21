@@ -8,9 +8,9 @@ import {
 } from '../../physics/quantumClient.js';
 import { flashToast, store } from '../../state/store.js';
 import { PhysicalQpuAndHamiltonianPanel } from './PhysicalQpuAndHamiltonianPanel.js';
-import { QuantumFullStackPanel, type HandedFtWorkload } from './QuantumFullStackPanel.js';
+import { QuantumFullStackPanel } from './QuantumFullStackPanel.js';
 
-type QuantumStudioTab = 'qasm' | 'hybrid' | 'qec' | 'mps' | 'qpu_design' | 'hamiltonian' | 'kickmix' | 'fullstack';
+type QuantumStudioTab = 'qasm' | 'hybrid' | 'qec' | 'mps' | 'qpu_design' | 'hamiltonian' | 'fullstack';
 
 const QASM_PRESETS: Record<string, { label: string; qasm: string; seed: number; fidelity: number }> = {
   bell: {
@@ -117,7 +117,6 @@ function formatBytes(bytes: number): string {
 export function QuantumStudio() {
   const savedQ = store.get().studioConfigs?.quantum;
   const [tab, setTab] = useState<QuantumStudioTab>(savedQ?.tab ?? 'qasm');
-  const [handedWorkload, setHandedWorkload] = useState<HandedFtWorkload | null>(null);
   const [modality, setModality] = useState<QuantumModality>(savedQ?.modality ?? 'fridge');
   const [kernelStatus, setKernelStatus] = useState<KernelStatus>(() => kernelClient.getStatus());
 
@@ -442,9 +441,6 @@ export function QuantumStudio() {
         </button>
         <button data-testid="quantum-tab-hamiltonian" style={smallBtn(tab === 'hamiltonian', '#3b82f6')} onClick={() => setTab('hamiltonian')}>
           Hamiltonian
-        </button>
-        <button data-testid="quantum-tab-kickmix" style={smallBtn(tab === 'kickmix', '#0ea5e9')} onClick={() => setTab('kickmix')}>
-          FT Kickmix
         </button>
         <button data-testid="quantum-tab-fullstack" style={smallBtn(tab === 'fullstack', '#10b981')} onClick={() => setTab('fullstack')}>
           Full-Stack QPU
@@ -990,14 +986,8 @@ export function QuantumStudio() {
         <PhysicalQpuAndHamiltonianPanel mode={tab} />
       )}
 
-      {(tab === 'kickmix' || tab === 'fullstack') && (
+      {tab === 'fullstack' && (
         <QuantumFullStackPanel
-          mode={tab}
-          handedWorkload={handedWorkload}
-          onSendToFullStack={(w) => {
-            setHandedWorkload(w);
-            setTab('fullstack');
-          }}
           onSyncRigModality={(rig) => {
             setModality(rig);
           }}

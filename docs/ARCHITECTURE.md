@@ -19,7 +19,7 @@ apps/electrophysics-3d  (React + Three.js + Tauri v2 shell)
   Logic       Chips & SoC    PCBs & Board Lab     Quantum
  --------    -------------  ------------------   --------------
  ep-logic    ep-chip        ep-pcb               ep-quantum
-             ep-circuit     ep-em                ep-kickmix
+             ep-circuit     ep-em
              ep-thermal     ep-avr
              ep-packager    ep-mixed
                   |
@@ -31,7 +31,6 @@ apps/electrophysics-3d  (React + Three.js + Tauri v2 shell)
 
 Because solvers are split into separate workspace crates, you can depend on a single domain directly without compiling the UI or unrelated simulators:
 
-- **`ep-kickmix`** - Standalone fault-tolerant quantum circuit IR, 64-lane bit-sliced simulator, Fiat-Shamir + Clopper-Pearson verifier, Gidney arithmetic, SelectSwap QROAM, pure-Rust `.npz`/`.zip`/`.kmx`/`.kmb` codecs, and Benchmark I-III compilers. Depends only on `serde`, `serde_json`, and `sha2`.
 - **`ep-em`** - Standalone 2D/3D sparse Laplace-Poisson finite-volume solver for microstrip RLGC/S-parameters and planar transmon Maxwell capacitance matrices.
 - **`ep-circuit`** - Pure-Rust sparse MNA solver (`OP`, `DC`, `AC`, `TRAN` TR-BDF2, `.NOISE`, `.FOUR`, `.STEP`, `.SUBCKT`).
 - **`ep-quantum`** - Open-system Lindblad/Strang solvers (3-level DRAG, 6-level CZ), stochastic dispersive I/Q readout, MPS, Pauli-frame and DEM QEC, and cryostat heat-load estimation.
@@ -39,7 +38,6 @@ Because solvers are split into separate workspace crates, you can depend on a si
 Run unit tests for any single crate without building the rest of the workspace:
 
 ```bash
-cargo test -p ep-kickmix
 cargo test -p ep-quantum
 cargo test -p ep-em
 cargo test -p ep-circuit

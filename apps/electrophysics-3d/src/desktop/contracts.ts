@@ -147,21 +147,6 @@ export type KernelAdmissionRequest =
 
 export type LivePayload =
   | {
-      kind: 'kickmixCompile';
-      mode: 'invsqrt' | 'dqi' | 'dfthcsos' | 'submission_bundle' | 'verify_kmx';
-      inputBits?: number;
-      qroamCopyFactor?: number;
-      dqiShots?: number;
-      numOrbitals?: number;
-      thcRank?: number;
-      numAngleLoaders?: number;
-      angleBits?: number;
-      kmxSource?: string;
-      runPeephole?: boolean;
-      compactPareto?: boolean;
-      dqiErrorWeight?: number;
-    }
-  | {
       kind: 'quantumFullStack';
       modality:
         | 'superconducting_transmon'

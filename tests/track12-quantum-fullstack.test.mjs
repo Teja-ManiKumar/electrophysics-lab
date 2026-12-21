@@ -49,45 +49,6 @@ async function loadWasmDispatcher() {
   return cachedWasm;
 }
 
-test('Track 12 WASM: kickmixCompile covers compact Pareto invsqrt, t=2 RS DQI, dfthcsos, submission ZIP & fail-closed refusals', { skip: !hasTrack12Wasm && 'ep_kernel_wasm.wasm not built in this Node-only environment' }, async () => {
-  const dispatch = await loadWasmDispatcher();
-
-  const inv = dispatch({ kind: 'kickmixCompile', mode: 'invsqrt', inputBits: 10, compactPareto: true });
-  assert.equal(inv.admitted, true);
-  assert.equal(inv.data.verification.passed, true);
-  assert.equal(inv.data.verification.ancilla_failures, 0);
-  assert.ok(Array.isArray(inv.data.paretoFrontier) && inv.data.paretoFrontier.length >= 2);
-
-  // DQI t=2 below 1375 shot floor MUST fail closed
-  const dqiLow = dispatch({ kind: 'kickmixCompile', mode: 'dqi', dqiErrorWeight: 2, dqiShots: 512 });
-  assert.equal(dqiLow.admitted, true);
-  assert.equal(dqiLow.data.verification.passed, false);
-  assert.ok(dqiLow.data.verification.refusal_reason);
-
-  // DQI t=2 above shot floor passes with 0 errors
-  const dqiOk = dispatch({ kind: 'kickmixCompile', mode: 'dqi', dqiErrorWeight: 2, dqiShots: 2048 });
-  assert.equal(dqiOk.admitted, true);
-  assert.equal(dqiOk.data.dqiErrorWeight, 2);
-  assert.equal(dqiOk.data.verification.passed, true);
-  assert.equal(dqiOk.data.verification.total_failures, 0);
-
-  // DF-THC bundle strictly obeys <=128 qubit cap
-  const chem = dispatch({ kind: 'kickmixCompile', mode: 'dfthcsos', numOrbitals: 8, thcRank: 16, numAngleLoaders: 4, angleBits: 10 });
-  assert.equal(chem.admitted, true);
-  assert.ok(chem.data.maxAngleQubits <= 128);
-  assert.equal(chem.data.numAngleLoaders, 4);
-
-  // Submission ZIP preflight
-  const sub = dispatch({ kind: 'kickmixCompile', mode: 'submission_bundle' });
-  assert.equal(sub.admitted, true);
-  assert.equal(sub.data.preflight.valid, true);
-  assert.equal(sub.data.preflight.wire_format_provenance, 'INTERNAL_EP_KICKMIX_V1');
-
-  // Malformed custom KMX must refuse fail-closed
-  const badKmx = dispatch({ kind: 'kickmixCompile', mode: 'verify_kmx', kmxSource: 'QUBITS 2\nBOGUS_OP q0 q1\n' });
-  assert.equal(badKmx.admitted, false);
-});
-
 test('Track 12 WASM: quantumFullStack runs bottom-up 6-level CZ, I/Q readout, multi-round DEM & fail-closed cryostat bridge', { skip: !hasTrack12Wasm && 'ep_kernel_wasm.wasm not built in this Node-only environment' }, async () => {
   const dispatch = await loadWasmDispatcher();
 

@@ -1,8 +1,7 @@
-# Track 12 — Independent Qiskit & SciPy Full-Stack Quantum & Kickmix Oracle
+# Track 12 — Independent Qiskit & SciPy Full-Stack Quantum Oracle
 #
 # Audits pure-Rust `ep-quantum::full_stack_physics` (3-level DRAG qutrit Lindblad,
 # 6-level tunable-coupler two-transmon CZ, stochastic dispersive I/Q readout) and
-# `ep-kickmix` (6-qubit unitary/phase-kickback & Gidney HMR measurement-based
 # uncomputation) against live Qiskit and SciPy (`solve_ivp(DOP853)`, `erfc`,
 # `QuantumCircuit`, `Statevector`, `Operator`, `DensityMatrix`).
 name: Track 12 Qiskit and SciPy quantum oracle
@@ -45,7 +44,7 @@ jobs:
           cargo run --locked -p ep-kernel --example track12_quantum_oracle_dump \
             > "$RUNNER_TEMP/track12-oracles/track12_quantum_oracle_dump.json"
 
-      - name: Audit Track 12 DRAG, 6-level CZ, I/Q readout & kickmix circuits in live Qiskit/SciPy
+      - name: Audit Track 12 DRAG, 6-level CZ, I/Q readout, QEC DEM & QPU GDSII in live Qiskit/SciPy
         run: >
           node scripts/v4-oracles/track12-qiskit-scipy-oracle.mjs
           --dump "$RUNNER_TEMP/track12-oracles/track12_quantum_oracle_dump.json"

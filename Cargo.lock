@@ -120,7 +120,6 @@ dependencies = [
  "ep-circuit",
  "ep-core",
  "ep-em",
- "ep-kickmix",
  "ep-logic",
  "ep-mixed",
  "ep-packager",
@@ -142,14 +141,6 @@ dependencies = [
  "serde",
  "serde_json",
  "wasm-bindgen",
-]
-
-[[package]]
-name = "ep-kickmix"
-version = "0.1.0"
-dependencies = [
- "serde",
- "sha2",
 ]
 
 [[package]]

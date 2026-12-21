@@ -832,22 +832,12 @@ dependencies = [
  "ep-circuit",
  "ep-core",
  "ep-em",
- "ep-kickmix",
  "ep-logic",
  "ep-mixed",
  "ep-packager",
  "ep-pcb",
  "ep-quantum",
  "ep-thermal",
- "serde",
- "serde_json",
- "sha2 0.10.9",
-]
-
-[[package]]
-name = "ep-kickmix"
-version = "0.1.0"
-dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
