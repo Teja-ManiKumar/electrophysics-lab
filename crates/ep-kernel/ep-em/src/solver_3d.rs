@@ -116,6 +116,17 @@ impl Grid3D {
         if self.cell_er.len() != (nx - 1) * (ny - 1) * (nz - 1) {
             return Err("3D cell_er length mismatch".into());
         }
+        for axis in [&self.xs, &self.ys, &self.zs] {
+            if axis
+                .windows(2)
+                .any(|w| !w[0].is_finite() || !w[1].is_finite() || w[1] <= w[0])
+            {
+                return Err("3D xs/ys/zs must be strictly increasing finite coordinates".into());
+            }
+        }
+        if self.cell_er.iter().any(|&er| !er.is_finite() || er <= 0.0) {
+            return Err("all 3D cell_er values must be finite and > 0".into());
+        }
         if self.node_cond.len() != n {
             return Err("3D node_cond length mismatch".into());
         }
@@ -530,8 +541,21 @@ pub fn extract_maxwell_capacitance_3d(grid: &Grid3D) -> Result<MaxwellCap3DRepor
 
 /// Construct the exact 3D FVM grid for a planar superconducting transmon pocket.
 pub fn build_transmon_3d_grid(req: &Transmon3DEmRequest) -> Result<Grid3D, String> {
-    if !(req.pad_w_um > 0.0 && req.pad_h_um > 0.0 && req.pad_gap_um > 0.0) {
-        return Err("transmon padWUm, padHUm, and padGapUm must be > 0".into());
+    if ![
+        req.pad_w_um,
+        req.pad_h_um,
+        req.pad_gap_um,
+        req.pocket_margin_um,
+        req.substrate_thickness_um,
+        req.air_height_um,
+    ]
+    .iter()
+    .all(|&v| v.is_finite() && v > 0.0)
+    {
+        return Err(
+            "transmon padWUm, padHUm, padGapUm, pocketMarginUm, substrateThicknessUm, and airHeightUm must be finite and > 0"
+                .into(),
+        );
     }
     if !req.substrate_er.is_finite() || req.substrate_er < 1.0 {
         return Err("substrateEr must be finite and >= 1.0".into());

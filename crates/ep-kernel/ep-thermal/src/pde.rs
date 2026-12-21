@@ -427,6 +427,9 @@ impl ThermalGrid2D {
 
     /// Backward Euler: `(I + Δt·A)·T_new = T_old + Δt·f` via cached banded LU.
     pub fn step_be(&mut self, dt: f64) -> f64 {
+        if !dt.is_finite() || dt <= 0.0 {
+            return self.temp.iter().copied().fold(f64::MIN, f64::max);
+        }
         let key = BeKey2D {
             dt,
             k: self.k,
@@ -575,6 +578,9 @@ impl ThermalGrid2D {
     /// Crank–Nicolson: Peaceman–Rachford ADI (tridiagonal per direction).
     /// Per §1.4 this path targets ≤ 64² grids.
     pub fn step_cn(&mut self, dt: f64) -> f64 {
+        if !dt.is_finite() || dt <= 0.0 {
+            return self.temp.iter().copied().fold(f64::MIN, f64::max);
+        }
         debug_assert!(
             self.nx * self.ny <= 64 * 64,
             "CN targets ≤ 64² grids per 03 §1.4 (use BackwardEuler for larger)"
@@ -916,6 +922,9 @@ impl ThermalGrid3D {
     }
 
     pub fn step_be(&mut self, dt: f64) -> f64 {
+        if !dt.is_finite() || dt <= 0.0 {
+            return self.temp.iter().copied().fold(f64::MIN, f64::max);
+        }
         let key = BeKey3D {
             dt,
             k: self.k,

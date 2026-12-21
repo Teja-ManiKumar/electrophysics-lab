@@ -216,6 +216,18 @@ pub fn compute_copper_pour_polygons(
             pour.id
         ));
     }
+    if !pour.clearance_mm.is_finite()
+        || pour.clearance_mm < 0.0
+        || !cfg.grid_mm.is_finite()
+        || cfg.grid_mm <= 0.0
+        || !cfg.min_island_area_mm2.is_finite()
+        || cfg.min_island_area_mm2 < 0.0
+    {
+        return Err(format!(
+            "copper pour '{}' has invalid clearance or boolean config",
+            pour.id
+        ));
+    }
 
     let step = cfg.grid_mm.clamp(0.10, 1.0);
     let nx = ((w / step).ceil() as usize).clamp(1, 240);
@@ -498,4 +510,190 @@ fn build_hole_free_slab_polygons(
             ]
         })
         .collect()
+}
+
+/// Geometric copper-pour island clearance verification report.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PourClearanceAudit {
+    pub pour_id: String,
+    pub islands_checked: usize,
+    pub slabs_checked: usize,
+    pub required_clearance_mm: f64,
+    pub min_foreign_clearance_mm: f64,
+    pub clean: bool,
+    pub violations: Vec<String>,
+}
+
+fn rect_bounds(poly: &[Point2D]) -> Option<(f64, f64, f64, f64)> {
+    if poly.len() < 3 {
+        return None;
+    }
+    let mut x0 = f64::INFINITY;
+    let mut x1 = f64::NEG_INFINITY;
+    let mut y0 = f64::INFINITY;
+    let mut y1 = f64::NEG_INFINITY;
+    for p in poly {
+        x0 = x0.min(p.x_mm);
+        x1 = x1.max(p.x_mm);
+        y0 = y0.min(p.y_mm);
+        y1 = y1.max(p.y_mm);
+    }
+    Some((x0, y0, x1, y1))
+}
+
+fn rect_to_point_dist(rect: (f64, f64, f64, f64), px: f64, py: f64) -> f64 {
+    let (x0, y0, x1, y1) = rect;
+    let dx = (x0 - px).max(0.0).max(px - x1);
+    let dy = (y0 - py).max(0.0).max(py - y1);
+    dx.hypot(dy)
+}
+
+fn rect_to_rect_dist(a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)) -> f64 {
+    let (ax0, ay0, ax1, ay1) = a;
+    let (bx0, by0, bx1, by1) = b;
+    let dx = (ax0 - bx1).max(0.0).max(bx0 - ax1);
+    let dy = (ay0 - by1).max(0.0).max(by0 - ay1);
+    dx.hypot(dy)
+}
+
+fn seg_intersects_rect(rect: (f64, f64, f64, f64), seg: (f64, f64, f64, f64)) -> bool {
+    let (x0, y0, x1, y1) = rect;
+    let (sx1, sy1, sx2, sy2) = seg;
+    let mut t0 = 0.0_f64;
+    let mut t1 = 1.0_f64;
+    let dx = sx2 - sx1;
+    let dy = sy2 - sy1;
+    for (p, q) in [
+        (-dx, sx1 - x0),
+        (dx, x1 - sx1),
+        (-dy, sy1 - y0),
+        (dy, y1 - sy1),
+    ] {
+        if p.abs() <= 1e-12 {
+            if q < 0.0 {
+                return false;
+            }
+        } else {
+            let r = q / p;
+            if p < 0.0 {
+                if r > t1 {
+                    return false;
+                }
+                if r > t0 {
+                    t0 = r;
+                }
+            } else {
+                if r < t0 {
+                    return false;
+                }
+                if r < t1 {
+                    t1 = r;
+                }
+            }
+        }
+    }
+    t0 <= t1
+}
+
+fn rect_to_segment_dist(rect: (f64, f64, f64, f64), seg: (f64, f64, f64, f64)) -> f64 {
+    if seg_intersects_rect(rect, seg) {
+        return 0.0;
+    }
+    let (x0, y0, x1, y1) = rect;
+    let (sx1, sy1, sx2, sy2) = seg;
+    let mut d = rect_to_point_dist(rect, sx1, sy1).min(rect_to_point_dist(rect, sx2, sy2));
+    for (cx, cy) in [(x0, y0), (x1, y0), (x1, y1), (x0, y1)] {
+        d = d.min(point_to_segment_dist(cx, cy, sx1, sy1, sx2, sy2));
+    }
+    d
+}
+
+/// Independently audit every surviving copper-pour slab polygon against all foreign-net pads,
+/// vias, and same-layer trace segments to certify copper-pour island clearance signoff.
+pub fn audit_pour_island_clearances(
+    pour: &CopperPour,
+    result: &PourBooleanResult,
+    board: &PcbBoard,
+    footprints: &[PlacedFootprint],
+) -> PourClearanceAudit {
+    let required = pour.clearance_mm.max(0.25);
+    let mut min_gap = f64::INFINITY;
+    let mut slabs_checked = 0usize;
+    let mut violations = Vec::new();
+
+    for (island_idx, island) in result.islands.iter().enumerate() {
+        for slab in &island.filled_polygons {
+            let Some(rect) = rect_bounds(slab) else {
+                continue;
+            };
+            slabs_checked += 1;
+
+            for fp in footprints {
+                for pad in fp.absolute_pads() {
+                    if !pad.on_layer(pour.layer) || pad.net == pour.net {
+                        continue;
+                    }
+                    let pad_rect = (
+                        pad.x_mm - 0.5 * pad.width_mm,
+                        pad.y_mm - 0.5 * pad.height_mm,
+                        pad.x_mm + 0.5 * pad.width_mm,
+                        pad.y_mm + 0.5 * pad.height_mm,
+                    );
+                    let gap = rect_to_rect_dist(rect, pad_rect);
+                    min_gap = min_gap.min(gap);
+                    if gap + 1e-6 < required {
+                        violations.push(format!(
+                            "island {island_idx} clearance to foreign pad {}.{} ({}) is {:.3} mm < {:.3} mm",
+                            pad.refdes, pad.pin, pad.net, gap, required
+                        ));
+                    }
+                }
+            }
+
+            for via in &board.vias {
+                if via.net == pour.net {
+                    continue;
+                }
+                let r_via = 0.5 * via.pad_diameter_mm.max(via.drill_mm);
+                let gap = (rect_to_point_dist(rect, via.x_mm, via.y_mm) - r_via).max(0.0);
+                min_gap = min_gap.min(gap);
+                if gap + 1e-6 < required {
+                    violations.push(format!(
+                        "island {island_idx} clearance to foreign via {} ({}) is {:.3} mm < {:.3} mm",
+                        via.id, via.net, gap, required
+                    ));
+                }
+            }
+
+            for seg in &board.segments {
+                if seg.layer != pour.layer || seg.net == pour.net {
+                    continue;
+                }
+                let seg_coords = (seg.x1_mm, seg.y1_mm, seg.x2_mm, seg.y2_mm);
+                let gap = (rect_to_segment_dist(rect, seg_coords) - 0.5 * seg.width_mm).max(0.0);
+                min_gap = min_gap.min(gap);
+                if gap + 1e-6 < required {
+                    violations.push(format!(
+                        "island {island_idx} clearance to foreign trace {} ({}) is {:.3} mm < {:.3} mm",
+                        seg.id, seg.net, gap, required
+                    ));
+                }
+            }
+        }
+    }
+
+    PourClearanceAudit {
+        pour_id: pour.id.clone(),
+        islands_checked: result.islands.len(),
+        slabs_checked,
+        required_clearance_mm: required,
+        min_foreign_clearance_mm: if min_gap.is_finite() {
+            min_gap
+        } else {
+            required
+        },
+        clean: violations.is_empty(),
+        violations,
+    }
 }

@@ -30,9 +30,10 @@ pub use footprints::{
     SilkLine,
 };
 pub use hierarchical_system::{
-    run_hierarchical_pcb_system, BoardOutlinePolygon, CustomFootprintDef, CustomPadDef,
-    CustomSymbolDef, DiffPairRouteRequest, DiffPairRouteResult, HierarchicalPcbSystemReport,
-    HierarchicalPcbSystemRequest, HierarchicalSheet, StackupLayerDef, SystemAssemblySpec,
+    route_diff_pair_meander, run_hierarchical_pcb_system, BoardOutlinePolygon, CustomFootprintDef,
+    CustomPadDef, CustomSymbolDef, DiffPairRouteRequest, DiffPairRouteResult,
+    HierarchicalPcbSystemReport, HierarchicalPcbSystemRequest, HierarchicalSheet, StackupLayerDef,
+    SystemAssemblySpec,
 };
 pub use kicad_io::{
     export_fabrication_bundle, export_kicad_pcb, export_kicad_pcb_assembly, parse_kicad_pcb,
@@ -72,9 +73,11 @@ pub use kicad_sch::{
     export_kicad_sch, parse_kicad_sch, KicadSchLabel, KicadSchSymbol, KicadSchWire, KicadSchematic,
 };
 pub use polygon_pour::{
-    compute_copper_pour_polygons, Point2D, Polygon2D, PourBooleanConfig, PourBooleanResult,
+    audit_pour_island_clearances, compute_copper_pour_polygons, Point2D, Polygon2D,
+    PourBooleanConfig, PourBooleanResult, PourClearanceAudit,
 };
 pub use step_io::{
-    export_assembly_step, parse_step_sandboxed, StepBoundingBoxMm, StepReadReport, MAX_STEP_BYTES,
-    MAX_STEP_ENTITIES,
+    check_assembly_step_collisions, component_step_aabb_mm, export_assembly_step,
+    parse_step_sandboxed, StepBoundingBoxMm, StepCollisionKind, StepCollisionReport,
+    StepCollisionViolation, StepReadReport, MAX_STEP_BYTES, MAX_STEP_ENTITIES,
 };

@@ -6,6 +6,7 @@
 //! computes exact 3D bounding boxes and SHA-256 provenance, and exports valid AP214/AP242 STEP
 //! solids for any `PcbAssembly`.
 
+use crate::footprints::PlacedFootprint;
 use crate::manufacturing::PcbAssembly;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -267,28 +268,233 @@ pub fn export_assembly_step(assembly: &PcbAssembly) -> String {
     let bt = assembly.board.stackup.board_thickness_mm;
     emit_box(&mut out, "PCB_SUBSTRATE", 0.0, 0.0, 0.0, bw, bh, bt);
 
-    // Placed component 3D envelope solids.
+    // Placed component 3D envelope solids (rotation-aware).
     for fp in &assembly.footprints {
-        let (cw, ch) = (fp.courtyard_w_mm.max(1.0), fp.courtyard_h_mm.max(1.0));
-        let comp_h = 1.6_f64;
-        let (z0, z1) = if fp.bottom_side {
-            (-comp_h, 0.0)
-        } else {
-            (bt, bt + comp_h)
-        };
+        let bb = component_step_aabb_mm(fp, bt);
         emit_box(
             &mut out,
             &fp.refdes,
-            fp.x_mm - 0.5 * cw,
-            fp.y_mm - 0.5 * ch,
-            z0,
-            fp.x_mm + 0.5 * cw,
-            fp.y_mm + 0.5 * ch,
-            z1,
+            bb.min_mm[0],
+            bb.min_mm[1],
+            bb.min_mm[2],
+            bb.max_mm[0],
+            bb.max_mm[1],
+            bb.max_mm[2],
         );
     }
 
     let _ = writeln!(out, "ENDSEC;");
     let _ = writeln!(out, "END-ISO-10303-21;");
     out
+}
+
+/// Classification of 3D STEP mechanical collision and enclosure clearance violations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StepCollisionKind {
+    ComponentOverlap3D,
+    BoardEdgeOverhang,
+    EnclosureHeightExceeded,
+    InvalidGeometry,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StepCollisionViolation {
+    pub kind: StepCollisionKind,
+    pub item_a: String,
+    pub item_b: Option<String>,
+    pub penetration_mm: f64,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StepCollisionReport {
+    pub solid_count: usize,
+    pub clean: bool,
+    pub min_component_clearance_mm: f64,
+    pub violations: Vec<StepCollisionViolation>,
+}
+
+/// Rotation-aware 3D axis-aligned bounding envelope (mm) for a placed footprint on a PCB.
+pub fn component_step_aabb_mm(fp: &PlacedFootprint, board_thickness_mm: f64) -> StepBoundingBoxMm {
+    let cw = fp.courtyard_w_mm.max(1.0);
+    let ch = fp.courtyard_h_mm.max(1.0);
+    let rad = fp.rotation_deg.to_radians();
+    let c = rad.cos().abs();
+    let s = rad.sin().abs();
+    let eff_w = c * cw + s * ch;
+    let eff_h = s * cw + c * ch;
+    let comp_h = 1.6_f64;
+    let (z0, z1) = if fp.bottom_side {
+        (-comp_h, 0.0)
+    } else {
+        (board_thickness_mm, board_thickness_mm + comp_h)
+    };
+    let min_mm = [fp.x_mm - 0.5 * eff_w, fp.y_mm - 0.5 * eff_h, z0];
+    let max_mm = [fp.x_mm + 0.5 * eff_w, fp.y_mm + 0.5 * eff_h, z1];
+    StepBoundingBoxMm {
+        min_mm,
+        max_mm,
+        size_mm: [eff_w, eff_h, comp_h],
+    }
+}
+
+/// Audit a `PcbAssembly` for 3D STEP solid collisions, board-edge overhang, and
+/// top/bottom enclosure height ceiling violations.
+pub fn check_assembly_step_collisions(
+    assembly: &PcbAssembly,
+    min_clearance_mm: f64,
+    max_top_height_mm: Option<f64>,
+    max_bottom_height_mm: Option<f64>,
+) -> Result<StepCollisionReport, String> {
+    let bw = assembly.board.width_mm;
+    let bh = assembly.board.height_mm;
+    let bt = assembly.board.stackup.board_thickness_mm;
+    if ![bw, bh, bt].iter().all(|&v| v.is_finite() && v > 0.0) {
+        return Err("invalid board dimensions for 3D STEP collision check".into());
+    }
+    if !min_clearance_mm.is_finite() || min_clearance_mm < 0.0 {
+        return Err("minClearanceMm must be finite and >= 0".into());
+    }
+    if let Some(h) = max_top_height_mm {
+        if !h.is_finite() || h <= 0.0 {
+            return Err("maxTopHeightMm must be finite and > 0".into());
+        }
+    }
+    if let Some(h) = max_bottom_height_mm {
+        if !h.is_finite() || h <= 0.0 {
+            return Err("maxBottomHeightMm must be finite and > 0".into());
+        }
+    }
+
+    let mut boxes: Vec<(&PlacedFootprint, StepBoundingBoxMm)> =
+        Vec::with_capacity(assembly.footprints.len());
+    let mut violations = Vec::new();
+
+    for fp in &assembly.footprints {
+        if ![
+            fp.x_mm,
+            fp.y_mm,
+            fp.rotation_deg,
+            fp.courtyard_w_mm,
+            fp.courtyard_h_mm,
+        ]
+        .iter()
+        .all(|v| v.is_finite())
+        {
+            violations.push(StepCollisionViolation {
+                kind: StepCollisionKind::InvalidGeometry,
+                item_a: fp.refdes.clone(),
+                item_b: None,
+                penetration_mm: 0.0,
+                message: format!("component '{}' has non-finite 3D coordinates", fp.refdes),
+            });
+            continue;
+        }
+        let bb = component_step_aabb_mm(fp, bt);
+
+        // Board edge overhang check.
+        let overhang = (-bb.min_mm[0])
+            .max(-bb.min_mm[1])
+            .max(bb.max_mm[0] - bw)
+            .max(bb.max_mm[1] - bh);
+        if overhang > 1e-6 {
+            violations.push(StepCollisionViolation {
+                kind: StepCollisionKind::BoardEdgeOverhang,
+                item_a: fp.refdes.clone(),
+                item_b: Some("PCB_SUBSTRATE".into()),
+                penetration_mm: overhang,
+                message: format!(
+                    "component '{}' 3D courtyard overhangs board edge by {:.3} mm",
+                    fp.refdes, overhang
+                ),
+            });
+        }
+
+        // Enclosure Z-height check.
+        if !fp.bottom_side {
+            if let Some(limit) = max_top_height_mm {
+                let comp_top = bb.max_mm[2] - bt;
+                if comp_top > limit + 1e-6 {
+                    violations.push(StepCollisionViolation {
+                        kind: StepCollisionKind::EnclosureHeightExceeded,
+                        item_a: fp.refdes.clone(),
+                        item_b: Some("ENCLOSURE_TOP".into()),
+                        penetration_mm: comp_top - limit,
+                        message: format!(
+                            "top component '{}' height {:.3} mm exceeds enclosure limit {:.3} mm",
+                            fp.refdes, comp_top, limit
+                        ),
+                    });
+                }
+            }
+        } else if let Some(limit) = max_bottom_height_mm {
+            let comp_bot = -bb.min_mm[2];
+            if comp_bot > limit + 1e-6 {
+                violations.push(StepCollisionViolation {
+                    kind: StepCollisionKind::EnclosureHeightExceeded,
+                    item_a: fp.refdes.clone(),
+                    item_b: Some("ENCLOSURE_BOTTOM".into()),
+                    penetration_mm: comp_bot - limit,
+                    message: format!(
+                        "bottom component '{}' height {:.3} mm exceeds enclosure limit {:.3} mm",
+                        fp.refdes, comp_bot, limit
+                    ),
+                });
+            }
+        }
+
+        boxes.push((fp, bb));
+    }
+
+    let mut min_comp_clearance = f64::INFINITY;
+    for (i, (fa, ba)) in boxes.iter().enumerate() {
+        for (fb, bb) in boxes.iter().skip(i + 1) {
+            let dx = (ba.min_mm[0] - bb.max_mm[0])
+                .max(bb.min_mm[0] - ba.max_mm[0])
+                .max(0.0);
+            let dy = (ba.min_mm[1] - bb.max_mm[1])
+                .max(bb.min_mm[1] - ba.max_mm[1])
+                .max(0.0);
+            let dz = (ba.min_mm[2] - bb.max_mm[2])
+                .max(bb.min_mm[2] - ba.max_mm[2])
+                .max(0.0);
+            let dist_3d = (dx * dx + dy * dy + dz * dz).sqrt();
+            min_comp_clearance = min_comp_clearance.min(dist_3d);
+
+            if dist_3d + 1e-6 < min_clearance_mm || (dx == 0.0 && dy == 0.0 && dz == 0.0) {
+                let ov_x = ba.max_mm[0].min(bb.max_mm[0]) - ba.min_mm[0].max(bb.min_mm[0]);
+                let ov_y = ba.max_mm[1].min(bb.max_mm[1]) - ba.min_mm[1].max(bb.min_mm[1]);
+                let ov_z = ba.max_mm[2].min(bb.max_mm[2]) - ba.min_mm[2].max(bb.min_mm[2]);
+                let pen = if dx == 0.0 && dy == 0.0 && dz == 0.0 {
+                    ov_x.min(ov_y).min(ov_z).max(0.0)
+                } else {
+                    min_clearance_mm - dist_3d
+                };
+                violations.push(StepCollisionViolation {
+                    kind: StepCollisionKind::ComponentOverlap3D,
+                    item_a: fa.refdes.clone(),
+                    item_b: Some(fb.refdes.clone()),
+                    penetration_mm: pen,
+                    message: format!(
+                        "3D collision/clearance fault between '{}' and '{}' (dist={:.3} mm, req={:.3} mm)",
+                        fa.refdes, fb.refdes, dist_3d, min_clearance_mm
+                    ),
+                });
+            }
+        }
+    }
+
+    Ok(StepCollisionReport {
+        solid_count: 1 + assembly.footprints.len(),
+        clean: violations.is_empty(),
+        min_component_clearance_mm: if min_comp_clearance.is_finite() {
+            min_comp_clearance
+        } else {
+            0.0
+        },
+        violations,
+    })
 }

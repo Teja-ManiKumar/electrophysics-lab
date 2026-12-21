@@ -433,14 +433,73 @@ fn polyline_length(pts: &[[f64; 2]]) -> f64 {
         .sum()
 }
 
-fn route_diff_pair_meander(
+/// Compute exact constant-gap parallel offset of an open polyline via local segment normals
+/// and exact miter intersections so differential pair spacing never pinches on meander ramps.
+fn miter_offset_polyline(pts: &[[f64; 2]], offset: f64) -> Vec<[f64; 2]> {
+    let mut clean: Vec<[f64; 2]> = Vec::with_capacity(pts.len());
+    for &p in pts {
+        if clean
+            .last()
+            .is_none_or(|&q| (p[0] - q[0]).hypot(p[1] - q[1]) > 1e-9)
+        {
+            clean.push(p);
+        }
+    }
+    if clean.len() < 2 {
+        return clean;
+    }
+    let mut segs: Vec<([f64; 2], [f64; 2], [f64; 2])> = Vec::with_capacity(clean.len() - 1);
+    for w in clean.windows(2) {
+        let dx = w[1][0] - w[0][0];
+        let dy = w[1][1] - w[0][1];
+        let len = dx.hypot(dy);
+        let dir = [dx / len, dy / len];
+        let nrm = [-dir[1], dir[0]];
+        let a = [w[0][0] + offset * nrm[0], w[0][1] + offset * nrm[1]];
+        let b = [w[1][0] + offset * nrm[0], w[1][1] + offset * nrm[1]];
+        segs.push((a, b, dir));
+    }
+    let mut out = Vec::with_capacity(segs.len() + 1);
+    out.push(segs[0].0);
+    for w in segs.windows(2) {
+        let (p1, b1, d1) = w[0];
+        let (p2, _, d2) = w[1];
+        let cross = d1[0] * d2[1] - d1[1] * d2[0];
+        if cross.abs() < 1e-12 {
+            out.push(b1);
+        } else {
+            let rx = p2[0] - p1[0];
+            let ry = p2[1] - p1[1];
+            let t = (rx * d2[1] - ry * d2[0]) / cross;
+            out.push([p1[0] + t * d1[0], p1[1] + t * d1[1]]);
+        }
+    }
+    out.push(segs[segs.len() - 1].1);
+    out
+}
+
+/// Route a length-matched differential pair with exact constant-gap mitered trombone meanders.
+pub fn route_diff_pair_meander(
     req: &DiffPairRouteRequest,
     h_diel_mm: f64,
     er: f64,
 ) -> Result<DiffPairRouteResult, String> {
-    if req.trace_width_mm <= 0.0 || req.gap_mm <= 0.0 || req.target_length_mm <= 0.0 {
+    if ![
+        req.trace_width_mm,
+        req.gap_mm,
+        req.target_length_mm,
+        req.max_skew_mm,
+        h_diel_mm,
+        er,
+    ]
+    .iter()
+    .all(|&v| v.is_finite() && v > 0.0)
+        || !req.start_mm.iter().all(|v| v.is_finite())
+        || !req.end_mm.iter().all(|v| v.is_finite())
+        || er < 1.0
+    {
         return Err(format!(
-            "diff pair '{}' requires positive width, gap, and targetLengthMm",
+            "diff pair '{}' requires finite positive geometry, targetLengthMm, maxSkewMm, and er >= 1.0",
             req.id
         ));
     }
@@ -496,14 +555,8 @@ fn route_diff_pair_meander(
     }
     centerline.push(req.end_mm);
 
-    let poly_p: Vec<[f64; 2]> = centerline
-        .iter()
-        .map(|p| [p[0] + nx * half_pitch, p[1] + ny * half_pitch])
-        .collect();
-    let poly_n: Vec<[f64; 2]> = centerline
-        .iter()
-        .map(|p| [p[0] - nx * half_pitch, p[1] - ny * half_pitch])
-        .collect();
+    let poly_p = miter_offset_polyline(&centerline, half_pitch);
+    let poly_n = miter_offset_polyline(&centerline, -half_pitch);
 
     let len_p = polyline_length(&poly_p);
     let len_n = polyline_length(&poly_n);

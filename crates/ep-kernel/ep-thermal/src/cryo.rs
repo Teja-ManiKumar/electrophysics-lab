@@ -332,9 +332,20 @@ impl DilutionCryostat {
     /// substepping `dt_sub = 0.4·τ`, `τ = C_th/(dQ_cool/dT)` — exact
     /// `cryo.mjs::step` substep count and operation order.
     pub fn step(&mut self, dt_sec: f64, load_w: f64) -> CryoStep {
+        if !dt_sec.is_finite() || dt_sec <= 0.0 || !load_w.is_finite() {
+            let q_cool = self.cooling_power_w(self.temp_k);
+            return CryoStep {
+                temp_k: self.temp_k,
+                net_w: if load_w.is_finite() {
+                    load_w - q_cool
+                } else {
+                    0.0
+                },
+            };
+        }
         let tau = self.c_th / self.slope_per_k(self.temp_k).max(1e-9);
         let dt_sub = 0.4 * tau;
-        let n = ((dt_sec / dt_sub).ceil() as usize).max(1);
+        let n = ((dt_sec / dt_sub).ceil() as usize).clamp(1, 200_000);
         let h = dt_sec / n as f64;
         let mut net = 0.0;
         for _ in 0..n {

@@ -88,6 +88,22 @@ pub fn route_assembly_astar_ripup(
     if !w.is_finite() || !h.is_finite() || w <= 0.0 || h <= 0.0 {
         return Err("invalid board dimensions for A* router".into());
     }
+    if !cfg.grid_mm.is_finite()
+        || cfg.grid_mm <= 0.0
+        || !cfg.trace_width_mm.is_finite()
+        || cfg.trace_width_mm <= 0.0
+        || !cfg.clearance_mm.is_finite()
+        || cfg.clearance_mm < 0.0
+        || !cfg.via_diameter_mm.is_finite()
+        || cfg.via_diameter_mm <= 0.0
+        || !cfg.via_drill_mm.is_finite()
+        || cfg.via_drill_mm <= 0.0
+        || cfg.via_drill_mm >= cfg.via_diameter_mm
+        || !cfg.via_cost.is_finite()
+        || cfg.via_cost < 0.0
+    {
+        return Err("invalid A* router configuration parameters".into());
+    }
 
     let airwires = compute_ratsnest(assembly);
     if airwires.is_empty() {

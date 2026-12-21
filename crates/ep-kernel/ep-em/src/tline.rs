@@ -130,12 +130,42 @@ fn invert_small_matrix(a: &[Vec<f64>]) -> Result<Vec<Vec<f64>>, String> {
 
 /// Construct the exact (dielectric, vacuum) 2D FVM grids for a transmission line cross-section.
 pub fn build_tline_grids(req: &TransmissionLineRequest) -> Result<(Grid2D, Grid2D), String> {
-    if !(req.trace_width_mm > 0.0 && req.copper_thickness_mm > 0.0 && req.substrate_height_mm > 0.0)
+    if ![
+        req.trace_width_mm,
+        req.copper_thickness_mm,
+        req.substrate_height_mm,
+    ]
+    .iter()
+    .all(|&v| v.is_finite() && v > 0.0)
     {
-        return Err("traceWidthMm, copperThicknessMm, and substrateHeightMm must be > 0".into());
+        return Err(
+            "traceWidthMm, copperThicknessMm, and substrateHeightMm must be finite and > 0".into(),
+        );
     }
     if !req.substrate_er.is_finite() || req.substrate_er < 1.0 {
         return Err("substrateEr must be finite and >= 1.0".into());
+    }
+    if !req.tan_delta.is_finite() || req.tan_delta < 0.0 {
+        return Err("tanDelta must be finite and >= 0".into());
+    }
+    if !req.length_mm.is_finite()
+        || req.length_mm <= 0.0
+        || !req.freq_ghz.is_finite()
+        || req.freq_ghz < 0.0
+    {
+        return Err("lengthMm must be finite > 0 and freqGhz must be finite >= 0".into());
+    }
+    if matches!(
+        req.kind,
+        CrossSectionKind::DifferentialMicrostrip | CrossSectionKind::CoplanarWaveguide
+    ) && (!req.spacing_mm.is_finite() || req.spacing_mm <= 0.0)
+    {
+        return Err("spacingMm must be finite and > 0 for coupled/CPW cross-sections".into());
+    }
+    if req.kind == CrossSectionKind::Stripline
+        && (!req.upper_height_mm.is_finite() || req.upper_height_mm <= 0.0)
+    {
+        return Err("upperHeightMm must be finite and > 0 for stripline".into());
     }
     if req.grid_nx < 16 || req.grid_nx > 160 || req.grid_ny < 12 || req.grid_ny > 120 {
         return Err("gridNx must be in 16..=160 and gridNy in 12..=120".into());

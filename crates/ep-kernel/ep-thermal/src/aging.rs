@@ -244,7 +244,18 @@ pub fn black_em_mttf_hours(
     ea_ev: f64,
     temp_k: f64,
 ) -> Option<f64> {
-    if j_a_per_cm2 <= 0.0 {
+    if !j_a_per_cm2.is_finite()
+        || j_a_per_cm2 <= 0.0
+        || !length_um.is_finite()
+        || length_um <= 0.0
+        || !blech_crit_a_per_cm.is_finite()
+        || !em_a_hours.is_finite()
+        || em_a_hours <= 0.0
+        || !em_n.is_finite()
+        || !ea_ev.is_finite()
+        || !temp_k.is_finite()
+        || temp_k <= 0.0
+    {
         return None;
     }
     let length_cm = length_um * 1e-4;
@@ -264,6 +275,16 @@ pub fn tddb_mttf_hours(
     ea_ev: f64,
     temp_k: f64,
 ) -> f64 {
+    if !oxide_field_mv_per_cm.is_finite()
+        || !tddb_a_hours.is_finite()
+        || tddb_a_hours <= 0.0
+        || !gamma_cm_per_mv.is_finite()
+        || !ea_ev.is_finite()
+        || !temp_k.is_finite()
+        || temp_k <= 0.0
+    {
+        return f64::INFINITY;
+    }
     let field_term = (-gamma_cm_per_mv * oxide_field_mv_per_cm)
         .clamp(-80.0, 80.0)
         .exp();
@@ -275,8 +296,12 @@ pub fn tddb_mttf_hours(
 pub fn simulate_progressive_aging(
     req: &ProgressiveAgingRequest,
 ) -> Result<ProgressiveAgingReport, String> {
-    if !req.t_amb_c.is_finite() || !req.dt_hours.is_finite() || req.dt_hours <= 0.0 {
-        return Err("tAmbC must be finite and dtHours must be > 0".to_string());
+    if !req.t_amb_c.is_finite()
+        || req.t_amb_c <= -273.15
+        || !req.dt_hours.is_finite()
+        || req.dt_hours <= 0.0
+    {
+        return Err("tAmbC must be finite > -273.15 C and dtHours must be finite > 0".to_string());
     }
     if req.steps == 0 || req.steps > MAX_STEPS {
         return Err(format!(

@@ -100,8 +100,8 @@
 - [x] Chip packager (`ep-packager`) with bondwire/bump parasitics, SSO bounce, and sealed evidence.
 - [x] 2L/4L PCB schematic ERC, polygon pours, A* autorouter, bidirectional S-expression PCB/schematic round-trip, Gerber/Excellon/BOM/STEP export, and SI/PI verification (`Track 6C`, `Track 10D`).
 - [x] Sparse 2D/3D FVM Laplace-Poisson EM (`ep-em`) and Fourier thermal/cryo/electromechanical PDEs (`ep-thermal`) (`Track 10A`, `Track 6E`).
-- [ ] **TODO 5.1.1 (Pass L11):** Stress-test `ep-em` (`solver_2d`, `solver_3d`, `tline`) and `ep-thermal` (`pde`, `cryo`, `aging`) for boundary-condition stability, mesh/grid convergence invariance, and energy conservation under hostile inputs.
-- [ ] **TODO 5.1.2 (Pass L11):** Audit `ep-pcb` router, differential-pair length matching, copper-pour island clearance, and STEP 3D collision checks.
+- [x] **TODO 5.1.1 (Pass L11):** Stress-test `ep-em` (`solver_2d`, `solver_3d`, `tline`) and `ep-thermal` (`pde`, `cryo`, `aging`) for boundary-condition stability, mesh/grid convergence invariance, and energy conservation under hostile inputs.
+- [x] **TODO 5.1.2 (Pass L11):** Audit `ep-pcb` router, differential-pair length matching, copper-pour island clearance, and STEP 3D collision checks.
 
 **Acceptance:** `cargo test -p ep-packager -p ep-pcb -p ep-em -p ep-thermal --locked` + `Track 6C`, `Track 6E`, `Track 10A`, `Track 10D` CI green.
 
