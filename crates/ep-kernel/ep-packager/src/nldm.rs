@@ -107,10 +107,10 @@ fn bracket_log(axis: &[f64], x: f64) -> (usize, f64) {
     for i in 0..(axis.len() - 1) {
         if x <= axis[i + 1] {
             if axis[i] > 0.0 && axis[i + 1] > 0.0 && x > 0.0 {
-                let lo: f64 = axis[i].ln();
-                let hi: f64 = axis[i + 1].ln();
+                let lo: f64 = ep_core::det_ln(axis[i]);
+                let hi: f64 = ep_core::det_ln(axis[i + 1]);
                 let span: f64 = (hi - lo).max(1e-30);
-                return (i, ((x.ln() - lo) / span).clamp(0.0, 1.0));
+                return (i, ((ep_core::det_ln(x) - lo) / span).clamp(0.0, 1.0));
             }
             let span: f64 = (axis[i + 1] - axis[i]).max(1e-30);
             return (i, ((x - axis[i]) / span).clamp(0.0, 1.0));
@@ -133,7 +133,8 @@ fn bilerp(grid: &[Vec<f64>], si: usize, su: f64, ci: usize, cu: f64) -> f64 {
 pub fn corner_effective_r_on(r_on_tt_25c: f64, corner: CornerName, temp_c: f64) -> f64 {
     let t_k: f64 = (temp_c + 273.15).max(150.0);
     let t_ref_k: f64 = 25.0 + 273.15;
-    let mobility_scale: f64 = (t_k / t_ref_k).powf(-1.5);
+    let t_ratio: f64 = t_k / t_ref_k;
+    let mobility_scale: f64 = 1.0 / (t_ratio * t_ratio.sqrt());
     r_on_tt_25c / (corner.drive_multiplier() * mobility_scale).max(0.1)
 }
 

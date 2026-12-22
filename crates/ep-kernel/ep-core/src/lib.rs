@@ -4,6 +4,7 @@
 //! No solver physics lives here (Phase 2+ crates); no UI code; no unsafe.
 
 pub mod admission;
+pub mod det_math;
 pub mod elf_dwarf;
 pub mod reference;
 pub mod schema_types;
@@ -39,3 +40,5 @@ pub use elf_dwarf::{
     build_minimal_elf32_with_dwarf, parse_elf32, DwarfLineEntry, Elf32Image, ElfArch,
     ElfLoadSegment, ElfSymbol, EM_AVR, EM_RISCV, MAX_ELF_BYTES,
 };
+
+pub use det_math::{det_exp, det_ln, det_powf, det_tanh};

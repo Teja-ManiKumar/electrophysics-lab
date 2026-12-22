@@ -132,8 +132,8 @@
 - [ ] **TODO 7.1.3 (One-Click Automated Stress-Test & Fault Pinpointing):** Add a single-button PVT + noise + thermal + fault sweep panel that highlights the exact failing wire, transistor, hotspot, or qubit directly in 3D and updates Build Success %.
 
 ### Task 7.2 — Native-vs-WASM Parity, Fuzzing & Release Sign-Off (Pass L12)
-- [ ] **TODO 7.2.1 (Pass L12):** Automated cross-domain bit-exact determinism suite verifying native desktop vs. `wasm32` (`ep_kernel_wasm.wasm`) across all 5 labs.
-- [ ] **TODO 7.2.2 (Pass L12):** Negative-control & fuzzing audit on all untrusted user input parsers (SPICE, Verilog, ELF32, Intel HEX, PCB S-expr, GDSII, OBJ, OpenQASM, JSON live payloads) guaranteeing fail-closed errors and zero panics.
+- [x] **TODO 7.2.1 (Pass L12):** Automated cross-domain bit-exact determinism suite verifying native desktop vs. `wasm32` (`ep_kernel_wasm.wasm`) across all 5 labs.
+- [x] **TODO 7.2.2 (Pass L12):** Negative-control & fuzzing audit on all untrusted user input parsers (SPICE, Verilog, ELF32, Intel HEX, PCB S-expr, GDSII, OBJ, OpenQASM, JSON live payloads) guaranteeing fail-closed errors and zero panics.
 
 **Acceptance:** `cargo test --workspace --locked`, `cargo clippy --workspace --all-targets -- -D warnings`, `npm test`, `npx tsc --noEmit`, and 32/32 CI workflows green.
 

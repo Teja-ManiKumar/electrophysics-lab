@@ -32,7 +32,10 @@ pub fn parse_spice_value(token: &str) -> Result<f64, String> {
         return Err("empty numeric token".to_string());
     }
     if let Ok(v) = raw.parse::<f64>() {
-        return Ok(v);
+        if v.is_finite() {
+            return Ok(v);
+        }
+        return Err(format!("non-finite numeric value '{raw}'"));
     }
     let lower = raw.to_ascii_lowercase();
     let suffixes: &[(&str, f64)] = &[
@@ -50,7 +53,11 @@ pub fn parse_spice_value(token: &str) -> Result<f64, String> {
     for &(sfx, mult) in suffixes {
         if let Some(num_part) = lower.strip_suffix(sfx) {
             if let Ok(v) = num_part.parse::<f64>() {
-                return Ok(v * mult);
+                let scaled = v * mult;
+                if scaled.is_finite() {
+                    return Ok(scaled);
+                }
+                return Err(format!("non-finite numeric value '{raw}'"));
             }
         }
     }
@@ -66,6 +73,9 @@ pub fn parse_spice_value(token: &str) -> Result<f64, String> {
         let num_str = &lower[..split_idx];
         let unit = &lower[split_idx..];
         if let Ok(v) = num_str.parse::<f64>() {
+            if !v.is_finite() {
+                return Err(format!("non-finite numeric value '{raw}'"));
+            }
             let mult = if unit.starts_with("meg") {
                 1e6
             } else if unit.starts_with('k') {
@@ -557,6 +567,14 @@ pub fn parse_spice(source: &str) -> Result<Netlist, SpiceParseError> {
                     line: line_no,
                     message: m,
                 })?;
+                if !r.is_finite() || r <= 0.0 {
+                    return Err(SpiceParseError {
+                        line: line_no,
+                        message: format!(
+                            "resistor '{label}' requires positive finite resistance, got {r}"
+                        ),
+                    });
+                }
                 nl.add_resistor(&a, &b, r, label);
             }
             'V' => {
@@ -666,9 +684,25 @@ pub fn parse_spice(source: &str) -> Result<Netlist, SpiceParseError> {
                 let rest: Vec<&str> = toks[6..].iter().map(String::as_str).collect();
                 let kv = parse_kv_params(&rest);
                 if let Some(&w) = kv.get("W") {
+                    if !w.is_finite() || w <= 0.0 {
+                        return Err(SpiceParseError {
+                            line: line_no,
+                            message: format!(
+                                "MOSFET '{label}' requires positive finite W, got {w}"
+                            ),
+                        });
+                    }
                     params.w_um = w * 1e6;
                 }
                 if let Some(&l) = kv.get("L") {
+                    if !l.is_finite() || l <= 0.0 {
+                        return Err(SpiceParseError {
+                            line: line_no,
+                            message: format!(
+                                "MOSFET '{label}' requires positive finite L, got {l}"
+                            ),
+                        });
+                    }
                     params.l_um = l * 1e6;
                 }
                 nl.add_mosfet(label, &ng, &nd, &ns, params);

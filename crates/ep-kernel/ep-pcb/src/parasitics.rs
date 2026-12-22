@@ -85,12 +85,12 @@ pub fn trace_ac_resistance_ohm(
 /// Hammerstad-Jensen microstrip characteristic impedance & effective permittivity.
 pub fn microstrip_hammerstad_jensen(width_m: f64, height_m: f64, er: f64) -> (f64, f64) {
     let u: f64 = (width_m / height_m.max(1e-9)).max(1e-4);
-    let er_eff: f64 = 0.5 * (er + 1.0) + 0.5 * (er - 1.0) * (1.0 + 12.0 / u).powf(-0.5);
+    let er_eff: f64 = 0.5 * (er + 1.0) + 0.5 * (er - 1.0) / (1.0 + 12.0 / u).sqrt();
     let sqrt_er: f64 = er_eff.sqrt();
     let z0: f64 = if u < 1.0 {
-        (60.0 / sqrt_er) * (8.0 / u + 0.25 * u).ln()
+        (60.0 / sqrt_er) * ep_core::det_ln(8.0 / u + 0.25 * u)
     } else {
-        (120.0 * PI) / (sqrt_er * (u + 1.393 + 0.667 * (u + 1.444).ln()))
+        (120.0 * PI) / (sqrt_er * (u + 1.393 + 0.667 * ep_core::det_ln(u + 1.444)))
     };
     (er_eff, z0)
 }
@@ -146,7 +146,7 @@ pub fn extract_via_parasitics(via: &Via, stackup: &PcbStackup, temp_c: f64) -> V
     let area_m2 = PI * (d_m * t_pl - t_pl * t_pl).max(1e-18);
     let r_via_ohm = copper_resistivity(temp_c) * h_m / area_m2;
     let ratio: f64 = (4.0 * h_m / d_m).max(1.1);
-    let l_via_h = (MU0_H_PER_M * h_m / (2.0 * PI)) * (ratio.ln() + 1.0);
+    let l_via_h = (MU0_H_PER_M * h_m / (2.0 * PI)) * (ep_core::det_ln(ratio) + 1.0);
     ViaParasitics {
         via_id: via.id.clone(),
         r_via_ohm,

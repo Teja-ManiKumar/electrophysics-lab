@@ -104,8 +104,8 @@ impl IbisPinModel {
             let frac = (k as f64) / 8.0;
             let v = frac * v_dd_nom_v;
             // Smooth hyperbolic-tangent CMOS drive curve matching R_on near 0 V and saturating cleanly
-            let i_pd = i_sat_n * (v / (i_sat_n * r_on_low_ohm.max(1.0))).tanh();
-            let i_pu = -i_sat_p * (v / (i_sat_p * r_on_high_ohm.max(1.0))).tanh();
+            let i_pd = i_sat_n * ep_core::det_tanh(v / (i_sat_n * r_on_low_ohm.max(1.0)));
+            let i_pu = -i_sat_p * ep_core::det_tanh(v / (i_sat_p * r_on_high_ohm.max(1.0)));
             pulldown_iv.push(IbisIvPoint {
                 voltage_v: v,
                 current_a: i_pd,

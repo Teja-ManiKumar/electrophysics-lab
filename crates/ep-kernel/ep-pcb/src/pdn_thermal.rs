@@ -42,7 +42,10 @@ pub fn evaluate_trace_pdn_thermal(
         0.024
     };
     let delta_t_c: f64 = if i_abs > 0.0 {
-        (i_abs / (k * area_mils2.powf(0.725))).powf(1.0 / 0.44)
+        ep_core::det_powf(
+            i_abs / (k * ep_core::det_powf(area_mils2, 0.725)),
+            1.0 / 0.44,
+        )
     } else {
         0.0
     };

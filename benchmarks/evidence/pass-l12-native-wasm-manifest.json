@@ -1,0 +1,278 @@
+{
+  "cases": [
+    {
+      "canonicalBytes": 1389,
+      "canonicalSha256": "6959d896102c09525e8242ec7380328c988c0312dca2f77254426715f2e74154",
+      "id": "logic_q4_and",
+      "lab": "logic",
+      "request": {
+        "payload": {
+          "gate": "AND",
+          "kind": "logicAnalyze",
+          "radix": 4
+        },
+        "requestId": "pass-l12-logic_q4_and",
+        "version": "ep-kernel/live/1",
+        "workspaceId": "logic"
+      }
+    },
+    {
+      "canonicalBytes": 390,
+      "canonicalSha256": "fa3def6b6439a91e78eb00f66eda323690b7046fe4ae73ae1d8dfa749e32a6b9",
+      "id": "logic_q4_alu",
+      "lab": "logic",
+      "request": {
+        "payload": {
+          "family": "q4",
+          "kind": "logicAlu"
+        },
+        "requestId": "pass-l12-logic_q4_alu",
+        "version": "ep-kernel/live/1",
+        "workspaceId": "logic"
+      }
+    },
+    {
+      "canonicalBytes": 974,
+      "canonicalSha256": "dfecd5be240baefb2a83c8db725257722674720c86169837c8c67ed46bcecc68",
+      "id": "silicon_circuit_dc",
+      "lab": "silicon",
+      "request": {
+        "payload": {
+          "elements": [
+            {
+              "a": "vdd",
+              "b": "gnd",
+              "kind": "vSource",
+              "label": "V1",
+              "v": 1.8
+            },
+            {
+              "a": "vdd",
+              "b": "mid",
+              "kind": "resistor",
+              "label": "R1",
+              "r": 1000.0
+            },
+            {
+              "a": "mid",
+              "b": "gnd",
+              "kind": "resistor",
+              "label": "R2",
+              "r": 1000.0
+            }
+          ],
+          "kind": "circuitDc",
+          "nodes": [
+            "gnd",
+            "vdd",
+            "mid"
+          ]
+        },
+        "requestId": "pass-l12-silicon_circuit_dc",
+        "version": "ep-kernel/live/1",
+        "workspaceId": "silicon"
+      }
+    },
+    {
+      "canonicalBytes": 716,
+      "canonicalSha256": "986e3add7e2b2c361e58d46e957d48932c04b91056eebf18c6d3990d91ff06ba",
+      "id": "silicon_thermal_8x8",
+      "lab": "silicon",
+      "request": {
+        "payload": {
+          "cols": 8,
+          "drivePowerW": 0.005,
+          "dtS": 0.01,
+          "kind": "thermalStep",
+          "powerW": 0.5,
+          "rows": 8,
+          "steps": 5
+        },
+        "requestId": "pass-l12-silicon_thermal_8x8",
+        "version": "ep-kernel/live/1",
+        "workspaceId": "silicon"
+      }
+    },
+    {
+      "canonicalBytes": 879,
+      "canonicalSha256": "4d3fd4ad4008d91684a4e85d2724e26bcd9fb5d4933aea7550c31fe776eb9788",
+      "id": "chips_soc_step",
+      "lab": "soc",
+      "request": {
+        "payload": {
+          "k": 16,
+          "kind": "chipStep",
+          "m": 16,
+          "n": 16,
+          "tileTempsC": [
+            72.0,
+            88.0
+          ]
+        },
+        "requestId": "pass-l12-chips_soc_step",
+        "version": "ep-kernel/live/1",
+        "workspaceId": "soc"
+      }
+    },
+    {
+      "canonicalBytes": 501,
+      "canonicalSha256": "f4bc2fcb476a9e33e2a744160689cce391ca0d776971b18729ca2adb8e94c53a",
+      "id": "chips_avr_usart",
+      "lab": "soc",
+      "request": {
+        "payload": {
+          "kind": "avrRun",
+          "maxCycles": 2000,
+          "preset": "usart_hello"
+        },
+        "requestId": "pass-l12-chips_avr_usart",
+        "version": "ep-kernel/live/1",
+        "workspaceId": "soc"
+      }
+    },
+    {
+      "canonicalBytes": 2068,
+      "canonicalSha256": "d825e275548334cc49fd7e7d3e0db84913cd8e278f0dad0ca1f5ea23dc476751",
+      "id": "pcb_analyze_4l",
+      "lab": "pcb",
+      "request": {
+        "payload": {
+          "board": {
+            "height_mm": 40.0,
+            "name": "pass-l12-board",
+            "segments": [
+              {
+                "id": "T_clk",
+                "is_power_net": false,
+                "layer": "FCu",
+                "max_voltage_v": 3.3,
+                "net": "SPI_CLK",
+                "width_mm": 0.38,
+                "x1_mm": 5.0,
+                "x2_mm": 55.0,
+                "y1_mm": 10.0,
+                "y2_mm": 10.0
+              },
+              {
+                "id": "T_motor",
+                "is_power_net": true,
+                "layer": "FCu",
+                "max_voltage_v": 12.0,
+                "net": "VMOT",
+                "width_mm": 0.2,
+                "x1_mm": 5.0,
+                "x2_mm": 55.0,
+                "y1_mm": 25.0,
+                "y2_mm": 25.0
+              }
+            ],
+            "stackup": {
+              "board_thickness_mm": 1.6,
+              "er": 4.4,
+              "inner_copper_um": 17.5,
+              "layer_count": 4,
+              "name": "FR4-4L-1oz-1.6mm",
+              "outer_copper_um": 35.0,
+              "outer_dielectric_h_mm": 0.2,
+              "tan_delta": 0.02,
+              "tg_c": 130.0,
+              "via_plating_um": 25.0
+            },
+            "vias": [],
+            "width_mm": 60.0
+          },
+          "breadboardMode": true,
+          "kind": "pcbAnalyze",
+          "segmentCurrentsA": {
+            "T_motor": 3.0
+          },
+          "signalRiseTimeNs": 0.5,
+          "tempC": 25.0
+        },
+        "requestId": "pass-l12-pcb_analyze_4l",
+        "version": "ep-kernel/live/1",
+        "workspaceId": "pcb"
+      }
+    },
+    {
+      "canonicalBytes": 2798,
+      "canonicalSha256": "6f13e55490fe83b1433824f21a3eaa93b006494e283aba225d1b368ecfbc77a4",
+      "id": "pcb_packager_dip28",
+      "lab": "pcb",
+      "request": {
+        "payload": {
+          "cIntF": 2e-14,
+          "footprint": "dip28",
+          "kind": "packagerCompile",
+          "name": "q4-slice-dip28",
+          "rOnTt25cOhm": 200.0,
+          "radix": "q4",
+          "ssoSwitchingOutputs": 8,
+          "vDdV": 1.8
+        },
+        "requestId": "pass-l12-pcb_packager_dip28",
+        "version": "ep-kernel/live/1",
+        "workspaceId": "pcb"
+      }
+    },
+    {
+      "canonicalBytes": 491,
+      "canonicalSha256": "59f10d81b0a5ed775f85c06ba3217e280d3dca8caebde39ad4a9446c93609216",
+      "id": "quantum_qasm_bell",
+      "lab": "quantum",
+      "request": {
+        "payload": {
+          "kind": "quantumQasm",
+          "qasm": "OPENQASM 2.0;\nqreg q[2];\ncreg c[2];\nh q[0];\ncx q[0], q[1];\nmeasure q[0] -> c[0];\nmeasure q[1] -> c[1];",
+          "readoutFidelity": 1.0,
+          "seed": 7
+        },
+        "requestId": "pass-l12-quantum_qasm_bell",
+        "version": "ep-kernel/live/1",
+        "workspaceId": "quantum"
+      }
+    },
+    {
+      "canonicalBytes": 354,
+      "canonicalSha256": "4d9c218285ca5f4d4e82e7c477682ec77260abffa42b9f55bf12276c84eaef7b",
+      "id": "quantum_qec_bitflip",
+      "lab": "quantum",
+      "request": {
+        "payload": {
+          "code": "bitflip",
+          "kind": "quantumQec",
+          "p": 0.05,
+          "seed": 11,
+          "trials": 64
+        },
+        "requestId": "pass-l12-quantum_qec_bitflip",
+        "version": "ep-kernel/live/1",
+        "workspaceId": "quantum"
+      }
+    }
+  ],
+  "epwfBinary": {
+    "byteLen": 128,
+    "id": "mixed_signal_ring_osc_epwf",
+    "request": {
+      "payload": {
+        "endPs": 2000,
+        "kind": "mixedSignalRun",
+        "preset": "ring_oscillator"
+      },
+      "requestId": "pass-l12-epwf-binary",
+      "version": "ep-kernel/live/1",
+      "workspaceId": "silicon"
+    },
+    "sha256": "ff784b1bda4e43a5c59c243f482d821848dea3b9f50ece4204ee849afa0d96a3"
+  },
+  "labsCovered": [
+    "logic",
+    "silicon",
+    "soc",
+    "pcb",
+    "quantum"
+  ],
+  "protocolVersion": "ep-kernel/live/1",
+  "schema": "ep-kernel/pass-l12-native-wasm-determinism/1"
+}
