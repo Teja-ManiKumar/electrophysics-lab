@@ -404,7 +404,7 @@ pub fn analyze_operator_laws(
 }
 
 /// Gate node in a user-defined custom-algebra combinational DAG.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CustomDagGate {
     pub id: String,

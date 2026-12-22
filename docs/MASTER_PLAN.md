@@ -50,8 +50,8 @@
 - [x] 7-state event simulator supporting Binary (`0/1`), Ternary (`0/1/2`), Quaternary (`0/1/2/3`), and custom-radix gates.
 - [x] Verilog-2005 RTL synthesis, static timing analysis (STA), VCD export, and ROBDD/ROMDD equivalence checking.
 - [x] Mixed-signal RTL + analog transient differential verification (`Track 6G`: 5/5 RTL suites, `< 5 mV` parity, `0.001%` ring-oscillator period).
-- [ ] **TODO 2.1.1:** Add full 4-level quaternary voltage-margin verification (`0 V / 1.1 V / 2.2 V / 3.3 V`) including eye collapse under capacitive load, supply droop, and clamp corners.
-- [ ] **TODO 2.1.2:** Add arbitrary N-radix custom gate truth-table synthesizer + automated counterexample finder across exhaustive and boundary input vectors.
+- [x] **TODO 2.1.1:** Add full 4-level quaternary voltage-margin verification (`0 V / 1.1 V / 2.2 V / 3.3 V`) including eye collapse under capacitive load, supply droop, and clamp corners.
+- [x] **TODO 2.1.2:** Add arbitrary N-radix custom gate truth-table synthesizer + automated counterexample finder across exhaustive and boundary input vectors.
 
 **Acceptance:** `cargo test -p ep-logic -p ep-mixed --locked` + `Track 6G` CI green.
 

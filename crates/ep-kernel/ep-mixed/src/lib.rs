@@ -10,6 +10,7 @@
 pub mod adc_bridge;
 pub mod dac_bridge;
 pub mod multiphysics;
+pub mod quaternary_margin;
 pub mod scheduler;
 pub mod soa_guard;
 
@@ -23,3 +24,9 @@ pub use scheduler::{
     MixedRunSummary, MixedScheduler, WaveformSample,
 };
 pub use soa_guard::{SoaGuard, SoaPinLimits, SoaViolation, SoaViolationKind};
+
+pub use quaternary_margin::{
+    run_quaternary_corner_matrix, verify_quaternary_voltage_margins, QuaternaryCornerConfig,
+    QuaternaryCornerMatrixReport, QuaternaryEyeMetrics, QuaternaryMarginReport,
+    QUATERNARY_MARGIN_PROVENANCE,
+};

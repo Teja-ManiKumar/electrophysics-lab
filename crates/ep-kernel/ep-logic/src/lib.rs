@@ -36,6 +36,7 @@ pub mod equivalence;
 pub mod packager;
 pub mod queue;
 pub mod radix;
+pub mod radix_synth;
 pub mod timing;
 pub mod truth_table;
 pub mod value;
@@ -71,6 +72,11 @@ pub use equivalence::{
 };
 pub use queue::{EventPayload, EventQueue};
 pub use radix::{radix_economy, radix_economy_log2, Radix, RadixConstants};
+pub use radix_synth::{
+    find_nradix_counterexamples, generate_nradix_boundary_vectors, synthesize_nradix_truth_table,
+    CounterexampleSearchConfig, CounterexampleSearchReport, NRadixCounterexample, NRadixFunction,
+    NRadixSynthRequest, PostImplicantCube, SynthesizedNRadixGate, VerificationCoverageMode,
+};
 pub use timing::{
     analyze_static_timing, check_dynamic_timing, DynamicTimingReport, StaticTimingReport,
     TimingPath, TimingViolation, TimingViolationKind,
