@@ -51,6 +51,7 @@ pub mod qasm;
 pub mod qec;
 pub mod qec_dem;
 pub mod qpu_design;
+pub mod qudit_coupler;
 
 pub use admission::{admit_offline, dense_working_set_bytes, offline_max_qubits};
 pub use cryo_stack::{
@@ -99,9 +100,17 @@ pub use qec_dem::{
     QecCodeFamily, DEM_PROVENANCE,
 };
 pub use qpu_design::{
-    run_arbitrary_hamiltonian, run_qpu_physical_design, ArbitraryHamiltonianReport,
-    ArbitraryHamiltonianRequest, CpwResonatorSpec, CryoBudgetSpec, PauliTermSpec,
-    QpuPhysicalDesignReport, QpuPhysicalDesignRequest, TransmonLayoutSpec,
+    evaluate_qpu_build_success, extract_qpu_cpw_resonator_em, run_arbitrary_hamiltonian,
+    run_qpu_physical_design, ArbitraryHamiltonianReport, ArbitraryHamiltonianRequest,
+    CpwResonatorSpec, CryoBudgetSpec, PauliTermSpec, QpuBuildSuccessReport, QpuBuildSuccessRequest,
+    QpuPhysicalDesignReport, QpuPhysicalDesignRequest, QpuResonatorEmReport, TransmonLayoutSpec,
+};
+pub use qudit_coupler::{
+    analyze_flux_tunable_coupler, simulate_cross_resonance_crosstalk,
+    simulate_two_qudit_entangling_gate, synthesize_qudit_gate, CrossResonanceReport,
+    CrossResonanceRequest, FluxCouplerPoint, FluxTunableCouplerReport, FluxTunableCouplerRequest,
+    QuditHardwareParams, QuditMicrowavePulse, QuditSynthesisReport, QuditSynthesisRequest,
+    QuditTargetGate, TwoQuditEntanglementReport, TwoQuditGateKind, QUDIT_COUPLER_PROVENANCE,
 };
 
 #[cfg(test)]

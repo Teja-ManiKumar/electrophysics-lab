@@ -644,6 +644,496 @@ pub fn export_qpu_gdsii(req: &QpuPhysicalDesignRequest) -> Result<Vec<u8>, Strin
     let lib = build_qpu_layout(req)?;
     Ok(ep_chip::gdsii::write_gdsii(&lib))
 }
+// ============================================================================
+// Section 6.1.2 — QPU Layout Parasitics -> ep-em 3D/CPW Extraction ->
+// Predicted Logical Error Rate, Cryostat Survival %, & PhysicsBuildSuccessReport
+// ============================================================================
+
+/// 2D sparse Laplace-Poisson CPW readout resonator extraction report (`ep-em`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QpuResonatorEmReport {
+    pub z0_ohm: f64,
+    pub eps_eff: f64,
+    pub velocity_m_per_s: f64,
+    pub f_resonator_ghz: f64,
+    pub cap_pf_per_m: f64,
+    pub ind_nh_per_m: f64,
+    pub grid_dims: [usize; 2],
+    pub pcg_iterations: usize,
+    pub max_rel_residual: f64,
+}
+
+/// Extract CPW readout resonator `Z0`, `eps_eff`, phase velocity, and quarter-wave frequency
+/// directly from `ep-em`'s 2D sparse Laplace-Poisson transmission-line field solver.
+pub fn extract_qpu_cpw_resonator_em(
+    resonator: &CpwResonatorSpec,
+    substrate_er: f64,
+    center_width_um: f64,
+    gap_um: f64,
+) -> Result<QpuResonatorEmReport, String> {
+    if ![resonator.length_mm, substrate_er, center_width_um, gap_um]
+        .iter()
+        .all(|v| v.is_finite() && *v > 0.0)
+        || substrate_er < 1.0
+    {
+        return Err(
+            "CPW resonator EM extraction requires finite positive lengthMm, centerWidthUm, gapUm, and substrateEr >= 1.0"
+                .into(),
+        );
+    }
+
+    let em = ep_em::extract_transmission_line_2d(&ep_em::TransmissionLineRequest {
+        kind: ep_em::CrossSectionKind::CoplanarWaveguide,
+        trace_width_mm: center_width_um * 1e-3,
+        copper_thickness_mm: 0.0002, // 200 nm superconducting Al/Nb film
+        substrate_height_mm: 0.35,   // 350 um Si wafer
+        upper_height_mm: 0.35,
+        spacing_mm: gap_um * 1e-3,
+        substrate_er,
+        tan_delta: 1.0e-5, // low-loss cryogenic silicon
+        length_mm: resonator.length_mm,
+        freq_ghz: 6.5,
+        grid_nx: 49,
+        grid_ny: 33,
+    })?;
+
+    let f_resonator_ghz = (em.velocity_m_per_s / (4.0 * (resonator.length_mm * 1e-3))) * 1e-9;
+    Ok(QpuResonatorEmReport {
+        z0_ohm: em.z0_ohm,
+        eps_eff: em.eps_eff,
+        velocity_m_per_s: em.velocity_m_per_s,
+        f_resonator_ghz,
+        cap_pf_per_m: em.cap_matrix_pf_per_m[0][0],
+        ind_nh_per_m: em.ind_matrix_nh_per_m[0][0],
+        grid_dims: em.grid_dims,
+        pcg_iterations: em.total_pcg_iterations,
+        max_rel_residual: em.max_rel_residual,
+    })
+}
+
+/// Request for end-to-end QPU layout parasitic extraction -> QEC logical error rate +
+/// cryostat survival % -> unified `ep_core::PhysicsBuildSuccessReport`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QpuBuildSuccessRequest {
+    pub qpu: QpuPhysicalDesignRequest,
+    /// CPW resonator center conductor width in micrometers (default `24.0`).
+    #[serde(default = "default_cpw_center_um")]
+    pub cpw_center_width_um: f64,
+    /// CPW resonator center-to-ground gap in micrometers (default `20.0`).
+    #[serde(default = "default_cpw_gap_um")]
+    pub cpw_gap_um: f64,
+    /// Intrinsic material-limited qubit `T1` in microseconds (default `100.0`).
+    #[serde(default = "default_intrinsic_t1_us")]
+    pub intrinsic_t1_us: f64,
+    /// Intrinsic dephasing-limited `T2` in microseconds (default `120.0`).
+    #[serde(default = "default_intrinsic_t2_us")]
+    pub intrinsic_t2_us: f64,
+    /// 2-qubit gate duration in nanoseconds (default `40.0`).
+    #[serde(default = "default_gate_2q_ns")]
+    pub gate_2q_ns: f64,
+    /// QEC code family & odd distance (default `RotatedSurface`, `d = 3`).
+    #[serde(default = "default_qec_family")]
+    pub code_family: crate::qec_dem::QecCodeFamily,
+    #[serde(default = "default_qec_distance")]
+    pub qec_distance: usize,
+    #[serde(default = "default_qec_rounds")]
+    pub qec_rounds: usize,
+    #[serde(default = "default_dem_shots")]
+    pub dem_shots_per_trial: usize,
+    /// Target maximum logical error rate per QEC cycle for trial pass (default `0.02`).
+    #[serde(default = "default_target_ler")]
+    pub target_logical_error_per_cycle: f64,
+    /// Fabrication & cryogenic Monte Carlo trial count (default `24`, clamped `4..=128`).
+    #[serde(default = "default_mc_trials")]
+    pub monte_carlo_trials: usize,
+    /// 1-sigma lithography pad dimension tolerance in % (default `2.0`).
+    #[serde(default = "default_pad_tol_pct")]
+    pub pad_litho_sigma_pct: f64,
+    /// 1-sigma AlOx Josephson junction `I_c` tolerance in % (default `3.5`).
+    #[serde(default = "default_jj_tol_pct")]
+    pub jj_ic_sigma_pct: f64,
+    /// 1-sigma MXC cryogenic heat-load / thermalization ripple in % (default `8.0`).
+    #[serde(default = "default_cryo_tol_pct")]
+    pub cryo_load_sigma_pct: f64,
+    /// Optional residual coupler ZZ crosstalk override in kHz (if `None`, derived from `coupler_cap_ff`).
+    #[serde(default)]
+    pub coupler_zz_override_khz: Option<f64>,
+    #[serde(default = "default_qpu_seed")]
+    pub seed: u32,
+}
+
+fn default_cpw_center_um() -> f64 {
+    24.0
+}
+fn default_cpw_gap_um() -> f64 {
+    20.0
+}
+fn default_intrinsic_t1_us() -> f64 {
+    100.0
+}
+fn default_intrinsic_t2_us() -> f64 {
+    120.0
+}
+fn default_gate_2q_ns() -> f64 {
+    40.0
+}
+fn default_qec_family() -> crate::qec_dem::QecCodeFamily {
+    crate::qec_dem::QecCodeFamily::RotatedSurface
+}
+fn default_qec_distance() -> usize {
+    3
+}
+fn default_qec_rounds() -> usize {
+    3
+}
+fn default_dem_shots() -> usize {
+    600
+}
+fn default_target_ler() -> f64 {
+    0.02
+}
+fn default_mc_trials() -> usize {
+    24
+}
+fn default_pad_tol_pct() -> f64 {
+    2.0
+}
+fn default_jj_tol_pct() -> f64 {
+    3.5
+}
+fn default_cryo_tol_pct() -> f64 {
+    8.0
+}
+fn default_qpu_seed() -> u32 {
+    0x6120_2026
+}
+
+/// Complete QPU physical parasitic + EM + Cryo + QEC yield signoff report linked to
+/// `ep_core::PhysicsBuildSuccessReport`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QpuBuildSuccessReport {
+    pub qubit_id: String,
+    pub nominal_design: QpuPhysicalDesignReport,
+    pub resonator_em_2d: QpuResonatorEmReport,
+    /// 3D `ep-em` finite-difference capacitance sensitivity `dC_diff / d(pad_w_um)` (fF/um).
+    pub em_cap_width_sensitivity_ff_per_um: f64,
+    /// Nominal physical error per 2Q gate derived from extracted Purcell T1, thermal photons, and ZZ.
+    pub nominal_physical_error_rate: f64,
+    /// Nominal circuit-level DEM predicted logical error rate per QEC cycle.
+    pub predicted_logical_error_per_cycle: f64,
+    /// Mean predicted logical error rate per cycle across all Monte Carlo trials.
+    pub mean_logical_error_per_cycle: f64,
+    /// Worst-case predicted logical error rate per cycle across Monte Carlo trials.
+    pub worst_logical_error_per_cycle: f64,
+    /// Fraction of trials whose mixing-chamber heat load and thermal photon occupancy stay within budget (%).
+    pub cryostat_survival_pct: f64,
+    /// Fraction of trials whose DEM logical error rate meets `target_logical_error_per_cycle` (%).
+    pub qec_threshold_survival_pct: f64,
+    /// Unified `ep-core` multi-domain yield report (contains `physics_build_success: PhysicsBuildSuccessReport`).
+    pub yield_report: ep_core::YieldReport,
+    /// Direct top-level copy of the `LabScope::Quantum` `PhysicsBuildSuccessReport`.
+    pub physics_build_success: ep_core::PhysicsBuildSuccessReport,
+}
+
+fn box_muller(rng: &mut crate::lindblad::Mulberry32) -> f64 {
+    let u1 = rng.next_f64().clamp(1e-12, 1.0);
+    let u2 = rng.next_f64();
+    (-2.0 * u1.ln()).sqrt() * (2.0 * PI * u2).cos()
+}
+
+/// Connect QPU layout parasitics directly to `ep-em` 3D transmon & 2D CPW resonator extraction,
+/// propagate coherence/crosstalk/cryostat loads into circuit-level DEM QEC simulation, and emit a
+/// unified `ep_core::PhysicsBuildSuccessReport` (`LabScope::Quantum`) with logical error rate and
+/// cryostat survival %.
+pub fn evaluate_qpu_build_success(
+    req: &QpuBuildSuccessRequest,
+) -> Result<QpuBuildSuccessReport, String> {
+    if ![
+        req.intrinsic_t1_us,
+        req.intrinsic_t2_us,
+        req.gate_2q_ns,
+        req.target_logical_error_per_cycle,
+        req.pad_litho_sigma_pct,
+        req.jj_ic_sigma_pct,
+        req.cryo_load_sigma_pct,
+    ]
+    .iter()
+    .all(|v| v.is_finite())
+        || req.intrinsic_t1_us <= 0.0
+        || req.intrinsic_t2_us <= 0.0
+        || req.gate_2q_ns <= 0.0
+        || !(0.0..=1.0).contains(&req.target_logical_error_per_cycle)
+        || req.pad_litho_sigma_pct < 0.0
+        || req.jj_ic_sigma_pct < 0.0
+        || req.cryo_load_sigma_pct < 0.0
+    {
+        return Err("invalid QpuBuildSuccessRequest physical or tolerance parameters".into());
+    }
+
+    let n_trials = req.monte_carlo_trials.clamp(4, 128);
+    let nominal_design = run_qpu_physical_design(&req.qpu)?;
+    let resonator_em_2d = extract_qpu_cpw_resonator_em(
+        &req.qpu.resonator,
+        req.qpu.transmon.substrate_er,
+        req.cpw_center_width_um,
+        req.cpw_gap_um,
+    )?;
+
+    // Compute real 3D ep-em capacitance sensitivity dC_diff / d(pad_w_um) via +5% width perturbation
+    let dw_um = (0.05 * req.qpu.transmon.pad_w_um).max(5.0);
+    let em_3d_pert = ep_em::extract_transmon_3d_capacitance(&ep_em::Transmon3DEmRequest {
+        pad_w_um: req.qpu.transmon.pad_w_um + dw_um,
+        pad_h_um: req.qpu.transmon.pad_h_um,
+        pad_gap_um: req.qpu.transmon.pad_gap_um,
+        substrate_er: req.qpu.transmon.substrate_er,
+        pocket_margin_um: 120.0,
+        substrate_thickness_um: 350.0,
+        air_height_um: 350.0,
+        grid_nxy: 23,
+        grid_nz: 13,
+    })?;
+    let c_pad_nom = nominal_design.c_sigma_ff
+        - 2.0
+        - req.qpu.resonator.coupling_cap_ff
+        - req.qpu.coupler_cap_ff;
+    let dc_dw = (em_3d_pert.c_diff_ff - c_pad_nom) / dw_um;
+
+    // Reference Al Tc and sealed cryo thresholds from ep-thermal
+    let cryo_spec = ep_thermal::cryo::verified_cryostat()
+        .map_err(|e| format!("failed to load verified cryostat vault: {e}"))?;
+
+    let eval_single_point = |pad_w_um: f64,
+                             jj_ic_na: f64,
+                             cryo_scale: f64,
+                             trial_seed: u32|
+     -> Result<(f64, f64, f64, f64, bool, bool), String> {
+        let c_pad_ff = (c_pad_nom + dc_dw * (pad_w_um - req.qpu.transmon.pad_w_um)).max(15.0);
+        let c_sigma_ff =
+            (c_pad_ff + 2.0 + req.qpu.resonator.coupling_cap_ff + req.qpu.coupler_cap_ff).max(10.0);
+        let ec_j = (E_CHARGE * E_CHARGE) / (2.0 * c_sigma_ff * 1e-15);
+        let ec_mhz = (ec_j / H_PLANCK) * 1e-6;
+        let ej_j = PHI0_OVER_2PI * (jj_ic_na.max(1.0) * 1e-9);
+        let ej_ghz = (ej_j / H_PLANCK) * 1e-9;
+        let ec_ghz = ec_mhz * 1e-3;
+        let f01_ghz = ((8.0 * ej_ghz * ec_ghz).sqrt() - ec_ghz).max(0.5);
+        let ej_over_ec = (ej_ghz * 1e3) / ec_mhz.max(1e-6);
+
+        let f_res_ghz = resonator_em_2d.f_resonator_ghz;
+        let detuning_ghz = f01_ghz - f_res_ghz;
+        let abs_delta = detuning_ghz.abs().max(0.02);
+        let g_mhz =
+            28.0 * (req.qpu.resonator.coupling_cap_ff / 5.0) * (f01_ghz * f_res_ghz / 30.0).sqrt();
+        let g_ghz = g_mhz * 1e-3;
+        let kappa_hz = (2.0 * PI * f_res_ghz * 1e9) / req.qpu.resonator.q_external;
+        let gamma_purcell = kappa_hz * (g_ghz / abs_delta).powi(2);
+        let purcell_t1_us = (1.0 / gamma_purcell.max(1e-3)) * 1e6;
+
+        // Cryostat thermal load & mixing-chamber temperature elevation under load ripple
+        let heat_load_uw = nominal_design.mxc_total_heat_load_uw * cryo_scale.max(0.1);
+        let cap_uw = req.qpu.cryo.mxc_cooling_capacity_uw;
+        let mxc_overload_uw = (heat_load_uw - cap_uw).max(0.0);
+        // When overloaded, mixing chamber warms proportionally to excess heat above budget
+        let t_mxc_k = (req.qpu.cryo.mixing_chamber_mk * 1e-3)
+            * (1.0 + 40.0 * (mxc_overload_uw / cap_uw.max(1e-6)));
+        let x_be = (H_PLANCK * f01_ghz * 1e9) / (K_BOLTZMANN * t_mxc_k.max(1e-4));
+        let n_th = if x_be > 200.0 {
+            0.0
+        } else {
+            1.0 / (x_be.exp() - 1.0)
+        };
+        let cryo_ok = mxc_overload_uw <= 0.0
+            && n_th < 0.05
+            && !cryo_spec.is_quench(heat_load_uw * 1e-6)
+            && !cryo_spec.superconducting_collapsed(t_mxc_k);
+
+        // Effective coherence times combining intrinsic T1/T2, EM Purcell limit, thermal photons, and cryo collapse
+        let t1_base_us = 1.0 / (1.0 / req.intrinsic_t1_us + 1.0 / purcell_t1_us.max(1e-3));
+        let t2_base_us = req.intrinsic_t2_us.min(2.0 * t1_base_us);
+        let (t1_eff_us, t2_eff_us) = ep_thermal::cryo::collapsed_coherence_times(
+            t1_base_us / (1.0 + 2.0 * n_th),
+            t2_base_us / (1.0 + 4.0 * n_th),
+            t_mxc_k,
+            cryo_spec.al_transition_k,
+        );
+
+        let zz_khz = req
+            .coupler_zz_override_khz
+            .unwrap_or(nominal_design.zz_crosstalk_khz)
+            .abs();
+        let tg_us = req.gate_2q_ns * 1e-3;
+        let p_decohere =
+            (1.0 - (-tg_us * (0.5 / t1_eff_us + 1.0 / t2_eff_us)).exp()).clamp(0.0, 0.5);
+        // Coherent ZZ crosstalk phase infidelity (2*pi*ZZ*tg)^2 / 4
+        let zz_phase = 2.0 * PI * (zz_khz * 1e-6) * req.gate_2q_ns;
+        let p_zz = (0.25 * zz_phase * zz_phase).clamp(0.0, 0.25);
+        // Dispersive breakdown / non-transmon penalty if |Delta| < 0.3 GHz or EJ/EC < 30
+        let regime_penalty = if abs_delta < 0.3 || ej_over_ec < 30.0 {
+            0.06
+        } else {
+            0.0
+        };
+        let p_phys = (p_decohere + p_zz + regime_penalty).clamp(1e-6, 0.45);
+        let p_leak = ((1.0 / ec_mhz.abs().max(50.0)) * 0.15 + 0.05 * n_th).clamp(1e-5, 0.15);
+        let p_meas =
+            (0.008 + 0.5 * n_th + if abs_delta < 0.3 { 0.12 } else { 0.0 }).clamp(1e-4, 0.45);
+
+        let dem_cfg = crate::qec_dem::DemCircuitConfig {
+            code_family: req.code_family,
+            distance: req.qec_distance,
+            rounds: req.qec_rounds,
+            shots: req.dem_shots_per_trial.clamp(100, 10_000),
+            decoder: crate::qec_dem::DemDecoderKind::ErasureAwareMatching,
+            seed: trial_seed,
+            p_x: (p_phys / 3.0).clamp(0.0, 0.5),
+            p_y: (p_phys / 3.0).clamp(0.0, 0.5),
+            p_z: (p_phys / 3.0 + p_zz).clamp(0.0, 0.5),
+            p_leakage: p_leak,
+            p_seepage: 0.25,
+            p_erasure: 0.0,
+            p_meas,
+        };
+        let dem = crate::qec_dem::simulate_dem_circuit_level(&dem_cfg)?;
+        let qec_ok = dem.logical_error_per_cycle <= req.target_logical_error_per_cycle
+            && abs_delta >= 0.3
+            && ej_over_ec >= 30.0;
+
+        Ok((
+            p_phys,
+            dem.logical_error_per_cycle,
+            mxc_overload_uw,
+            n_th,
+            cryo_ok,
+            qec_ok,
+        ))
+    };
+
+    let (nom_p_phys, nom_ler, _, _, _, _) = eval_single_point(
+        req.qpu.transmon.pad_w_um,
+        req.qpu.transmon.jj_ic_na,
+        1.0,
+        req.seed,
+    )?;
+
+    let mut rng = crate::lindblad::Mulberry32::new(req.seed ^ 0xA5A5_5A5A);
+    let mut records = Vec::with_capacity(n_trials);
+    let mut ler_sum = 0.0;
+    let mut ler_worst = 0.0_f64;
+    let mut cryo_pass = 0usize;
+    let mut qec_pass = 0usize;
+
+    let required_domains = [
+        ep_core::FailureDomain::QuantumQecLogicalThreshold,
+        ep_core::FailureDomain::CryoQuench,
+    ];
+
+    for idx in 0..n_trials {
+        let z_pad = box_muller(&mut rng);
+        let z_jj = box_muller(&mut rng);
+        let z_cryo = box_muller(&mut rng);
+        let pad_w =
+            req.qpu.transmon.pad_w_um * (1.0 + (req.pad_litho_sigma_pct * 0.01) * z_pad).max(0.5);
+        let jj_ic =
+            req.qpu.transmon.jj_ic_na * (1.0 + (req.jj_ic_sigma_pct * 0.01) * z_jj).max(0.3);
+        let cryo_scale = (1.0 + (req.cryo_load_sigma_pct * 0.01) * z_cryo).max(0.2);
+
+        let (_, ler, mxc_overload_uw, n_th, cryo_ok, qec_ok) = eval_single_point(
+            pad_w,
+            jj_ic,
+            cryo_scale,
+            req.seed.wrapping_add((idx as u32).wrapping_mul(104_729)),
+        )?;
+        ler_sum += ler;
+        ler_worst = ler_worst.max(ler);
+        if cryo_ok {
+            cryo_pass += 1;
+        }
+        if qec_ok {
+            qec_pass += 1;
+        }
+
+        let mut flags = Vec::new();
+        if !cryo_ok {
+            let shortfall = if mxc_overload_uw > 0.0 {
+                mxc_overload_uw
+            } else {
+                (n_th - 0.05).max(0.001)
+            };
+            flags.push(ep_core::TrialFailureFlag {
+                domain: ep_core::FailureDomain::CryoQuench,
+                component_id: format!("{}_MXC", req.qpu.transmon.id),
+                node_id: "mxc_15mk_stage".to_string(),
+                corner: format!("mc_trial_{idx}"),
+                margin_shortfall: shortfall,
+                unit: if mxc_overload_uw > 0.0 {
+                    "uW".to_string()
+                } else {
+                    "photons".to_string()
+                },
+            });
+        }
+        if !qec_ok {
+            flags.push(ep_core::TrialFailureFlag {
+                domain: ep_core::FailureDomain::QuantumQecLogicalThreshold,
+                component_id: req.qpu.transmon.id.clone(),
+                node_id: "qec_logical_patch".to_string(),
+                corner: format!("mc_trial_{idx}"),
+                margin_shortfall: (ler - req.target_logical_error_per_cycle).max(1e-6),
+                unit: "ler_per_cycle".to_string(),
+            });
+        }
+
+        records.push(ep_core::TrialDomainRecord {
+            trial_index: idx,
+            flags,
+            evaluated_domains: required_domains.to_vec(),
+        });
+    }
+
+    let envelope = ep_core::TestedEnvelope {
+        pdk: format!(
+            "Al/AlOx-Si(er={:.1})_QEC-d{}",
+            req.qpu.transmon.substrate_er, req.qec_distance
+        ),
+        corners: vec![
+            format!("pad_sigma_{:.1}pct", req.pad_litho_sigma_pct),
+            format!("jj_ic_sigma_{:.1}pct", req.jj_ic_sigma_pct),
+            format!("cryo_sigma_{:.1}pct", req.cryo_load_sigma_pct),
+        ],
+        temp_min_c: -273.15 + req.qpu.cryo.mixing_chamber_mk * 1e-3,
+        temp_max_c: -273.15 + req.qpu.cryo.mixing_chamber_mk * 1e-3,
+        vdd_nominal_v: 0.0,
+        supply_ripple_pct: req.cryo_load_sigma_pct,
+        seed: u64::from(req.seed),
+    };
+
+    let yield_report = ep_core::aggregate_yield_report_for_lab(
+        n_trials,
+        &records,
+        &required_domains,
+        &[],
+        envelope,
+        ep_core::LabScope::Quantum,
+    )?;
+    let physics_build_success = yield_report.physics_build_success.clone();
+
+    Ok(QpuBuildSuccessReport {
+        qubit_id: req.qpu.transmon.id.clone(),
+        nominal_design,
+        resonator_em_2d,
+        em_cap_width_sensitivity_ff_per_um: dc_dw,
+        nominal_physical_error_rate: nom_p_phys,
+        predicted_logical_error_per_cycle: nom_ler,
+        mean_logical_error_per_cycle: ler_sum / (n_trials as f64),
+        worst_logical_error_per_cycle: ler_worst,
+        cryostat_survival_pct: (cryo_pass as f64) * 100.0 / (n_trials as f64),
+        qec_threshold_survival_pct: (qec_pass as f64) * 100.0 / (n_trials as f64),
+        yield_report,
+        physics_build_success,
+    })
+}
 #[cfg(test)]
 mod tests {
     use super::*;

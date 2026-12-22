@@ -114,8 +114,8 @@
 ### Task 6.1 — Full-Stack QPU Physics, Cryo, QEC & Silicon Layout
 - [x] Removed competition-specific code and UI (`672a2ec`) to keep `ep-quantum` strictly focused on industry-grade quantum hardware engineering.
 - [x] 3-level DRAG qutrit & 6-level two-transmon CZ open-system Lindblad solvers (Strang splitting), stochastic dispersive I/Q readout, 6 hardware modalities, MPS (up to 500 qubits), OpenQASM/OpenPulse, dilution-fridge cryo heat-load bridge, rotated surface/color/qLDPC DEM QEC, and parametric superconducting QPU GDSII layout (`Track 6F`, `Track 12`).
-- [ ] **TODO 6.1.1:** Extend multi-level qutrit/qudit gate synthesis and cross-resonance / flux-tunable coupler crosstalk modeling in `ep-quantum` so users can experiment with ternary/quaternary quantum logic alongside binary qubits.
-- [ ] **TODO 6.1.2:** Connect `ep-quantum` QPU layout parasitics directly to `ep-em` 3D capacitance/resonator extraction and `PhysicsBuildSuccessReport` (reporting predicted logical error rate and cryostat survival %).
+- [x] **TODO 6.1.1:** Extend multi-level qutrit/qudit gate synthesis and cross-resonance / flux-tunable coupler crosstalk modeling in `ep-quantum` so users can experiment with ternary/quaternary quantum logic alongside binary qubits.
+- [x] **TODO 6.1.2:** Connect `ep-quantum` QPU layout parasitics directly to `ep-em` 3D capacitance/resonator extraction and `PhysicsBuildSuccessReport` (reporting predicted logical error rate and cryostat survival %).
 
 **Acceptance:** `cargo test -p ep-quantum --locked` + `Track 6F`, `Track 12` CI green.
 

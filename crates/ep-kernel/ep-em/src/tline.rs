@@ -216,18 +216,41 @@ pub fn build_tline_grids(req: &TransmissionLineRequest) -> Result<(Grid2D, Grid2
             )
         }
         CrossSectionKind::CoplanarWaveguide => {
-            let gnd_w = (3.0 * (w + s)).max(3.0 * h);
+            // Grade the CPW mesh around the slot scale (w + 2s) so thin-film micro-scale
+            // superconducting resonators on thick wafers (h >> s) resolve gap fields accurately.
+            let slot = w + 2.0 * s;
+            let gnd_w = (4.0 * slot).max((3.0 * h).min(6.0 * slot));
             let half_box = 0.5 * w + s + gnd_w;
+            let cpw_h_top = h_top.min((6.0 * slot).max(1.5 * h));
+            let mut xk = vec![
+                -half_box,
+                -(0.5 * w + s),
+                -(0.5 * w + 0.5 * s),
+                -0.5 * w,
+                0.0,
+                0.5 * w,
+                0.5 * w + 0.5 * s,
+                0.5 * w + s,
+                half_box,
+            ];
+            let x_far = 0.5 * w + 3.0 * s;
+            if x_far < half_box * 0.9 {
+                xk.push(-x_far);
+                xk.push(x_far);
+            }
+            let mut yk = vec![0.0, h, h + t, h + t + cpw_h_top];
+            for mult in [0.25, 0.75, 2.0, 5.0] {
+                let d = mult * s;
+                if h - d > 0.02 * h {
+                    yk.push(h - d);
+                }
+                if h + t + d < h + t + 0.95 * cpw_h_top {
+                    yk.push(h + t + d);
+                }
+            }
             (
-                vec![
-                    -half_box,
-                    -(0.5 * w + s),
-                    -0.5 * w,
-                    0.5 * w,
-                    0.5 * w + s,
-                    half_box,
-                ],
-                vec![0.0, h, h + t, h + t + h_top],
+                xk,
+                yk,
                 BoundaryKind::DirichletGround,
                 vec![(-0.5 * w, 0.5 * w, h, h + t, 1)],
                 vec![
