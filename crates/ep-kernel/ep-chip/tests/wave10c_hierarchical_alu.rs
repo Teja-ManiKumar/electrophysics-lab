@@ -90,7 +90,7 @@ fn wave10c_alu_drc_defect_and_out_of_range_width_fail_closed() {
     })
     .is_err());
     assert!(compile_hierarchical_alu(&HierarchicalAluRequest {
-        bit_width: 16,
+        bit_width: 32,
         design_name: None,
         inject_drc_defect: false,
     })

@@ -159,6 +159,41 @@ pub struct HierarchicalAluPnrSummary {
     pub die_area_um2: f64,
 }
 
+/// SKY130A PVT Static Timing Analysis corner (TT, SS, FF).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum StaCorner {
+    Tt,
+    Ss,
+    Ff,
+}
+
+/// Per-corner Static Timing Analysis report for a compiled hierarchical ALU.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AluCornerSta {
+    pub corner: StaCorner,
+    pub vdd_v: f64,
+    pub temp_c: f64,
+    pub cell_delay_derate: f64,
+    pub rc_delay_derate: f64,
+    pub worst_arrival_ps: f64,
+    pub best_arrival_ps: f64,
+    pub critical_output: String,
+    pub critical_path_stages: usize,
+    pub fmax_mhz: f64,
+}
+
+/// Complete multi-corner (`TT / SS / FF`) STA summary derived from structural gates + extracted RCX.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AluMultiCornerStaReport {
+    pub tt: AluCornerSta,
+    pub ss: AluCornerSta,
+    pub ff: AluCornerSta,
+    pub worst_corner_fmax_mhz: f64,
+    pub monotonic_ff_lt_tt_lt_ss: bool,
+}
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HierarchicalAluResult {
@@ -170,6 +205,7 @@ pub struct HierarchicalAluResult {
     pub drc: DrcReport,
     pub lvs: LvsReport,
     pub rcx: RcxReport,
+    pub sta: AluMultiCornerStaReport,
     pub gds_round_trip_verified: bool,
     pub gdsii_sha256: String,
     pub gdsii_byte_len: usize,
@@ -842,12 +878,127 @@ fn encode_base64(bytes: &[u8]) -> String {
 /// Wave 10C (#184): Compile a hierarchical multi-bit SKY130A ALU from structural gates
 /// through multi-row placement with well taps, 4-layer Met1-Met4 global+detailed routing,
 /// Met4 dual-sided power grid, hierarchical GDSII, DRC, golden-schematic LVS, RCX & SPEF.
+fn compute_alu_corner_sta(
+    gates: &[AluGate],
+    primary_inputs: &[String],
+    primary_outputs: &[String],
+    rcx: &RcxReport,
+    corner: StaCorner,
+) -> AluCornerSta {
+    // SKY130A standard PVT corners: TT (1.80V, 25C), SS (1.62V, 125C), FF (1.98V, -40C)
+    let (vdd_v, temp_c, cell_derate, rc_derate) = match corner {
+        StaCorner::Tt => (1.80, 25.0, 1.00, 1.00),
+        StaCorner::Ss => (1.62, 125.0, 1.42, 1.15),
+        StaCorner::Ff => (1.98, -40.0, 0.72, 0.88),
+    };
+
+    let mut max_arr: BTreeMap<&str, f64> = BTreeMap::new();
+    let mut min_arr: BTreeMap<&str, f64> = BTreeMap::new();
+    let mut max_stages: BTreeMap<&str, usize> = BTreeMap::new();
+    for pi in primary_inputs {
+        max_arr.insert(pi.as_str(), 0.0);
+        min_arr.insert(pi.as_str(), 0.0);
+        max_stages.insert(pi.as_str(), 0);
+    }
+
+    for g in gates {
+        // SKY130A hd cell intrinsic delay (ps) + linear load slope (ps/fF)
+        let (t_int_ps, k_load_ps_per_ff) = match g.kind {
+            StdCellKind::Inv1 => (22.0, 3.8),
+            StdCellKind::Nand2 => (34.0, 4.9),
+            StdCellKind::Nor2 => (41.0, 5.6),
+        };
+        let par = rcx.nets.get(&g.y);
+        let c_load_ff = par.map(|p| p.total_cap_ff).unwrap_or(1.5).max(0.5);
+        let elmore_ps = par.map(|p| p.elmore_delay_ps).unwrap_or(0.0);
+        let stage_delay_ps =
+            (t_int_ps + k_load_ps_per_ff * c_load_ff) * cell_derate + elmore_ps * rc_derate;
+
+        let a_max = *max_arr.get(g.a.as_str()).unwrap_or(&0.0);
+        let a_min = *min_arr.get(g.a.as_str()).unwrap_or(&0.0);
+        let a_stg = *max_stages.get(g.a.as_str()).unwrap_or(&0);
+
+        let (in_max, in_min, in_stg) = if let Some(ref bn) = g.b {
+            let b_max = *max_arr.get(bn.as_str()).unwrap_or(&0.0);
+            let b_min = *min_arr.get(bn.as_str()).unwrap_or(&0.0);
+            let b_stg = *max_stages.get(bn.as_str()).unwrap_or(&0);
+            let stg = if b_max > a_max { b_stg } else { a_stg };
+            (a_max.max(b_max), a_min.min(b_min), stg)
+        } else {
+            (a_max, a_min, a_stg)
+        };
+
+        max_arr.insert(g.y.as_str(), in_max + stage_delay_ps);
+        min_arr.insert(g.y.as_str(), in_min + stage_delay_ps);
+        max_stages.insert(g.y.as_str(), in_stg + 1);
+    }
+
+    let mut worst_arrival_ps = 0.0_f64;
+    let mut best_arrival_ps = f64::INFINITY;
+    let mut critical_output = String::new();
+    let mut critical_path_stages = 0usize;
+
+    for po in primary_outputs {
+        let mx = *max_arr.get(po.as_str()).unwrap_or(&0.0);
+        let mn = *min_arr.get(po.as_str()).unwrap_or(&0.0);
+        let stg = *max_stages.get(po.as_str()).unwrap_or(&0);
+        if mx >= worst_arrival_ps {
+            worst_arrival_ps = mx;
+            critical_output = po.clone();
+            critical_path_stages = stg;
+        }
+        best_arrival_ps = best_arrival_ps.min(mn);
+    }
+    if !best_arrival_ps.is_finite() {
+        best_arrival_ps = 0.0;
+    }
+
+    let fmax_mhz = if worst_arrival_ps > 1e-6 {
+        1.0e6 / worst_arrival_ps
+    } else {
+        0.0
+    };
+
+    AluCornerSta {
+        corner,
+        vdd_v,
+        temp_c,
+        cell_delay_derate: cell_derate,
+        rc_delay_derate: rc_derate,
+        worst_arrival_ps,
+        best_arrival_ps,
+        critical_output,
+        critical_path_stages,
+        fmax_mhz,
+    }
+}
+
+fn compute_alu_multicorner_sta(
+    gates: &[AluGate],
+    primary_inputs: &[String],
+    primary_outputs: &[String],
+    rcx: &RcxReport,
+) -> AluMultiCornerStaReport {
+    let tt = compute_alu_corner_sta(gates, primary_inputs, primary_outputs, rcx, StaCorner::Tt);
+    let ss = compute_alu_corner_sta(gates, primary_inputs, primary_outputs, rcx, StaCorner::Ss);
+    let ff = compute_alu_corner_sta(gates, primary_inputs, primary_outputs, rcx, StaCorner::Ff);
+    let monotonic =
+        ff.worst_arrival_ps < tt.worst_arrival_ps && tt.worst_arrival_ps < ss.worst_arrival_ps;
+    let worst_corner_fmax_mhz = tt.fmax_mhz.min(ss.fmax_mhz).min(ff.fmax_mhz);
+    AluMultiCornerStaReport {
+        tt,
+        ss,
+        ff,
+        worst_corner_fmax_mhz,
+        monotonic_ff_lt_tt_lt_ss: monotonic,
+    }
+}
 pub fn compile_hierarchical_alu(
     req: &HierarchicalAluRequest,
 ) -> Result<HierarchicalAluResult, String> {
-    if req.bit_width == 0 || req.bit_width > 8 {
+    if req.bit_width == 0 || req.bit_width > 16 {
         return Err(format!(
-            "hierarchical ALU bitWidth {} out of admitted range 1..=8",
+            "hierarchical ALU bitWidth {} out of admitted range 1..=16",
             req.bit_width
         ));
     }
@@ -1331,6 +1482,7 @@ pub fn compile_hierarchical_alu(
         build_golden_transistor_schematic(&design_name, &gates, &primary_inputs, &primary_outputs);
     let lvs = run_lvs(&golden, &extracted, LvsOptions::default());
     let rcx = extract_rcx(&extracted);
+    let sta = compute_alu_multicorner_sta(&gates, &primary_inputs, &primary_outputs, &rcx);
     let spice_netlist = export_extracted_spice(&extracted, &rcx, &golden.ports);
     let golden_spice_netlist = emit_golden_spice(&golden);
 
@@ -1395,6 +1547,7 @@ pub fn compile_hierarchical_alu(
         drc,
         lvs,
         rcx,
+        sta,
         gds_round_trip_verified,
         gdsii_sha256,
         gdsii_byte_len: gds_bytes.len(),

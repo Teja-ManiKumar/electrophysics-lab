@@ -64,9 +64,9 @@
 ### Task 3.1 — Sparse Nonlinear SPICE & Physical Silicon Signoff
 - [x] Stage-accurate TR-BDF2 + adaptive LTE stepping + 1000+ node sparse LU solver (`Track 6A`, `Track 10B`).
 - [x] Standard-cell and freeform CMOS layout compilation, DRC/LVS/RCX, SPEF parasitic extraction, multi-corner STA, and binary GDSII v6.0 stream export (`Track 6B`, `Track 10C`).
-- [ ] **TODO 3.1.1:** Add stiff nonlinear switching, inductive flyback, and BJT-MOSFET coupled transient corner stress benchmarks.
-- [ ] **TODO 3.1.2:** Expand hierarchical multi-bit ALU silicon signoff from 4-bit to full 8-bit/16-bit top-level physical DRC/LVS/PEX and multi-corner STA (`TT/SS/FF`).
-- [ ] **TODO 3.1.3:** Audit `ep-chip/src/lvs.rs` and `ep-chip/src/rcx.rs` on adversarial layout topologies (floating wells, shorted power rails, multi-layer via stacks, parasitic coupling caps).
+- [x] **TODO 3.1.1:** Add stiff nonlinear switching, inductive flyback, and BJT-MOSFET coupled transient corner stress benchmarks.
+- [x] **TODO 3.1.2:** Expand hierarchical multi-bit ALU silicon signoff from 4-bit to full 8-bit/16-bit top-level physical DRC/LVS/PEX and multi-corner STA (`TT/SS/FF`).
+- [x] **TODO 3.1.3:** Audit `ep-chip/src/lvs.rs` and `ep-chip/src/rcx.rs` on adversarial layout topologies (floating wells, shorted power rails, multi-layer via stacks, parasitic coupling caps).
 
 **Acceptance:** `cargo test -p ep-circuit -p ep-chip --locked` + `Track 6A`, `Track 6B`, `Track 10B`, `Track 10C` CI green.
 

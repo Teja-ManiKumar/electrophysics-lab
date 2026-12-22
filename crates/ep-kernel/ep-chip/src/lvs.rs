@@ -47,6 +47,12 @@ pub struct ExtractedNetlist {
     /// Per-net upper-metal via cut counts `(Via2, Via3)` (Wave 10C Met1-Met4 stack).
     #[serde(default)]
     pub net_upper_vias: BTreeMap<String, (usize, usize)>,
+    /// Distinct labels colliding on the same electrical net (e.g. shorted VDD/VSS rails).
+    #[serde(default)]
+    pub shorted_labels: Vec<(String, String)>,
+    /// Contact/via cuts missing either their lower or upper conductive landing layer.
+    #[serde(default)]
+    pub orphaned_vias: usize,
 }
 
 struct UnionFind {
@@ -263,6 +269,7 @@ pub fn extract_layout_netlist(cell: &LayoutCell) -> ExtractedNetlist {
     }
 
     let mut via_cuts: Vec<(Sky130Layer, usize)> = Vec::new();
+    let mut orphaned_vias: usize = 0;
     for lr in &cell.rects {
         match lr.layer {
             Sky130Layer::Licon => {
@@ -282,7 +289,9 @@ pub fn extract_layout_netlist(cell: &LayoutCell) -> ExtractedNetlist {
                         uf.union(a, b);
                     }
                 }
-                if let Some(&anchor) = li_hit.first().or_else(|| bot_hit.first()) {
+                if li_hit.is_empty() || bot_hit.is_empty() {
+                    orphaned_vias += 1;
+                } else if let Some(&anchor) = li_hit.first() {
                     via_cuts.push((Sky130Layer::Licon, anchor));
                 }
             }
@@ -302,7 +311,9 @@ pub fn extract_layout_netlist(cell: &LayoutCell) -> ExtractedNetlist {
                         uf.union(a, b);
                     }
                 }
-                if let Some(&anchor) = m1_hit.first().or_else(|| li_hit.first()) {
+                if li_hit.is_empty() || m1_hit.is_empty() {
+                    orphaned_vias += 1;
+                } else if let Some(&anchor) = m1_hit.first() {
                     via_cuts.push((Sky130Layer::Mcon, anchor));
                 }
             }
@@ -322,7 +333,9 @@ pub fn extract_layout_netlist(cell: &LayoutCell) -> ExtractedNetlist {
                         uf.union(a, b);
                     }
                 }
-                if let Some(&anchor) = m2_hit.first().or_else(|| m1_hit.first()) {
+                if m1_hit.is_empty() || m2_hit.is_empty() {
+                    orphaned_vias += 1;
+                } else if let Some(&anchor) = m2_hit.first() {
                     via_cuts.push((Sky130Layer::Via1, anchor));
                 }
             }
@@ -342,7 +355,9 @@ pub fn extract_layout_netlist(cell: &LayoutCell) -> ExtractedNetlist {
                         uf.union(a, b);
                     }
                 }
-                if let Some(&anchor) = m3_hit.first().or_else(|| m2_hit.first()) {
+                if m2_hit.is_empty() || m3_hit.is_empty() {
+                    orphaned_vias += 1;
+                } else if let Some(&anchor) = m3_hit.first() {
                     via_cuts.push((Sky130Layer::Via2, anchor));
                 }
             }
@@ -362,7 +377,9 @@ pub fn extract_layout_netlist(cell: &LayoutCell) -> ExtractedNetlist {
                         uf.union(a, b);
                     }
                 }
-                if let Some(&anchor) = m4_hit.first().or_else(|| m3_hit.first()) {
+                if m3_hit.is_empty() || m4_hit.is_empty() {
+                    orphaned_vias += 1;
+                } else if let Some(&anchor) = m4_hit.first() {
                     via_cuts.push((Sky130Layer::Via3, anchor));
                 }
             }
@@ -372,6 +389,7 @@ pub fn extract_layout_netlist(cell: &LayoutCell) -> ExtractedNetlist {
 
     // 4. Assign net names from labels; unlabeled islands get deterministic `net_N`
     let mut root_names: HashMap<usize, String> = HashMap::new();
+    let mut root_all_labels: BTreeMap<usize, BTreeSet<String>> = BTreeMap::new();
     for lbl in &cell.labels {
         let target_layer = match lbl.layer {
             Sky130Layer::Met1Label => Sky130Layer::Met1,
@@ -384,9 +402,28 @@ pub fn extract_layout_netlist(cell: &LayoutCell) -> ExtractedNetlist {
         {
             let root = uf.find(idx);
             root_names.entry(root).or_insert_with(|| lbl.text.clone());
+            root_all_labels
+                .entry(root)
+                .or_default()
+                .insert(lbl.text.clone());
         }
     }
 
+    let mut shorted_labels: Vec<(String, String)> = Vec::new();
+    for labels in root_all_labels.values() {
+        if labels.len() >= 2 {
+            let list: Vec<&String> = labels.iter().collect();
+            for (i, a) in list.iter().enumerate() {
+                for b in list.iter().skip(i + 1) {
+                    let pair = ((*a).clone(), (*b).clone());
+                    if !shorted_labels.contains(&pair) {
+                        shorted_labels.push(pair);
+                    }
+                }
+            }
+        }
+    }
+    shorted_labels.sort();
     let mut auto_idx = 0usize;
     let mut all_roots: BTreeSet<usize> = BTreeSet::new();
     for i in 0..shapes.len() {
@@ -445,6 +482,8 @@ pub fn extract_layout_netlist(cell: &LayoutCell) -> ExtractedNetlist {
         net_shapes,
         net_vias,
         net_upper_vias,
+        shorted_labels,
+        orphaned_vias,
     }
 }
 
@@ -485,6 +524,12 @@ pub fn run_lvs(
     opts: LvsOptions,
 ) -> LvsReport {
     let mut mismatches = Vec::new();
+
+    for (a, b) in &extracted.shorted_labels {
+        mismatches.push(format!(
+            "shorted net labels detected: '{a}' is electrically shorted to '{b}'"
+        ));
+    }
 
     if schematic.devices.len() != extracted.devices.len() {
         mismatches.push(format!(
@@ -1290,5 +1335,116 @@ mod track4b_multicell_tests {
                 "{top} cell count mismatch"
             );
         }
+    }
+}
+
+/// Section 3.1.3 — Adversarial Physical Layout Topology Audit Report.
+/// Flags floating N-wells (missing `Tap` + `Licon` tie to power), shorted `VDD`/`VSS`
+/// power rails, colliding net labels, and orphaned/incomplete via stacks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayoutTopologyAudit {
+    pub cell_name: String,
+    pub clean: bool,
+    pub nwell_islands: usize,
+    pub floating_nwells: usize,
+    pub shorted_power_rails: bool,
+    pub shorted_label_pairs: Vec<(String, String)>,
+    pub orphaned_vias: usize,
+    pub findings: Vec<String>,
+}
+
+/// Audit a flat `LayoutCell` and its `ExtractedNetlist` for adversarial physical defects:
+/// floating N-well islands, shorted power rails (`VDD`/`VSS`/`GND`), colliding labels,
+/// and orphaned via cuts missing top or bottom metal landing pads.
+pub fn audit_layout_topology(
+    cell: &LayoutCell,
+    extracted: &ExtractedNetlist,
+) -> LayoutTopologyAudit {
+    let mut findings = Vec::new();
+
+    // 1. Merge touching/overlapping Nwell rectangles into electrical Nwell islands
+    let nwells: Vec<RectNm> = cell
+        .rects
+        .iter()
+        .filter(|r| r.layer == Sky130Layer::Nwell)
+        .map(|r| r.rect)
+        .collect();
+    let taps: Vec<RectNm> = cell
+        .rects
+        .iter()
+        .filter(|r| r.layer == Sky130Layer::Tap)
+        .map(|r| r.rect)
+        .collect();
+    let licons: Vec<RectNm> = cell
+        .rects
+        .iter()
+        .filter(|r| r.layer == Sky130Layer::Licon)
+        .map(|r| r.rect)
+        .collect();
+
+    let mut nw_uf = UnionFind::new(nwells.len());
+    for i in 0..nwells.len() {
+        for j in (i + 1)..nwells.len() {
+            if nwells[i].touches_or_overlaps(nwells[j]) {
+                nw_uf.union(i, j);
+            }
+        }
+    }
+    let mut islands: BTreeMap<usize, Vec<RectNm>> = BTreeMap::new();
+    for (i, &rect) in nwells.iter().enumerate() {
+        islands.entry(nw_uf.find(i)).or_default().push(rect);
+    }
+
+    let mut floating_nwells = 0usize;
+    for (island_idx, rects) in islands.values().enumerate() {
+        // An N-well island is properly tied only if it contains a Tap contacted by a Licon
+        let has_contacted_tap = rects.iter().any(|nw| {
+            taps.iter()
+                .any(|tap| nw.overlaps(*tap) && licons.iter().any(|lic| tap.overlaps(*lic)))
+        });
+        if !has_contacted_tap {
+            floating_nwells += 1;
+            findings.push(format!(
+                "floating N-well island #{island_idx}: no contacted Tap tie found"
+            ));
+        }
+    }
+
+    // 2. Detect shorted power rails and colliding net labels
+    let is_pwr = |s: &str| matches!(s, "VDD" | "VPWR" | "VCC");
+    let is_gnd = |s: &str| matches!(s, "VSS" | "VGND" | "GND");
+    let mut shorted_power_rails = false;
+    for (a, b) in &extracted.shorted_labels {
+        if (is_pwr(a) && is_gnd(b)) || (is_gnd(a) && is_pwr(b)) {
+            shorted_power_rails = true;
+            findings.push(format!("shorted power rails: '{a}' shorted to '{b}'"));
+        } else {
+            findings.push(format!("shorted net labels: '{a}' shorted to '{b}'"));
+        }
+    }
+
+    // 3. Report orphaned contact/via cuts
+    if extracted.orphaned_vias > 0 {
+        findings.push(format!(
+            "{} orphaned contact/via cut(s) missing lower or upper metal landing pad",
+            extracted.orphaned_vias
+        ));
+    }
+
+    let clean = floating_nwells == 0
+        && !shorted_power_rails
+        && extracted.shorted_labels.is_empty()
+        && extracted.orphaned_vias == 0;
+
+    LayoutTopologyAudit {
+        cell_name: cell.name.clone(),
+        clean,
+        nwell_islands: islands.len(),
+        floating_nwells,
+        shorted_power_rails,
+        shorted_label_pairs: extracted.shorted_labels.clone(),
+        orphaned_vias: extracted.orphaned_vias,
+        findings,
     }
 }

@@ -81,8 +81,9 @@ pub mod tpu;
 pub mod twin;
 
 pub use alu_pnr::{
-    build_sky130_well_tap, compile_hierarchical_alu, HierarchicalAluPnrSummary,
-    HierarchicalAluRequest, HierarchicalAluResult, StdCellKind,
+    build_sky130_well_tap, compile_hierarchical_alu, AluCornerSta, AluMultiCornerStaReport,
+    HierarchicalAluPnrSummary, HierarchicalAluRequest, HierarchicalAluResult, StaCorner,
+    StdCellKind,
 };
 pub use cpu::{Cpu, CpuError, CpuIsa, RunResult, StepOutcome, Trace, Trap};
 pub use custom::{CustomEffect, CustomIsaHook};
@@ -112,9 +113,10 @@ pub use layout::{
     LayoutLibrary, LayoutRect, RectNm, Sky130Layer,
 };
 pub use lvs::{
-    extract_layout_netlist, run_lvs, schematic_and2, schematic_buf2, schematic_inv1,
-    schematic_inv3_chain, schematic_nand2, schematic_nor2, schematic_or2, ExtractedNetlist,
-    LvsDevice, LvsOptions, LvsReport, LvsSchematic, MosChannelType,
+    audit_layout_topology, extract_layout_netlist, run_lvs, schematic_and2, schematic_buf2,
+    schematic_inv1, schematic_inv3_chain, schematic_nand2, schematic_nor2, schematic_or2,
+    ExtractedNetlist, LayoutTopologyAudit, LvsDevice, LvsOptions, LvsReport, LvsSchematic,
+    MosChannelType,
 };
 pub use peripherals::{
     compile_board_firmware, BusTraceEvent, ElectricalPinFault, GpioMode, GpioPinState, McuCore,
@@ -127,8 +129,8 @@ pub use peripherals::{
 };
 pub use power::{DynamicPowerModel, Farad, Hertz, InstructionMix, PowerError};
 pub use rcx::{
-    export_extracted_spef, export_extracted_spice, extract_rcx, NetParasitics, RcxReport,
-    SpefPinConn, SKY130_COX_FF_PER_UM2,
+    export_extracted_spef, export_extracted_spice, extract_rcx, CouplingCap, NetParasitics,
+    RcxReport, SpefPinConn, SKY130_COX_FF_PER_UM2,
 };
 pub use sensors::{
     evaluate_all_sensors, evaluate_sensor, EnvironmentState, SensorError, SensorEvalResult,
