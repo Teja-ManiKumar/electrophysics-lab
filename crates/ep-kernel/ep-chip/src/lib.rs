@@ -77,6 +77,7 @@ pub mod power;
 pub mod rcx;
 pub mod sensors;
 pub mod soc;
+pub mod soc_composer;
 pub mod tpu;
 pub mod twin;
 
@@ -157,4 +158,16 @@ pub use elf_debugger::{
     RV32_MMIO_DMA_STATUS, RV32_MMIO_I2C_ADDR, RV32_MMIO_I2C_RX, RV32_MMIO_I2C_TX,
     RV32_MMIO_IRQ_ENABLE, RV32_MMIO_IRQ_PENDING, RV32_MMIO_SPI_RX, RV32_MMIO_SPI_STATUS,
     RV32_MMIO_SPI_TX, RV32_MMIO_TIM_CMP, RV32_MMIO_TIM_CNT, RV32_MMIO_UART_TX,
+};
+
+pub use elf_debugger::{
+    Rv32ExceptionRecord, Rv32PrivilegeMode, MCAUSE_BREAKPOINT, MCAUSE_ECALL_M_MODE,
+    MCAUSE_ECALL_U_MODE, MCAUSE_ILLEGAL_INSTR, MCAUSE_INTERRUPT_BIT, MCAUSE_MISALIGNED_ACCESS,
+    MCAUSE_PRIV_MMIO_FAULT, RV32_MMIO_MCAUSE, RV32_MMIO_MEPC, RV32_MMIO_PRIV_MODE,
+    RV32_MMIO_TIM_CTRL,
+};
+pub use soc_composer::{
+    compose_custom_soc, CustomSocReport, CustomSocSpec, HeterogeneousTileKind,
+    SocCornerThermalReport, SocFabricLink, SocThermalCorner, SocTileSpec, TileThermalTelemetry,
+    SOC_COMPOSER_PROVENANCE,
 };

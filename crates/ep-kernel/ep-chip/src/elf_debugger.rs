@@ -8,7 +8,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::cpu::{Cpu, CpuIsa, StepOutcome};
+use crate::cpu::{Cpu, CpuIsa, StepOutcome, Trap};
 use ep_core::{parse_elf32, Elf32Image, ElfArch};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -22,6 +22,7 @@ pub const RV32_MMIO_I2C_TX: u32 = 0x24;
 pub const RV32_MMIO_I2C_RX: u32 = 0x28;
 pub const RV32_MMIO_TIM_CMP: u32 = 0x30;
 pub const RV32_MMIO_TIM_CNT: u32 = 0x34;
+pub const RV32_MMIO_TIM_CTRL: u32 = 0x38;
 pub const RV32_MMIO_DMA_SRC: u32 = 0x40;
 pub const RV32_MMIO_DMA_DST: u32 = 0x44;
 pub const RV32_MMIO_DMA_LEN: u32 = 0x48;
@@ -29,6 +30,17 @@ pub const RV32_MMIO_DMA_CTRL: u32 = 0x4C;
 pub const RV32_MMIO_DMA_STATUS: u32 = 0x50;
 pub const RV32_MMIO_IRQ_ENABLE: u32 = 0x60;
 pub const RV32_MMIO_IRQ_PENDING: u32 = 0x64;
+pub const RV32_MMIO_PRIV_MODE: u32 = 0x70;
+pub const RV32_MMIO_MCAUSE: u32 = 0x78;
+pub const RV32_MMIO_MEPC: u32 = 0x7C;
+
+pub const MCAUSE_ILLEGAL_INSTR: u32 = 2;
+pub const MCAUSE_BREAKPOINT: u32 = 3;
+pub const MCAUSE_MISALIGNED_ACCESS: u32 = 6;
+pub const MCAUSE_ECALL_U_MODE: u32 = 8;
+pub const MCAUSE_ECALL_M_MODE: u32 = 11;
+pub const MCAUSE_PRIV_MMIO_FAULT: u32 = 13;
+pub const MCAUSE_INTERRUPT_BIT: u32 = 1 << 31;
 
 pub const IRQ_BIT_TIMER: u32 = 1 << 0;
 pub const IRQ_BIT_DMA: u32 = 1 << 1;
@@ -81,6 +93,23 @@ pub struct Rv32IrqEvent {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum Rv32PrivilegeMode {
+    User = 0,
+    Machine = 3,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Rv32ExceptionRecord {
+    pub is_interrupt: bool,
+    pub mcause: u32,
+    pub mepc: u32,
+    pub cycle: u64,
+    pub privilege_at_entry: Rv32PrivilegeMode,
+    pub detail: String,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Rv32DebugStopReason {
     InstructionStepped,
     SourceLineChanged,
@@ -108,6 +137,10 @@ pub struct Rv32DebugStepReport {
     pub dma_bytes_transferred: u64,
     pub irq_pending: u32,
     pub irq_events: Vec<Rv32IrqEvent>,
+    pub privilege_mode: Rv32PrivilegeMode,
+    pub last_trap: Option<Trap>,
+    pub exception_log: Vec<Rv32ExceptionRecord>,
+    pub mmio_fault_count: u64,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -140,9 +173,14 @@ pub struct Rv32ElfDebugger {
     pub i2c_slave_rx: BTreeMap<u8, VecDeque<u8>>,
     pub timer_cmp: u32,
     pub timer_cnt: u32,
+    pub timer_auto_reload: bool,
     pub irq_enable: u32,
     pub irq_pending: u32,
     pub irq_events: Vec<Rv32IrqEvent>,
+    pub privilege_mode: Rv32PrivilegeMode,
+    pub last_trap: Option<Trap>,
+    pub exception_log: Vec<Rv32ExceptionRecord>,
+    pub mmio_fault_count: u64,
     dma: DmaChannelState,
 }
 
@@ -229,9 +267,14 @@ impl Rv32ElfDebugger {
             i2c_slave_rx: BTreeMap::new(),
             timer_cmp: 0,
             timer_cnt: 0,
+            timer_auto_reload: false,
             irq_enable: 0,
             irq_pending: 0,
             irq_events: Vec::new(),
+            privilege_mode: Rv32PrivilegeMode::Machine,
+            last_trap: None,
+            exception_log: Vec::new(),
+            mmio_fault_count: 0,
             dma: DmaChannelState::default(),
         })
     }
@@ -239,6 +282,16 @@ impl Rv32ElfDebugger {
     pub fn register_i2c_slave(&mut self, addr_7bit: u8, rx_bytes: &[u8]) {
         self.i2c_slave_rx
             .insert(addr_7bit & 0x7F, rx_bytes.iter().copied().collect());
+    }
+
+    pub fn set_privilege_mode(&mut self, mode: Rv32PrivilegeMode) {
+        self.privilege_mode = mode;
+        self.write_mmio_word(RV32_MMIO_PRIV_MODE, mode as u32);
+    }
+
+    pub fn queue_spi_slave_rx(&mut self, rx_bytes: &[u8]) {
+        self.spi_loopback = false;
+        self.spi_slave_rx.extend(rx_bytes.iter().copied());
     }
 
     pub fn add_breakpoint_addr(&mut self, pc: u32) {
@@ -348,14 +401,70 @@ impl Rv32ElfDebugger {
                 cycle: self.cycles,
                 pc,
             });
+            let mcause = MCAUSE_INTERRUPT_BIT | bit;
+            self.write_mmio_word(RV32_MMIO_MCAUSE, mcause);
+            self.write_mmio_word(RV32_MMIO_MEPC, pc);
+            self.exception_log.push(Rv32ExceptionRecord {
+                is_interrupt: true,
+                mcause,
+                mepc: pc,
+                cycle: self.cycles,
+                privilege_at_entry: self.privilege_mode,
+                detail: format!("IRQ:{kind}"),
+            });
         }
     }
 
-    fn handle_mmio_store(&mut self, addr: u32, val: u32, pc: u32) {
+    fn handle_mmio_store(&mut self, addr: u32, val: u32, pc: u32) -> bool {
         if addr < self.mmio_base {
-            return;
+            return false;
         }
         let off = addr - self.mmio_base;
+        let is_privileged_reg = matches!(
+            off,
+            RV32_MMIO_TIM_CMP
+                | RV32_MMIO_TIM_CTRL
+                | RV32_MMIO_DMA_SRC
+                | RV32_MMIO_DMA_DST
+                | RV32_MMIO_DMA_LEN
+                | RV32_MMIO_DMA_CTRL
+                | RV32_MMIO_IRQ_ENABLE
+                | RV32_MMIO_IRQ_PENDING
+                | RV32_MMIO_PRIV_MODE
+        );
+        if self.privilege_mode == Rv32PrivilegeMode::User && is_privileged_reg {
+            // Fail-closed privilege enforcement: restore MMIO backing word to prevent silent write
+            match off {
+                RV32_MMIO_IRQ_ENABLE => self.write_mmio_word(RV32_MMIO_IRQ_ENABLE, self.irq_enable),
+                RV32_MMIO_IRQ_PENDING => {
+                    self.write_mmio_word(RV32_MMIO_IRQ_PENDING, self.irq_pending)
+                }
+                RV32_MMIO_TIM_CMP => self.write_mmio_word(RV32_MMIO_TIM_CMP, self.timer_cmp),
+                RV32_MMIO_PRIV_MODE => {
+                    self.write_mmio_word(RV32_MMIO_PRIV_MODE, self.privilege_mode as u32)
+                }
+                _ => {}
+            }
+            self.mmio_fault_count += 1;
+            self.write_mmio_word(RV32_MMIO_MCAUSE, MCAUSE_PRIV_MMIO_FAULT);
+            self.write_mmio_word(RV32_MMIO_MEPC, pc);
+            let detail = format!("user-mode write denied to privileged MMIO offset 0x{off:02X}");
+            self.last_trap = Some(Trap {
+                pc,
+                instruction: None,
+                cause: "privilege-mmio-fault".to_string(),
+                detail: detail.clone(),
+            });
+            self.exception_log.push(Rv32ExceptionRecord {
+                is_interrupt: false,
+                mcause: MCAUSE_PRIV_MMIO_FAULT,
+                mepc: pc,
+                cycle: self.cycles,
+                privilege_at_entry: Rv32PrivilegeMode::User,
+                detail,
+            });
+            return true;
+        }
         match off {
             RV32_MMIO_UART_TX => {
                 self.uart_tx.push((val & 0xFF) as u8);
@@ -391,6 +500,20 @@ impl Rv32ElfDebugger {
             RV32_MMIO_TIM_CMP => {
                 self.timer_cmp = val;
             }
+            RV32_MMIO_TIM_CTRL => {
+                self.timer_auto_reload = (val & 1) != 0;
+                if (val & 2) != 0 {
+                    self.timer_cnt = 0;
+                    self.write_mmio_word(RV32_MMIO_TIM_CNT, 0);
+                }
+            }
+            RV32_MMIO_PRIV_MODE => {
+                self.privilege_mode = if (val & 3) == 0 {
+                    Rv32PrivilegeMode::User
+                } else {
+                    Rv32PrivilegeMode::Machine
+                };
+            }
             RV32_MMIO_DMA_CTRL => {
                 if (val & 1) != 0 {
                     let src = self.read_mmio_word(RV32_MMIO_DMA_SRC);
@@ -415,6 +538,7 @@ impl Rv32ElfDebugger {
             }
             _ => {}
         }
+        false
     }
 
     fn tick_peripherals(&mut self, delta_cycles: u64, pc: u32) {
@@ -426,6 +550,10 @@ impl Rv32ElfDebugger {
             self.write_mmio_word(RV32_MMIO_TIM_CNT, self.timer_cnt);
             if self.timer_cmp > 0 && self.timer_cnt == self.timer_cmp {
                 self.raise_irq(IRQ_BIT_TIMER, "TIMER_CMP", pc);
+                if self.timer_auto_reload {
+                    self.timer_cnt = 0;
+                    self.write_mmio_word(RV32_MMIO_TIM_CNT, 0);
+                }
             }
 
             // SPI shift register countdown.
@@ -519,6 +647,10 @@ impl Rv32ElfDebugger {
             dma_bytes_transferred: self.dma.bytes_transferred,
             irq_pending: self.irq_pending,
             irq_events: self.irq_events.clone(),
+            privilege_mode: self.privilege_mode,
+            last_trap: self.last_trap.clone(),
+            exception_log: self.exception_log.clone(),
+            mmio_fault_count: self.mmio_fault_count,
         }
     }
 
@@ -532,7 +664,29 @@ impl Rv32ElfDebugger {
             .collect();
 
         match self.cpu.step().map_err(|e| e.to_string())? {
-            StepOutcome::Stopped(_) => Ok((true, None)),
+            StepOutcome::Stopped(trap) => {
+                let mcause = match trap.cause.as_str() {
+                    "ebreak" => MCAUSE_BREAKPOINT,
+                    "ecall" => match self.privilege_mode {
+                        Rv32PrivilegeMode::User => MCAUSE_ECALL_U_MODE,
+                        Rv32PrivilegeMode::Machine => MCAUSE_ECALL_M_MODE,
+                    },
+                    c if c.contains("misaligned") => MCAUSE_MISALIGNED_ACCESS,
+                    _ => MCAUSE_ILLEGAL_INSTR,
+                };
+                self.write_mmio_word(RV32_MMIO_MCAUSE, mcause);
+                self.write_mmio_word(RV32_MMIO_MEPC, trap.pc);
+                self.exception_log.push(Rv32ExceptionRecord {
+                    is_interrupt: false,
+                    mcause,
+                    mepc: trap.pc,
+                    cycle: self.cycles,
+                    privilege_at_entry: self.privilege_mode,
+                    detail: format!("{}: {}", trap.cause, trap.detail),
+                });
+                self.last_trap = Some(trap);
+                Ok((true, None))
+            }
             StepOutcome::Retired(trace) => {
                 self.retired += 1;
                 let opcode = trace.word & 0x7F;
@@ -556,7 +710,9 @@ impl Rv32ElfDebugger {
                     };
                     let eff_addr = regs_before[rs1].wrapping_add(imm as u32);
                     let store_val = regs_before[rs2];
-                    self.handle_mmio_store(eff_addr, store_val, pc_before);
+                    if self.handle_mmio_store(eff_addr, store_val, pc_before) {
+                        return Ok((true, None));
+                    }
                 }
 
                 // Check watchpoints after CPU store before DMA ticks.

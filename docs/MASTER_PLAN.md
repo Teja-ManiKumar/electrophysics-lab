@@ -80,8 +80,8 @@
 - [x] **Pass L9 (`8f44568`):** Spec-exact RISC-V RVC detection (`(word & 0b11) != 0b11`), direct `Cpu::from_elf32` with `.bss` `memsz` bounds enforcement, and full 45-instruction RV32IM ELF32 bit-exact differential (`benchmarks/phase8/rv32im-full-isa.S`, `v4 chip CI oracles`).
 - [x] INT8/per-axis QDQ systolic TPU verified bit-exact (INT32) and `0.000e+00` relative error (`v4 chip CI oracles`).
 - [x] SIMT GPU warp scheduler (bank conflicts, divergence/reconvergence stack), heterogeneous SoC roofline/NoC/DVFS thermal loop, and user-defined custom ISA opcode hooks (`custom_arch.rs`).
-- [ ] **TODO 4.1.1:** Expand custom SoC builder to compose heterogeneous tiles (CPU + GPU + NPU/TPU + L1/L2 cache + NoC) with unified area/power/thermal floorplan and Build Success % scoring.
-- [ ] **TODO 4.1.2:** Add privilege/interrupt/timer exception testing and multi-peripheral MMIO stress tests to `Rv32ElfDebugger` (`elf_debugger.rs`).
+- [x] **TODO 4.1.1:** Expand custom SoC builder to compose heterogeneous tiles (CPU + GPU + NPU/TPU + L1/L2 cache + NoC) with unified area/power/thermal floorplan and Build Success % scoring.
+- [x] **TODO 4.1.2:** Add privilege/interrupt/timer exception testing and multi-peripheral MMIO stress tests to `Rv32ElfDebugger` (`elf_debugger.rs`).
 
 ### Task 4.2 — Embedded MCU & Mixed-Signal Firmware Co-Simulation (Pass L10 Next)
 - [x] 8 / 8 byte-for-byte AVR microcontroller instruction and peripheral benchmarks (`Track 6D`) + ELF32/DWARF source debugger (`Track 10E`): ALU/CRC8/LPM, GPIO, Timer0/1/2 CTC & PWM, USART0 TX, INT0/INT1/PCINT0/1, SPI, `RETI`/`SREG`, 1 KB EEPROM, Timer1 16-bit `TEMP`.
