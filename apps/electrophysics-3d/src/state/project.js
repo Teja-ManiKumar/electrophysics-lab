@@ -111,9 +111,23 @@ export function sealPayloadOf(project) {
 /** PBR-free committed-state snapshot handed to `buildEplabProject`. */
 /** @param {any} state @param {Array<{ from: string, to: string }>} wires */
 export function snapshotFromState(state, wires) {
+  /** @type {Record<string, { components: any[], wires: Array<{ from: string, to: string }> }>} */
+  const workspaceScratchpads = {};
+  if (state && state.scratchpad && typeof state.scratchpad === 'object') {
+    for (const wsId of ['quantum', 'logic', 'soc', 'board']) {
+      const entry = state.scratchpad[wsId];
+      if (!entry || typeof entry !== 'object') continue;
+      const comps = Array.isArray(entry.components) ? entry.components : [];
+      const wsWires = Array.isArray(entry.wires) ? entry.wires : [];
+      if (comps.length > 0 || wsWires.length > 0) {
+        workspaceScratchpads[wsId] = { components: comps, wires: wsWires };
+      }
+    }
+  }
   return {
     components: state.sandboxComponents,
     wires,
+    ...(Object.keys(workspaceScratchpads).length > 0 ? { workspaceScratchpads } : {}),
     probes: state.probes.map((/** @type {any} */ p) => ({ targetId: p.targetId, color: p.color })),
     quantum: {
       pulses: {
@@ -218,10 +232,24 @@ export async function buildEplabProject(snapshot, opts) {
   }
 
   const components = Array.isArray(snapshot.components) ? snapshot.components : [];
+  const wsScratch =
+    snapshot.workspaceScratchpads && isPlainObject(snapshot.workspaceScratchpads)
+      ? snapshot.workspaceScratchpads
+      : null;
   const workspaces = WORKSPACE_IDS.map((id) => ({
     id,
-    components: id === 'silicon' ? components : [],
-    wires: id === 'silicon' ? (snapshot.wires || []) : [],
+    components:
+      id === 'silicon'
+        ? components
+        : wsScratch && wsScratch[id] && Array.isArray(wsScratch[id].components)
+          ? wsScratch[id].components
+          : [],
+    wires:
+      id === 'silicon'
+        ? snapshot.wires || []
+        : wsScratch && wsScratch[id] && Array.isArray(wsScratch[id].wires)
+          ? wsScratch[id].wires
+          : [],
     probes: id === 'silicon' ? snapshot.probes.map((/** @type {{ targetId: string, color: string }} */ p) => p.targetId + '|' + p.color) : [],
     ...(id === 'quantum' ? { quantumCircuit: snapshot.quantum } : {}),
     ...(id === 'logic' && snapshot.logic ? { logicCircuit: snapshot.logic } : {}),
@@ -517,8 +545,23 @@ export async function validateEplabProject(json, expected) {
   }
   if (libWs && libWs.studioConfig) restoredStudioConfigs.coInventor = libWs.studioConfig;
 
+  const restoredScratchpad = {
+    silicon: { components: silicon.components, wires: silicon.wires },
+    quantum: { components: quantum ? quantum.components : [], wires: quantum ? quantum.wires : [] },
+    logic: { components: logicWs ? logicWs.components : [], wires: logicWs ? logicWs.wires : [] },
+    soc: { components: socWs ? socWs.components : [], wires: socWs ? socWs.wires : [] },
+    board: { components: boardWs ? boardWs.components : [], wires: boardWs ? boardWs.wires : [] },
+  };
+  const hasMultiWsScratchpad = [
+    restoredScratchpad.quantum,
+    restoredScratchpad.logic,
+    restoredScratchpad.soc,
+    restoredScratchpad.board,
+  ].some((entry) => entry.components.length > 0 || entry.wires.length > 0);
+
   const state = {
     sandboxComponents: silicon.components,
+    ...(hasMultiWsScratchpad ? { scratchpad: restoredScratchpad } : {}),
     probes,
     workspace: json.session.workspace,
     vddSlider: json.session.vddSlider,

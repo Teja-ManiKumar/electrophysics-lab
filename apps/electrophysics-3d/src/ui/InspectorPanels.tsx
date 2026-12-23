@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { SandboxComponent } from '../state/store.js';
 import { PackageViewControl } from './soc/PackageViewControl.js';
 import { ChipStudio } from './soc/ChipStudio.js';
+import { FreeformScratchpadPanel } from './cad/FreeformScratchpadPanel.js';
 import { QuantumStudio } from './quantum/QuantumStudio.js';
 import { WaferModeControl } from './silicon/WaferModeControl.js';
 import { CornerVaultControl } from './silicon/CornerVaultControl.js';
@@ -116,6 +117,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
           ))}
         </div>
         <QuantumStudio />
+        <FreeformScratchpadPanel workspace={state.workspace} state={state} />
         <div style={sectionStyle}>
           <div style={labelStyle}>Cryo Stages</div>
           {stages.map((s) => (
@@ -402,6 +404,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
           ))}
         </div>
         <div style={sectionStyle}>
+          <FreeformScratchpadPanel workspace={state.workspace} state={state} />
           <div style={labelStyle}>SANDBOX WORKBENCH — BUILD &amp; STRESS REAL NETLISTS</div>
           <button
             style={btnStyle(state.sandboxOpen, '#ffc107')}
@@ -559,6 +562,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
     return (
       <div>
         <ChipStudio />
+        <FreeformScratchpadPanel workspace={state.workspace} state={state} />
         <SocTileDrilldownPanel verified={state.integrity.allVerified} />
         <div style={sectionStyle}>
           <div style={labelStyle}>PACKAGE</div>

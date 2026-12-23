@@ -6,6 +6,7 @@ import { frameStore } from './engine/solverFrame.mjs';
 import { fpsTrend } from './engine/fpsTrend.mjs';
 import { MAT } from './bays/materials.js';
 import { store } from './state/store.js';
+import { lookupCatalogEntry, snapCoord, type ScratchpadComponent, type ScratchpadWire } from './bays/cad/freeformScratchpadModel.mjs';
 import { ADMISSION_BUDGETS } from './ui/cad/admissionSurface.mjs';
 import { makeTextSprite } from './engine/labels.js';
 import { Bay1Quantum, type Bay1Mode } from './bays/bay1Quantum.js';
@@ -375,29 +376,65 @@ export class LabWorld {
   }
 
   private ghost?: THREE.Mesh;
+  private ghostWorkspace: WorkspaceId = 'silicon';
 
-  /** Grid-snapped ghost preview for the Place tool (C). */
-  setGhost(kind: string | null, position: [number, number] | null): void {
+  private scratchpadY(ws: WorkspaceId): number {
+    if (ws === 'silicon') return this.bay2.layerY('met3') + 0.35;
+    if (ws === 'quantum') return 1.05;
+    if (ws === 'soc') return 0.95;
+    return 0.62;
+  }
+
+  private scratchpadTraceY(ws: WorkspaceId): number {
+    if (ws === 'silicon') return this.bay2.layerY('met2') + 0.12;
+    return this.scratchpadY(ws) - 0.08;
+  }
+
+  private scratchpadTraceColor(ws: WorkspaceId): number {
+    if (ws === 'quantum') return 0x38bdf8;
+    if (ws === 'logic') return 0x10b981;
+    if (ws === 'soc') return 0x818cf8;
+    return 0xb87333;
+  }
+
+  getScratchpadGroup(ws: WorkspaceId): THREE.Group | null {
+    const parent = this.workspaceGroups[ws];
+    if (!parent) return null;
+    const groupName = ws === 'silicon' ? 'sandbox-group' : 'scratchpad-group-' + ws;
+    return (parent.getObjectByName(groupName) as THREE.Group | undefined) ?? null;
+  }
+
+  /** Grid-snapped ghost preview for the Place tool (C) in any hardware workspace. */
+  setGhost(kind: string | null, position: [number, number] | null, workspace: WorkspaceId = 'silicon'): void {
     if (!kind || !position) {
       if (this.ghost) this.ghost.visible = false;
       return;
     }
+    const parent = this.workspaceGroups[workspace] ?? this.bay2.group;
+    const entry = lookupCatalogEntry(workspace, kind);
     if (!this.ghost) {
       this.ghost = new THREE.Mesh(
         new THREE.BoxGeometry(0.5, 0.16, 0.34),
         new THREE.MeshStandardMaterial({ color: 0x8ef0b2, transparent: true, opacity: 0.45 })
       );
-      this.bay2.group.add(this.ghost);
+      parent.add(this.ghost);
+      this.ghostWorkspace = workspace;
+    } else if (this.ghostWorkspace !== workspace) {
+      this.ghost.parent?.remove(this.ghost);
+      parent.add(this.ghost);
+      this.ghostWorkspace = workspace;
     }
+    this.ghost.scale.set(entry.size[0] / 0.5, entry.size[1] / 0.16, entry.size[2] / 0.34);
+    const mat = this.ghost.material as THREE.MeshStandardMaterial;
+    mat.color.setHex(entry.colorHex);
     const [sx, sz] = position;
-    const snap = (v: number) => Math.round(v / 0.35) * 0.35;
-    this.ghost.position.set(-2 + snap(sx), this.bay2.layerY('met3') + 0.35, -1.4 + snap(sz));
+    this.ghost.position.set(-2 + snapCoord(sx) * 1.4, this.scratchpadY(workspace), -1.4 + snapCoord(sz) * 1.2);
     this.ghost.visible = true;
   }
 
-  /** Manhattan orthogonal copper trace between two placed components. */
-  addManhattanTrace(fromId: string, toId: string): void {
-    const group = this.bay2.group.getObjectByName('sandbox-group');
+  /** Manhattan orthogonal trace / bus / coax link between two placed components in a workspace. */
+  addManhattanTrace(fromId: string, toId: string, workspace: WorkspaceId = 'silicon'): void {
+    const group = this.getScratchpadGroup(workspace);
     if (!group) return;
     const traceName = 'trace-' + fromId + '-' + toId;
     const prev = group.getObjectByName(traceName);
@@ -412,10 +449,9 @@ export class LabWorld {
     const a = group.getObjectByName('sandbox-' + fromId);
     const b = group.getObjectByName('sandbox-' + toId);
     if (!a || !b) return;
-    const y = this.bay2.layerY('met2') + 0.12;
+    const y = this.scratchpadTraceY(workspace);
     const ax = a.position.x, az = a.position.z;
     const bx = b.position.x, bz = b.position.z;
-    // Manhattan: X leg → Z leg → X leg.
     const pts = [
       new THREE.Vector3(ax, y, az),
       new THREE.Vector3((ax + bx) / 2, y, az),
@@ -425,35 +461,74 @@ export class LabWorld {
     const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0);
     const tube = new THREE.Mesh(
       new THREE.TubeGeometry(curve, 24, 0.035, 8, false),
-      new THREE.MeshStandardMaterial({ color: 0xb87333, metalness: 0.92, roughness: 0.26 })
+      new THREE.MeshStandardMaterial({ color: this.scratchpadTraceColor(workspace), metalness: 0.88, roughness: 0.26 })
     );
-    tube.name = 'trace-' + fromId + '-' + toId;
+    tube.name = traceName;
     group.add(tube);
   }
 
-  /** Render user-placed sandbox components on the silicon bench (real meshes). */
-  setSandboxComponents(components: Array<{ id: string; kind: string; position: [number, number] }>): void {
-    if (!this.bay2.group.parent) return;
-    const existing = this.bay2.group.getObjectByName('sandbox-group');
+  /** Render user-placed freeform components + wires in any of the 5 hardware workspaces. */
+  setWorkspaceScratchpad(
+    workspace: WorkspaceId,
+    components: Array<Pick<ScratchpadComponent, 'id' | 'kind' | 'position' | 'label'>>,
+    wires: ScratchpadWire[] = [],
+    selectedId: string | null = null
+  ): void {
+    const parent = this.workspaceGroups[workspace];
+    if (!parent || !parent.parent) return;
+    const groupName = workspace === 'silicon' ? 'sandbox-group' : 'scratchpad-group-' + workspace;
+    const existing = parent.getObjectByName(groupName) as THREE.Group | undefined;
     const group = existing ?? new THREE.Group();
     if (!existing) {
-      group.name = 'sandbox-group';
-      this.bay2.group.add(group);
+      group.name = groupName;
+      parent.add(group);
     }
-    for (const child of [...group.children]) group.remove(child);
+    for (const child of [...group.children]) {
+      group.remove(child);
+      if (child instanceof THREE.Mesh) {
+        child.geometry.dispose();
+        if (Array.isArray(child.material)) child.material.forEach((m) => m.dispose());
+        else child.material.dispose();
+      }
+    }
+    const y = this.scratchpadY(workspace);
     for (const c of components) {
       const [sx, sz] = c.position;
+      const entry = lookupCatalogEntry(workspace, c.kind);
+      const isSelected = selectedId !== null && selectedId === c.id;
       const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.5, 0.16, 0.34),
-        new THREE.MeshStandardMaterial({ color: 0x5a4a38, metalness: 0.6, roughness: 0.4 })
+        new THREE.BoxGeometry(entry.size[0], entry.size[1], entry.size[2]),
+        new THREE.MeshStandardMaterial({
+          color: entry.colorHex,
+          metalness: 0.55,
+          roughness: 0.35,
+          emissive: isSelected ? 0x38bdf8 : 0x000000,
+          emissiveIntensity: isSelected ? 0.5 : 0.0,
+        })
       );
-      mesh.position.set(-2 + sx * 1.4, this.bay2.layerY('met3') + 0.35, -1.4 + sz * 1.2);
+      mesh.position.set(-2 + sx * 1.4, y, -1.4 + sz * 1.2);
       mesh.castShadow = true;
       mesh.name = 'sandbox-' + c.id;
+      mesh.userData.scratchpadId = c.id;
+      mesh.userData.scratchpadKind = c.kind;
+      mesh.userData.scratchpadLabel = c.label ?? entry.label;
       group.add(mesh);
+    }
+    for (const w of wires) {
+      this.addManhattanTrace(w.from, w.to, workspace);
+    }
+    if (workspace === this.activeWorkspace) {
+      this.refreshHoverTargets();
     }
   }
 
+  /** Backward-compatible silicon sandbox wrapper. */
+  setSandboxComponents(
+    components: Array<{ id: string; kind: string; position: [number, number]; label?: string }>,
+    wires: Array<{ from: string; to: string }> = []
+  ): void {
+    this.setWorkspaceScratchpad('silicon', components, wires, store.get().selectedScratchpadId);
+  }
   update(dt: number): void {
     fpsTrend.frame(); // WP-1.5 FPS trend sampling (per rendered frame)
     this.bay1.update(dt, performance.now() * 0.001);

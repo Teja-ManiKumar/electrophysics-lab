@@ -1,6 +1,8 @@
 import { CadMenuBar } from './ui/cad/CadMenuBar.js';
 import { CommandPalette } from './ui/cad/CommandPalette.js';
 import { CadToolRail } from './ui/cad/CadToolRail.js';
+import { FreeformScratchpadPanel } from './ui/cad/FreeformScratchpadPanel.js';
+import { isScratchpadWorkspace, createScratchpadComponent, placeScratchpadComponent, connectScratchpadWire, deleteScratchpadComponent, updateScratchpadComponent, createEmptyScratchpadMap, getCatalogForWorkspace } from './bays/cad/freeformScratchpadModel.mjs';
 import { BundleExporter } from './ui/cad/BundleExporter.js';
 import { ThermalLegend } from './ui/cad/ThermalLegend.js';
 import { boardToolBridge } from './bays/board/boardToolBridge.js';
@@ -88,6 +90,47 @@ function useWP16Instruments(): void {
       lab.telemetry = telemetry;
       lab.admission = admissionSurfaceApi;
       lab.logic = logicSurfaceApi;
+      lab.scratchpad = {
+        getState: () => store.get().scratchpad,
+        place: (ws: 'silicon' | 'logic' | 'soc' | 'board' | 'quantum', kind: string, opts?: Record<string, unknown>) => {
+          const cur = ws === 'silicon'
+            ? { components: store.get().sandboxComponents, wires: store.get().wires ?? [] }
+            : store.get().scratchpad[ws];
+          const comp = createScratchpadComponent(ws, kind, { ...(opts ?? {}), existingComponents: cur.components });
+          const next = placeScratchpadComponent(cur, comp);
+          store.set(ws === 'silicon'
+            ? { sandboxComponents: next.components, wires: next.wires, scratchpad: { ...store.get().scratchpad, silicon: next } }
+            : { scratchpad: { ...store.get().scratchpad, [ws]: next } });
+          return comp;
+        },
+        wire: (ws: 'silicon' | 'logic' | 'soc' | 'board' | 'quantum', fromId: string, toId: string) => {
+          const cur = ws === 'silicon'
+            ? { components: store.get().sandboxComponents, wires: store.get().wires ?? [] }
+            : store.get().scratchpad[ws];
+          const next = connectScratchpadWire(cur, fromId, toId);
+          store.set(ws === 'silicon'
+            ? { sandboxComponents: next.components, wires: next.wires, scratchpad: { ...store.get().scratchpad, silicon: next } }
+            : { scratchpad: { ...store.get().scratchpad, [ws]: next } });
+        },
+        edit: (ws: 'silicon' | 'logic' | 'soc' | 'board' | 'quantum', id: string, patch: Record<string, unknown>) => {
+          const cur = ws === 'silicon'
+            ? { components: store.get().sandboxComponents, wires: store.get().wires ?? [] }
+            : store.get().scratchpad[ws];
+          const next = updateScratchpadComponent(cur, id, patch);
+          store.set(ws === 'silicon'
+            ? { sandboxComponents: next.components, wires: next.wires, scratchpad: { ...store.get().scratchpad, silicon: next } }
+            : { scratchpad: { ...store.get().scratchpad, [ws]: next } });
+        },
+        remove: (ws: 'silicon' | 'logic' | 'soc' | 'board' | 'quantum', id: string) => {
+          const cur = ws === 'silicon'
+            ? { components: store.get().sandboxComponents, wires: store.get().wires ?? [] }
+            : store.get().scratchpad[ws];
+          const next = deleteScratchpadComponent(cur, id);
+          store.set(ws === 'silicon'
+            ? { sandboxComponents: next.components, wires: next.wires, scratchpad: { ...store.get().scratchpad, silicon: next } }
+            : { scratchpad: { ...store.get().scratchpad, [ws]: next } });
+        },
+      };
     }
     return () => {
       clearInterval(sampler);
@@ -128,9 +171,17 @@ export function App() {
     const shaShort = loaded.payloadSHA256.slice(0, 8);
     const msg = `Opened ${loaded.name} — SHA-256 seal verified (${shaShort}…), ${loaded.wires.length} traces restored`;
     const nextComponents = (loaded.state.sandboxComponents ?? []) as Array<{ id: string; kind: string; position: [number, number] }>;
+    const restoredScratchpad =
+      (loaded.state.scratchpad as LabState['scratchpad'] | undefined) ?? {
+        ...createEmptyScratchpadMap(),
+        silicon: { components: nextComponents as LabState['sandboxComponents'], wires: loaded.wires },
+      };
     if (worldRef.current) {
-      worldRef.current.setSandboxComponents(nextComponents);
-      for (const w of loaded.wires) worldRef.current.addManhattanTrace(w.from, w.to);
+      worldRef.current.setSandboxComponents(nextComponents, loaded.wires);
+      for (const wsId of ['quantum', 'logic', 'soc', 'board'] as const) {
+        const sp = restoredScratchpad[wsId];
+        if (sp) worldRef.current.setWorkspaceScratchpad(wsId, sp.components, sp.wires, null);
+      }
     }
     const prevSeq = Number(store.get().projectStatus?.seq ?? 0);
     const statusRecord = {
@@ -147,7 +198,7 @@ export function App() {
       lab.projectLastOpen = { ...statusRecord, status: 'opened' };
     }
     // Single atomic state + durable projectStatus + toast commit.
-    commitWithToast({ ...(loaded.state as Partial<LabState>), projectStatus: statusRecord }, msg, 12000);
+    commitWithToast({ ...(loaded.state as Partial<LabState>), wires: loaded.wires, scratchpad: restoredScratchpad, projectStatus: statusRecord }, msg, 12000);
   };
   const saveProjectAction = async () => {
     try {
@@ -423,11 +474,17 @@ export function App() {
         const hitPoint = hit ? hitPointOf(p.x, p.y, renderer.activeCamera) : null;
         store.set({ hover: hit ? { ...hit, x: p.clientX, y: p.clientY } : null });
         if (hitPoint) store.set({ cursor: { x: hitPoint.x, y: hitPoint.y, z: hitPoint.z } });
-        // Place-tool ghost preview (grid-snapped bench position; wafer mode only).
-        if (store.get().activeTool === 'place' && store.get().workspace === 'silicon' && world.bay2.getViewMode() === 'wafer' && hitPoint) {
+        // Place-tool ghost preview across all 5 hardware workspaces (grid-snapped).
+        const curWs = store.get().workspace;
+        const canGhost =
+          store.get().activeTool === 'place' &&
+          isScratchpadWorkspace(curWs) &&
+          (curWs !== 'silicon' || world.bay2.getViewMode() === 'wafer') &&
+          Boolean(hitPoint);
+        if (canGhost && hitPoint) {
           const benchX = (hitPoint.x + 2) / 1.4;
           const benchZ = (hitPoint.z + 1.4) / 1.2;
-          world.setGhost(store.get().placingKind, [benchX, benchZ]);
+          world.setGhost(store.get().placingKind, [benchX, benchZ], curWs);
         } else {
           world.setGhost(null, null);
         }
@@ -454,8 +511,9 @@ export function App() {
       const out = new THREE.Vector3();
       if (!ray.ray.intersectPlane(plane, out)) return null;
       const bench: [number, number] = [(out.x + 2) / 1.4, (out.z + 1.4) / 1.2];
-      // Component pick: sandbox meshes + traces.
-      const sandboxGroup = world.bay2.group.getObjectByName('sandbox-group');
+      // Component pick: active workspace scratchpad meshes + traces.
+      const curWs = store.get().workspace;
+      const sandboxGroup = world.getScratchpadGroup(curWs) ?? world.bay2.group.getObjectByName('sandbox-group');
       let meshName: string | null = null;
       if (sandboxGroup) {
         const hits = ray.intersectObjects(sandboxGroup.children, true);
@@ -478,7 +536,46 @@ export function App() {
     const onViewportClick = (e: PointerEvent) => {
       const tool = store.get().activeTool;
       if (tool !== 'place' && tool !== 'wire' && tool !== 'probe') return;
-      if (store.get().workspace !== 'silicon' || world.bay2.getViewMode() !== 'wafer') return;
+      const curWs = store.get().workspace;
+      if (!isScratchpadWorkspace(curWs)) return;
+      if (curWs === 'silicon' && world.bay2.getViewMode() !== 'wafer') return;
+      if (curWs !== 'silicon') {
+        const hit = benchHitOf(e);
+        if (!hit) return;
+        const wsState = store.get().scratchpad[curWs] ?? { components: [], wires: [] };
+        if (tool === 'place') {
+          if (curWs === 'board' && !getCatalogForWorkspace('board').some((c) => c.kind === store.get().placingKind)) return;
+          const comp = createScratchpadComponent(curWs, store.get().placingKind, {
+            position: hit.bench,
+            existingComponents: wsState.components,
+          });
+          const nextWs = placeScratchpadComponent(wsState, comp);
+          store.set({
+            scratchpad: { ...store.get().scratchpad, [curWs]: nextWs },
+            selectedScratchpadId: comp.id,
+          });
+          flashToast(`Placed ${comp.label ?? comp.id} (${comp.id}) on 3D ${curWs} bench`);
+        } else if (tool === 'wire') {
+          const target = hit.meshName?.startsWith('sandbox-') ? hit.meshName.slice('sandbox-'.length) : null;
+          if (!target) {
+            if (curWs !== 'board') flashToast('Wire tool: click a placed 3D scratchpad component');
+            return;
+          }
+          const pending = store.get().pendingWireFrom;
+          if (!pending) {
+            store.set({ pendingWireFrom: target });
+            flashToast(`Wire from ${target} — click destination`);
+          } else if (pending !== target) {
+            const nextWs = connectScratchpadWire(wsState, pending, target);
+            store.set({
+              scratchpad: { ...store.get().scratchpad, [curWs]: nextWs },
+              pendingWireFrom: null,
+            });
+            flashToast(`Wired ${pending} -> ${target} in ${curWs}`);
+          }
+        }
+        return;
+      }
       const hit = benchHitOf(e);
       if (!hit) return;
       const comps = store.get().sandboxComponents;
@@ -707,7 +804,11 @@ export function App() {
     b.world.setBay1Mode(state.bay1Mode);
     b.world.setLayerPeel(state.peelMode === 'exploded', state.peelDepth);
     b.world.setNpuAttached(state.npuAttached);
-    b.world.setSandboxComponents(state.sandboxComponents);
+    b.world.setSandboxComponents(state.sandboxComponents, state.wires ?? []);
+    for (const wsId of ['quantum', 'logic', 'soc', 'board'] as const) {
+      const sp = state.scratchpad?.[wsId];
+      if (sp) b.world.setWorkspaceScratchpad(wsId, sp.components, sp.wires, state.selectedScratchpadId);
+    }
     b.world.bay1.setBlochOverlay(state.blochOverlay);
     const lSpec = getRadixSpec(state.logic.family, state.logic.customRadix);
     const lSim = simulateLogicCircuit(state.logic);
@@ -727,7 +828,7 @@ export function App() {
       components: state.board.components,
       jumpers: state.board.jumpers,
     });
-  }, [state.bay1Mode, state.peelMode, state.peelDepth, state.npuAttached, state.sandboxComponents, state.blochOverlay, state.logic, state.board]);
+  }, [state.bay1Mode, state.peelMode, state.peelDepth, state.npuAttached, state.sandboxComponents, state.wires, state.scratchpad, state.selectedScratchpadId, state.blochOverlay, state.logic, state.board]);
 
   // Workspace switching → single-workspace mounting.
   useEffect(() => {
@@ -1025,6 +1126,9 @@ export function App() {
             </button>
           </div>
           <Suspense fallback={<div style={{ color: '#8fa6bf', fontSize: 12, padding: 10 }}>Loading studio...</div>}>
+            {(state.workspace === 'logic' || state.workspace === 'board') && (
+              <FreeformScratchpadPanel workspace={state.workspace} state={state} onSaveProject={() => void saveProjectAction()} />
+            )}
             <InspectorPanels bay={state.workspace === 'quantum' ? 1 : state.workspace === 'silicon' ? 2 : state.workspace === 'soc' ? 3 : 5} state={state} dispatch={(patch) => store.set(patch)} />
           </Suspense>
         </div>

@@ -52,6 +52,13 @@ export interface SandboxComponent {
   label?: string;
 }
 
+export type ScratchpadWorkspaceId = 'silicon' | 'logic' | 'soc' | 'board' | 'quantum';
+
+export interface WorkspaceScratchpadState {
+  components: SandboxComponent[];
+  wires: Array<{ from: string; to: string }>;
+}
+
 export interface SocExec {
   arch: 'discrete' | 'unified';
   radix: 'int8' | 'q4';
@@ -283,6 +290,8 @@ export interface LabState {
   sandboxOpen: boolean;
   sandboxComponents: SandboxComponent[];
   wires?: Array<{ from: string; to: string }>;
+  scratchpad: Record<ScratchpadWorkspaceId, WorkspaceScratchpadState>;
+  selectedScratchpadId: string | null;
   sandboxLoaded: boolean;
   activeBay: BayId;
   inspectorOpen: boolean;
@@ -381,6 +390,14 @@ const initial: LabState = {
   probes: [],
   sandboxOpen: false,
   sandboxComponents: [],
+  scratchpad: {
+    silicon: { components: [], wires: [] },
+    logic: { components: [], wires: [] },
+    soc: { components: [], wires: [] },
+    board: { components: [], wires: [] },
+    quantum: { components: [], wires: [] },
+  },
+  selectedScratchpadId: null,
   sandboxLoaded: false,
   soc: { arch: 'unified', radix: 'int8', result: null, rv32: null, playing: false, speed: 3 },
 };
