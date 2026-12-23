@@ -225,7 +225,71 @@ export class LabWorld {
     this.thermal.setView(on);
   }
 
+  private faultBeacon?: THREE.Mesh;
+
+  /** Remove the 3D fault pinpoint beacon and release its GPU resources. */
+  clearFaultPinpoint(): void {
+    if (!this.faultBeacon) return;
+    this.faultBeacon.parent?.remove(this.faultBeacon);
+    this.faultBeacon.geometry.dispose();
+    if (Array.isArray(this.faultBeacon.material)) {
+      this.faultBeacon.material.forEach((m) => m.dispose());
+    } else {
+      this.faultBeacon.material.dispose();
+    }
+    this.faultBeacon = undefined;
+  }
+
+  /**
+   * TODO 7.1.3 — Pinpoint a failing component, wire, or qubit in 3D by placing
+   * a glowing ring beacon at the offending mesh (or workspace die/PCB/cryo anchor).
+   */
+  pinpointFault(target: {
+    workspace: WorkspaceId;
+    componentId: string;
+    nodeId?: string;
+    value?: number;
+    beaconHex?: number;
+    fxKind?: 'arc' | 'melt' | 'smoke' | 'quench' | null;
+  }): void {
+    this.clearFaultPinpoint();
+    const parent = this.workspaceGroups[target.workspace];
+    if (!parent) return;
+
+    const anchorPos = new THREE.Vector3(0, this.scratchpadY(target.workspace) + 0.25, 0);
+    const scratchGroup = this.getScratchpadGroup(target.workspace);
+    const meshMatch =
+      scratchGroup?.getObjectByName('sandbox-' + target.componentId) ??
+      parent.getObjectByName(target.componentId);
+    if (meshMatch) {
+      anchorPos.copy(meshMatch.position);
+      anchorPos.y += 0.28;
+    }
+
+    const color = target.beaconHex ?? 0xef4444;
+    const beacon = new THREE.Mesh(
+      new THREE.TorusGeometry(0.42, 0.055, 12, 32),
+      new THREE.MeshStandardMaterial({
+        color,
+        emissive: color,
+        emissiveIntensity: 1.4,
+        metalness: 0.2,
+        roughness: 0.25,
+      })
+    );
+    beacon.rotation.x = Math.PI / 2;
+    beacon.position.copy(anchorPos);
+    beacon.name = 'fault-pinpoint-' + target.componentId;
+    parent.add(beacon);
+    this.faultBeacon = beacon;
+
+    if (target.fxKind) {
+      this.handleFaultFx({ kind: target.fxKind, node: target.nodeId ?? target.componentId, value: target.value ?? 0 });
+    }
+  }
+
   clearFailureVisuals(): void {
+    this.clearFaultPinpoint();
     this.bay4.clearFailureState();
     this.flow.clear();
   }
@@ -547,6 +611,7 @@ export class LabWorld {
     this.flow.dispose();
     this.thermal.dispose();
     this.smokeDie.dispose();
+    this.clearFaultPinpoint();
     this.smokeCryo.dispose();
   }
 }

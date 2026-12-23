@@ -1,6 +1,7 @@
-import React, { useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { kernelClient } from '../../desktop/kernelClient.js';
 import type { RankedFailureAttribution, YieldReportData } from '../../desktop/contracts.js';
+import { resolveFailureTarget, pinpointFromYieldReport } from '../../bays/cad/stressPinpointModel.mjs';
 import { flashToast, store } from '../../state/store.js';
 import { worldRef } from '../../worldRef.js';
 import {
@@ -148,15 +149,34 @@ export function BuildConfidencePanel({ onOpenCoInventor }: Props): React.ReactEl
         setError(resp.reason ?? 'Yield campaign refused by kernel admission');
         return;
       }
-      setReport(resp.data as unknown as YieldReportData);
+      const nextReport = resp.data as unknown as YieldReportData;
+      setReport(nextReport);
       setEvaluatedSig(sigAtRun);
-      setHighlighted(null);
+      const pin = pinpointFromYieldReport(nextReport);
+      if (pin.primaryFault && Array.isArray(nextReport.rankedFailures) && nextReport.rankedFailures.length > 0) {
+        const topItem = [...nextReport.rankedFailures].sort((a, b) => b.failingTrials - a.failingTrials)[0];
+        if (topItem && topItem.failingTrials > 0) {
+          highlightFailureIn3D(topItem);
+        } else {
+          setHighlighted(null);
+        }
+      } else {
+        setHighlighted(null);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setRunning(false);
     }
   };
+
+  useEffect(() => {
+    const onAutoStress = () => {
+      void runCampaign();
+    };
+    window.addEventListener('ep:run-stress-test', onAutoStress);
+    return () => window.removeEventListener('ep:run-stress-test', onAutoStress);
+  });
 
   const highlightFailureIn3D = (item: RankedFailureAttribution) => {
     setHighlighted(item);
@@ -182,14 +202,25 @@ export function BuildConfidencePanel({ onOpenCoInventor }: Props): React.ReactEl
       },
     });
     try {
+      const target = resolveFailureTarget(item);
       const w = worldRef.current as unknown as {
-        handleFaultFx?: (fx: { type: string; intensity?: number }) => void;
+        pinpointFault?: (t: {
+          workspace: string;
+          componentId: string;
+          nodeId?: string;
+          value?: number;
+          beaconHex?: number;
+          fxKind?: 'arc' | 'melt' | 'smoke' | 'quench' | null;
+        }) => void;
       } | null;
-      if (item.domain === 'sky130_soa_overstress') {
-        w?.handleFaultFx?.({ type: 'oxide_arc', intensity: 1 });
-      } else if (item.domain === 'copper_fusing' || item.domain === 'fr4_delamination') {
-        w?.handleFaultFx?.({ type: 'trace_glow', intensity: 1 });
-      }
+      w?.pinpointFault?.({
+        workspace: target.workspace,
+        componentId: target.componentId,
+        nodeId: target.nodeId,
+        value: target.maxMarginShortfall,
+        beaconHex: target.beaconHex,
+        fxKind: target.fxKind,
+      });
     } catch {
       // 3D highlight FX is best-effort under software WebGL
     }
