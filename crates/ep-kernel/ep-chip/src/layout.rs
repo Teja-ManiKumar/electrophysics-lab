@@ -8,12 +8,14 @@ use std::collections::HashMap;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Sky130Layer {
+    Dnwell,
     Nwell,
     Diff,
     Tap,
     Nsdm,
     Psdm,
     Poly,
+    Npc,
     Licon,
     Li1,
     Mcon,
@@ -24,6 +26,10 @@ pub enum Sky130Layer {
     Met3,
     Via3,
     Met4,
+    Via4,
+    Met5,
+    Capm,
+    Pad,
     Met1Label,
 }
 
@@ -31,12 +37,14 @@ impl Sky130Layer {
     /// Canonical SKY130A GDSII `(layer, datatype)` numbers.
     pub fn gds_pair(self) -> (i16, i16) {
         match self {
+            Self::Dnwell => (64, 18),
             Self::Nwell => (64, 20),
             Self::Diff => (65, 20),
             Self::Tap => (65, 44),
             Self::Nsdm => (93, 44),
             Self::Psdm => (94, 20),
             Self::Poly => (66, 20),
+            Self::Npc => (95, 20),
             Self::Licon => (66, 44),
             Self::Li1 => (67, 20),
             Self::Mcon => (67, 44),
@@ -47,18 +55,24 @@ impl Sky130Layer {
             Self::Met3 => (70, 20),
             Self::Via3 => (70, 44),
             Self::Met4 => (71, 20),
+            Self::Via4 => (71, 44),
+            Self::Met5 => (72, 20),
+            Self::Capm => (89, 44),
+            Self::Pad => (76, 20),
             Self::Met1Label => (68, 5),
         }
     }
 
     pub fn from_gds_pair(layer: i16, datatype: i16) -> Option<Self> {
         Some(match (layer, datatype) {
+            (64, 18) => Self::Dnwell,
             (64, 20) => Self::Nwell,
             (65, 20) => Self::Diff,
             (65, 44) => Self::Tap,
             (93, 44) => Self::Nsdm,
             (94, 20) => Self::Psdm,
             (66, 20) => Self::Poly,
+            (95, 20) => Self::Npc,
             (66, 44) => Self::Licon,
             (67, 20) => Self::Li1,
             (67, 44) => Self::Mcon,
@@ -69,6 +83,10 @@ impl Sky130Layer {
             (70, 20) => Self::Met3,
             (70, 44) => Self::Via3,
             (71, 20) => Self::Met4,
+            (71, 44) => Self::Via4,
+            (72, 20) => Self::Met5,
+            (89, 44) => Self::Capm,
+            (76, 20) => Self::Pad,
             (68, 5) => Self::Met1Label,
             _ => return None,
         })
@@ -77,10 +95,12 @@ impl Sky130Layer {
     /// SKY130A minimum drawn width in nanometers.
     pub fn min_width_nm(self) -> Option<i32> {
         Some(match self {
+            Self::Dnwell => 3000,
             Self::Nwell => 840,
             Self::Diff => 150,
             Self::Tap => 150,
             Self::Poly => 150,
+            Self::Npc => 270,
             Self::Licon => 170,
             Self::Li1 => 170,
             Self::Mcon => 170,
@@ -91,6 +111,10 @@ impl Sky130Layer {
             Self::Met3 => 300,
             Self::Via3 => 200,
             Self::Met4 => 300,
+            Self::Via4 => 800,
+            Self::Met5 => 1600,
+            Self::Capm => 2000,
+            Self::Pad => 1200,
             _ => return None,
         })
     }
@@ -98,10 +122,12 @@ impl Sky130Layer {
     /// SKY130A minimum same-layer spacing between disjoint polygons in nanometers.
     pub fn min_spacing_nm(self) -> Option<i32> {
         Some(match self {
+            Self::Dnwell => 6300,
             Self::Nwell => 1270,
             Self::Diff => 270,
             Self::Tap => 270,
             Self::Poly => 210,
+            Self::Npc => 270,
             Self::Licon => 170,
             Self::Li1 => 170,
             Self::Mcon => 190,
@@ -112,6 +138,10 @@ impl Sky130Layer {
             Self::Met3 => 300,
             Self::Via3 => 200,
             Self::Met4 => 300,
+            Self::Via4 => 800,
+            Self::Met5 => 1600,
+            Self::Capm => 840,
+            Self::Pad => 1270,
             _ => return None,
         })
     }
@@ -507,6 +537,12 @@ pub fn run_drc(cell: &LayoutCell) -> DrcReport {
         .filter(|r| r.layer == Sky130Layer::Met4)
         .map(|r| r.rect)
         .collect();
+    let met5s: Vec<RectNm> = cell
+        .rects
+        .iter()
+        .filter(|r| r.layer == Sky130Layer::Met5)
+        .map(|r| r.rect)
+        .collect();
 
     for r in &cell.rects {
         match r.layer {
@@ -568,6 +604,18 @@ pub fn run_drc(cell: &LayoutCell) -> DrcReport {
                     actual_nm: 0,
                     required_nm: 1,
                     detail: format!("Via3 {:?} is not enclosed by both Met3 and Met4", r.rect),
+                });
+            }
+            Sky130Layer::Via4
+                if !met4s.iter().any(|m| m.contains(r.rect))
+                    || !met5s.iter().any(|m| m.contains(r.rect)) =>
+            {
+                violations.push(DrcViolation {
+                    rule: "Via4.enclosure".into(),
+                    layer: Sky130Layer::Via4,
+                    actual_nm: 0,
+                    required_nm: 1,
+                    detail: format!("Via4 {:?} is not enclosed by both Met4 and Met5", r.rect),
                 });
             }
             _ => {}

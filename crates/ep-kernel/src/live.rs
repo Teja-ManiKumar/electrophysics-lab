@@ -808,6 +808,20 @@ pub enum LivePayload {
         #[serde(flatten)]
         request: Box<crate::hardware_ingestion::HardwareCalibrationRequest>,
     },
+    FoundrySignoff {
+        #[serde(default = "default_foundry_preset")]
+        preset: String,
+        #[serde(default, rename = "met5TailLengthNm")]
+        met5_tail_length_nm: i32,
+        #[serde(default, rename = "includeAntennaDiode")]
+        include_antenna_diode: bool,
+        #[serde(default)]
+        cell: Option<ep_chip::LayoutCell>,
+    },
+}
+
+fn default_foundry_preset() -> String {
+    "sky130a_5m_coupon".into()
 }
 
 fn default_mcu_firmware() -> String {
@@ -1931,6 +1945,46 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                 ),
             }
         }
+        LivePayload::FoundrySignoff {
+            preset,
+            met5_tail_length_nm,
+            include_antenna_diode,
+            cell,
+        } => match ep_chip::Sky130FoundryRulePack::load_verified_default() {
+            Ok(rules) => {
+                let owned_coupon;
+                let target_cell = match cell {
+                    Some(custom) => custom,
+                    None if preset == "sky130a_5m_coupon" => {
+                        owned_coupon = ep_chip::build_sky130_foundry_5metal_coupon(
+                            *met5_tail_length_nm,
+                            *include_antenna_diode,
+                        );
+                        &owned_coupon
+                    }
+                    None => {
+                        return LiveResponse::refused(
+                            req,
+                            backend,
+                            format!("unsupported foundrySignoff preset '{preset}'"),
+                            ProvenanceBadge::SimulatedPhysicsModel,
+                        );
+                    }
+                };
+                let report = ep_chip::run_sky130a_foundry_signoff(target_cell, &rules);
+                LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "sky130a-foundry-signoff",
+                    None,
+                    serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
+                )
+            }
+            Err(reason) => {
+                LiveResponse::refused(req, backend, reason, ProvenanceBadge::SimulatedPhysicsModel)
+            }
+        },
     }
 }
 

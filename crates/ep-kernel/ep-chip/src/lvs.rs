@@ -47,6 +47,9 @@ pub struct ExtractedNetlist {
     /// Per-net upper-metal via cut counts `(Via2, Via3)` (Wave 10C Met1-Met4 stack).
     #[serde(default)]
     pub net_upper_vias: BTreeMap<String, (usize, usize)>,
+    /// Per-net top-metal Via4 cut counts (V2-1.1 Met1-Met5 stack).
+    #[serde(default)]
+    pub net_top_via4: BTreeMap<String, usize>,
     /// Distinct labels colliding on the same electrical net (e.g. shorted VDD/VSS rails).
     #[serde(default)]
     pub shorted_labels: Vec<(String, String)>,
@@ -107,6 +110,7 @@ pub fn extract_layout_netlist(cell: &LayoutCell) -> ExtractedNetlist {
     let mut met2_indices: Vec<usize> = Vec::new();
     let mut met3_indices: Vec<usize> = Vec::new();
     let mut met4_indices: Vec<usize> = Vec::new();
+    let mut met5_indices: Vec<usize> = Vec::new();
 
     let nwells: Vec<RectNm> = cell
         .rects
@@ -167,6 +171,13 @@ pub fn extract_layout_netlist(cell: &LayoutCell) -> ExtractedNetlist {
             }
             Sky130Layer::Met4 => {
                 met4_indices.push(shapes.len());
+                shapes.push(ConductiveShape {
+                    layer: lr.layer,
+                    rect: lr.rect,
+                });
+            }
+            Sky130Layer::Met5 => {
+                met5_indices.push(shapes.len());
                 shapes.push(ConductiveShape {
                     layer: lr.layer,
                     rect: lr.rect,
@@ -255,6 +266,7 @@ pub fn extract_layout_netlist(cell: &LayoutCell) -> ExtractedNetlist {
         &met2_indices,
         &met3_indices,
         &met4_indices,
+        &met5_indices,
     ] {
         for i in 0..group.len() {
             for j in (i + 1)..group.len() {
@@ -383,6 +395,28 @@ pub fn extract_layout_netlist(cell: &LayoutCell) -> ExtractedNetlist {
                     via_cuts.push((Sky130Layer::Via3, anchor));
                 }
             }
+            Sky130Layer::Via4 => {
+                let m4_hit: Vec<usize> = met4_indices
+                    .iter()
+                    .copied()
+                    .filter(|&i| shapes[i].rect.overlaps(lr.rect))
+                    .collect();
+                let m5_hit: Vec<usize> = met5_indices
+                    .iter()
+                    .copied()
+                    .filter(|&i| shapes[i].rect.overlaps(lr.rect))
+                    .collect();
+                for &a in &m4_hit {
+                    for &b in &m5_hit {
+                        uf.union(a, b);
+                    }
+                }
+                if m4_hit.is_empty() || m5_hit.is_empty() {
+                    orphaned_vias += 1;
+                } else if let Some(&anchor) = m5_hit.first() {
+                    via_cuts.push((Sky130Layer::Via4, anchor));
+                }
+            }
             _ => {}
         }
     }
@@ -444,6 +478,7 @@ pub fn extract_layout_netlist(cell: &LayoutCell) -> ExtractedNetlist {
 
     let mut net_vias: BTreeMap<String, (usize, usize, usize)> = BTreeMap::new();
     let mut net_upper_vias: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    let mut net_top_via4: BTreeMap<String, usize> = BTreeMap::new();
     for (vlayer, anchor) in via_cuts {
         let name = root_names[&uf.find(anchor)].clone();
         match vlayer {
@@ -452,6 +487,7 @@ pub fn extract_layout_netlist(cell: &LayoutCell) -> ExtractedNetlist {
             Sky130Layer::Via1 => net_vias.entry(name).or_insert((0, 0, 0)).2 += 1,
             Sky130Layer::Via2 => net_upper_vias.entry(name).or_insert((0, 0)).0 += 1,
             Sky130Layer::Via3 => net_upper_vias.entry(name).or_insert((0, 0)).1 += 1,
+            Sky130Layer::Via4 => *net_top_via4.entry(name).or_insert(0) += 1,
             _ => {}
         }
     }
@@ -482,6 +518,7 @@ pub fn extract_layout_netlist(cell: &LayoutCell) -> ExtractedNetlist {
         net_shapes,
         net_vias,
         net_upper_vias,
+        net_top_via4,
         shorted_labels,
         orphaned_vias,
     }

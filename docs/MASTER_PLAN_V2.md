@@ -32,7 +32,7 @@
 
 *Goal: Close the gap between simplified analytical/table silicon models and real 130nm foundry DRC/antenna/RCX signoff and stiff/RF circuit physics.*
 
-- [ ] **TODO V2-1.1 (SKY130A Foundry Rule-Table Engine — Full Stack, Antenna & RCX):** Ingest the authoritative SKY130A periphery rule geometry, full GDS layer table (`li1`–`met5`, vias, taps, wells), antenna ratio rules (with diode bonus), and layer-accurate fringe/parallel RCX tables into a SHA-256-sealed data pack driving `ep-chip` DRC, antenna signoff, and parasitic extraction.
+- [x] **TODO V2-1.1 (SKY130A Foundry Rule-Table Engine — Full Stack, Antenna & RCX):** Ingest the authoritative SKY130A periphery rule geometry, full GDS layer table (`li1`–`met5`, vias, taps, wells), antenna ratio rules (with diode bonus), and layer-accurate fringe/parallel RCX tables into a SHA-256-sealed data pack driving `ep-chip` DRC, antenna signoff, and parasitic extraction.
 - [ ] **TODO V2-1.2 (Stiff Continuation, Adaptive BDF-2/Gear & Lossy Transmission Lines):** Upgrade `ep-circuit` with Pseudo-Transient Continuation and homotopy/Gmin ramping for stiff nonlinear DC convergence, adaptive BDF-2/Gear LTE time-step control, and a causal lossy transmission-line (`LTRA`) convolution model; verify against external SPICE oracle in CI.
 - [ ] **TODO V2-1.3 (Harmonic Balance RF Solver & Compact Self-Heating Models):** Implement a periodic steady-state Harmonic Balance (`HB`) solver for RF/oscillator circuits and upgrade compact MOSFET/junction-diode models (`BSIM4` + junction capacitance + thermal self-heating node) to `< 1%` differential error against external SPICE across subthreshold, linear, saturation, and AC/noise.
 

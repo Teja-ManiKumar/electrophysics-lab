@@ -1,0 +1,11 @@
+{
+  "format": "ep-chip/foundry-rule-manifest/1",
+  "files": [
+    {
+      "filename": "sky130a_foundry_rules.json",
+      "processNode": "SKY130A",
+      "byteLen": 13514,
+      "sha256": "92354ce9ee533bddeeb3d77cc8bc632c309027d3ddfc673c2f744509847e0ed8"
+    }
+  ]
+}

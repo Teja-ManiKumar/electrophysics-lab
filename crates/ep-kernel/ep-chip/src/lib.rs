@@ -66,6 +66,7 @@ pub mod cpu;
 pub mod custom;
 pub mod custom_arch;
 pub mod elf_debugger;
+pub mod foundry_rules;
 pub mod freeform_layout;
 pub mod gdsii;
 pub mod gpu;
@@ -91,6 +92,14 @@ pub use custom::{CustomEffect, CustomIsaHook};
 pub use custom_arch::{
     run_custom_arch, BlankChipFloorplanSpec, CustomArchReport, CustomArchRequest, CustomIsaSpec,
     CustomOpDef, DieBlockSpec, OpSemantics,
+};
+pub use foundry_rules::{
+    build_sky130_foundry_5metal_coupon, extract_foundry_rcx, run_foundry_antenna_check,
+    run_foundry_drc, run_sky130a_foundry_signoff, verify_and_parse_foundry_rule_pack,
+    AntennaAreaMode, AntennaReport, AntennaRule, AntennaViolation, FoundryManifestEntry,
+    FoundryRcxTables, FoundryRuleManifest, FoundrySignoffReport, GdsLayerSpec, InterlayerCapEntry,
+    LayerEnclosureRule, LayerGeometryRule, Sky130FoundryRulePack, FOUNDRY_RULE_MANIFEST_FORMAT,
+    FOUNDRY_RULE_PACK_FORMAT,
 };
 pub use freeform_layout::{
     compile_transistor_schematic_to_layout, run_freeform_layout, FreeformLayoutReport,

@@ -21,6 +21,7 @@ fn layer_rc_params(layer: Sky130Layer) -> (f64, f64, f64) {
         Sky130Layer::Met2 => (0.125, 17.5, 38.0),
         Sky130Layer::Met3 => (0.047, 12.2, 35.5),
         Sky130Layer::Met4 => (0.047, 9.8, 34.0),
+        Sky130Layer::Met5 => (0.029, 7.0, 32.0),
         _ => (0.0, 0.0, 0.0),
     }
 }
@@ -31,6 +32,7 @@ const R_MCON_OHM: f64 = 9.3;
 const R_VIA1_OHM: f64 = 4.5;
 const R_VIA2_OHM: f64 = 3.41;
 const R_VIA3_OHM: f64 = 3.41;
+const R_VIA4_OHM: f64 = 0.38;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -49,6 +51,8 @@ pub struct NetParasitics {
     pub via1_cuts: usize,
     pub via2_cuts: usize,
     pub via3_cuts: usize,
+    #[serde(default)]
+    pub via4_cuts: usize,
 }
 
 /// Inter-net parasitic coupling capacitor (lateral same-layer sidewall or broadside adjacent-layer overlap).
@@ -86,6 +90,7 @@ fn metal_thickness_um(layer: Sky130Layer) -> Option<f64> {
         Sky130Layer::Met2 => Some(0.36),
         Sky130Layer::Met3 => Some(0.845),
         Sky130Layer::Met4 => Some(0.845),
+        Sky130Layer::Met5 => Some(1.26),
         _ => None,
     }
 }
@@ -104,6 +109,9 @@ fn adjacent_ild_um(a: Sky130Layer, b: Sky130Layer) -> Option<(f64, &'static str)
         (Sky130Layer::Met3, Sky130Layer::Met4) | (Sky130Layer::Met4, Sky130Layer::Met3) => {
             Some((0.45, "MET3-MET4"))
         }
+        (Sky130Layer::Met4, Sky130Layer::Met5) | (Sky130Layer::Met5, Sky130Layer::Met4) => {
+            Some((0.50, "MET4-MET5"))
+        }
         _ => None,
     }
 }
@@ -115,6 +123,7 @@ fn layer_tag(layer: Sky130Layer) -> &'static str {
         Sky130Layer::Met2 => "MET2-MET2",
         Sky130Layer::Met3 => "MET3-MET3",
         Sky130Layer::Met4 => "MET4-MET4",
+        Sky130Layer::Met5 => "MET5-MET5",
         _ => "OTHER",
     }
 }
@@ -267,6 +276,10 @@ pub fn extract_rcx(extracted: &ExtractedNetlist) -> RcxReport {
         if via3 > 0 {
             r_ohm += R_VIA3_OHM / (via3 as f64);
         }
+        let via4 = extracted.net_top_via4.get(net_name).copied().unwrap_or(0);
+        if via4 > 0 {
+            r_ohm += R_VIA4_OHM / (via4 as f64);
+        }
 
         let wire_cap_ff = c_wire_af * 1e-3; // 1 fF = 1000 aF
         let gate_cap_ff = gate_caps.get(net_name).copied().unwrap_or(0.0);
@@ -296,6 +309,7 @@ pub fn extract_rcx(extracted: &ExtractedNetlist) -> RcxReport {
                 via1_cuts: via1,
                 via2_cuts: via2,
                 via3_cuts: via3,
+                via4_cuts: via4,
             },
         );
     }
