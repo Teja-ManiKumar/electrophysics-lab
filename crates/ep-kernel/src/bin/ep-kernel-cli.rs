@@ -1,19 +1,19 @@
-//! TODO 8.1.1 — Headless `ep-kernel-cli` stdio / file / NDJSON batch runner.
-//!
-//! Zero external CLI dependencies: reads either a single JSON document
-//! (`ep-kernel/batch/1` or `ep-kernel/live/1`) or newline-delimited JSON (`--ndjson`)
-//! from stdin or `--input <path>` and writes deterministic JSON to stdout or `--output <path>`.
+//! TODO 8.1.1 / 8.1.2 — Headless `ep-kernel-cli` stdio / file / NDJSON batch runner
+//! with verified fabrication bundle materialization (`--export-dir`).
 
 use ep_kernel::batch_runner::{run_json_document, BATCH_PROTOCOL_VERSION};
+use ep_kernel::fab_export::{write_fab_bundle_to_dir, FabManifest, FAB_MANIFEST_VERSION};
 use ep_kernel::KERNEL_PROTOCOL_VERSION;
 use std::env;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Write};
+use std::path::Path;
 use std::process::ExitCode;
 
 struct CliArgs {
     input_path: Option<String>,
     output_path: Option<String>,
+    export_dir: Option<String>,
     ndjson: bool,
     fail_on_error: bool,
     backend: String,
@@ -25,6 +25,7 @@ fn parse_args() -> Result<CliArgs, String> {
     let mut cfg = CliArgs {
         input_path: None,
         output_path: None,
+        export_dir: None,
         ndjson: false,
         fail_on_error: false,
         backend: "native-cli".into(),
@@ -51,6 +52,12 @@ fn parse_args() -> Result<CliArgs, String> {
                     .ok_or_else(|| format!("missing file path after {arg}"))?;
                 cfg.output_path = Some(val);
             }
+            "--export-dir" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "missing directory path after --export-dir".to_string())?;
+                cfg.export_dir = Some(val);
+            }
             "--backend" => {
                 let val = args
                     .next()
@@ -66,13 +73,14 @@ fn parse_args() -> Result<CliArgs, String> {
 fn print_usage() {
     println!(
         "ep-kernel-cli {}\n\
-         Headless deterministic physics & Co-Inventor batch runner\n\
-         Protocols: live={KERNEL_PROTOCOL_VERSION}, batch={BATCH_PROTOCOL_VERSION}\n\n\
+         Headless deterministic physics, Co-Inventor batch runner & fabrication exporter\n\
+         Protocols: live={KERNEL_PROTOCOL_VERSION}, batch={BATCH_PROTOCOL_VERSION}, fab={FAB_MANIFEST_VERSION}\n\n\
          USAGE:\n\
            ep-kernel-cli [OPTIONS]\n\n\
          OPTIONS:\n\
            -i, --input <FILE>     Read JSON/NDJSON from FILE (default: stdin)\n\
            -o, --output <FILE>    Write JSON/NDJSON to FILE (default: stdout)\n\
+               --export-dir <DIR> Materialize verified fabExport files + SHA-256 manifest to DIR\n\
                --ndjson           Process newline-delimited JSON line-by-line\n\
                --backend <NAME>   Backend label in responses (default: native-cli)\n\
                --fail-on-error    Exit with code 1 if any request/candidate fails\n\
@@ -118,7 +126,7 @@ fn main() -> ExitCode {
     }
     if cfg.show_version {
         println!(
-            "ep-kernel-cli {} (live={KERNEL_PROTOCOL_VERSION} batch={BATCH_PROTOCOL_VERSION})",
+            "ep-kernel-cli {} (live={KERNEL_PROTOCOL_VERSION} batch={BATCH_PROTOCOL_VERSION} fab={FAB_MANIFEST_VERSION})",
             env!("CARGO_PKG_VERSION")
         );
         return ExitCode::SUCCESS;
@@ -165,6 +173,25 @@ fn main() -> ExitCode {
             }
         };
         let (out_json, ok) = run_json_document(&input_str, &cfg.backend);
+        if let Some(dir_str) = &cfg.export_dir {
+            if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&out_json) {
+                let candidate_manifest = parsed
+                    .get("data")
+                    .filter(|d| {
+                        d.get("version").and_then(|v| v.as_str()) == Some(FAB_MANIFEST_VERSION)
+                    })
+                    .cloned();
+                if let Some(mval) = candidate_manifest {
+                    if let Err(e) = serde_json::from_value::<FabManifest>(mval)
+                        .map_err(|e| format!("invalid FabManifest payload: {e}"))
+                        .and_then(|m| write_fab_bundle_to_dir(&m, Path::new(dir_str)))
+                    {
+                        eprintln!("ep-kernel-cli --export-dir failed: {e}");
+                        return ExitCode::from(1);
+                    }
+                }
+            }
+        }
         match &cfg.output_path {
             Some(path) => fs::write(path, format!("{out_json}\n")).map(|()| ok),
             None => {

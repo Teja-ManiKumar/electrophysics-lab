@@ -796,6 +796,10 @@ pub enum LivePayload {
         #[serde(flatten)]
         request: Box<live_track12::QuantumFullStackRequest>,
     },
+    FabExport {
+        #[serde(flatten)]
+        request: Box<crate::fab_export::FabExportRequest>,
+    },
 }
 
 fn default_mcu_firmware() -> String {
@@ -1864,6 +1868,24 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
         }
         LivePayload::QuantumFullStack { request } => {
             live_track12::dispatch_quantum_full_stack(req, backend, request)
+        }
+        LivePayload::FabExport { request } => {
+            match crate::fab_export::export_coinventor_fabrication(request) {
+                Ok(manifest) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "fab-export",
+                    None,
+                    serde_json::to_value(manifest).unwrap_or(serde_json::Value::Null),
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
         }
     }
 }
