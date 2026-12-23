@@ -1,4 +1,5 @@
 import type { BreakthroughBundle } from '../physics/quantumClient.js';
+import { createInitialDrilldownState, type MultiScaleDrilldownState } from '../bays/cad/multiScaleDrilldownModel.mjs';
 // Minimal dependency-free external store (used with React useSyncExternalStore).
 export type BayId = 0 | 1 | 2 | 3 | 4 | 5;
 export type Bay1Mode = 'fridge' | 'mzi' | 'tweezer';
@@ -292,6 +293,7 @@ export interface LabState {
   wires?: Array<{ from: string; to: string }>;
   scratchpad: Record<ScratchpadWorkspaceId, WorkspaceScratchpadState>;
   selectedScratchpadId: string | null;
+  drilldown: MultiScaleDrilldownState;
   sandboxLoaded: boolean;
   activeBay: BayId;
   inspectorOpen: boolean;
@@ -398,6 +400,7 @@ const initial: LabState = {
     quantum: { components: [], wires: [] },
   },
   selectedScratchpadId: null,
+  drilldown: createInitialDrilldownState({ level: 'die', branch: 'quantum', activeNetId: 'Q0_XY', railVoltageV: 1.8, junctionTempC: 27.0 }),
   sandboxLoaded: false,
   soc: { arch: 'unified', radix: 'int8', result: null, rv32: null, playing: false, speed: 3 },
 };

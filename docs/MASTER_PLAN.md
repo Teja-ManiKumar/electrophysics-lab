@@ -128,7 +128,7 @@
 ### Task 7.1 — Interactive 3D Hardware Invention Freedom
 - [x] Interactive 3D workbench running live `ep_kernel_wasm.wasm` with automated browser smoke tests (`Browser 3D smoke`, `v4 Rust kernel`, `Windows local quick start`).
 - [x] **TODO 7.1.1 (Freeform Scratchpad Build & Wire):** Enable placing, connecting, editing, and saving arbitrary user-invented components (transistors, binary/ternary/quaternary gates, custom CPU/GPU/TPU blocks, PCB components/traces, and qubits) directly in the 3D scene without being locked to presets.
-- [ ] **TODO 7.1.2 (Seamless Multi-Scale Drill-Down):** Link hierarchical zoom transitions (`Full System -> PCB -> Package -> Silicon Die / QPU -> Transistor / Gate`) with preserved netlist connectivity and automatic solver handoff.
+- [x] **TODO 7.1.2 (Seamless Multi-Scale Drill-Down):** Link hierarchical zoom transitions (`Full System -> PCB -> Package -> Silicon Die / QPU -> Transistor / Gate`) with preserved netlist connectivity and automatic solver handoff.
 - [ ] **TODO 7.1.3 (One-Click Automated Stress-Test & Fault Pinpointing):** Add a single-button PVT + noise + thermal + fault sweep panel that highlights the exact failing wire, transistor, hotspot, or qubit directly in 3D and updates Build Success %.
 
 ### Task 7.2 — Native-vs-WASM Parity, Fuzzing & Release Sign-Off (Pass L12)

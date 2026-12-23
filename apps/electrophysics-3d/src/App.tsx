@@ -2,6 +2,8 @@ import { CadMenuBar } from './ui/cad/CadMenuBar.js';
 import { CommandPalette } from './ui/cad/CommandPalette.js';
 import { CadToolRail } from './ui/cad/CadToolRail.js';
 import { FreeformScratchpadPanel } from './ui/cad/FreeformScratchpadPanel.js';
+import { MultiScaleBreadcrumbBar } from './ui/cad/MultiScaleBreadcrumbBar.js';
+import { transitionScaleLevel, stepScaleDown, stepScaleUp, getScaleDescriptor, type ScaleLevel, type ScaleBranch, type DeviceTrack } from './bays/cad/multiScaleDrilldownModel.mjs';
 import { isScratchpadWorkspace, createScratchpadComponent, placeScratchpadComponent, connectScratchpadWire, deleteScratchpadComponent, updateScratchpadComponent, createEmptyScratchpadMap, getCatalogForWorkspace } from './bays/cad/freeformScratchpadModel.mjs';
 import { BundleExporter } from './ui/cad/BundleExporter.js';
 import { ThermalLegend } from './ui/cad/ThermalLegend.js';
@@ -165,6 +167,48 @@ export function App() {
   // Reference-library snapshot every seal is bound to (MANIFEST generatedAt).
   const libraryLockedAt = REFERENCE.manifest.generatedAt;
   // Committed-state snapshot only (transient tool state is never serialized).
+  const applyMultiScaleTransition = (
+    targetLevel: ScaleLevel,
+    opts?: { branch?: ScaleBranch; deviceTrack?: DeviceTrack; activeNetId?: string }
+  ) => {
+    const cur = store.get();
+    const { state: nextDrilldown, descriptor, solverHandoff } = transitionScaleLevel(cur.drilldown, targetLevel, {
+      branch: opts?.branch ?? cur.drilldown.branch,
+      deviceTrack: opts?.deviceTrack ?? cur.drilldown.deviceTrack,
+      activeNetId: opts?.activeNetId ?? cur.drilldown.activeNetId,
+      railVoltageV: cur.vddSlider,
+      junctionTempC: cur.physics?.junctionC ?? cur.drilldown.junctionTempC,
+      scratchpad: cur.scratchpad,
+    });
+
+    const patch: Partial<LabState> = {
+      workspace: descriptor.workspace,
+      drilldown: nextDrilldown,
+    };
+    if (descriptor.boardViewMode && cur.board.viewMode !== descriptor.boardViewMode) {
+      patch.board = { ...cur.board, viewMode: descriptor.boardViewMode };
+    }
+    if (descriptor.bay1Mode && cur.bay1Mode !== descriptor.bay1Mode) {
+      patch.bay1Mode = descriptor.bay1Mode;
+    }
+    store.set(patch);
+
+    const b = bundleRef.current;
+    if (b) {
+      if (descriptor.siliconViewMode) b.world.bay2.setViewMode(descriptor.siliconViewMode);
+      if (descriptor.packageViewMode) b.world.bay3.setPackageViewMode(descriptor.packageViewMode);
+      b.rig.goalTarget.set(descriptor.cameraTarget[0], descriptor.cameraTarget[1], descriptor.cameraTarget[2]);
+      b.rig.goalRadius = descriptor.cameraRadius;
+    }
+
+    // Automatic solver handoff with preserved voltage & netlist continuity
+    physicsClient.setParams({ vdd: solverHandoff.boundaryConditions.vddV });
+    flashToast(
+      `Scale -> ${descriptor.label} (${descriptor.scaleLabel}) · net ${solverHandoff.boundaryConditions.activeNet} · ${solverHandoff.solver}`
+    );
+    return { state: nextDrilldown, descriptor, solverHandoff };
+  };
+
   const persistSnapshot = () =>
     academyProgress.withProject(snapshotFromState(store.get(), wiresFromSandboxGroup(worldRef.current?.bay2.group ?? null)));
   const applyLoadedProject = (loaded: { state: Record<string, unknown>; wires: Array<{ from: string; to: string }>; name: string; payloadSHA256: string }) => {
@@ -776,6 +820,19 @@ export function App() {
     const lab = window.__lab as unknown as Record<string, unknown>;
     if (lab) {
       lab.project = { mode: desktopBridge.mode, autosaveNow, saveNow: saveProjectAction, openPicker: openProjectAction };
+      lab.drilldown = {
+        getState: () => store.get().drilldown,
+        goTo: (level: ScaleLevel, opts?: { branch?: ScaleBranch; deviceTrack?: DeviceTrack; activeNetId?: string }) =>
+          applyMultiScaleTransition(level, opts),
+        stepUp: () => {
+          const up = stepScaleUp(store.get().drilldown, { railVoltageV: store.get().vddSlider, scratchpad: store.get().scratchpad });
+          return applyMultiScaleTransition(up.state.level, { branch: up.state.branch, deviceTrack: up.state.deviceTrack });
+        },
+        stepDown: () => {
+          const dn = stepScaleDown(store.get().drilldown, { railVoltageV: store.get().vddSlider, scratchpad: store.get().scratchpad });
+          return applyMultiScaleTransition(dn.state.level, { branch: dn.state.branch, deviceTrack: dn.state.deviceTrack });
+        },
+      };
     }
 
     return () => {
@@ -835,8 +892,15 @@ export function App() {
     bundleRef.current?.world.setWorkspace(state.workspace);
     const rig = bundleRef.current?.rig;
     if (rig) {
-      rig.goalTarget.set(0, 1.2, 0);
-      rig.goalRadius = state.workspace === 'soc' ? 13 : state.workspace === 'library' ? 8 : 10;
+      const dd = store.get().drilldown;
+      const desc = getScaleDescriptor(dd.level, { branch: dd.branch, deviceTrack: dd.deviceTrack });
+      if (desc.workspace === state.workspace) {
+        rig.goalTarget.set(desc.cameraTarget[0], desc.cameraTarget[1], desc.cameraTarget[2]);
+        rig.goalRadius = desc.cameraRadius;
+      } else {
+        rig.goalTarget.set(0, 1.2, 0);
+        rig.goalRadius = state.workspace === 'soc' ? 13 : state.workspace === 'library' ? 8 : 10;
+      }
       rig.upHint.set(0, 1, 0);
     }
   }, [state.workspace]);
@@ -895,6 +959,14 @@ export function App() {
       if (k === 'c') store.set({ activeTool: 'place' });
       if (k === 'w') store.set({ activeTool: 'wire' });
       if (k === 'p') store.set({ activeTool: 'probe' });
+      if (e.key === '[') {
+        const up = stepScaleUp(store.get().drilldown, { railVoltageV: store.get().vddSlider, scratchpad: store.get().scratchpad });
+        applyMultiScaleTransition(up.state.level, { branch: up.state.branch, deviceTrack: up.state.deviceTrack });
+      }
+      if (e.key === ']') {
+        const dn = stepScaleDown(store.get().drilldown, { railVoltageV: store.get().vddSlider, scratchpad: store.get().scratchpad });
+        applyMultiScaleTransition(dn.state.level, { branch: dn.state.branch, deviceTrack: dn.state.deviceTrack });
+      }
       if (k === 'l') {
         const next = store.get().peelMode === 'assembled' ? 'exploded' : 'assembled';
         store.set({ peelMode: next });
@@ -1069,6 +1141,21 @@ export function App() {
       <div data-inspector-open={state.inspectorOpen ? 'true' : 'false'} style={{ position: 'relative', flex: '1 1 0', minWidth: 0, minHeight: 0, overflow: 'hidden', ['--cad-inspector-w' as string]: state.inspectorOpen ? `${inspectorWidth}px` : '0px' }}>
         <div ref={mountRef} data-testid="cad-viewport" style={{ position: 'absolute', inset: 0, overflow: 'hidden' }} />
         <div id="ep-center-stage-host" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 88 }} />
+
+        {state.workspace !== 'library' && (
+          <MultiScaleBreadcrumbBar
+            drilldown={state.drilldown}
+            onNavigateLevel={(level, opts) => applyMultiScaleTransition(level, opts)}
+            onStepUp={() => {
+              const up = stepScaleUp(store.get().drilldown, { railVoltageV: store.get().vddSlider, scratchpad: store.get().scratchpad });
+              applyMultiScaleTransition(up.state.level, { branch: up.state.branch, deviceTrack: up.state.deviceTrack });
+            }}
+            onStepDown={() => {
+              const dn = stepScaleDown(store.get().drilldown, { railVoltageV: store.get().vddSlider, scratchpad: store.get().scratchpad });
+              applyMultiScaleTransition(dn.state.level, { branch: dn.state.branch, deviceTrack: dn.state.deviceTrack });
+            }}
+          />
+        )}
 
         {/* Axis units are displayed in the unified bottom status bar */}
 
