@@ -800,6 +800,10 @@ pub enum LivePayload {
         #[serde(flatten)]
         request: Box<crate::fab_export::FabExportRequest>,
     },
+    BenchProtocol {
+        #[serde(flatten)]
+        request: Box<crate::bench_protocol::BenchProtocolRequest>,
+    },
 }
 
 fn default_mcu_firmware() -> String {
@@ -1878,6 +1882,24 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     "fab-export",
                     None,
                     serde_json::to_value(manifest).unwrap_or(serde_json::Value::Null),
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::BenchProtocol { request } => {
+            match crate::bench_protocol::generate_bench_protocol(request) {
+                Ok(plan) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "bench-protocol",
+                    None,
+                    serde_json::to_value(plan).unwrap_or(serde_json::Value::Null),
                 ),
                 Err(reason) => LiveResponse::refused(
                     req,

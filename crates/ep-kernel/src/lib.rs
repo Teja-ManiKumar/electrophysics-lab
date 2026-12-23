@@ -1,6 +1,7 @@
 //! `ep-kernel` — native and WASM kernel entry (WP-1.2 / WP-8.1).
 
 pub mod batch_runner;
+pub mod bench_protocol;
 pub mod binary_frame;
 pub mod fab_export;
 pub mod live;
@@ -10,6 +11,10 @@ pub mod topology_coinventor;
 pub use batch_runner::{
     run_batch, run_json_document, BatchCandidate, BatchRequest, BatchResponse, CandidateResult,
     Counterexample, BATCH_PROTOCOL_VERSION,
+};
+pub use bench_protocol::{
+    generate_bench_protocol, verify_bench_protocol, BenchInstrumentKind, BenchProtocolPlan,
+    BenchProtocolRequest, MeasurementStep, BENCH_PROTOCOL_VERSION,
 };
 pub use binary_frame::{
     decode_epwf, dispatch_mixed_binary, encode_epwf, pack_mixed_samples, EpwfFrame, EPWF_MAGIC,
