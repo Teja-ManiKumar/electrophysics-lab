@@ -145,7 +145,7 @@
 
 ### Task 8.1 — Propose -> Verify -> Score Invention Loop
 - [x] Native physics-in-the-loop NSGA-II topology Co-Inventor (`topology_coinventor.rs`) wired to real SPICE MNA and 3D EM solvers.
-- [ ] **TODO 8.1.1:** Stabilize a versioned headless CLI / JSON batch runner (`ep-kernel` stdio/file mode) so automated design loops can submit circuit, multi-radix logic, CPU/TPU, PCB, or QPU candidates, run fail-closed physics + `PhysicsBuildSuccessReport`, receive structured counterexamples/failing corners, and iterate cleanly without any external runtime coupling.
+- [x] **TODO 8.1.1:** Stabilize a versioned headless CLI / JSON batch runner (`ep-kernel` stdio/file mode) so automated design loops can submit circuit, multi-radix logic, CPU/TPU, PCB, or QPU candidates, run fail-closed physics + `PhysicsBuildSuccessReport`, receive structured counterexamples/failing corners, and iterate cleanly without any external runtime coupling.
 - [ ] **TODO 8.1.2:** Export verified Co-Inventor designs directly to standard open fabrication formats (`.v`, `.cir`, `.gds`, `.kicad_pcb`, `.qasm`) with SHA-256 provenance manifests.
 
 **Acceptance:** `cargo test -p ep-kernel --locked` (`topology_coinventor` and `live_contract` suites).
