@@ -804,6 +804,10 @@ pub enum LivePayload {
         #[serde(flatten)]
         request: Box<crate::bench_protocol::BenchProtocolRequest>,
     },
+    HardwareCalibrate {
+        #[serde(flatten)]
+        request: Box<crate::hardware_ingestion::HardwareCalibrationRequest>,
+    },
 }
 
 fn default_mcu_firmware() -> String {
@@ -1900,6 +1904,24 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     "bench-protocol",
                     None,
                     serde_json::to_value(plan).unwrap_or(serde_json::Value::Null),
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::HardwareCalibrate { request } => {
+            match crate::hardware_ingestion::ingest_heldout_hardware_calibration(request) {
+                Ok(report) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "hardware-calibrate",
+                    None,
+                    serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
                 ),
                 Err(reason) => LiveResponse::refused(
                     req,

@@ -159,7 +159,7 @@
 ### Task 9.1 — Upgrading Designs from `Model-Predicted` to `Hardware-Calibrated`
 - [x] Strict provenance gates separating simulation parity from measured physical hardware (`docs/VERIFICATION_STATUS.md`).
 - [x] **TODO 9.1.1 (Minimum-Cost Bench Protocol Generator):** Emit exact bench measurement plans (oscilloscope/logic-analyzer capture vectors, thermal camera points, or foundry shuttle test structures) showing which physical measurements most reduce uncertainty in `PhysicsBuildSuccessReport`.
-- [ ] **TODO 9.1.2 (Held-Out Hardware Ingestion):** Support importing SHA-256-sealed physical lab measurements (CSV/oscilloscope/VNA/wafer-lot records) to calibrate device tolerances and upgrade reference designs from `MODEL_PREDICTED_PRE_HARDWARE` to `HARDWARE_CALIBRATED`.
+- [x] **TODO 9.1.2 (Held-Out Hardware Ingestion):** Support importing SHA-256-sealed physical lab measurements (CSV/oscilloscope/VNA/wafer-lot records) to calibrate device tolerances and upgrade reference designs from `MODEL_PREDICTED_PRE_HARDWARE` to `HARDWARE_CALIBRATED`.
 
 ---
 

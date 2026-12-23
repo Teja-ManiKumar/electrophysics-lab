@@ -4,6 +4,7 @@ pub mod batch_runner;
 pub mod bench_protocol;
 pub mod binary_frame;
 pub mod fab_export;
+pub mod hardware_ingestion;
 pub mod live;
 pub mod rtl_to_gds;
 pub mod topology_coinventor;
@@ -29,6 +30,11 @@ pub use ep_core::{Ampere, Celsius, Kelvin, Ohm, Volt, Watt};
 pub use fab_export::{
     decode_and_verify_artifact, export_coinventor_fabrication, verify_fab_manifest, FabArtifact,
     FabExportRequest, FabExportTarget, FabFormat, FabManifest, FAB_MANIFEST_VERSION,
+};
+pub use hardware_ingestion::{
+    ingest_heldout_hardware_calibration, verify_hardware_calibration_report,
+    HardwareCalibrationReport, HardwareCalibrationRequest, HardwareRecordKind, MeasurementOrigin,
+    ParameterCalibrationSummary, SealedHardwareDataset, HARDWARE_CALIBRATION_VERSION,
 };
 pub use live::{
     dispatch, dispatch_json, LivePayload, LiveRequest, LiveResponse, KERNEL_PROTOCOL_VERSION,
