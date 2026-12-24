@@ -29,6 +29,7 @@
 pub mod aig_mapper;
 pub mod algebra7;
 pub mod alu;
+pub mod asic_signoff;
 pub mod characterize;
 pub mod components;
 pub mod custom_algebra;
@@ -57,6 +58,13 @@ pub use aig_mapper::{
 pub use algebra7::{
     eval_gate7, resolve_bus, resolve_multiradix_bus, simulate_7state_network, BusResolution,
     DriveStrength, Gate7Spec, Logic7, MultiRadixState, Network7Result,
+};
+pub use asic_signoff::{
+    analyze_combinational_hazards, asic_signoff_preset_verilog, check_and_repair_antennas,
+    check_ir_drop, estimate_clock_tree_skew, export_aiger_aag, export_smt2_miter,
+    run_asic_signoff_pipeline, verify_formal_equivalence, AntennaNetReport, AntennaSignoffReport,
+    AsicSignoffConfig, AsicSignoffIpcSummary, AsicSignoffReport, CtsReport, FormalEquivReport,
+    FormalEquivStatus, HazardFinding, HazardKind, HazardReport, IrDropReport, IrDropTile,
 };
 pub use characterize::{
     characterize_cell_arcs, half_adder_binary_cell, inv1_cell, nand2_cell, noise_margins,

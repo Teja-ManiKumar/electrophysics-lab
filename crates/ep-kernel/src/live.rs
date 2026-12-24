@@ -840,6 +840,25 @@ pub enum LivePayload {
         #[serde(default = "default_techmap_objective")]
         objective: ep_logic::MapObjective,
     },
+    AsicSignoff {
+        #[serde(default = "default_asic_signoff_preset")]
+        preset: String,
+        #[serde(default)]
+        verilog: Option<String>,
+        #[serde(default)]
+        clock_period_ns: Option<f64>,
+        #[serde(default)]
+        antenna_extra_route_um: f64,
+        #[serde(default = "default_true_flag")]
+        auto_repair_antenna: bool,
+    },
+}
+
+fn default_asic_signoff_preset() -> String {
+    "gcd8".into()
+}
+fn default_true_flag() -> bool {
+    true
 }
 
 fn default_techmap_preset() -> String {
@@ -2135,6 +2154,67 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                         backend,
                         ProvenanceBadge::SimulatedPhysicsModel,
                         "aig-liberty-techmapper",
+                        None,
+                        serde_json::to_value(summary).unwrap_or(serde_json::Value::Null),
+                    )
+                }
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::AsicSignoff {
+            preset,
+            verilog,
+            clock_period_ns,
+            antenna_extra_route_um,
+            auto_repair_antenna,
+        } => {
+            let source = match verilog {
+                Some(src) => src.as_str(),
+                None => match ep_logic::asic_signoff_preset_verilog(preset) {
+                    Some(src) => src,
+                    None => {
+                        return LiveResponse::refused(
+                            req,
+                            backend,
+                            format!("unsupported asicSignoff preset '{preset}'"),
+                            ProvenanceBadge::SimulatedPhysicsModel,
+                        );
+                    }
+                },
+            };
+            let mut cfg = ep_logic::AsicSignoffConfig::default();
+            if let Some(cp) = clock_period_ns {
+                if !cp.is_finite() || *cp <= 0.0 {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        "clock_period_ns must be finite and > 0".into(),
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+                cfg.clock_period_ns = *cp;
+            }
+            cfg.antenna_extra_route_um = antenna_extra_route_um.max(0.0);
+            cfg.auto_repair_antenna = *auto_repair_antenna;
+
+            match ep_logic::run_asic_signoff_pipeline(
+                source,
+                None,
+                ep_logic::MapObjective::MinDelay,
+                &cfg,
+            ) {
+                Ok((_, report)) => {
+                    let summary = ep_logic::AsicSignoffIpcSummary::from(&report);
+                    LiveResponse::ok(
+                        req,
+                        backend,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                        "sky130a-asic-signoff",
                         None,
                         serde_json::to_value(summary).unwrap_or(serde_json::Value::Null),
                     )
