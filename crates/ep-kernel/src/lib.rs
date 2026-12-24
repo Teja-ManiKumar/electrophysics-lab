@@ -4,9 +4,11 @@ pub mod batch_runner;
 pub mod bench_protocol;
 pub mod binary_frame;
 pub mod fab_export;
+pub mod fmi_cosim;
 pub mod hardware_ingestion;
 pub mod live;
 pub mod rtl_to_gds;
+pub mod sidecar_gate;
 pub mod topology_coinventor;
 
 pub use batch_runner::{
@@ -31,6 +33,14 @@ pub use fab_export::{
     decode_and_verify_artifact, export_coinventor_fabrication, verify_fab_manifest, FabArtifact,
     FabExportRequest, FabExportTarget, FabFormat, FabManifest, FAB_MANIFEST_VERSION,
 };
+pub use fmi_cosim::{
+    acausal_spec_for_fmi_preset, build_fmi2_bundle, export_fmi2_model_description_xml,
+    fmi2_model_description_from_acausal, parse_fmi2_model_description_xml, run_fmi2_coupled_cosim,
+    run_fmi_cosim_preset, CoupledFmi2CoSimReport, Fmi2AcausalSlave, Fmi2BundleExport,
+    Fmi2SlaveState, FmiCausality, FmiCoSimCapabilities, FmiCoSimPresetReport, FmiDefaultExperiment,
+    FmiModelDescription, FmiScalarVariable, FmiVariability, FMI_BRIDGE_MANIFEST_VERSION,
+    FMI_VERSION_2_0,
+};
 pub use hardware_ingestion::{
     ingest_heldout_hardware_calibration, verify_hardware_calibration_report,
     HardwareCalibrationReport, HardwareCalibrationRequest, HardwareRecordKind, MeasurementOrigin,
@@ -38,6 +48,11 @@ pub use hardware_ingestion::{
 };
 pub use live::{
     dispatch, dispatch_json, LivePayload, LiveRequest, LiveResponse, KERNEL_PROTOCOL_VERSION,
+};
+pub use sidecar_gate::{
+    run_sealed_sidecar, seal_sidecar_manifest, sha256_file_hex, verify_sidecar_binaries_on_disk,
+    verify_sidecar_manifest, SidecarExecReport, SidecarExecRequest, SidecarSealEntry,
+    SidecarSealManifest, SidecarToolKind, SIDECAR_GATE_VERSION, SIDECAR_PROVENANCE,
 };
 
 /// Native entry: verify the reference library under `dir` and return the

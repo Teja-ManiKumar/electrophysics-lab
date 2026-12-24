@@ -3,6 +3,11 @@
 
 use ep_kernel::batch_runner::{run_json_document, BATCH_PROTOCOL_VERSION};
 use ep_kernel::fab_export::{write_fab_bundle_to_dir, FabManifest, FAB_MANIFEST_VERSION};
+use ep_kernel::fmi_cosim::{build_fmi2_bundle, parse_fmi2_model_description_xml, FMI_VERSION_2_0};
+use ep_kernel::sidecar_gate::{
+    seal_sidecar_manifest, sha256_file_hex, verify_sidecar_binaries_on_disk, SidecarSealEntry,
+    SidecarSealManifest, SidecarToolKind, SIDECAR_GATE_VERSION,
+};
 use ep_kernel::KERNEL_PROTOCOL_VERSION;
 use std::env;
 use std::fs::{self, File};
@@ -14,6 +19,11 @@ struct CliArgs {
     input_path: Option<String>,
     output_path: Option<String>,
     export_dir: Option<String>,
+    fmi_export_dir: Option<String>,
+    fmi_import_xml: Option<String>,
+    fmi_preset: String,
+    sidecar_seal_exe: Option<String>,
+    sidecar_verify_manifest: Option<String>,
     ndjson: bool,
     fail_on_error: bool,
     backend: String,
@@ -26,6 +36,11 @@ fn parse_args() -> Result<CliArgs, String> {
         input_path: None,
         output_path: None,
         export_dir: None,
+        fmi_export_dir: None,
+        fmi_import_xml: None,
+        fmi_preset: "electro_thermal_loop_tearing".into(),
+        sidecar_seal_exe: None,
+        sidecar_verify_manifest: None,
         ndjson: false,
         fail_on_error: false,
         backend: "native-cli".into(),
@@ -64,6 +79,36 @@ fn parse_args() -> Result<CliArgs, String> {
                     .ok_or_else(|| "missing backend label after --backend".to_string())?;
                 cfg.backend = val;
             }
+            "--fmi-export" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "missing directory path after --fmi-export".to_string())?;
+                cfg.fmi_export_dir = Some(val);
+            }
+            "--fmi-import" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "missing XML path after --fmi-import".to_string())?;
+                cfg.fmi_import_xml = Some(val);
+            }
+            "--fmi-preset" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "missing preset name after --fmi-preset".to_string())?;
+                cfg.fmi_preset = val;
+            }
+            "--sidecar-seal" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "missing executable path after --sidecar-seal".to_string())?;
+                cfg.sidecar_seal_exe = Some(val);
+            }
+            "--sidecar-verify" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "missing manifest path after --sidecar-verify".to_string())?;
+                cfg.sidecar_verify_manifest = Some(val);
+            }
             other => return Err(format!("unknown argument: {other}")),
         }
     }
@@ -74,14 +119,19 @@ fn print_usage() {
     println!(
         "ep-kernel-cli {}\n\
          Headless deterministic physics, Co-Inventor batch runner & fabrication exporter\n\
-         Protocols: live={KERNEL_PROTOCOL_VERSION}, batch={BATCH_PROTOCOL_VERSION}, fab={FAB_MANIFEST_VERSION}\n\n\
+         Protocols: live={KERNEL_PROTOCOL_VERSION}, batch={BATCH_PROTOCOL_VERSION}, fab={FAB_MANIFEST_VERSION}, fmi={FMI_VERSION_2_0}, sidecar={SIDECAR_GATE_VERSION}\n\n\
          USAGE:\n\
            ep-kernel-cli [OPTIONS]\n\n\
          OPTIONS:\n\
-           -i, --input <FILE>     Read JSON/NDJSON from FILE (default: stdin)\n\
-           -o, --output <FILE>    Write JSON/NDJSON to FILE (default: stdout)\n\
-               --export-dir <DIR> Materialize verified fabExport files + SHA-256 manifest to DIR\n\
-               --ndjson           Process newline-delimited JSON line-by-line\n\
+           -i, --input <FILE>          Read JSON/NDJSON from FILE (default: stdin)\n\
+           -o, --output <FILE>         Write JSON/NDJSON to FILE (default: stdout)\n\
+               --export-dir <DIR>      Materialize verified fabExport files + SHA-256 manifest to DIR\n\
+               --fmi-export <DIR>      Export FMI 2.0 modelDescription.xml + SHA-256 bundle to DIR\n\
+               --fmi-import <XML>      Parse & verify FMI 2.0 modelDescription.xml and emit JSON summary\n\
+               --fmi-preset <NAME>     Acausal model preset for --fmi-export (default: electro_thermal_loop_tearing)\n\
+               --sidecar-seal <EXE>    Compute SHA-256 & emit sealed SidecarSealManifest JSON for EXE\n\
+               --sidecar-verify <JSON> Verify SidecarSealManifest seal & live binary SHA-256 on disk\n\
+               --ndjson                Process newline-delimited JSON line-by-line\n\
                --backend <NAME>   Backend label in responses (default: native-cli)\n\
                --fail-on-error    Exit with code 1 if any request/candidate fails\n\
            -V, --version          Print version and protocol identifiers\n\
@@ -126,10 +176,157 @@ fn main() -> ExitCode {
     }
     if cfg.show_version {
         println!(
-            "ep-kernel-cli {} (live={KERNEL_PROTOCOL_VERSION} batch={BATCH_PROTOCOL_VERSION} fab={FAB_MANIFEST_VERSION})",
+            "ep-kernel-cli {} (live={KERNEL_PROTOCOL_VERSION} batch={BATCH_PROTOCOL_VERSION} fab={FAB_MANIFEST_VERSION} fmi={FMI_VERSION_2_0} sidecar={SIDECAR_GATE_VERSION})",
             env!("CARGO_PKG_VERSION")
         );
         return ExitCode::SUCCESS;
+    }
+
+    if let Some(ref out_dir) = cfg.fmi_export_dir {
+        match build_fmi2_bundle(&cfg.fmi_preset) {
+            Ok(bundle) => {
+                let dir = Path::new(out_dir);
+                if let Err(e) = fs::create_dir_all(dir) {
+                    eprintln!("ep-kernel-cli failed to create FMI export dir '{out_dir}': {e}");
+                    return ExitCode::from(1);
+                }
+                if let Err(e) = fs::write(
+                    dir.join("modelDescription.xml"),
+                    &bundle.model_description_xml,
+                )
+                .and_then(|_| {
+                    fs::write(dir.join("fmi2_bridge_manifest.json"), &bundle.manifest_json)
+                })
+                .and_then(|_| fs::write(dir.join("MANIFEST.sha256"), &bundle.manifest_sha256_file))
+                {
+                    eprintln!("ep-kernel-cli failed writing FMI 2.0 bundle: {e}");
+                    return ExitCode::from(1);
+                }
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "status": "ok",
+                        "action": "fmi2_export",
+                        "fmiVersion": FMI_VERSION_2_0,
+                        "preset": bundle.preset,
+                        "exportDir": out_dir,
+                        "modelName": bundle.model_description.model_name,
+                        "guid": bundle.model_description.guid,
+                        "modelDescriptionSha256": bundle.model_description_sha256,
+                    })
+                );
+                return ExitCode::SUCCESS;
+            }
+            Err(e) => {
+                eprintln!("ep-kernel-cli FMI 2.0 export error: {e}");
+                return ExitCode::from(1);
+            }
+        }
+    }
+
+    if let Some(ref xml_path) = cfg.fmi_import_xml {
+        let xml_src = match fs::read_to_string(xml_path) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("ep-kernel-cli failed reading FMI XML '{xml_path}': {e}");
+                return ExitCode::from(1);
+            }
+        };
+        match parse_fmi2_model_description_xml(&xml_src) {
+            Ok(md) => {
+                let out_json = serde_json::to_string_pretty(&md).unwrap_or_default();
+                if let Some(ref out_p) = cfg.output_path {
+                    if let Err(e) = fs::write(out_p, &out_json) {
+                        eprintln!("ep-kernel-cli failed writing '{out_p}': {e}");
+                        return ExitCode::from(1);
+                    }
+                } else {
+                    println!("{out_json}");
+                }
+                return ExitCode::SUCCESS;
+            }
+            Err(e) => {
+                eprintln!("ep-kernel-cli FMI 2.0 import validation failed: {e}");
+                return ExitCode::from(1);
+            }
+        }
+    }
+
+    if let Some(ref exe_path) = cfg.sidecar_seal_exe {
+        let sha = match sha256_file_hex(Path::new(exe_path)) {
+            Ok(h) => h,
+            Err(e) => {
+                eprintln!("ep-kernel-cli sidecar hash error: {e}");
+                return ExitCode::from(1);
+            }
+        };
+        let tool_id = Path::new(exe_path)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("sealed_solver")
+            .to_string();
+        let entry = SidecarSealEntry {
+            tool_id,
+            tool_kind: SidecarToolKind::CustomOpenSolver,
+            executable_path: exe_path.clone(),
+            expected_sha256: sha,
+            allowed_args_prefix: vec!["--version".into()],
+            max_runtime_ms: 15_000,
+            description: "SHA-256-sealed native verification sidecar".into(),
+        };
+        match seal_sidecar_manifest("ep-kernel-cli", vec![entry]) {
+            Ok(manifest) => {
+                let out_json = serde_json::to_string_pretty(&manifest).unwrap_or_default();
+                if let Some(ref out_p) = cfg.output_path {
+                    if let Err(e) = fs::write(out_p, &out_json) {
+                        eprintln!("ep-kernel-cli failed writing sidecar manifest '{out_p}': {e}");
+                        return ExitCode::from(1);
+                    }
+                } else {
+                    println!("{out_json}");
+                }
+                return ExitCode::SUCCESS;
+            }
+            Err(e) => {
+                eprintln!("ep-kernel-cli sidecar seal error: {e}");
+                return ExitCode::from(1);
+            }
+        }
+    }
+
+    if let Some(ref man_path) = cfg.sidecar_verify_manifest {
+        let raw = match fs::read_to_string(man_path) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("ep-kernel-cli failed reading sidecar manifest '{man_path}': {e}");
+                return ExitCode::from(1);
+            }
+        };
+        let manifest: SidecarSealManifest = match serde_json::from_str(&raw) {
+            Ok(m) => m,
+            Err(e) => {
+                eprintln!("ep-kernel-cli invalid sidecar manifest JSON: {e}");
+                return ExitCode::from(1);
+            }
+        };
+        match verify_sidecar_binaries_on_disk(&manifest) {
+            Ok(count) => {
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "status": "verified",
+                        "version": manifest.version,
+                        "verifiedBinaries": count,
+                        "manifestSha256": manifest.manifest_sha256,
+                    })
+                );
+                return ExitCode::SUCCESS;
+            }
+            Err(e) => {
+                eprintln!("ep-kernel-cli sidecar verification refused: {e}");
+                return ExitCode::from(1);
+            }
+        }
     }
 
     let result: io::Result<bool> = if cfg.ndjson {

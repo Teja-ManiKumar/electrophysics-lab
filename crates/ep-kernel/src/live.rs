@@ -892,6 +892,14 @@ pub enum LivePayload {
         #[serde(default = "default_acausal_dae_preset")]
         preset: String,
     },
+    FmiCoSim {
+        #[serde(default = "default_fmi_cosim_preset")]
+        preset: String,
+    },
+}
+
+fn default_fmi_cosim_preset() -> String {
+    "fmi2_coupled_electro_thermal".into()
 }
 
 fn default_acausal_dae_preset() -> String {
@@ -2497,6 +2505,24 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "acausal-dae-pantelides-blt-tearing",
+                    None,
+                    serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::FmiCoSim { preset } => {
+            match crate::fmi_cosim::run_fmi_cosim_preset(preset.as_str()) {
+                Ok(report) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "fmi2-cosim-and-sidecar-gate",
                     None,
                     serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
                 ),

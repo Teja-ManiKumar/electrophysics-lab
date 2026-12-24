@@ -72,6 +72,17 @@ jobs:
           cargo check -p ep-kernel-wasm --target wasm32-unknown-unknown
       - name: Build ep_kernel_wasm.wasm into public/wasm
         run: node scripts/build-kernel-wasm.mjs
+      - name: Enforce <= 10 MiB WASM binary ceiling (TODO V2-6.2)
+        shell: bash
+        run: |
+          WASM_PATH="apps/electrophysics-3d/public/wasm/ep_kernel_wasm.wasm"
+          SIZE_BYTES=$(stat -c%s "$WASM_PATH")
+          MAX_BYTES=10485760
+          echo "ep_kernel_wasm.wasm size: ${SIZE_BYTES} bytes (limit: ${MAX_BYTES} bytes / 10 MiB)"
+          if [ "$SIZE_BYTES" -gt "$MAX_BYTES" ]; then
+            echo "ERROR: WASM binary exceeds 10 MiB hard ceiling!"
+            exit 1
+          fi
       - name: Run all WASM-backed JS suites (zero-skip enforced)
         run: node scripts/run-wasm-tests.mjs
       - name: Install workbench dependencies
