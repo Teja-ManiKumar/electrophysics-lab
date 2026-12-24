@@ -76,6 +76,7 @@ pub mod lvs;
 pub mod peripherals;
 pub mod power;
 pub mod rcx;
+pub mod rvfi_pmp;
 pub mod sensors;
 pub mod soc;
 pub mod soc_composer;
@@ -141,6 +142,11 @@ pub use power::{DynamicPowerModel, Farad, Hertz, InstructionMix, PowerError};
 pub use rcx::{
     export_extracted_spef, export_extracted_spice, extract_rcx, CouplingCap, NetParasitics,
     RcxReport, SpefPinConn, SKY130_COX_FF_PER_UM2,
+};
+pub use rvfi_pmp::{
+    run_lockstep_differential, run_rv32im_compliance_suite, verify_rvfi_invariants,
+    ComplianceSuiteReport, LockstepReport, PmpAccessKind, PmpAddrMode, PmpEntry, PmpFault, PmpUnit,
+    PrivilegeMode, RvfiCpu, RvfiRecord, RvfiStepOutcome,
 };
 pub use sensors::{
     evaluate_all_sensors, evaluate_sensor, EnvironmentState, SensorError, SensorEvalResult,

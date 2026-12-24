@@ -852,6 +852,14 @@ pub enum LivePayload {
         #[serde(default = "default_true_flag")]
         auto_repair_antenna: bool,
     },
+    RvfiCompliance {
+        #[serde(default = "default_rvfi_suite")]
+        suite: String,
+    },
+}
+
+fn default_rvfi_suite() -> String {
+    "all".into()
 }
 
 fn default_asic_signoff_preset() -> String {
@@ -2219,6 +2227,24 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                         serde_json::to_value(summary).unwrap_or(serde_json::Value::Null),
                     )
                 }
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::RvfiCompliance { suite } => {
+            match ep_chip::run_rv32im_compliance_suite(Some(suite.as_str())) {
+                Ok(report) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "rvfi-pmp-lockstep",
+                    None,
+                    serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
+                ),
                 Err(reason) => LiveResponse::refused(
                     req,
                     backend,
