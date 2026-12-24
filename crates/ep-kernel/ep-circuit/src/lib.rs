@@ -22,6 +22,7 @@ pub mod expr_device;
 pub mod homotopy;
 pub mod industrial;
 pub mod invention_engine;
+pub mod ltra;
 pub mod monte_carlo;
 pub mod mosfet;
 pub mod netlist;
@@ -66,6 +67,9 @@ pub use invention_engine::{
     run_component_invention, AlgebraicDecl, ComponentInventionReport, ComponentInventionRequest,
     Dim, DriveWaveformSpec, InventionComponentSpec, ParamDecl, StateDecl,
 };
+pub use ltra::{
+    bessel_i0e, bessel_i1e, build_ltra_companion, LossyTline, LtraCompanion, LtraHistoryState,
+};
 pub use monte_carlo::{
     inv_normal_cdf, run_monte_carlo, run_monte_carlo_range, CornerSweepMode, FailureBreakdown,
     HistogramBin, MetricSummary, MonteCarloConfig, MonteCarloDeviceFamily, MonteCarloError,
@@ -74,9 +78,9 @@ pub use monte_carlo::{
 pub use mosfet::{mosfet_current, operating_point, MosfetParams, MosfetType, OperatingPoint};
 pub use netlist::{Element, ElementKind, Netlist};
 pub use solver::{
-    kcl_max_residual, solve_dc, solve_dc_batch, solve_dc_default, solve_dc_homotopy, solve_dc_warm,
-    validate_dc_topology, BsimDeviceTelemetry, SolveError, SolveOptions, SolveResult,
-    TopologyReport,
+    kcl_max_residual, solve_dc, solve_dc_batch, solve_dc_default, solve_dc_homotopy,
+    solve_dc_ser_ptc, solve_dc_warm, validate_dc_topology, BsimDeviceTelemetry, SolveError,
+    SolveOptions, SolveResult, TopologyReport,
 };
 pub use sparse::{
     fill_reducing_ordering, SparseCscMatrix, SparseCsrMatrix, SparseLuFactor, SparseTripletBuilder,

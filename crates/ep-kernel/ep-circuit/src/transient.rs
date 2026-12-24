@@ -7,6 +7,7 @@
 //! and implicit Joule-heating thermal drift.
 
 use crate::bsim::{self, MosfetModel, OperatingCondition};
+use crate::ltra::{build_ltra_companion, LossyTline, LtraCompanion, LtraHistoryState};
 use crate::mosfet::operating_point;
 use crate::netlist::{ElementKind, Netlist};
 use crate::solver::{solve_dc, SolveError, SolveOptions};
@@ -105,6 +106,7 @@ pub struct ThermalNode {
 pub enum IntegrationMethod {
     BackwardEuler,
     TrBdf2,
+    GearBdf2,
 }
 
 #[derive(Debug, Clone)]
@@ -119,6 +121,7 @@ pub struct TransientOptions {
     pub lte_abs_tol: f64,
     pub min_dt_s: f64,
     pub max_dt_s: f64,
+    pub preferred_method: IntegrationMethod,
 }
 
 impl Default for TransientOptions {
@@ -134,6 +137,7 @@ impl Default for TransientOptions {
             lte_abs_tol: 1e-5,
             min_dt_s: 1e-15,
             max_dt_s: 1e-4,
+            preferred_method: IntegrationMethod::TrBdf2,
         }
     }
 }
@@ -148,6 +152,13 @@ pub struct TransientState {
     pub ind_v: Vec<f64>,
     pub ind_i: Vec<f64>,
     pub thermal_c: BTreeMap<String, f64>,
+    /// Previous accepted state for variable-step Gear/BDF-2.
+    pub prev_x: Option<Vec<f64>>,
+    pub prev_cap_v: Option<Vec<f64>>,
+    pub prev_ind_i: Option<Vec<f64>>,
+    pub prev_dt_s: Option<f64>,
+    /// Causal convolution histories for lossy transmission lines.
+    pub ltra_states: Vec<LtraHistoryState>,
     /// Remaining Backward-Euler damping steps after a digital breakpoint.
     pub damping_steps_remaining: u8,
 }
@@ -200,6 +211,7 @@ pub struct TransientCircuit {
     pub inductors: Vec<Inductor>,
     pub clamp_diodes: Vec<ClampDiode>,
     pub thermal_nodes: Vec<ThermalNode>,
+    pub lossy_tlines: Vec<LossyTline>,
 }
 
 /// C1-continuous Shockley diode with smooth linear tangent continuation above `v_knee`.
@@ -232,6 +244,7 @@ impl TransientCircuit {
             inductors: Vec::new(),
             clamp_diodes: Vec::new(),
             thermal_nodes: Vec::new(),
+            lossy_tlines: Vec::new(),
         }
     }
 
@@ -346,6 +359,20 @@ impl TransientCircuit {
         self.thermal_nodes.push(node);
     }
 
+    /// Attach a causal RLC lossy transmission line (TODO V2-1.2).
+    pub fn add_lossy_tline(&mut self, line: LossyTline) -> Result<(), TransientError> {
+        line.validate().map_err(TransientError::InvalidParameter)?;
+        let n = self.netlist.n_nodes();
+        if line.port1_pos >= n || line.port1_neg >= n || line.port2_pos >= n || line.port2_neg >= n
+        {
+            return Err(TransientError::InvalidParameter(
+                "LossyTline node index out of range".to_string(),
+            ));
+        }
+        self.lossy_tlines.push(line);
+        Ok(())
+    }
+
     pub fn node_voltage(state: &TransientState, node_idx: usize) -> f64 {
         if node_idx == 0 {
             0.0
@@ -411,8 +438,18 @@ impl TransientCircuit {
             })
             .collect();
 
-        let (_, res_norm, converged) =
-            self.solve_newton(&mut x, &cap_comp, &ind_comp, stamps, &thermal_c, opts);
+        let ltra_dc: Vec<LtraCompanion> = self
+            .lossy_tlines
+            .iter()
+            .map(|line| LtraCompanion {
+                g_eff: 1.0 / line.r_dc_ohm().max(1e-3),
+                i_hist1: 0.0,
+                i_hist2: 0.0,
+            })
+            .collect();
+        let (_, res_norm, converged) = self.solve_newton(
+            &mut x, &cap_comp, &ind_comp, &ltra_dc, true, stamps, &thermal_c, opts,
+        );
         if !converged {
             return Err(TransientError::NonConvergence {
                 time_s: 0.0,
@@ -455,6 +492,18 @@ impl TransientCircuit {
             })
             .collect();
 
+        let ltra_states: Vec<LtraHistoryState> = self
+            .lossy_tlines
+            .iter()
+            .zip(ltra_dc.iter())
+            .map(|(line, dc_c)| {
+                let v1 = voltage_at(&x, line.port1_pos) - voltage_at(&x, line.port1_neg);
+                let v2 = voltage_at(&x, line.port2_pos) - voltage_at(&x, line.port2_neg);
+                let i1 = dc_c.g_eff * (v1 - v2);
+                LtraHistoryState::new_dc(v1, v2, i1, -i1)
+            })
+            .collect();
+
         Ok(TransientState {
             time_s: 0.0,
             x,
@@ -463,6 +512,11 @@ impl TransientCircuit {
             ind_v,
             ind_i,
             thermal_c,
+            prev_x: None,
+            prev_cap_v: None,
+            prev_ind_i: None,
+            prev_dt_s: None,
+            ltra_states,
             damping_steps_remaining: 2,
         })
     }
@@ -575,8 +629,30 @@ impl TransientCircuit {
     ) -> Result<TransientStepReport, TransientError> {
         let method = if state.damping_steps_remaining > 0 {
             IntegrationMethod::BackwardEuler
+        } else if opts.preferred_method == IntegrationMethod::GearBdf2 && state.prev_dt_s.is_some()
+        {
+            IntegrationMethod::GearBdf2
+        } else if opts.preferred_method == IntegrationMethod::BackwardEuler {
+            IntegrationMethod::BackwardEuler
         } else {
             IntegrationMethod::TrBdf2
+        };
+
+        let ltra_comp_end: Vec<LtraCompanion> = self
+            .lossy_tlines
+            .iter()
+            .zip(state.ltra_states.iter())
+            .map(|(line, hist)| build_ltra_companion(line, hist, state.time_s + dt_s, dt_s))
+            .collect();
+        let ltra_comp_stage1: Vec<LtraCompanion> = if method == IntegrationMethod::TrBdf2 {
+            let h1 = TRBDF2_GAMMA * dt_s;
+            self.lossy_tlines
+                .iter()
+                .zip(state.ltra_states.iter())
+                .map(|(line, hist)| build_ltra_companion(line, hist, state.time_s + h1, h1))
+                .collect()
+        } else {
+            Vec::new()
         };
 
         let (x_new, cap_v_new, cap_i_new, ind_v_new, ind_i_new, iters, res_norm, lte) = match method
@@ -613,6 +689,8 @@ impl TransientCircuit {
                     &mut x_cand,
                     &cap_comp,
                     &ind_comp,
+                    &ltra_comp_end,
+                    false,
                     stamps_stage2,
                     &state.thermal_c,
                     opts,
@@ -669,6 +747,8 @@ impl TransientCircuit {
                     &mut x_g,
                     &cap_comp_1,
                     &ind_comp_1,
+                    &ltra_comp_stage1,
+                    false,
                     stamps_stage1,
                     &state.thermal_c,
                     opts,
@@ -715,6 +795,8 @@ impl TransientCircuit {
                     &mut x_new,
                     &cap_comp_2,
                     &ind_comp_2,
+                    &ltra_comp_end,
+                    false,
                     stamps_stage2,
                     &state.thermal_c,
                     opts,
@@ -740,10 +822,94 @@ impl TransientCircuit {
                     .fold(0.0_f64, f64::max);
                 (x_new, cv, ci, iv, ii, it1 + it2, r2, lte)
             }
+            IntegrationMethod::GearBdf2 => {
+                // Variable-step Gear/BDF-2 (r = dt_s / prev_dt_s):
+                // dx/dt|_{n+1} = a0 * x_{n+1} + a1 * x_n + a2 * x_{n-1}
+                let h_prev = state.prev_dt_s.unwrap_or(dt_s).max(opts.min_dt_s);
+                let r = dt_s / h_prev;
+                let a0 = (1.0 + 2.0 * r) / (dt_s * (1.0 + r));
+                let a1 = -(1.0 + r) / dt_s;
+                let a2 = (r * r) / (dt_s * (1.0 + r));
+                let prev_cv = state.prev_cap_v.as_deref().unwrap_or(&state.cap_v);
+                let prev_ii = state.prev_ind_i.as_deref().unwrap_or(&state.ind_i);
+
+                let cap_comp: Vec<CompanionEntry> = self
+                    .capacitors
+                    .iter()
+                    .enumerate()
+                    .map(|(k, c)| CompanionEntry {
+                        g_eq: c.c_f * a0,
+                        i_hist: c.c_f * (a1 * state.cap_v[k] + a2 * prev_cv[k]),
+                    })
+                    .collect();
+                let ind_comp: Vec<CompanionEntry> = self
+                    .inductors
+                    .iter()
+                    .enumerate()
+                    .map(|(k, ind)| {
+                        let g_eq = 1.0 / (ind.r_series + ind.l_h * a0);
+                        CompanionEntry {
+                            g_eq,
+                            i_hist: -g_eq * ind.l_h * (a1 * state.ind_i[k] + a2 * prev_ii[k]),
+                        }
+                    })
+                    .collect();
+
+                let mut x_cand = state.x.clone();
+                let (iters, res_norm, ok) = self.solve_newton(
+                    &mut x_cand,
+                    &cap_comp,
+                    &ind_comp,
+                    &ltra_comp_end,
+                    false,
+                    stamps_stage2,
+                    &state.thermal_c,
+                    opts,
+                );
+                if !ok {
+                    return Err(TransientError::NonConvergence {
+                        time_s: state.time_s,
+                        dt_s,
+                        residual_norm: res_norm,
+                    });
+                }
+
+                let (cv, ci, iv, ii) = self.extract_reactive(&x_cand, &cap_comp, &ind_comp);
+                let prev_x = state.prev_x.as_deref().unwrap_or(&state.x);
+                let lte = state
+                    .x
+                    .iter()
+                    .zip(prev_x.iter())
+                    .zip(x_cand.iter())
+                    .map(|((&xn, &xnm1), &x1)| {
+                        let pred = xn + r * (xn - xnm1);
+                        (x1 - pred).abs() / 6.0
+                    })
+                    .fold(0.0_f64, f64::max);
+                (x_cand, cv, ci, iv, ii, iters, res_norm, lte)
+            }
         };
 
-        // Commit electrical state.
+        // Commit electrical state (preserving n-1 history for variable-step Gear/BDF-2).
+        state.prev_x = Some(state.x.clone());
+        state.prev_cap_v = Some(state.cap_v.clone());
+        state.prev_ind_i = Some(state.ind_i.clone());
+        state.prev_dt_s = Some(dt_s);
+
         state.time_s += dt_s;
+        for ((line, hist), comp) in self
+            .lossy_tlines
+            .iter()
+            .zip(state.ltra_states.iter_mut())
+            .zip(ltra_comp_end.iter())
+        {
+            let v1 = voltage_at(&x_new, line.port1_pos) - voltage_at(&x_new, line.port1_neg);
+            let v2 = voltage_at(&x_new, line.port2_pos) - voltage_at(&x_new, line.port2_neg);
+            let i1 = comp.g_eff * v1 + comp.i_hist1;
+            let i2 = comp.g_eff * v2 + comp.i_hist2;
+            hist.push_sample(state.time_s, v1, v2, i1, i2);
+        }
+
         state.x = x_new;
         state.cap_v = cap_v_new;
         state.cap_i = cap_i_new;
@@ -877,6 +1043,8 @@ impl TransientCircuit {
         x: &[f64],
         cap_comp: &[CompanionEntry],
         ind_comp: &[CompanionEntry],
+        ltra_comp: &[LtraCompanion],
+        ltra_dc_mode: bool,
         stamps: &[RailNortonStamp],
         thermal_c: &BTreeMap<String, f64>,
         opts: &TransientOptions,
@@ -969,6 +1137,21 @@ impl TransientCircuit {
             stamp_kcl(out, ind.node_a, ind.node_b, i);
         }
 
+        for (line, comp) in self.lossy_tlines.iter().zip(ltra_comp.iter()) {
+            let v1 = voltage_at(x, line.port1_pos) - voltage_at(x, line.port1_neg);
+            let v2 = voltage_at(x, line.port2_pos) - voltage_at(x, line.port2_neg);
+            if ltra_dc_mode {
+                let i = comp.g_eff * (v1 - v2);
+                stamp_kcl(out, line.port1_pos, line.port1_neg, i);
+                stamp_kcl(out, line.port2_pos, line.port2_neg, -i);
+            } else {
+                let i1 = comp.g_eff * v1 + comp.i_hist1;
+                let i2 = comp.g_eff * v2 + comp.i_hist2;
+                stamp_kcl(out, line.port1_pos, line.port1_neg, i1);
+                stamp_kcl(out, line.port2_pos, line.port2_neg, i2);
+            }
+        }
+
         for d in &self.clamp_diodes {
             let i = clamp_diode_current(d, voltage_at(x, d.anode), voltage_at(x, d.cathode));
             stamp_kcl(out, d.anode, d.cathode, i);
@@ -999,6 +1182,8 @@ impl TransientCircuit {
         x: &[f64],
         cap_comp: &[CompanionEntry],
         ind_comp: &[CompanionEntry],
+        ltra_comp: &[LtraCompanion],
+        ltra_dc_mode: bool,
         stamps: &[RailNortonStamp],
         thermal_c: &BTreeMap<String, f64>,
         opts: &TransientOptions,
@@ -1193,6 +1378,29 @@ impl TransientCircuit {
             stamp_conductance(&mut builder, ind.node_a, ind.node_b, comp.g_eq);
         }
 
+        for (line, comp) in self.lossy_tlines.iter().zip(ltra_comp.iter()) {
+            if ltra_dc_mode {
+                let g = comp.g_eff;
+                let add_term = |b: &mut SparseTripletBuilder, r: usize, c: usize, val: f64| {
+                    if r != 0 && c != 0 {
+                        b.add(r - 1, c - 1, val);
+                    }
+                };
+                let p1p = line.port1_pos;
+                let p1n = line.port1_neg;
+                let p2p = line.port2_pos;
+                let p2n = line.port2_neg;
+                for (row, s_r) in [(p1p, 1.0), (p1n, -1.0), (p2p, -1.0), (p2n, 1.0)] {
+                    for (col, s_c) in [(p1p, 1.0), (p1n, -1.0), (p2p, -1.0), (p2n, 1.0)] {
+                        add_term(&mut builder, row, col, g * s_r * s_c);
+                    }
+                }
+            } else {
+                stamp_conductance(&mut builder, line.port1_pos, line.port1_neg, comp.g_eff);
+                stamp_conductance(&mut builder, line.port2_pos, line.port2_neg, comp.g_eff);
+            }
+        }
+
         for d in &self.clamp_diodes {
             let (cols, col_len) = unique_node_cols(&[d.anode, d.cathode]);
             for &col in &cols[..col_len] {
@@ -1230,6 +1438,8 @@ impl TransientCircuit {
         x: &mut [f64],
         cap_comp: &[CompanionEntry],
         ind_comp: &[CompanionEntry],
+        ltra_comp: &[LtraCompanion],
+        ltra_dc_mode: bool,
         stamps: &[RailNortonStamp],
         thermal_c: &BTreeMap<String, f64>,
         opts: &TransientOptions,
@@ -1242,7 +1452,17 @@ impl TransientCircuit {
 
         let mut res_norm = f64::INFINITY;
         for iter in 1..=opts.max_newton_steps {
-            self.eval_residual(x, cap_comp, ind_comp, stamps, thermal_c, opts, &mut f);
+            self.eval_residual(
+                x,
+                cap_comp,
+                ind_comp,
+                ltra_comp,
+                ltra_dc_mode,
+                stamps,
+                thermal_c,
+                opts,
+                &mut f,
+            );
             res_norm = f.iter().map(|v| v.abs()).fold(0.0_f64, f64::max);
             if !res_norm.is_finite() {
                 return (iter, res_norm, false);
@@ -1251,8 +1471,16 @@ impl TransientCircuit {
                 return (iter, res_norm, true);
             }
 
-            let j_csc =
-                self.assemble_sparse_jacobian(x, cap_comp, ind_comp, stamps, thermal_c, opts);
+            let j_csc = self.assemble_sparse_jacobian(
+                x,
+                cap_comp,
+                ind_comp,
+                ltra_comp,
+                ltra_dc_mode,
+                stamps,
+                thermal_c,
+                opts,
+            );
             let perm = cached_perm.get_or_insert_with(|| fill_reducing_ordering(&j_csc));
             let lu = SparseLuFactor::factorize_with_ordering(&j_csc, perm, 0.1);
             let neg_f: Vec<f64> = f.iter().map(|v| -v).collect();
@@ -1277,7 +1505,15 @@ impl TransientCircuit {
                     x_try[i] = x[i] + alpha * dx[i];
                 }
                 self.eval_residual(
-                    &x_try, cap_comp, ind_comp, stamps, thermal_c, opts, &mut f_try,
+                    &x_try,
+                    cap_comp,
+                    ind_comp,
+                    ltra_comp,
+                    ltra_dc_mode,
+                    stamps,
+                    thermal_c,
+                    opts,
+                    &mut f_try,
                 );
                 let try_norm = f_try.iter().map(|v| v.abs()).fold(0.0_f64, f64::max);
                 if try_norm.is_finite() && (try_norm < res_norm || alpha <= 0.0625) {

@@ -1456,6 +1456,24 @@ pub fn solve_dc_homotopy(
                 winning_stage = HomotopyStage::PseudoTransientContinuation;
             }
         }
+
+        // Stage 5 (TODO V2-1.2): Switched Evolution Relaxation (SER) Pseudo-Transient Continuation
+        // with coupled Gmin relaxation for severely stiff regenerative nonlinear circuits.
+        if winning_stage == HomotopyStage::Failed {
+            let mut x_ser = vec![0.0; n];
+            if run_ser_ptc_stage(
+                netlist,
+                opts,
+                &mut x_ser,
+                &mut iterations,
+                &mut cached_perm,
+                &mut limited_steps,
+                &mut last_nnz,
+            ) {
+                x.copy_from_slice(&x_ser);
+                winning_stage = HomotopyStage::SerPseudoTransientContinuation;
+            }
+        }
     }
 
     // Re-use solve_dc_warm starting from x to package telemetry/device_currents uniformly.
@@ -1641,6 +1659,137 @@ fn run_industrial_dc_continuation(
         return true;
     }
     false
+}
+
+/// TODO V2-1.2: Switched Evolution Relaxation (SER) Pseudo-Transient Continuation stage.
+/// Adapts `dtau` proportionally to residual reduction (`||F_prev|| / ||F_curr||`) while
+/// relaxing a parallel Gmin floor down to `opts.gmin`.
+#[allow(clippy::too_many_arguments)]
+fn run_ser_ptc_stage(
+    netlist: &Netlist,
+    opts: &SolveOptions,
+    x_ser: &mut [f64],
+    iterations: &mut usize,
+    cached_perm: &mut Option<Vec<usize>>,
+    limited_steps: &mut usize,
+    last_nnz: &mut (usize, usize),
+) -> bool {
+    let n = x_ser.len();
+    let zero_prev = vec![0.0; n];
+    let mut dtau = 1e-5_f64;
+    let mut g_floor = opts.gmin.max(1e-3);
+    let ser_opts = SolveOptions {
+        max_newton_steps: 40,
+        max_step: 0.4,
+        tolerance: opts.tolerance.max(1e-9),
+        ..opts.clone()
+    };
+
+    let mut prev_delta = f64::INFINITY;
+    for _ in 0..100 {
+        let pseudo_g = 1.0 / dtau;
+        let mut trial = x_ser.to_vec();
+        if newton_loop_continuation_cached(
+            netlist,
+            1.0,
+            g_floor,
+            pseudo_g,
+            x_ser,
+            &mut trial,
+            &ser_opts,
+            iterations,
+            cached_perm,
+            limited_steps,
+            last_nnz,
+        ) {
+            let delta = trial
+                .iter()
+                .zip(x_ser.iter())
+                .fold(0.0_f64, |acc, (a, b)| acc.max((a - b).abs()));
+            x_ser.copy_from_slice(&trial);
+            let ser_factor = if prev_delta.is_finite() && delta > 1e-15 {
+                (prev_delta / delta).clamp(0.5, 4.0)
+            } else {
+                2.0
+            };
+            prev_delta = delta;
+            dtau = (dtau * ser_factor).min(1e9);
+            g_floor = (g_floor * 0.25).max(opts.gmin);
+            if g_floor <= opts.gmin * 1.01 && (dtau >= 1e7 || (dtau >= 1e2 && delta < 1e-7)) {
+                break;
+            }
+        } else {
+            dtau *= 0.25;
+            if dtau < 1e-12 {
+                return false;
+            }
+        }
+    }
+
+    let polish_opts = SolveOptions {
+        max_newton_steps: opts.max_newton_steps.max(80),
+        max_step: opts.max_step.clamp(0.1, 0.5),
+        ..opts.clone()
+    };
+    newton_loop_continuation_cached(
+        netlist,
+        1.0,
+        opts.gmin,
+        0.0,
+        &zero_prev,
+        x_ser,
+        &polish_opts,
+        iterations,
+        cached_perm,
+        limited_steps,
+        last_nnz,
+    )
+}
+
+/// Direct entry point for Switched Evolution Relaxation (SER) Pseudo-Transient Continuation
+/// DC operating-point solving (TODO V2-1.2).
+pub fn solve_dc_ser_ptc(
+    netlist: &Netlist,
+    opts: &SolveOptions,
+    admission: &AdmissionController,
+) -> Result<(SolveResult, HomotopyConvergenceInfo), SolveError> {
+    let decision = admission.admit(&ep_core::admission::AdmissionRequest::Mna {
+        nodes: netlist.n_nodes(),
+        voltage_sources: netlist.v_source_count(),
+    });
+    if !decision.admitted {
+        return Err(SolveError::Refused(decision));
+    }
+    let n = netlist.n_nodes() - 1 + netlist.v_source_count();
+    let mut x = vec![0.0; n];
+    let mut iterations = 0usize;
+    let mut limited_steps = 0usize;
+    let mut last_nnz = (0usize, 0usize);
+    let mut cached_perm: Option<Vec<usize>> = None;
+    let ok = run_ser_ptc_stage(
+        netlist,
+        opts,
+        &mut x,
+        &mut iterations,
+        &mut cached_perm,
+        &mut limited_steps,
+        &mut last_nnz,
+    );
+    let mut res = solve_dc_inner(netlist, opts, admission, Some(&x))?;
+    res.iterations = iterations;
+    res.escalated = true;
+    let info = HomotopyConvergenceInfo {
+        winning_stage: if ok && res.converged {
+            HomotopyStage::SerPseudoTransientContinuation
+        } else {
+            HomotopyStage::Failed
+        },
+        total_iterations: iterations,
+        voltage_limited_steps: limited_steps,
+        sparse_nnz_l: last_nnz.0,
+        sparse_nnz_u: last_nnz.1,
+    };
+    Ok((res, info))
 }
 
 #[cfg(test)]

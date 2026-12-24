@@ -194,6 +194,7 @@ pub enum HomotopyStage {
     GminStepping,
     AdaptiveSourceStepping,
     PseudoTransientContinuation,
+    SerPseudoTransientContinuation,
     Failed,
 }
 
