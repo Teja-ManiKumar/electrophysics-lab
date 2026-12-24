@@ -1,5 +1,6 @@
 # Electrophysics Lab — Sovereign Master Plan v3 (Uncompromised Full-Stack Physics & Invention Platform)
 
+> **Detailed Math/Physics Contracts (All 100 TODOs):** [docs/v3-specs/README.md](./v3-specs/README.md)
 > **Status:** Active Execution Plan (follows 100% completion of [`MASTER_PLAN_V2.md`](./MASTER_PLAN_V2.md) at commit `cf1c1b5`, 47/47 CI green).
 > **Mission:** Build a sovereign, uncompromising, pure-Rust + WebAssembly + 3D engineering platform across the entire physical computing stack where users have unrestricted freedom to invent, modify, stress-test, and export real hardware—with computational evidence driven as close as mathematically and physically possible to real-world hardware truth.
 > **Scope & Honesty Boundary:** Covers every software, physics, numerical, compiler, layout, UX, uncertainty-quantification, formal-proof, and public-measurement-calibration capability required for real engineering depth across all 12 core sub-domains (organized into 13 tracks, **100 atomic TODOs**). Independent physical hardware fabrication/testing (Tier 4 qualification) remains explicitly gated as `UNQUALIFIED_NO_GO` until physical bench holdout measurements are ingested.
@@ -45,6 +46,8 @@
 
 ## Track 0: Uncapped Native Architecture, Compute Core & Arbitrary-Input IPC (`ep-core`, `ep-kernel`)
 
+*(Full math/physics spec: [TRACK_00_ARCHITECTURE_IPC.md](./v3-specs/TRACK_00_ARCHITECTURE_IPC.md))*
+
 - [x] **TODO V3-001 (Remove 10 MiB WASM Hard Failure & Establish Uncapped Native / Telemetry WASM Build):** Replace the hard 10 MiB size failure in `scripts/build-kernel-wasm.mjs` and `.github/workflows/v4-rust-kernel.yml` with non-blocking bundle telemetry, document uncapped desktop vs. modular browser architecture in `docs/ARCHITECTURE.md`, and verify full CI pass.
 - [ ] **TODO V3-002 (Tiered Execution Profiles & Uncapped Desktop Admission):** Upgrade `ep-core::admission` with explicit `ExecutionProfile::{BrowserInteractive, NativeDesktop, NativeSignoff}` so desktop solvers scale beyond 64-node MNA, 128x128 thermal, and 6-qubit limits while maintaining fail-closed OOM and NaN/Inf guards.
 - [ ] **TODO V3-003 (Native Parallel Compute & SIMD Math Core):** Add `ep-core::compute` providing deterministic parallel task execution, cache-aligned SIMD real/complex vector kernels, and tiled dense/sparse matrix primitives shared across circuit, EM, thermal, and quantum crates.
@@ -55,6 +58,8 @@
 ---
 
 ## Track 1: Unrestricted Freeform 3D/2D Invention UX & Multi-Scale Closure (`apps/electrophysics-3d`, `ep-kernel`)
+
+*(Full math/physics spec: [TRACK_01_FREEFORM_UX_MULTISCALE.md](./v3-specs/TRACK_01_FREEFORM_UX_MULTISCALE.md))*
 
 - [ ] **TODO V3-007 (Unrestricted Freeform Placement, Pin Wiring & Bus Routing Across All Studios):** Replace fixed starter-catalog constraints in `freeformScratchpadModel.mjs` with unrestricted component creation, arbitrary multi-pin wiring, named bus bundling, parametric property editing, and full undo/redo across Silicon, Logic, SoC, Board, Quantum, and Multiphysics studios.
 - [ ] **TODO V3-008 (User-Defined Hierarchical Subcircuits & Reusable Custom Macros):** Allow users to package any arbitrary user-built circuit, logic block, acausal equation block, layout cell, or quantum subroutine into a reusable hierarchical component with auto-generated ports, symbol, and 3D enclosure.
@@ -68,6 +73,8 @@
 ---
 
 ## Track 2: Sovereign Verilog-A Compiler, Compact Semiconductor Physics, 2D TCAD & Stiff/RF SPICE (`ep-circuit`)
+
+*(Full math/physics spec: [TRACK_02_VERILOGA_COMPACT_SPICE_TCAD.md](./v3-specs/TRACK_02_VERILOGA_COMPACT_SPICE_TCAD.md))*
 
 - [ ] **TODO V3-015 (Sovereign Verilog-A Frontend & Analytical-Jacobian Compiler):** Build `ep-circuit::va_compiler` parsing standard Verilog-A compact-model modules (disciplines, analog blocks, `I(a,b) <+`, `ddt()`, `idt()`, noise sources, `$temperature`, `$vt`) into compiled native evaluators with exact reverse/forward-mode automatic differentiation for Jacobian stamps.
 - [ ] **TODO V3-016 (Full Analytical Bulk-Planar MOSFET Compact Model — BSIM4-Class):** Implement complete analytical short-channel bulk MOSFET physics (surface potential, DIBL, velocity saturation, mobility degradation, gate tunneling, GIDL, Ward-Dutton charge conservation, flicker + thermal noise, temperature scaling) replacing 2D lookup-table interpolation.
@@ -83,6 +90,8 @@
 ---
 
 ## Track 3: 3D Full-Wave Electromagnetics, Thermal & Structural Multiphysics (`ep-em`, `ep-thermal`, `ep-packager`)
+
+*(Full math/physics spec: [TRACK_03_FULLWAVE_EM_THERMAL_CRYO.md](./v3-specs/TRACK_03_FULLWAVE_EM_THERMAL_CRYO.md))*
 
 - [ ] **TODO V3-025 (Unstructured 2D/3D Conforming Mesh Generator & Adaptive Refinement):** Build a clean-room constrained Delaunay 2D triangular & 3D tetrahedral mesher with conductor skin-depth boundary layers, multi-material dielectric interfaces, and error-driven adaptive h-refinement.
 - [ ] **TODO V3-026 (3D Frequency-Domain Curl-Curl Full-Wave Maxwell Vector FEM):** Implement Nedelec H(curl) edge-element vector FEM solving $\nabla \times (\mu_r^{-1} \nabla \times \mathbf{E}) - k_0^2 \varepsilon_r \mathbf{E} = -j\omega\mu_0 \mathbf{J}$ with PML absorbing boundaries, surface-impedance conductors, and wave/lumped excitation ports.
