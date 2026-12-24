@@ -82,7 +82,7 @@
 
 *Goal: Let users invent arbitrary continuous-time multiphysics blocks from raw conservation equations rather than fixed templates, and co-simulate them with external tools.*
 
-- [ ] **TODO V2-6.1 (Acausal DAE Compiler — BLT Sorting, Pantelides Index Reduction & Tearing):** Upgrade the Component Invention Engine into an acausal differential-algebraic equation compiler supporting conservation connectors (`potential`/`flow`), Tarjan Block Lower Triangular (BLT) causalization, Pantelides structural index reduction with dummy derivatives, and algebraic-loop tearing.
+- [x] **TODO V2-6.1 (Acausal DAE Compiler — BLT Sorting, Pantelides Index Reduction & Tearing):** Upgrade the Component Invention Engine into an acausal differential-algebraic equation compiler supporting conservation connectors (`potential`/`flow`), Tarjan Block Lower Triangular (BLT) causalization, Pantelides structural index reduction with dummy derivatives, and algebraic-loop tearing.
 - [ ] **TODO V2-6.2 (FMI 2.0 Co-Simulation Bridge & Native Desktop Sidecar Gate):** Support exporting/importing standard FMI 2.0 `modelDescription.xml` / co-simulation interfaces in `ep-kernel-cli` alongside an optional, SHA-256-sealed native verification sidecar runner (for locally installed open solvers) with strict WASM size enforcement (`<= 10 MiB`) in CI.
 
 ---

@@ -12,6 +12,7 @@
 //! BSIM profiles are refused fail-closed. Parity oracle:
 //! `packages/physics-engine/src/mna.mjs`.
 
+pub mod acausal_dae;
 pub mod analysis;
 pub mod bsim;
 pub mod bsim_tables;
@@ -34,6 +35,13 @@ pub mod spice_io;
 mod tests;
 pub mod transient;
 
+pub use acausal_dae::{
+    build_electro_thermal_loop_spec, build_index2_parallel_capacitors_spec,
+    build_index3_pendulum_spec, compile_acausal_dae, run_acausal_dae_preset, AcausalCompileReport,
+    AcausalEquationSpec, AcausalIntegratorKind, AcausalSimOptions, AcausalSimReport,
+    AcausalSimSample, AcausalSystemSpec, BltBlockSummary, CompiledAcausalDae, ConnectorDomain,
+    ConnectorTerminal, ConservationNode,
+};
 pub use analysis::{
     run_spice_ac_bode, run_spice_dc_sweep, run_spice_op, run_spice_tran, run_spice_tran_adaptive,
     run_spice_tran_exact, AcBodePoint, AcBodeReport, AdaptiveTranOptions, AdaptiveTranReport,

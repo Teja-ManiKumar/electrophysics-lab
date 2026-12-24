@@ -888,6 +888,14 @@ pub enum LivePayload {
         #[serde(default = "default_quantum_cal_ft_preset")]
         preset: String,
     },
+    AcausalDaeCompile {
+        #[serde(default = "default_acausal_dae_preset")]
+        preset: String,
+    },
+}
+
+fn default_acausal_dae_preset() -> String {
+    "index3_pendulum".into()
 }
 
 fn default_quantum_cal_ft_preset() -> String {
@@ -2479,6 +2487,24 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     reason,
                     ProvenanceBadge::SimulatedNoisyQuantum,
+                ),
+            }
+        }
+        LivePayload::AcausalDaeCompile { preset } => {
+            match ep_circuit::run_acausal_dae_preset(preset.as_str()) {
+                Ok(report) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "acausal-dae-pantelides-blt-tearing",
+                    None,
+                    serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
                 ),
             }
         }
