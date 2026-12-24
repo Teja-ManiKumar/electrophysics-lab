@@ -830,6 +830,23 @@ pub enum LivePayload {
         #[serde(default)]
         verilog: Option<String>,
     },
+    TechMap {
+        #[serde(default = "default_techmap_preset")]
+        preset: String,
+        #[serde(default)]
+        verilog: Option<String>,
+        #[serde(default)]
+        liberty: Option<String>,
+        #[serde(default = "default_techmap_objective")]
+        objective: ep_logic::MapObjective,
+    },
+}
+
+fn default_techmap_preset() -> String {
+    "mul8x8".into()
+}
+fn default_techmap_objective() -> ep_logic::MapObjective {
+    ep_logic::MapObjective::MinDelay
 }
 
 fn default_rtl_preset() -> String {
@@ -2072,6 +2089,60 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     req,
                     backend,
                     e.to_string(),
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::TechMap {
+            preset,
+            verilog,
+            liberty,
+            objective,
+        } => {
+            let source = match verilog {
+                Some(src) => src.as_str(),
+                None => match ep_logic::techmap_preset_verilog(preset) {
+                    Some(src) => src,
+                    None => {
+                        return LiveResponse::refused(
+                            req,
+                            backend,
+                            format!("unsupported techMap preset '{preset}'"),
+                            ProvenanceBadge::SimulatedPhysicsModel,
+                        );
+                    }
+                },
+            };
+            let parsed_lib = match liberty {
+                Some(lib_src) => match ep_logic::parse_liberty(lib_src) {
+                    Ok(l) => Some(l),
+                    Err(e) => {
+                        return LiveResponse::refused(
+                            req,
+                            backend,
+                            e.to_string(),
+                            ProvenanceBadge::SimulatedPhysicsModel,
+                        );
+                    }
+                },
+                None => None,
+            };
+            match ep_logic::techmap_verilog(source, parsed_lib.as_ref(), *objective) {
+                Ok(mapped) => {
+                    let summary = ep_logic::TechMapSummary::from(&mapped);
+                    LiveResponse::ok(
+                        req,
+                        backend,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                        "aig-liberty-techmapper",
+                        None,
+                        serde_json::to_value(summary).unwrap_or(serde_json::Value::Null),
+                    )
+                }
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
                     ProvenanceBadge::SimulatedPhysicsModel,
                 ),
             }

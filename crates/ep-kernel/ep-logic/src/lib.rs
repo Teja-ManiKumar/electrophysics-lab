@@ -26,6 +26,7 @@
 //! propagates, bus contention warns (last-write-wins by event order), and
 //! oscillation aborts with the oracle's explicit event-storm error.
 
+pub mod aig_mapper;
 pub mod algebra7;
 pub mod alu;
 pub mod characterize;
@@ -33,6 +34,7 @@ pub mod components;
 pub mod custom_algebra;
 pub mod engine;
 pub mod equivalence;
+pub mod liberty;
 pub mod packager;
 pub mod queue;
 pub mod radix;
@@ -47,6 +49,11 @@ pub mod verilog_synth;
 #[cfg(test)]
 mod tests;
 
+pub use aig_mapper::{
+    bitblast_rtl_module, liberty_comb_cell_names, simulate_mapped_netlist, techmap_aig,
+    techmap_preset_verilog, techmap_verilog, AigDff, AigGraph, AigLit, AigNode, MapObjective,
+    MappedCell, MappedNetlist, TechMapSummary,
+};
 pub use algebra7::{
     eval_gate7, resolve_bus, resolve_multiradix_bus, simulate_7state_network, BusResolution,
     DriveStrength, Gate7Spec, Logic7, MultiRadixState, Network7Result,
@@ -70,6 +77,12 @@ pub use engine::{
 pub use equivalence::{
     check_symbolic_equivalence, CounterexampleWitness, EquivalenceReport, MddManager,
     OutputEquivalence, SymbolicCircuit, SymbolicGate,
+};
+pub use liberty::{
+    eval_liberty_function_scalar, eval_liberty_function_tt4, parse_liberty,
+    sky130a_hd_builtin_liberty, sky130a_hd_builtin_liberty_source, LibCell, LibFfSpec,
+    LibInternalPower, LibPin, LibPinDir, LibTimingArc, LibertyError, LibertyLibrary, LutTemplate,
+    NldmLut2d,
 };
 pub use queue::{EventPayload, EventQueue};
 pub use radix::{radix_economy, radix_economy_log2, Radix, RadixConstants};

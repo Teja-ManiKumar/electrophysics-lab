@@ -43,7 +43,7 @@
 *Goal: Replace the small Verilog-2005 subset lowering with a real word-level compiler IR, Liberty `.lib` technology mapping, and a multi-stage ASIC signoff pipeline.*
 
 - [x] **TODO V2-2.1 (Word-Level Netlist IR & Core Optimization Passes):** Build a clean word-level RTL intermediate representation (`Wire`, `Cell`, `Process`) in `ep-logic` with procedural `always` lowering, constant folding, algebraic simplification, common-subexpression elimination, mux-tree pruning, FSM state extraction, and register/memory array inference.
-- [ ] **TODO V2-2.2 (Liberty `.lib` NLDM Parser & AIG Cut-Based Techmapper):** Implement a fail-closed Liberty `.lib` parser (2D slew/load delay, transition, and internal power LUTs) and an And-Inverter Graph (AIG) cut-based technology mapper targeting the full SKY130A combinational and sequential standard-cell library (removing the 96-cell limit).
+- [x] **TODO V2-2.2 (Liberty `.lib` NLDM Parser & AIG Cut-Based Techmapper):** Implement a fail-closed Liberty `.lib` parser (2D slew/load delay, transition, and internal power LUTs) and an And-Inverter Graph (AIG) cut-based technology mapper targeting the full SKY130A combinational and sequential standard-cell library (removing the 96-cell limit).
 - [ ] **TODO V2-2.3 (ASIC Signoff Pipeline, Hazard Analysis & Formal Equivalence Gate):** Add Clock Tree Synthesis (CTS) skew estimation, post-route antenna diode repair, IR-drop rail checking, static/dynamic combinational hazard detection, and standard **AIGER / SMT2** formal equivalence obligation export verified on real multi-hundred-gate Verilog benchmarks (e.g., multiplier, GCD, FSM, barrel shifter).
 
 ---
