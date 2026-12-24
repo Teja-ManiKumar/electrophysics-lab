@@ -824,6 +824,16 @@ pub enum LivePayload {
         #[serde(default)]
         circuit: Option<Box<ep_circuit::HbCircuitSpec>>,
     },
+    RtlCompile {
+        #[serde(default = "default_rtl_preset")]
+        preset: String,
+        #[serde(default)]
+        verilog: Option<String>,
+    },
+}
+
+fn default_rtl_preset() -> String {
+    "fsm_controller".into()
 }
 
 fn default_hb_preset() -> String {
@@ -2030,6 +2040,38 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     req,
                     backend,
                     reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::RtlCompile { preset, verilog } => {
+            let source = match verilog {
+                Some(src) => src.as_str(),
+                None => match ep_logic::rtl_ir_preset_verilog(preset) {
+                    Some(src) => src,
+                    None => {
+                        return LiveResponse::refused(
+                            req,
+                            backend,
+                            format!("unsupported rtlCompile preset '{preset}'"),
+                            ProvenanceBadge::SimulatedPhysicsModel,
+                        );
+                    }
+                },
+            };
+            match ep_logic::compile_verilog_to_rtl_ir(source) {
+                Ok((_, report)) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "word-level-rtl-compiler",
+                    None,
+                    serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
+                ),
+                Err(e) => LiveResponse::refused(
+                    req,
+                    backend,
+                    e.to_string(),
                     ProvenanceBadge::SimulatedPhysicsModel,
                 ),
             }

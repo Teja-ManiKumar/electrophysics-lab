@@ -37,6 +37,7 @@ pub mod packager;
 pub mod queue;
 pub mod radix;
 pub mod radix_synth;
+pub mod rtl_ir;
 pub mod timing;
 pub mod truth_table;
 pub mod value;
@@ -76,6 +77,13 @@ pub use radix_synth::{
     find_nradix_counterexamples, generate_nradix_boundary_vectors, synthesize_nradix_truth_table,
     CounterexampleSearchConfig, CounterexampleSearchReport, NRadixCounterexample, NRadixFunction,
     NRadixSynthRequest, PostImplicantCube, SynthesizedNRadixGate, VerificationCoverageMode,
+};
+pub use rtl_ir::{
+    compile_verilog_to_rtl_ir, extract_fsms, infer_registers_and_memories, lower_processes,
+    optimize_rtl_module, parse_verilog_to_rtl_ir, rtl_ir_preset_verilog, simulate_rtl_ir, BinaryOp,
+    ExtractedFsm, FsmArc, InferredMemory, InferredRegister, PortDir, RtlCell, RtlCellKind,
+    RtlCompileReport, RtlExpr, RtlIrError, RtlModule, RtlOptStats, RtlProcess, RtlStmt, RtlWire,
+    Sensitivity, SignalRef, UnaryOp,
 };
 pub use timing::{
     analyze_static_timing, check_dynamic_timing, DynamicTimingReport, StaticTimingReport,
