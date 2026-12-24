@@ -106,6 +106,8 @@
 
 ## Track 4: Production Digital HDL Compiler, Synthesis & Formal Verification (`ep-logic`)
 
+*(Full math/physics spec: [TRACK_04_HDL_SYNTHESIS_STA_FORMAL.md](./v3-specs/TRACK_04_HDL_SYNTHESIS_STA_FORMAL.md))*
+
 - [ ] **TODO V3-033 (Full IEEE 1364 Verilog-2005 & Synthesizable IEEE 1800 SystemVerilog Frontend):** Support full hierarchical modules, parameterized `generate` loops/conditionals, packages, `typedef`/`struct`/`enum`, interfaces, `always_ff`/`always_comb`/`always_latch`, signed arithmetic, functions/tasks, and multi-dimensional memories.
 - [ ] **TODO V3-034 (Word-Level RTL Intermediate Representation & High-Level Optimization Passes):** Upgrade `rtl_ir.rs` with SSA-style word-level IR, constant folding, algebraic/arithmetic sharing, mux-tree simplification, finite-state-machine extraction & state encoding, and multi-port RAM/ROM inference.
 - [ ] **TODO V3-035 (Industrial AIG/MIG Logic Synthesis & Delay/Area-Driven Technology Mapping):** Upgrade `aig_mapper.rs` with structural hashing, k-feasible cut enumeration, DAG-aware rewriting/refactoring/balancing, observability don't-care optimization, and area/timing-driven mapping onto arbitrary Liberty `.lib` standard-cell libraries.
@@ -118,6 +120,8 @@
 ---
 
 ## Track 5: Foundry Silicon Physical Implementation, Hierarchical Signoff & Statistical PDK (`ep-chip`, `ep-kernel`)
+
+*(Full math/physics spec: [TRACK_05_SILICON_PNR_SIGNOFF_PDK.md](./v3-specs/TRACK_05_SILICON_PNR_SIGNOFF_PDK.md))*
 
 - [ ] **TODO V3-041 (Complete SKY130A & GF180MCU Foundry Physical Rule Deck — 1,700+ Rules):** Ingest and execute the full geometric DRC rule suite (all front-end & back-end layers, minimum width/spacing/enclosure/area/notch, metal density & slotting, latch-up well-tap spacing, cumulative antenna ratios with diode bonus, HV/ESD clearances) with exact polygon violation markers.
 - [ ] **TODO V3-042 (Hierarchical Floorplanning, Macro Placement, IO Ring & PDN IR-Drop Signoff):** Build floorplan/macro/IO placement and multi-layer power delivery network (PDN) stripe/via-pillar synthesis coupled to resistive-mesh static & dynamic IR-drop and electromigration signoff.
@@ -132,6 +136,8 @@
 ---
 
 ## Track 6: Silicon-Proven Compute Architectures, SoC Fabric & Verification (`ep-chip`, `ep-avr`)
+
+*(Full math/physics spec: [TRACK_06_SOC_COMPUTE_VERIFICATION.md](./v3-specs/TRACK_06_SOC_COMPUTE_VERIFICATION.md))*
 
 - [ ] **TODO V3-050 (Composable SoC Interconnect Fabric & Automated CSR/Memory-Map Generator):** Build a declarative SoC composer generating Wishbone, AXI4/AXI4-Lite, and cache-coherent crossbar/NoC fabrics with automated CSR register banks, DMA engines, interrupt controllers, and clock/reset domain bridges.
 - [ ] **TODO V3-051 (Linux/RTOS-Capable RV32IMAC & RV64GC Processor Core with MMU & Caches):** Upgrade `ep-chip::cpu` to full privileged M/S/U modes, Sv32/Sv39 virtual memory (TLB + hardware page-table walker), coherent L1/L2 caches, branch prediction, PMP, CLINT/PLIC, and ELF32/ELF64 + DWARF + remote debug protocol support.

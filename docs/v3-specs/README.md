@@ -26,9 +26,9 @@ All modules, docs, and protocols use 100% first-party Electrophysics Lab termino
 | Track 1 | [`TRACK_01_FREEFORM_UX_MULTISCALE.md`](./TRACK_01_FREEFORM_UX_MULTISCALE.md) | `V3-007` – `V3-014` | Wave 1 |
 | Track 2 | [`TRACK_02_VERILOGA_COMPACT_SPICE_TCAD.md`](./TRACK_02_VERILOGA_COMPACT_SPICE_TCAD.md) | `V3-015` – `V3-024` | Wave 2 |
 | Track 3 | [`TRACK_03_FULLWAVE_EM_THERMAL_CRYO.md`](./TRACK_03_FULLWAVE_EM_THERMAL_CRYO.md) | `V3-025` – `V3-032` | Wave 3 |
-| Track 4 | `TRACK_04_HDL_SYNTHESIS_STA_FORMAL.md` *(Batch 2)* | `V3-033` – `V3-040` | Wave 2 |
-| Track 5 | `TRACK_05_SILICON_PNR_SIGNOFF_PDK.md` *(Batch 2)* | `V3-041` – `V3-049` | Wave 2 |
-| Track 6 | `TRACK_06_SOC_COMPUTE_VERIFICATION.md` *(Batch 2)* | `V3-050` – `V3-057` | Wave 3 |
+| Track 4 | [`TRACK_04_HDL_SYNTHESIS_STA_FORMAL.md`](./TRACK_04_HDL_SYNTHESIS_STA_FORMAL.md) | `V3-033` – `V3-040` | Wave 2 |
+| Track 5 | [`TRACK_05_SILICON_PNR_SIGNOFF_PDK.md`](./TRACK_05_SILICON_PNR_SIGNOFF_PDK.md) | `V3-041` – `V3-049` | Wave 2 |
+| Track 6 | [`TRACK_06_SOC_COMPUTE_VERIFICATION.md`](./TRACK_06_SOC_COMPUTE_VERIFICATION.md) | `V3-050` – `V3-057` | Wave 3 |
 | Track 7 | `TRACK_07_PCB_SIPI_PACKAGE_MIXED.md` *(Batch 3)* | `V3-058` – `V3-065` | Wave 2 |
 | Track 8 | `TRACK_08_QUANTUM_HARDWARE_DYNAMICS.md` *(Batch 3)* | `V3-066` – `V3-074` | Wave 3 |
 | Track 9 | `TRACK_09_QUANTUM_COMPILER_QEC_FT.md` *(Batch 3)* | `V3-075` – `V3-083` | Wave 3 |
