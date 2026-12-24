@@ -199,6 +199,8 @@
 
 ## Track 10: Sovereign Acausal Multiphysics Language, Symbolic DAE Compiler & Co-Simulation (`ep-circuit`, `ep-mixed`, `ep-kernel`)
 
+*(Full math/physics spec: [TRACK_10_ACAUSAL_DAE_FMI_FLOWS.md](./v3-specs/TRACK_10_ACAUSAL_DAE_FMI_FLOWS.md))*
+
 - [ ] **TODO V3-084 (Sovereign Acausal Multiphysics Modeling Language & Unit-Checked Connectors):** Expand `acausal_dae.rs` into a full hierarchical acausal block language supporting vector/array equations, 7 conservation connector domains (electrical, thermal, translational, rotational, hydraulic, magnetic, optical), automatic SI dimensional verification, and hybrid discrete-continuous events (`when`/`reinit`).
 - [ ] **TODO V3-085 (Scalable Symbolic DAE Compilation — Alias Elimination, Dynamic Dummy Derivatives & Sparse Jacobian Codegen):** Upgrade Pantelides/BLT/tearing compilation with symbolic alias elimination, dynamic dummy-derivative state pivoting (avoiding runtime coordinate singularities), minimum-feedback-set tearing, and sparse analytical Jacobian assembly.
 - [ ] **TODO V3-086 (Stiff Hybrid DAE & Consistent Initialization Runtime — Variable-Order BDF & Radau IIA):** Upgrade the DAE runtime with implicit Radau IIA and variable-order BDF solvers, nonlinear consistent initialization for Index-1/2/3 systems, and exact root-finding event iteration.
@@ -209,6 +211,8 @@
 ---
 
 ## Track 11: Real-World Calibration Pipelines, Lab Data Ingestion & Authentic UQ/Optimization (`ep-core`, `ep-kernel`)
+
+*(Full math/physics spec: [TRACK_11_CALIBRATION_UQ_OPTIMIZATION.md](./v3-specs/TRACK_11_CALIBRATION_UQ_OPTIMIZATION.md))*
 
 - [ ] **TODO V3-090 (Universal Lab-Measurement & Open Instrument Data Importers):** Extend `hardware_ingestion.rs` with fail-closed parsers for Touchstone `.s1p`/`.s2p`/`.s4p` VNA measurements, wafer PCM `.mdm`/CSV curves, oscilloscope waveforms, logic-analyzer captures, SCPI live-instrument capture streams, and QPU shot/XEB calibration logs.
 - [ ] **TODO V3-091 (Bayesian & Constrained Nonlinear Parameter Identification Engine):** Fit physical model parameters strictly on calibration splits (Levenberg-Marquardt + MCMC/Laplace posterior covariance), propagate calibrated parameter uncertainty into held-out prediction intervals, and refuse overfitting fail-closed.
@@ -221,6 +225,8 @@
 ---
 
 ## Track 12: High-Scale 3D Viewport, Cluster CLI & Version 1.0 Release Readiness (`apps/electrophysics-3d`, `ep-kernel-cli`)
+
+*(Full math/physics spec: [TRACK_12_VIEWPORT_CLUSTER_V1_AUDIT.md](./v3-specs/TRACK_12_VIEWPORT_CLUSTER_V1_AUDIT.md))*
 
 - [ ] **TODO V3-097 (High-Scale 100k+ Polygon 3D/WebGPU Viewport & Live Multiphysics Field Shaders):** Upgrade `apps/electrophysics-3d` with GPU instancing, hierarchical LOD, WebGPU/WebGL2 volumetric EM/thermal/IR-drop/current-density shaders maintaining 60 FPS on large silicon masks and 16-layer PCBs.
 - [ ] **TODO V3-098 (Headless Cluster Batch Runner, Scriptable Project API & Signoff Dossier Generator):** Expand `ep-kernel-cli` with parallel multi-core sweep execution, deterministic JSON/HTML/Markdown engineering signoff dossiers, and scriptable automation.

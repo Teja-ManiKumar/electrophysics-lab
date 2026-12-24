@@ -32,6 +32,6 @@ All modules, docs, and protocols use 100% first-party Electrophysics Lab termino
 | Track 7 | [`TRACK_07_PCB_SIPI_PACKAGE_MIXED.md`](./TRACK_07_PCB_SIPI_PACKAGE_MIXED.md) | `V3-058` – `V3-065` | Wave 2 |
 | Track 8 | [`TRACK_08_QUANTUM_HARDWARE_DYNAMICS.md`](./TRACK_08_QUANTUM_HARDWARE_DYNAMICS.md) | `V3-066` – `V3-074` | Wave 3 |
 | Track 9 | [`TRACK_09_QUANTUM_COMPILER_QEC_FT.md`](./TRACK_09_QUANTUM_COMPILER_QEC_FT.md) | `V3-075` – `V3-083` | Wave 3 |
-| Track 10 | `TRACK_10_ACAUSAL_DAE_FMI_FLOWS.md` *(Batch 4)* | `V3-084` – `V3-089` | Wave 4 |
-| Track 11 | `TRACK_11_CALIBRATION_UQ_OPTIMIZATION.md` *(Batch 4)* | `V3-090` – `V3-096` | Wave 4 |
-| Track 12 | `TRACK_12_VIEWPORT_CLUSTER_V1_AUDIT.md` *(Batch 4)* | `V3-097` – `V3-100` | Wave 4 |
+| Track 10 | [`TRACK_10_ACAUSAL_DAE_FMI_FLOWS.md`](./TRACK_10_ACAUSAL_DAE_FMI_FLOWS.md) | `V3-084` – `V3-089` | Wave 4 |
+| Track 11 | [`TRACK_11_CALIBRATION_UQ_OPTIMIZATION.md`](./TRACK_11_CALIBRATION_UQ_OPTIMIZATION.md) | `V3-090` – `V3-096` | Wave 4 |
+| Track 12 | [`TRACK_12_VIEWPORT_CLUSTER_V1_AUDIT.md`](./TRACK_12_VIEWPORT_CLUSTER_V1_AUDIT.md) | `V3-097` – `V3-100` | Wave 4 |
