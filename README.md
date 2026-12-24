@@ -14,6 +14,7 @@ Every solver compiles to both **native Rust** (Tauri v2 desktop) and **WebAssemb
 ## Master Plan & Technical Vision
 
 - **Canonical Engineering Roadmap (Sections -> Tasks -> TODOs):** [`docs/MASTER_PLAN.md`](docs/MASTER_PLAN.md)
+- **Active Industry-Depth & Freeform Roadmap (v3):** [`docs/MASTER_PLAN_V3.md`](docs/MASTER_PLAN_V3.md) (supersedes completed [`docs/MASTER_PLAN_V2.md`](docs/MASTER_PLAN_V2.md))
 - **Ultimate Technical Vision:** [`VISION.md`](VISION.md)
 - **Modular Crate Architecture:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 
