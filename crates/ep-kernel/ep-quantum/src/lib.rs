@@ -39,6 +39,7 @@
 
 pub mod admission;
 pub mod cryo_stack;
+pub mod dag_transpiler;
 pub mod devices;
 pub mod ft_architecture;
 pub mod full_stack_physics;
@@ -58,6 +59,16 @@ pub use cryo_stack::{
     analyze_cryo_drive_line, bose_einstein_photons, evaluate_dispersive_decoherence,
     CryoDriveLineConfig, CryoDriveLineReport, CryoStageConfig, CryoStageTelemetry,
     DispersiveDecoherenceReport, DispersiveReadoutParams, IqMixerImbalance,
+};
+pub use dag_transpiler::{
+    decompose_1q_zyz, euler_zyz_to_mat2, kak_decompose_2q, pass_consolidate_1q_euler,
+    pass_insert_dynamical_decoupling, pass_kak_decompose, run_quantum_transpile_preset,
+    sabre_layout_and_route, schedule_dag, statevector_fidelity_with_layout, transpile_circuit,
+    unitary4_phase_distance, vf2_subgraph_layout, Cpx, DagCircuit, DagGateOp, DagNode,
+    DynamicalDecouplingKind, EulerZyz, HardwareSchedule, HardwareTarget, IdleWindow,
+    KakDecomposition, Mat2x2, Mat4x4, PauliLindbladNoiseSummary, QuantumTranspilePresetReport,
+    SabreRouteResult, ScheduleMode, ScheduledOp, SparsePauliGenerator, SparsePauliLindbladModel,
+    TranspileConfig, TranspileReport,
 };
 pub use devices::{
     apply_rydberg_cz_phase, drag_pulse, verify_embedded_reference, DragParams, DragSample,

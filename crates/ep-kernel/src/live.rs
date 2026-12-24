@@ -872,6 +872,14 @@ pub enum LivePayload {
         #[serde(default = "default_drc_constraints_preset")]
         preset: String,
     },
+    QuantumTranspile {
+        #[serde(default = "default_quantum_transpile_preset")]
+        preset: String,
+    },
+}
+
+fn default_quantum_transpile_preset() -> String {
+    "sabre_heavy_hex".into()
 }
 
 fn default_drc_constraints_preset() -> String {
@@ -2367,6 +2375,24 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "declarative-drc-eda-exchange",
+                    None,
+                    serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::QuantumTranspile { preset } => {
+            match ep_quantum::run_quantum_transpile_preset(preset.as_str()) {
+                Ok(report) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "dag-hardware-transpiler",
                     None,
                     serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
                 ),
