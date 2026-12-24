@@ -62,17 +62,20 @@
 //! (never silently passes).
 
 pub mod alu_pnr;
+pub mod bus_fabric;
 pub mod cpu;
 pub mod custom;
 pub mod custom_arch;
 pub mod elf_debugger;
 pub mod foundry_rules;
 pub mod freeform_layout;
+pub mod gdb_rsp;
 pub mod gdsii;
 pub mod gpu;
 pub mod gpu_pipeline;
 pub mod isa;
 pub mod layout;
+pub mod logic_capture;
 pub mod lvs;
 pub mod peripherals;
 pub mod power;
@@ -89,6 +92,12 @@ pub use alu_pnr::{
     build_sky130_well_tap, compile_hierarchical_alu, AluCornerSta, AluMultiCornerStaReport,
     HierarchicalAluPnrSummary, HierarchicalAluRequest, HierarchicalAluResult, StaCorner,
     StdCellKind,
+};
+pub use bus_fabric::{
+    audit_fabric_cdc, default_soc_fabric_spec, generate_fabric_rtl, BusFabricSim, BusFabricSpec,
+    BusMasterSpec, BusProtocol, BusSlaveSpec, BusTxnRecord, CdcAuditReport, CdcCrossingReport,
+    CdcSynchronizerKind, ClockDomainSpec, CsrAccessPolicy, CsrFieldSpec, GeneratedFabricArtifact,
+    StreamChannelSpec,
 };
 pub use cpu::{Cpu, CpuError, CpuIsa, RunResult, StepOutcome, Trace, Trap};
 pub use custom::{CustomEffect, CustomIsaHook};
@@ -107,6 +116,10 @@ pub use foundry_rules::{
 pub use freeform_layout::{
     compile_transistor_schematic_to_layout, run_freeform_layout, FreeformLayoutReport,
     FreeformLayoutRequest,
+};
+pub use gdb_rsp::{
+    frame_rsp_packet, gdb_demo_program, parse_rsp_packet, rsp_checksum, run_gdb_rsp_demo_session,
+    GdbRspStub, GdbSessionSummary,
 };
 pub use gdsii::{
     build_fabrication_bundle, f64_to_ibm_real8, ibm_real8_to_f64, read_gdsii, sha256_hex,
@@ -128,6 +141,9 @@ pub use layout::{
     build_sky130_inv3_chain_library, build_sky130_nand2, build_sky130_nor2,
     build_sky130_or2_library, run_drc, CellRef, DrcReport, DrcViolation, LayoutCell, LayoutLabel,
     LayoutLibrary, LayoutRect, RectNm, Sky130Layer,
+};
+pub use logic_capture::{
+    CaptureReport, CaptureState, CapturedSample, OnChipTraceBuffer, SignalProbe, TriggerCondition,
 };
 pub use lvs::{
     audit_layout_topology, extract_layout_netlist, run_lvs, schematic_and2, schematic_buf2,

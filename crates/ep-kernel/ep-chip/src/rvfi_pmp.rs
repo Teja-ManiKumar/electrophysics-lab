@@ -453,8 +453,24 @@ impl RvfiCpu {
         self.cpu.regs_u32()
     }
 
+    pub fn pc(&self) -> u32 {
+        self.pc
+    }
+
+    pub fn base(&self) -> u32 {
+        self.cpu.base()
+    }
+
+    pub fn regs_set(&mut self, index: usize, value: i32) {
+        self.cpu.regs_set(index, value);
+    }
+
     pub fn mem(&self) -> &[u8] {
         self.cpu.mem()
+    }
+
+    pub fn mem_mut(&mut self) -> &mut [u8] {
+        self.cpu.mem_mut()
     }
 
     pub fn pmp_mut(&mut self) -> &mut PmpUnit {

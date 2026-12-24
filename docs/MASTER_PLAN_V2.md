@@ -54,7 +54,7 @@
 
 - [x] **TODO V2-3.1 (RVFI Formal Retirement Trace, PMP & ISA Compliance):** Add a complete RISC-V Formal Interface (RVFI) per-instruction retirement trace stream (`valid`, `insn`, `rs1/rs2/rd`, `pc`, `mem_addr/mask/data`), Physical Memory Protection (PMP) region enforcement, and an automated ISA compliance + lockstep differential test harness.
 - [x] **TODO V2-3.2 (Decoupled Systolic TPU & Cycle-Accurate SIMT GPU Pipeline):** Upgrade the systolic TPU engine to decoupled Load/Execute/Store controllers with banked SRAM scratchpad + accumulator addressing, OS/WS dataflows, and DMA bus contention; upgrade the SIMT GPU engine with warp scheduler, IPDOM reconvergence stack, banked LSU/MSHR cache hierarchy, barrier unit, atomic operations, and tensor-core pipeline.
-- [ ] **TODO V2-3.3 (Synthesizable Bus Fabric, On-Chip Logic Capture & GDB Debug Stub):** Implement typed Wishbone, AXI-Lite, CSR, and Stream interconnect fabric generators with CDC checks and synthesizable Verilog RTL emission, paired with a triggerable on-chip trace buffer and a native CLI GDB Remote Serial Protocol (RSP) debug bridge.
+- [x] **TODO V2-3.3 (Synthesizable Bus Fabric, On-Chip Logic Capture & GDB Debug Stub):** Implement typed Wishbone, AXI-Lite, CSR, and Stream interconnect fabric generators with CDC checks and synthesizable Verilog RTL emission, paired with a triggerable on-chip trace buffer and a native CLI GDB Remote Serial Protocol (RSP) debug bridge.
 
 ---
 

@@ -860,6 +860,14 @@ pub enum LivePayload {
         #[serde(default = "default_accel_preset")]
         preset: String,
     },
+    BusFabricDebug {
+        #[serde(default = "default_bus_fabric_preset")]
+        preset: String,
+    },
+}
+
+fn default_bus_fabric_preset() -> String {
+    "soc_fabric_rtl".into()
 }
 
 fn default_accel_preset() -> String {
@@ -2279,6 +2287,50 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                 ),
             }
         }
+        LivePayload::BusFabricDebug { preset } => match preset.as_str() {
+            "soc_fabric_rtl" | "cdc_violation_audit" => {
+                let cdc_safe = preset == "soc_fabric_rtl";
+                let spec = ep_chip::default_soc_fabric_spec(cdc_safe);
+                match ep_chip::generate_fabric_rtl(&spec) {
+                    Ok(art) => LiveResponse::ok(
+                        req,
+                        backend,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                        "synthesizable-bus-fabric",
+                        None,
+                        serde_json::to_value(art).unwrap_or(serde_json::Value::Null),
+                    ),
+                    Err(reason) => LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    ),
+                }
+            }
+            "gdb_rsp_session" => match ep_chip::run_gdb_rsp_demo_session() {
+                Ok(summary) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "gdb-rsp-logic-capture",
+                    None,
+                    serde_json::to_value(summary).unwrap_or(serde_json::Value::Null),
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            },
+            other => LiveResponse::refused(
+                req,
+                backend,
+                format!("unsupported busFabricDebug preset '{other}'"),
+                ProvenanceBadge::SimulatedPhysicsModel,
+            ),
+        },
     }
 }
 
