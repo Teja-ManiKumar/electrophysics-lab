@@ -14,6 +14,7 @@ pub mod kicad_sch;
 pub mod manufacturing;
 pub mod parasitics;
 pub mod pdn_thermal;
+pub mod pns_router;
 pub mod polygon_pour;
 pub mod pours;
 pub mod router;
@@ -71,6 +72,12 @@ pub use zip_writer::{build_stored_zip, crc32_ieee, encode_base64};
 pub use astar_router::{route_assembly_astar_ripup, AStarRouteReport, AStarRouterConfig};
 pub use kicad_sch::{
     export_kicad_sch, parse_kicad_sch, KicadSchLabel, KicadSchSymbol, KicadSchWire, KicadSchematic,
+};
+pub use pns_router::{
+    generate_teardrops, generate_via_stitching_fence, route_and_tune_diff_pair,
+    route_push_and_shove, route_walkaround, run_pns_router_preset, DiffPairPhaseReport,
+    DiffPairPhaseRequest, PnsMode, PnsPresetReport, PnsRouteReport, PnsRouteRequest,
+    PnsRouterConfig, TeardropShape, ViaStitchReport,
 };
 pub use polygon_pour::{
     audit_pour_island_clearances, compute_copper_pour_polygons, Point2D, Polygon2D,

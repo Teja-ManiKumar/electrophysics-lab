@@ -864,6 +864,14 @@ pub enum LivePayload {
         #[serde(default = "default_bus_fabric_preset")]
         preset: String,
     },
+    PnsRoute {
+        #[serde(default = "default_pns_route_preset")]
+        preset: String,
+    },
+}
+
+fn default_pns_route_preset() -> String {
+    "push_and_shove_demo".into()
 }
 
 fn default_bus_fabric_preset() -> String {
@@ -2330,6 +2338,19 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                 format!("unsupported busFabricDebug preset '{other}'"),
                 ProvenanceBadge::SimulatedPhysicsModel,
             ),
+        },
+        LivePayload::PnsRoute { preset } => match ep_pcb::run_pns_router_preset(preset.as_str()) {
+            Ok(report) => LiveResponse::ok(
+                req,
+                backend,
+                ProvenanceBadge::SimulatedPhysicsModel,
+                "pns-router-diffpair-phase",
+                None,
+                serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
+            ),
+            Err(reason) => {
+                LiveResponse::refused(req, backend, reason, ProvenanceBadge::SimulatedPhysicsModel)
+            }
         },
     }
 }
