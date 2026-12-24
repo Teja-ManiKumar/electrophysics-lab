@@ -74,7 +74,7 @@ impl Default for AsicSignoffConfig {
             rail_r_ohm_per_sq: 0.12,
             max_ir_drop_pct: 5.0,
             hazard_probe_vectors: 16,
-            sat_decision_budget: 25_000,
+            sat_decision_budget: 2_000,
         }
     }
 }
@@ -1241,6 +1241,7 @@ fn solve_miter_dpll(miter: &AigGraph, target_lit: AigLit, max_decisions: usize) 
     clauses.push(vec![to_cnf(target_lit)]);
 
     let mut in_coi = vec![false; n_vars];
+    let mut coi_and_count = 0usize;
     let mut stack = vec![target_lit.node() as usize];
     while let Some(u) = stack.pop() {
         if in_coi[u] {
@@ -1248,6 +1249,10 @@ fn solve_miter_dpll(miter: &AigGraph, target_lit: AigLit, max_decisions: usize) 
         }
         in_coi[u] = true;
         if let AigNode::And { a, b } = &miter.nodes[u] {
+            coi_and_count += 1;
+            if coi_and_count > 350 {
+                return SatOutcome::BudgetExceeded;
+            }
             stack.push(a.node() as usize);
             stack.push(b.node() as usize);
         }
@@ -1269,15 +1274,26 @@ fn solve_miter_dpll(miter: &AigGraph, target_lit: AigLit, max_decisions: usize) 
 
     let mut assign: Vec<Option<bool>> = vec![None; n_vars + 1];
     let mut decisions = 0usize;
+    let mut prop_steps = 0usize;
+    let max_prop_steps = max_decisions.saturating_mul(120).max(40_000);
 
     fn dpll(
         clauses: &[Vec<i32>],
         assign: &mut [Option<bool>],
         decisions: &mut usize,
         max_decisions: usize,
+        prop_steps: &mut usize,
+        max_prop_steps: usize,
     ) -> SatOutcome {
         let mut trail: Vec<usize> = Vec::new();
         loop {
+            *prop_steps += 1;
+            if *prop_steps > max_prop_steps {
+                for v in trail {
+                    assign[v] = None;
+                }
+                return SatOutcome::BudgetExceeded;
+            }
             let mut unit_found = None;
             let mut all_sat = true;
             for cl in clauses {
@@ -1372,7 +1388,14 @@ fn solve_miter_dpll(miter: &AigGraph, target_lit: AigLit, max_decisions: usize) 
 
         for branch in [false, true] {
             assign[pick_var] = Some(branch);
-            match dpll(clauses, assign, decisions, max_decisions) {
+            match dpll(
+                clauses,
+                assign,
+                decisions,
+                max_decisions,
+                prop_steps,
+                max_prop_steps,
+            ) {
                 SatOutcome::Sat(m) => return SatOutcome::Sat(m),
                 SatOutcome::BudgetExceeded => {
                     assign[pick_var] = None;
@@ -1391,7 +1414,14 @@ fn solve_miter_dpll(miter: &AigGraph, target_lit: AigLit, max_decisions: usize) 
         SatOutcome::Unsat
     }
 
-    dpll(&clauses, &mut assign, &mut decisions, max_decisions)
+    dpll(
+        &clauses,
+        &mut assign,
+        &mut decisions,
+        max_decisions,
+        &mut prop_steps,
+        max_prop_steps,
+    )
 }
 
 /// Run the formal equivalence gate between `spec_aig` and `mapped` and export AIGER + SMT-LIB2.
