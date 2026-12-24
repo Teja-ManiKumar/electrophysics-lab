@@ -70,6 +70,7 @@ pub mod foundry_rules;
 pub mod freeform_layout;
 pub mod gdsii;
 pub mod gpu;
+pub mod gpu_pipeline;
 pub mod isa;
 pub mod layout;
 pub mod lvs;
@@ -81,6 +82,7 @@ pub mod sensors;
 pub mod soc;
 pub mod soc_composer;
 pub mod tpu;
+pub mod tpu_decoupled;
 pub mod twin;
 
 pub use alu_pnr::{
@@ -116,6 +118,10 @@ pub use gpu::{
     WarpScheduler, CAP_PER_LANE_EVENT_F, DEFAULT_SHARED_BANKS, DEFAULT_VDD, DEFAULT_WARP_WIDTH,
     GPU_BADGE, MAX_WARP_WIDTH, POWER_TDP_W, TEMP_MAX_C, TEMP_MIN_C, WARP_WIDTH_AMD,
     WARP_WIDTH_INTEL, WARP_WIDTH_NVIDIA,
+};
+pub use gpu_pipeline::{
+    run_accel_pipeline_preset, AccelPresetResult, SimtAluOp, SimtInst, SimtPipeline,
+    SimtPipelineConfig, SimtPipelineReport, SimtSchedulerPolicy,
 };
 pub use layout::{
     build_sky130_and2_library, build_sky130_buf2_library, build_sky130_inv1,
@@ -163,6 +169,9 @@ pub use soc::{
 pub use tpu::{
     pack_q4, unpack_q4, OverflowEvent, OverflowPolicy, Q4DequantTable, Q4Packed, Q4Result,
     QdqScales, SystolicResult, SystolicTpu, TileTelemetry, TpuConfig, TpuError,
+};
+pub use tpu_decoupled::{
+    BankedMemoryStats, DecoupledTpu, DecoupledTpuConfig, DecoupledTpuReport, TpuDataflow,
 };
 pub use twin::TwinCpu;
 

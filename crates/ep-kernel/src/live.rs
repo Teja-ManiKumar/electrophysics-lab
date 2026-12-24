@@ -856,6 +856,14 @@ pub enum LivePayload {
         #[serde(default = "default_rvfi_suite")]
         suite: String,
     },
+    AccelPipeline {
+        #[serde(default = "default_accel_preset")]
+        preset: String,
+    },
+}
+
+fn default_accel_preset() -> String {
+    "tpu_os_16x16".into()
 }
 
 fn default_rvfi_suite() -> String {
@@ -2242,6 +2250,24 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "rvfi-pmp-lockstep",
+                    None,
+                    serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::AccelPipeline { preset } => {
+            match ep_chip::run_accel_pipeline_preset(preset.as_str()) {
+                Ok(report) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "decoupled-tpu-simt-gpu",
                     None,
                     serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
                 ),
