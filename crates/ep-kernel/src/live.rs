@@ -876,6 +876,14 @@ pub enum LivePayload {
         #[serde(default = "default_quantum_transpile_preset")]
         preset: String,
     },
+    QuantumTrajectory {
+        #[serde(default = "default_quantum_trajectory_preset")]
+        preset: String,
+    },
+}
+
+fn default_quantum_trajectory_preset() -> String {
+    "noisy_16q_scale".into()
 }
 
 fn default_quantum_transpile_preset() -> String {
@@ -2401,6 +2409,24 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     reason,
                     ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::QuantumTrajectory { preset } => {
+            match ep_quantum::run_quantum_trajectory_preset(preset.as_str()) {
+                Ok(report) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedNoisyQuantum,
+                    "fused-simd-quantum-trajectory",
+                    None,
+                    serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedNoisyQuantum,
                 ),
             }
         }

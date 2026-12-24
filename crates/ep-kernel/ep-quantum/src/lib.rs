@@ -53,6 +53,7 @@ pub mod qec;
 pub mod qec_dem;
 pub mod qpu_design;
 pub mod qudit_coupler;
+pub mod trajectory_sim;
 
 pub use admission::{admit_offline, dense_working_set_bytes, offline_max_qubits};
 pub use cryo_stack::{
@@ -122,6 +123,13 @@ pub use qudit_coupler::{
     CrossResonanceRequest, FluxCouplerPoint, FluxTunableCouplerReport, FluxTunableCouplerRequest,
     QuditHardwareParams, QuditMicrowavePulse, QuditSynthesisReport, QuditSynthesisRequest,
     QuditTargetGate, TwoQuditEntanglementReport, TwoQuditGateKind, QUDIT_COUPLER_PROVENANCE,
+};
+pub use trajectory_sim::{
+    admit_statevector_trajectory, build_ghz_brickwork_dag, fuse_dag_gates,
+    run_quantum_trajectory_preset, simulate_noisy_trajectories, statevector_working_set_bytes,
+    trajectory_max_qubits, FusedGateBlock, GateFusionReport, QuantumTrajectoryPresetReport,
+    SimdBackend, SoaStatevector, SplitMix64, TrajectoryNoiseConfig, TrajectorySimConfig,
+    TrajectorySimReport,
 };
 
 #[cfg(test)]
