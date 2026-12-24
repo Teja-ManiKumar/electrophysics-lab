@@ -1,9 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-
-const MAX_WASM_BYTES = 10 * 1024 * 1024; // 10 MiB hard browser ceiling (MASTER_PLAN_V2 §0.1)
+import { gzipSync } from 'node:zlib';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const targetDir = process.env.CARGO_TARGET_DIR
@@ -26,12 +25,16 @@ mkdirSync(outDir, { recursive: true });
 const outFile = path.join(outDir, 'ep_kernel_wasm.wasm');
 copyFileSync(builtWasm, outFile);
 
-const sizeBytes = statSync(outFile).size;
-const kb = (sizeBytes / 1024).toFixed(1);
-const pct = ((sizeBytes / MAX_WASM_BYTES) * 100).toFixed(1);
-console.log(`Built ep_kernel_wasm.wasm (${kb} KiB, ${pct}% of 10 MiB cap) -> ${outFile}`);
-if (sizeBytes > MAX_WASM_BYTES) {
-  throw new Error(
-    `WASM size budget exceeded: ${sizeBytes} bytes > ${MAX_WASM_BYTES} bytes (10 MiB). Externalize heavy tables into SHA-256 data packs.`
-  );
+const bytes = readFileSync(outFile);
+if (!WebAssembly.validate(bytes)) {
+  throw new Error(`Built ep_kernel_wasm.wasm failed WebAssembly.validate() at ${outFile}`);
 }
+
+const sizeBytes = statSync(outFile).size;
+const gzipBytes = gzipSync(bytes, { level: 6 }).length;
+const rawMib = (sizeBytes / (1024 * 1024)).toFixed(2);
+const rawKib = (sizeBytes / 1024).toFixed(1);
+const gzMib = (gzipBytes / (1024 * 1024)).toFixed(2);
+console.log(
+  `Built ep_kernel_wasm.wasm (${rawKib} KiB / ${rawMib} MiB raw, ${gzMib} MiB gzip, telemetry-only uncapped) -> ${outFile}`
+);

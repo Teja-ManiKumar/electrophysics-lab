@@ -34,9 +34,18 @@
 
 ---
 
+## Vertical-First 4-Wave Execution Order
+
+1. **Wave 1 (Tracks 0–1, `V3-001`–`V3-014`):** Unshackle native/WASM architecture, eliminate preset-only stubs, and finish unrestricted freeform 3D invention UX with live multi-scale solver handoff and 3D fault pinpointing.
+2. **Wave 2 (Tracks 2, 4, 5, 7):** Deepen one complete production vertical first—open-PDK analog + digital HDL + hierarchical silicon signoff + authentic statistical PDK yield + high-layer PCB & closed-loop mixed-signal firmware.
+3. **Wave 3 (Tracks 3, 6, 8, 9):** Expand to 3D full-wave Maxwell EM/eigenmodes/FDTD, Linux-capable RISC-V SoC + lockstep verification, non-Markovian/EPR-coupled QPU physics, high-throughput QEC decoders, and compiled FT algorithms.
+4. **Wave 4 (Tracks 10–12):** Complete acausal multiphysics/FMI 3.0, lab-measurement ingestion & public real-hardware calibration benchmarks, authentic yield optimization, 100k+ polygon viewport scaling, and Version 1.0 audit.
+
+---
+
 ## Track 0: Uncapped Native Architecture, Compute Core & Arbitrary-Input IPC (`ep-core`, `ep-kernel`)
 
-- [ ] **TODO V3-001 (Remove 10 MiB WASM Hard Failure & Establish Uncapped Native / Telemetry WASM Build):** Replace the hard 10 MiB size failure in `scripts/build-kernel-wasm.mjs` and `.github/workflows/v4-rust-kernel.yml` with non-blocking bundle telemetry, document uncapped desktop vs. modular browser architecture in `docs/ARCHITECTURE.md`, and verify full CI pass.
+- [x] **TODO V3-001 (Remove 10 MiB WASM Hard Failure & Establish Uncapped Native / Telemetry WASM Build):** Replace the hard 10 MiB size failure in `scripts/build-kernel-wasm.mjs` and `.github/workflows/v4-rust-kernel.yml` with non-blocking bundle telemetry, document uncapped desktop vs. modular browser architecture in `docs/ARCHITECTURE.md`, and verify full CI pass.
 - [ ] **TODO V3-002 (Tiered Execution Profiles & Uncapped Desktop Admission):** Upgrade `ep-core::admission` with explicit `ExecutionProfile::{BrowserInteractive, NativeDesktop, NativeSignoff}` so desktop solvers scale beyond 64-node MNA, 128x128 thermal, and 6-qubit limits while maintaining fail-closed OOM and NaN/Inf guards.
 - [ ] **TODO V3-003 (Native Parallel Compute & SIMD Math Core):** Add `ep-core::compute` providing deterministic parallel task execution, cache-aligned SIMD real/complex vector kernels, and tiled dense/sparse matrix primitives shared across circuit, EM, thermal, and quantum crates.
 - [ ] **TODO V3-004 (Eliminate All 11 Preset-Only V2 IPC Endpoints):** Upgrade `RtlCompile`, `AccelPipeline`, `BusFabricDebug`, `PnsRoute`, `DrcConstraints`, `QuantumTranspile`, `QuantumTrajectory`, `QecDemDecode`, `QuantumCalibrationFt`, `AcausalDaeCompile`, and `FmiCoSim` in `crates/ep-kernel/src/live.rs` to accept full user-authored inputs alongside optional starter templates, with fail-closed validation.

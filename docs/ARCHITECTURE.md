@@ -44,6 +44,17 @@ cargo test -p ep-circuit
 cargo test -p ep-pcb
 ```
 
+## Execution Tiers & Two-Knob Scaling
+
+Electrophysics Lab never degrades mathematical equations or artificially caps binary size to accommodate low-end hardware. Instead, device accessibility is handled through two orthogonal knobs:
+
+1. **Uncapped Native Desktop + Telemetry Browser WASM:**
+   - The native desktop application (`ep-kernel` + `ep-kernel-cli` + desktop shell) compiles directly to native x86_64/ARM64 with no binary size ceiling, enabling full analytical compact device models, 3D FEM/FDTD, hierarchical silicon signoff, and large-scale QEC workloads.
+   - The browser `wasm32-unknown-unknown` target compiles from the same core Rust workspace with `WebAssembly.validate()` integrity enforcement and non-blocking raw/gzip size telemetry (no hard megabyte failure gate).
+2. **Graphics Quality Tier vs. Compute Admission Profile:**
+   - **Graphics Quality Tier (`Ultra` / `High` / `Medium` / `Low` + FPS hysteresis governor):** Scales 3D rendering fidelity (pixel ratio, shadows, bloom, transmission, surface detail) to preserve responsive frame rates on integrated GPUs without altering solver math.
+   - **Compute Admission Profile (`BrowserInteractive` / `NativeDesktop` / `NativeSignoff`):** Governs memory and problem-size budgets per host environment so weak laptops fail closed cleanly on out-of-memory workloads while workstations run full-scale signoff jobs using identical physics equations.
+
 ## Provenance & Fail-Closed Design
 
 1. **Deterministic Replay:** Stochastic solvers (Monte Carlo yield, DEM QEC, I/Q readout, Fiat-Shamir verification) use explicit seeded PRNGs so native Rust and WASM runs produce bit-identical results.
