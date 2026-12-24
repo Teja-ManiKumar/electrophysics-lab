@@ -868,6 +868,14 @@ pub enum LivePayload {
         #[serde(default = "default_pns_route_preset")]
         preset: String,
     },
+    DrcConstraints {
+        #[serde(default = "default_drc_constraints_preset")]
+        preset: String,
+    },
+}
+
+fn default_drc_constraints_preset() -> String {
+    "declarative_drc_clean".into()
 }
 
 fn default_pns_route_preset() -> String {
@@ -2352,6 +2360,24 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                 LiveResponse::refused(req, backend, reason, ProvenanceBadge::SimulatedPhysicsModel)
             }
         },
+        LivePayload::DrcConstraints { preset } => {
+            match ep_pcb::run_drc_eda_preset(preset.as_str()) {
+                Ok(report) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "declarative-drc-eda-exchange",
+                    None,
+                    serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
     }
 }
 

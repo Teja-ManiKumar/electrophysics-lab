@@ -1787,41 +1787,6 @@ pub fn verify_multicorner_anchor(
     Ok(vault)
 }
 
-#[cfg(test)]
-mod wave1d_bsim_evidence_tests {
-    use super::*;
-
-    #[test]
-    fn fallback_zero_vds_has_zero_channel_current_and_flags_envelope() {
-        let p = profile(BsimModelId::Sky130aNfet01v8);
-        let table = p.table.expect("sky130 nfet must be characterized");
-        let vgs_below = if table.vgs[0] > 0.0 {
-            table.vgs[0] * 0.5
-        } else {
-            -0.1
-        };
-
-        // At Vds = 0 in the fallback region, channel current must be identically 0.
-        let op_zero = operating_point(p, vgs_below, 0.0, 0.0, p.w_cal_um, p.l_cal_um).unwrap();
-        assert_eq!(op_zero.i, 0.0);
-        assert!(op_zero.fallback_used);
-        assert!(!op_zero.extrapolated);
-
-        // Inside the characterized envelope: neither fallback nor extrapolation.
-        let vgs_mid = 0.5 * (table.vgs[0] + table.vgs[table.vgs.len() - 1]);
-        let vds_mid = 0.5 * (table.vds[1] + table.vds[table.vds.len() - 1]);
-        let op_in = operating_point(p, vgs_mid, vds_mid, 0.0, p.w_cal_um, p.l_cal_um).unwrap();
-        assert!(!op_in.fallback_used);
-        assert!(!op_in.extrapolated);
-
-        // Above characterized Vds bound: extrapolated flag must be set.
-        let vds_over = table.vds[table.vds.len() - 1] + 0.25;
-        let op_ext = operating_point(p, vgs_mid, vds_over, 0.0, p.w_cal_um, p.l_cal_um).unwrap();
-        assert!(!op_ext.fallback_used);
-        assert!(op_ext.extrapolated);
-    }
-}
-
 // ---------------------------------------------------------------------------
 // TODO V2-1.3 — BSIM4 Source/Drain Junction Capacitance & Coupled Self-Heating
 // ---------------------------------------------------------------------------
@@ -2012,4 +1977,39 @@ pub fn operating_point_self_heating(
     Err(BsimError::OutOfEnvelope(format!(
         "BSIM4 self-heating thermal node did not converge within 40 iterations (last T_j={t_j:.2} C)"
     )))
+}
+
+#[cfg(test)]
+mod wave1d_bsim_evidence_tests {
+    use super::*;
+
+    #[test]
+    fn fallback_zero_vds_has_zero_channel_current_and_flags_envelope() {
+        let p = profile(BsimModelId::Sky130aNfet01v8);
+        let table = p.table.expect("sky130 nfet must be characterized");
+        let vgs_below = if table.vgs[0] > 0.0 {
+            table.vgs[0] * 0.5
+        } else {
+            -0.1
+        };
+
+        // At Vds = 0 in the fallback region, channel current must be identically 0.
+        let op_zero = operating_point(p, vgs_below, 0.0, 0.0, p.w_cal_um, p.l_cal_um).unwrap();
+        assert_eq!(op_zero.i, 0.0);
+        assert!(op_zero.fallback_used);
+        assert!(!op_zero.extrapolated);
+
+        // Inside the characterized envelope: neither fallback nor extrapolation.
+        let vgs_mid = 0.5 * (table.vgs[0] + table.vgs[table.vgs.len() - 1]);
+        let vds_mid = 0.5 * (table.vds[1] + table.vds[table.vds.len() - 1]);
+        let op_in = operating_point(p, vgs_mid, vds_mid, 0.0, p.w_cal_um, p.l_cal_um).unwrap();
+        assert!(!op_in.fallback_used);
+        assert!(!op_in.extrapolated);
+
+        // Above characterized Vds bound: extrapolated flag must be set.
+        let vds_over = table.vds[table.vds.len() - 1] + 0.25;
+        let op_ext = operating_point(p, vgs_mid, vds_over, 0.0, p.w_cal_um, p.l_cal_um).unwrap();
+        assert!(!op_ext.fallback_used);
+        assert!(op_ext.extrapolated);
+    }
 }

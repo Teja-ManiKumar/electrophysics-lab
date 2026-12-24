@@ -339,10 +339,10 @@ pub fn analyze_operator_laws(
         let idempotent = (0..r).all(|a| f(a, a) == a);
         let identity_element = (0..r)
             .find(|&e| (0..r).all(|a| f(e, a) == a && f(a, e) == a))
-            .map(&sym);
+            .map(sym);
         let annihilator_element = (0..r)
             .find(|&z| (0..r).all(|a| f(z, a) == z && f(a, z) == z))
-            .map(&sym);
+            .map(sym);
 
         let mut monotone = true;
         'mono: for a1 in 0..r {

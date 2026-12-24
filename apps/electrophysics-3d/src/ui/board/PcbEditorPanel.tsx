@@ -556,7 +556,7 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
         assembly: assembly as unknown as Record<string, unknown>,
       });
       if (!resp.admitted || !resp.data || typeof (resp.data as Record<string, unknown>).kicadPcb !== 'string') {
-        flashToast(resp.reason ?? 'KiCad .kicad_pcb export refused');
+        flashToast(resp.reason ?? 'PCB layout (.kicad_pcb) export refused');
         return;
       }
       const sexp = (resp.data as { kicadPcb: string }).kicadPcb;
@@ -585,14 +585,14 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
         boardName,
       });
       if (!resp.admitted || !resp.data || !(resp.data as Record<string, unknown>).assembly) {
-        flashToast(resp.reason ?? 'KiCad .kicad_pcb import failed');
+        flashToast(resp.reason ?? 'PCB layout (.kicad_pcb) import failed');
         return;
       }
       const imported = (resp.data as { assembly: PcbAssembly }).assembly;
       setAssembly(imported);
       setSelectedRef(imported.footprints[0]?.refdes ?? null);
       setKicadPreview(kicadPcb);
-      flashToast(`Imported KiCad PCB (${imported.footprints.length} parts, ${imported.board.segments.length} traces)`);
+      flashToast(`Imported PCB layout (${imported.footprints.length} parts, ${imported.board.segments.length} traces)`);
       void runManufacture(imported, false);
     } finally {
       setBusy(false);
@@ -1058,7 +1058,7 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
         </button>
       </div>
 
-      {/* v10.0 Track 3: Bidirectional KiCad 7/8 .kicad_pcb Round-Trip */}
+      {/* v10.0 Track 3: Bidirectional S-Expression PCB (.kicad_pcb) Round-Trip */}
       <div style={{ display: 'flex', gap: 5, marginTop: 5 }}>
         <button
           data-testid="pcb-export-kicad-btn"

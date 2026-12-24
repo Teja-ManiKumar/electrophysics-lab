@@ -14,7 +14,7 @@ interface Props {
 }
 
 /**
- * Interactive 3D ViewCube gizmo (Fusion/KiCad style) — a tiny self-rendered
+ * Interactive 3D ViewCube gizmo (3D CAD viewport orientation gizmo) — a tiny self-rendered
  * three.js scene whose cube rotation mirrors the main camera; clicking a face
  * snaps the main camera to that view.
  *

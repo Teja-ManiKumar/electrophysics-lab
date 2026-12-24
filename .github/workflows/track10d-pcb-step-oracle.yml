@@ -54,6 +54,16 @@ jobs:
           --dump "$RUNNER_TEMP/track10d-oracles/wave10d_pcb_oracle_dump.json"
           --require-live
 
+      - name: Verify V2-4.2 declarative DRC & lossless symbol/footprint/board exchange in live CLI
+        run: |
+          cargo test --locked --release -p ep-pcb --test v2_drc_eda_exchange
+          OUT="$RUNNER_TEMP/v2_4_2_eda"
+          cargo run --locked --release -p ep-pcb --example v2_4_2_eda_dump -- "$OUT"
+          kicad-cli sym export svg --output "$OUT/sym_svg" "$OUT/ep_ref.kicad_sym"
+          kicad-cli fp export svg --output "$OUT/fp_svg" "$OUT/ep_ref.pretty"
+          kicad-cli pcb drc --format json --output "$OUT/drc.json" "$OUT/ep_ref.kicad_pcb"
+          node -e "const r = JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); const errs = (r.violations||[]).filter(v=>v.severity==='error'); console.log('V2-4.2 CLI DRC errors:', errs.length); if (errs.length > 0) process.exit(1);" "$OUT/drc.json"
+
       - name: Run Wave 10D Node seal & WASM contract tests
         run: node --test tests/wave10d-pcb-pours-router-step.test.mjs
 

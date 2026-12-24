@@ -7,6 +7,8 @@
 pub mod astar_router;
 pub mod breadboard;
 pub mod drc;
+pub mod drc_rules_engine;
+pub mod eda_exchange;
 pub mod footprints;
 pub mod hierarchical_system;
 pub mod kicad_io;
@@ -26,6 +28,17 @@ pub mod zip_writer;
 
 pub use breadboard::{BreadboardNetParasitics, BreadboardProfile};
 pub use drc::{ipc2221_min_clearance_mm, run_drc, DrcRules, DrcViolation, DrcViolationKind};
+pub use drc_rules_engine::{
+    evaluate_declarative_drc, parse_declarative_drc_rules, parse_sexpr_document, ConstraintContext,
+    ConstraintMetric, DeclarativeDrcReport, DeclarativeDrcRule, DeclarativeDrcViolation,
+    DeclarativeRuleSet, RuleSeverity, SExpr,
+};
+pub use eda_exchange::{
+    build_reference_eda_artifacts, export_footprint_module, export_symbol_library,
+    parse_footprint_module, parse_symbol_library, run_drc_eda_preset, DrcEdaPresetReport,
+    EdaFootprintModule, EdaLibraryRoundtripReport, EdaModuleLine, EdaModulePad, EdaSymbolDef,
+    EdaSymbolLibrary, EdaSymbolPin, EdaSymbolProperty, STANDARD_DECLARATIVE_DRC_RULES,
+};
 pub use footprints::{
     place_footprint, AbsolutePad, FootprintPackage, LocalPad, PadKind, PadShape, PlacedFootprint,
     SilkLine,

@@ -63,7 +63,7 @@
 *Goal: Move from basic A* octilinear routing and fixed rules to obstacle-aware PCB routing, declarative DRC constraints, and full modern KiCad library interoperability.*
 
 - [x] **TODO V2-4.1 (Walkaround / Push-and-Shove Router & Diff-Pair Phase Tuning):** Upgrade `ep-pcb` routing with obstacle walkaround, clearance-preserving shove-aside negotiation, teardrop/via-stitching generation, and coupled differential-pair intra-pair skew/phase matching.
-- [ ] **TODO V2-4.2 (Declarative DRC Constraint Engine & Full KiCad Library Interop):** Implement a declarative S-expression custom DRC constraint evaluator (netclass clearances, HV creepage, diff-pair skew, annular rings, solder-mask/silkscreen bridges) and lossless `.kicad_sym` / `.kicad_mod` / `.kicad_pcb` round-trip verified against `kicad-cli` in CI.
+- [x] **TODO V2-4.2 (Declarative DRC Constraint Engine & Full KiCad Library Interop):** Implement a declarative S-expression custom DRC constraint evaluator (netclass clearances, HV creepage, diff-pair skew, annular rings, solder-mask/silkscreen bridges) and lossless `.kicad_sym` / `.kicad_mod` / `.kicad_pcb` round-trip verified against `kicad-cli` in CI.
 
 ---
 
