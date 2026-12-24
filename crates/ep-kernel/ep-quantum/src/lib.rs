@@ -40,6 +40,7 @@
 pub mod admission;
 pub mod cryo_stack;
 pub mod dag_transpiler;
+pub mod dem_blossom;
 pub mod devices;
 pub mod ft_architecture;
 pub mod full_stack_physics;
@@ -70,6 +71,13 @@ pub use dag_transpiler::{
     KakDecomposition, Mat2x2, Mat4x4, PauliLindbladNoiseSummary, QuantumTranspilePresetReport,
     SabreRouteResult, ScheduleMode, ScheduledOp, SparsePauliGenerator, SparsePauliLindbladModel,
     TranspileConfig, TranspileReport,
+};
+pub use dem_blossom::{
+    benchmark_dem_with_sparse_blossom, build_repetition_memory_circuit,
+    build_surface_memory_circuit, compile_circuit_to_dem, export_dem_text, parse_clifford_circuit,
+    parse_dem_text, run_qec_dem_preset, BlossomBenchmarkReport, BlossomDecodeResult,
+    CliffordCircuit, CliffordOp, DemDetectorCoord, DemErrorMechanism, DetectorErrorModel,
+    MatchingEdge, MatchingGraph, QecDemPresetReport, RadixHeap, SparseBlossomDecoder,
 };
 pub use devices::{
     apply_rydberg_cz_phase, drag_pulse, verify_embedded_reference, DragParams, DragSample,

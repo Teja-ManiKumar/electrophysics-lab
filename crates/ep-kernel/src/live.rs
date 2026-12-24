@@ -880,6 +880,14 @@ pub enum LivePayload {
         #[serde(default = "default_quantum_trajectory_preset")]
         preset: String,
     },
+    QecDemDecode {
+        #[serde(default = "default_qec_dem_preset")]
+        preset: String,
+    },
+}
+
+fn default_qec_dem_preset() -> String {
+    "surface_dem_d5_blossom".into()
 }
 
 fn default_quantum_trajectory_preset() -> String {
@@ -2419,6 +2427,24 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedNoisyQuantum,
                     "fused-simd-quantum-trajectory",
+                    None,
+                    serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedNoisyQuantum,
+                ),
+            }
+        }
+        LivePayload::QecDemDecode { preset } => {
+            match ep_quantum::run_qec_dem_preset(preset.as_str()) {
+                Ok(report) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedNoisyQuantum,
+                    "circuit-to-dem-sparse-blossom",
                     None,
                     serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
                 ),
