@@ -312,3 +312,217 @@ impl VcvsParams {
         self.target_voltage_with_gain(v_diff, self.gain)
     }
 }
+
+/// SPICE3f5 PN-junction depletion & transit-time capacitance parameters (TODO V2-1.3).
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiodeJunctionCapParams {
+    /// Zero-bias junction capacitance CJO (F).
+    pub cjo_f: f64,
+    /// Built-in junction potential VJ (V, > 0).
+    pub vj_v: f64,
+    /// Grading coefficient M (typically 0.33..0.5).
+    pub m_grading: f64,
+    /// Forward-bias depletion capacitance coefficient FC (typically 0.5).
+    pub fc: f64,
+    /// Forward transit time TT (s) for diffusion capacitance `TT * g_d`.
+    pub tt_s: f64,
+}
+
+impl Default for DiodeJunctionCapParams {
+    fn default() -> Self {
+        Self::signal_1n4148()
+    }
+}
+
+impl DiodeJunctionCapParams {
+    pub fn signal_1n4148() -> Self {
+        Self {
+            cjo_f: 4.0e-12,
+            vj_v: 0.7,
+            m_grading: 0.5,
+            fc: 0.5,
+            tt_s: 4.0e-9,
+        }
+    }
+}
+
+/// Evaluate diode current `I_d(V_ak)` and exact small-signal conductance `dI_d/dV_ak`
+/// including ohmic series resistance `RS`.
+pub fn diode_current_and_conductance(p: &DiodeParams, v_ak: f64) -> (f64, f64) {
+    if p.rs_ohm <= 1e-12 {
+        return diode_junction_ig(p, v_ak);
+    }
+    let mut lo = v_ak.min(0.0) - 1.0;
+    let mut hi = v_ak.max(0.0) + 1.0;
+    let mut vd = v_ak.clamp(-p.bv_v.min(50.0) - 0.5, 0.75);
+
+    for _ in 0..28 {
+        let (ij, gj) = diode_junction_ig(p, vd);
+        let f = vd + p.rs_ohm * ij - v_ak;
+        if f.abs() < 1e-13 * (1.0 + v_ak.abs()) {
+            let g_eff = gj / (1.0 + p.rs_ohm * gj);
+            return (ij, g_eff);
+        }
+        if f > 0.0 {
+            hi = vd;
+        } else {
+            lo = vd;
+        }
+        let df = 1.0 + p.rs_ohm * gj;
+        let cand = vd - f / df;
+        vd = if cand > lo && cand < hi {
+            cand
+        } else {
+            0.5 * (lo + hi)
+        };
+    }
+    let (ij, gj) = diode_junction_ig(p, vd);
+    (ij, gj / (1.0 + p.rs_ohm * gj))
+}
+
+/// C1-continuous SPICE3f5 diode depletion + diffusion charge `(Q_j, C_j = dQ_j/dV)` (TODO V2-1.3).
+pub fn diode_junction_charge_cap(
+    cap: &DiodeJunctionCapParams,
+    vd: f64,
+    i_d: f64,
+    g_d: f64,
+) -> (f64, f64) {
+    let cjo = cap.cjo_f.max(0.0);
+    let vj = cap.vj_v.max(0.1);
+    let m = cap.m_grading.clamp(0.05, 0.9);
+    let fc = cap.fc.clamp(0.05, 0.95);
+    let fv = fc * vj;
+
+    let (q_dep, c_dep) = if cjo <= 0.0 {
+        (0.0, 0.0)
+    } else if vd < fv {
+        let arg = (1.0 - vd / vj).max(1e-6);
+        let c = cjo * arg.powf(-m);
+        let q = cjo * vj * (1.0 - arg.powf(1.0 - m)) / (1.0 - m);
+        (q, c)
+    } else {
+        let one_m_fc = 1.0 - fc;
+        let c_fc = cjo * one_m_fc.powf(-m);
+        let dc_fc = cjo * (m / vj) * one_m_fc.powf(-m - 1.0);
+        let q_fc = cjo * vj * (1.0 - one_m_fc.powf(1.0 - m)) / (1.0 - m);
+        let dv = vd - fv;
+        let c = c_fc + dc_fc * dv;
+        let q = q_fc + c_fc * dv + 0.5 * dc_fc * dv * dv;
+        (q, c)
+    };
+
+    let tt = cap.tt_s.max(0.0);
+    let q_diff = tt * i_d.max(0.0);
+    let c_diff = if i_d > 0.0 { tt * g_d.max(0.0) } else { 0.0 };
+    (q_dep + q_diff, c_dep + c_diff)
+}
+
+/// Compact steady-state electro-thermal self-heating parameters (TODO V2-1.3).
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SelfHeatingParams {
+    /// Ambient reference temperature (C).
+    pub t_amb_c: f64,
+    /// Junction-to-ambient thermal resistance R_th (K/W).
+    pub r_th_c_per_w: f64,
+    /// Thermal capacitance C_th (J/K, used for thermal time constant `tau_th = R_th * C_th`).
+    pub c_th_j_per_c: f64,
+    /// Silicon energy bandgap Eg (eV, nominal 1.11 eV).
+    pub eg_ev: f64,
+    /// Saturation current temperature exponent XTI (nominal 3.0).
+    pub xti: f64,
+    /// Hard fail-closed thermal runaway ceiling (C).
+    pub max_temp_c: f64,
+}
+
+impl Default for SelfHeatingParams {
+    fn default() -> Self {
+        Self {
+            t_amb_c: 26.85,
+            r_th_c_per_w: 150.0,
+            c_th_j_per_c: 1e-6,
+            eg_ev: 1.11,
+            xti: 3.0,
+            max_temp_c: 200.0,
+        }
+    }
+}
+
+/// Converged steady-state self-heating operating point for a PN diode.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiodeSelfHeatingOp {
+    pub current_a: f64,
+    pub conductance_s: f64,
+    pub power_w: f64,
+    pub temp_j_c: f64,
+    pub delta_t_c: f64,
+    pub iterations: usize,
+}
+
+/// Solve coupled steady-state diode electro-thermal equilibrium:
+/// `T_j = T_amb + R_th * |V_ak * I_d(V_ak, T_j)|` with silicon bandgap `I_s(T)` scaling.
+/// Fails closed if thermal runaway drives `T_j` above `sh.max_temp_c`.
+pub fn diode_current_self_heating(
+    base: &DiodeParams,
+    sh: &SelfHeatingParams,
+    v_ak: f64,
+) -> Result<DiodeSelfHeatingOp, String> {
+    if !v_ak.is_finite() || !sh.r_th_c_per_w.is_finite() || sh.r_th_c_per_w < 0.0 {
+        return Err("invalid non-finite or negative self-heating parameter".into());
+    }
+    const KB_OVER_Q: f64 = 8.617_333_262e-5;
+    let t_nom_k = 300.0_f64;
+    let eval_at_temp = |t_c: f64| -> (f64, f64, f64) {
+        let t_k = (t_c + 273.15).max(50.0);
+        let vt_t = KB_OVER_Q * t_k;
+        let ratio = t_k / t_nom_k;
+        let exp_arg = ((sh.eg_ev / (base.n.max(0.5) * KB_OVER_Q)) * (1.0 / t_nom_k - 1.0 / t_k))
+            .clamp(-60.0, 60.0);
+        let is_t = base.is_a * ratio.powf(sh.xti / base.n.max(0.5)) * exp_arg.exp();
+        let mut p_t = *base;
+        p_t.is_a = is_t;
+        p_t.vt_v = vt_t;
+        let (i_a, g_s) = diode_current_and_conductance(&p_t, v_ak);
+        let p_w = (v_ak * i_a).abs();
+        (i_a, g_s, p_w)
+    };
+
+    // Solve F(T) = T - (T_amb + R_th * P(T)) = 0 via safeguarded damped Newton
+    let mut t_c = sh.t_amb_c;
+    for iter in 1..=60 {
+        if t_c > sh.max_temp_c {
+            return Err(format!(
+                "diode self-heating thermal runaway: T_j={t_c:.2} C exceeds ceiling {:.1} C",
+                sh.max_temp_c
+            ));
+        }
+        let (i_a, g_s, p_w) = eval_at_temp(t_c);
+        let f = t_c - (sh.t_amb_c + sh.r_th_c_per_w * p_w);
+        if f.abs() < 1e-9 * (1.0 + t_c.abs()) {
+            return Ok(DiodeSelfHeatingOp {
+                current_a: i_a,
+                conductance_s: g_s,
+                power_w: p_w,
+                temp_j_c: t_c,
+                delta_t_c: t_c - sh.t_amb_c,
+                iterations: iter,
+            });
+        }
+        let h = 1e-4;
+        let (_, _, p_p) = eval_at_temp(t_c + h);
+        let dp_dt = (p_p - p_w) / h;
+        let df_dt = 1.0 - sh.r_th_c_per_w * dp_dt;
+        if df_dt <= 1e-6 {
+            return Err(format!(
+                "diode self-heating unstable (dF/dT={df_dt:.3e} <= 0 at T_j={t_c:.2} C): thermal runaway"
+            ));
+        }
+        let step = (f / df_dt).clamp(-20.0, 20.0);
+        t_c = (t_c - step).max(sh.t_amb_c);
+    }
+    Err(format!(
+        "diode self-heating failed to converge within 60 iterations (last T_j={t_c:.2} C)"
+    ))
+}

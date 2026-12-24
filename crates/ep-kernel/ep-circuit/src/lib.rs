@@ -19,6 +19,7 @@ pub mod bsim_tables;
 mod bsim_tests;
 pub mod devices;
 pub mod expr_device;
+pub mod harmonic_balance;
 pub mod homotopy;
 pub mod industrial;
 pub mod invention_engine;
@@ -39,21 +40,29 @@ pub use analysis::{
     DcSweepPoint, DcSweepReport, MultiNodeTranReport, TranPoint, TranReport,
 };
 pub use bsim::{
-    capacitance_matrix, corner_table as bsim_corner_table, gate_capacitances,
-    mosfet_current as bsim_mosfet_current,
+    bsim_junction_capacitances, bsim_junction_charges, capacitance_matrix,
+    corner_table as bsim_corner_table, gate_capacitances, mosfet_current as bsim_mosfet_current,
     mosfet_current_at_condition as bsim_mosfet_current_at_condition,
     operating_point as bsim_operating_point,
-    operating_point_at_condition as bsim_operating_point_at_condition, profile as bsim_profile,
-    sample_device_perturbation, sample_passive_multiplier, sample_supply_multiplier,
-    soa_check as bsim_soa_check, terminal_charges, terminal_charges_at_condition,
-    verify_multicorner_anchor, BsimError, BsimModelId, BsimOp, DeterministicSampler,
+    operating_point_at_condition as bsim_operating_point_at_condition,
+    operating_point_self_heating, profile as bsim_profile, sample_device_perturbation,
+    sample_passive_multiplier, sample_supply_multiplier, soa_check as bsim_soa_check,
+    terminal_charges, terminal_charges_at_condition, verify_multicorner_anchor, BsimError,
+    BsimJunctionCapParams, BsimModelId, BsimOp, BsimSelfHeatingOp, DeterministicSampler,
     DevicePerturbation, MosfetModel, OperatingCondition, PassiveToleranceClass, ProcessCorner,
     Region, SoaTelemetry, SupplyRippleClass,
 };
 pub use devices::{
-    bjt_terminal_currents, diode_current, BjtParams, BjtPolarity, DiodeParams, VcvsParams,
+    bjt_terminal_currents, diode_current, diode_current_and_conductance,
+    diode_current_self_heating, diode_junction_charge_cap, BjtParams, BjtPolarity,
+    DiodeJunctionCapParams, DiodeParams, DiodeSelfHeatingOp, SelfHeatingParams, VcvsParams,
 };
 pub use expr_device::{CustomDeviceExpr, CustomDeviceStamp, Dual, CUSTOM_DEVICE_PROVENANCE};
+pub use harmonic_balance::{
+    preset_rf_diode_rectifier_100mhz, preset_sky130_rf_pa_1ghz, solve_harmonic_balance,
+    HarmonicBalanceReport, HbCapacitor, HbCircuitSpec, HbDiode, HbHarmonicBin, HbInductor,
+    HbMosfet, HbOptions, HbResistor, HbRfSource, NodeHarmonicSpectrum,
+};
 pub use homotopy::{
     compute_voltage_limiting_scale, fetlim, pn_vcrit, pnjlim, HomotopyConvergenceInfo,
     HomotopyStage, VT_300K,

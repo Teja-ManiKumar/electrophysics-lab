@@ -1821,3 +1821,195 @@ mod wave1d_bsim_evidence_tests {
         assert!(op_ext.extrapolated);
     }
 }
+
+// ---------------------------------------------------------------------------
+// TODO V2-1.3 — BSIM4 Source/Drain Junction Capacitance & Coupled Self-Heating
+// ---------------------------------------------------------------------------
+
+/// BSIM4 source/drain PN-junction bottom + sidewall depletion capacitance parameters.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BsimJunctionCapParams {
+    /// Bottom junction capacitance per unit area CJ (F/m^2).
+    pub cj_f_per_m2: f64,
+    /// Sidewall junction capacitance per unit perimeter CJSW (F/m).
+    pub cjsw_f_per_m: f64,
+    /// Bottom built-in potential PB (V).
+    pub pb_v: f64,
+    /// Sidewall built-in potential PBSW (V).
+    pub pbsw_v: f64,
+    /// Bottom grading exponent MJ.
+    pub mj: f64,
+    /// Sidewall grading exponent MJSW.
+    pub mjsw: f64,
+    /// Source diffusion area AS (m^2).
+    pub as_m2: f64,
+    /// Drain diffusion area AD (m^2).
+    pub ad_m2: f64,
+    /// Source diffusion perimeter PS (m).
+    pub ps_m: f64,
+    /// Drain diffusion perimeter PD (m).
+    pub pd_m: f64,
+}
+
+impl BsimJunctionCapParams {
+    /// Nominal SKY130A 1.8V NMOS/PMOS junction capacitance parameters scaled to drawn `w_um`.
+    pub fn sky130_nominal(w_um: f64) -> Self {
+        let w_m = w_um.max(0.15) * 1e-6;
+        let l_diff_m = 0.48e-6;
+        Self {
+            cj_f_per_m2: 1.0e-3,
+            cjsw_f_per_m: 2.2e-10,
+            pb_v: 0.72,
+            pbsw_v: 0.65,
+            mj: 0.48,
+            mjsw: 0.33,
+            as_m2: w_m * l_diff_m,
+            ad_m2: w_m * l_diff_m,
+            ps_m: w_m + 2.0 * l_diff_m,
+            pd_m: w_m + 2.0 * l_diff_m,
+        }
+    }
+}
+
+#[inline]
+fn bsim_depletion_cap_and_charge(c0: f64, pb: f64, m: f64, v_rev: f64) -> (f64, f64) {
+    if c0 <= 0.0 {
+        return (0.0, 0.0);
+    }
+    let pb = pb.max(0.1);
+    let m = m.clamp(0.05, 0.9);
+    // Reverse bias convention: v_rev >= 0 widens depletion layer (reduces C).
+    // Clamp forward excursions at 0.5 * pb using linear continuation.
+    let v_fwd = -v_rev;
+    let fv = 0.5 * pb;
+    if v_fwd < fv {
+        let arg = (1.0 - v_fwd / pb).max(1e-6);
+        let c = c0 * arg.powf(-m);
+        let q = -c0 * pb * (1.0 - arg.powf(1.0 - m)) / (1.0 - m);
+        (c, q)
+    } else {
+        let c_fc = c0 * 0.5_f64.powf(-m);
+        let dc_fc = c0 * (m / pb) * 0.5_f64.powf(-m - 1.0);
+        let q_fc = -c0 * pb * (1.0 - 0.5_f64.powf(1.0 - m)) / (1.0 - m);
+        let dv = v_fwd - fv;
+        let c = c_fc + dc_fc * dv;
+        let q = q_fc - (c_fc * dv + 0.5 * dc_fc * dv * dv);
+        (c, q)
+    }
+}
+
+/// Evaluate BSIM4 source-bulk and drain-bulk depletion capacitances `(Csb, Cdb)` in Farads
+/// given reverse-bias voltages `(vsb_rev_v, vdb_rev_v)`.
+pub fn bsim_junction_capacitances(
+    jp: &BsimJunctionCapParams,
+    vsb_rev_v: f64,
+    vdb_rev_v: f64,
+) -> (f64, f64) {
+    let (cs_bot, _) =
+        bsim_depletion_cap_and_charge(jp.cj_f_per_m2 * jp.as_m2, jp.pb_v, jp.mj, vsb_rev_v);
+    let (cs_sw, _) =
+        bsim_depletion_cap_and_charge(jp.cjsw_f_per_m * jp.ps_m, jp.pbsw_v, jp.mjsw, vsb_rev_v);
+    let (cd_bot, _) =
+        bsim_depletion_cap_and_charge(jp.cj_f_per_m2 * jp.ad_m2, jp.pb_v, jp.mj, vdb_rev_v);
+    let (cd_sw, _) =
+        bsim_depletion_cap_and_charge(jp.cjsw_f_per_m * jp.pd_m, jp.pbsw_v, jp.mjsw, vdb_rev_v);
+    (cs_bot + cs_sw, cd_bot + cd_sw)
+}
+
+/// Evaluate BSIM4 source-bulk and drain-bulk junction depletion charges `(Qsb, Qdb)` in Coulombs.
+pub fn bsim_junction_charges(
+    jp: &BsimJunctionCapParams,
+    vsb_rev_v: f64,
+    vdb_rev_v: f64,
+) -> (f64, f64) {
+    let (_, qs_bot) =
+        bsim_depletion_cap_and_charge(jp.cj_f_per_m2 * jp.as_m2, jp.pb_v, jp.mj, vsb_rev_v);
+    let (_, qs_sw) =
+        bsim_depletion_cap_and_charge(jp.cjsw_f_per_m * jp.ps_m, jp.pbsw_v, jp.mjsw, vsb_rev_v);
+    let (_, qd_bot) =
+        bsim_depletion_cap_and_charge(jp.cj_f_per_m2 * jp.ad_m2, jp.pb_v, jp.mj, vdb_rev_v);
+    let (_, qd_sw) =
+        bsim_depletion_cap_and_charge(jp.cjsw_f_per_m * jp.pd_m, jp.pbsw_v, jp.mjsw, vdb_rev_v);
+    (qs_bot + qs_sw, qd_bot + qd_sw)
+}
+
+/// Coupled steady-state electro-thermal BSIM4 operating point (`T_j = T_amb + R_th * P_diss`).
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BsimSelfHeatingOp {
+    pub id_a: f64,
+    pub gm_s: f64,
+    pub gds_s: f64,
+    pub cgs_f: f64,
+    pub cgd_f: f64,
+    pub power_w: f64,
+    pub temp_j_c: f64,
+    pub delta_t_c: f64,
+    pub iterations: usize,
+}
+
+/// Solve the coupled steady-state BSIM4 self-heating thermal node equation:
+/// `T_j = base_cond.temp_c + r_th_c_per_w * |(vd - vs) * I_d(T_j)|`.
+/// Fails closed with `BsimError::OutOfEnvelope` if self-heating pushes `T_j` outside the
+/// sealed PDK temperature envelope.
+#[allow(clippy::too_many_arguments)]
+pub fn operating_point_self_heating(
+    p: &BsimProfile,
+    vg: f64,
+    vd: f64,
+    vs: f64,
+    w_um: f64,
+    l_um: f64,
+    base_cond: &OperatingCondition,
+    r_th_c_per_w: f64,
+) -> Result<BsimSelfHeatingOp, BsimError> {
+    if !r_th_c_per_w.is_finite() || r_th_c_per_w < 0.0 {
+        return Err(BsimError::OutOfEnvelope(
+            "INSUFFICIENT_MODEL_DATA: negative or non-finite R_th".into(),
+        ));
+    }
+    let vds_abs = (vd - vs).abs();
+    let mut t_j = base_cond.temp_c;
+    for iter in 1..=40 {
+        let mut cond_t = *base_cond;
+        cond_t.temp_c = t_j;
+        let op = operating_point_at_condition(p, vg, vd, vs, w_um, l_um, &cond_t)?;
+        let power_w = vds_abs * op.i.abs();
+        let target_t = base_cond.temp_c + r_th_c_per_w * power_w;
+        let f = t_j - target_t;
+        if f.abs() < 1e-8 * (1.0 + t_j.abs()) {
+            return Ok(BsimSelfHeatingOp {
+                id_a: op.i,
+                gm_s: op.gm,
+                gds_s: op.gds,
+                cgs_f: op.cgs,
+                cgd_f: op.cgd,
+                power_w,
+                temp_j_c: t_j,
+                delta_t_c: t_j - base_cond.temp_c,
+                iterations: iter,
+            });
+        }
+        // Damped secant / numerical Newton step keeping T_j inside envelope check
+        let h = 0.05;
+        let mut cond_p = *base_cond;
+        cond_p.temp_c = t_j + h;
+        let df_dt =
+            if let Ok(op_p) = operating_point_at_condition(p, vg, vd, vs, w_um, l_um, &cond_p) {
+                let p_p = vds_abs * op_p.i.abs();
+                1.0 - r_th_c_per_w * ((p_p - power_w) / h)
+            } else {
+                1.0
+            };
+        let step = if df_dt.abs() > 1e-3 {
+            (f / df_dt).clamp(-25.0, 25.0)
+        } else {
+            0.5 * f
+        };
+        t_j -= step;
+    }
+    Err(BsimError::OutOfEnvelope(format!(
+        "BSIM4 self-heating thermal node did not converge within 40 iterations (last T_j={t_j:.2} C)"
+    )))
+}

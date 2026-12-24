@@ -818,6 +818,16 @@ pub enum LivePayload {
         #[serde(default)]
         cell: Option<ep_chip::LayoutCell>,
     },
+    HarmonicBalance {
+        #[serde(default = "default_hb_preset")]
+        preset: String,
+        #[serde(default)]
+        circuit: Option<Box<ep_circuit::HbCircuitSpec>>,
+    },
+}
+
+fn default_hb_preset() -> String {
+    "rf_diode_rectifier_100mhz".into()
 }
 
 fn default_foundry_preset() -> String {
@@ -1985,6 +1995,45 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                 LiveResponse::refused(req, backend, reason, ProvenanceBadge::SimulatedPhysicsModel)
             }
         },
+        LivePayload::HarmonicBalance { preset, circuit } => {
+            let owned_spec;
+            let target_spec = match circuit {
+                Some(custom) => custom.as_ref(),
+                None if preset == "rf_diode_rectifier_100mhz" => {
+                    owned_spec = ep_circuit::preset_rf_diode_rectifier_100mhz();
+                    &owned_spec
+                }
+                None if preset == "sky130_rf_pa_1ghz" => {
+                    owned_spec = ep_circuit::preset_sky130_rf_pa_1ghz();
+                    &owned_spec
+                }
+                None => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        format!("unsupported harmonicBalance preset '{preset}'"),
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+            match ep_circuit::solve_harmonic_balance(target_spec, &ep_circuit::HbOptions::default())
+            {
+                Ok(report) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "rf-harmonic-balance",
+                    None,
+                    serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
     }
 }
 
