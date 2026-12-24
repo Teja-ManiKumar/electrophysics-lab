@@ -152,6 +152,8 @@
 
 ## Track 7: High-Speed PCB Layout, Signal/Power Integrity & Manufacturing DFM (`ep-pcb`, `ep-packager`, `ep-mixed`)
 
+*(Full math/physics spec: [TRACK_07_PCB_SIPI_PACKAGE_MIXED.md](./v3-specs/TRACK_07_PCB_SIPI_PACKAGE_MIXED.md))*
+
 - [ ] **TODO V3-058 (High-Layer 2L–16L+ Stackup, Dispersive Dielectrics & Via-Span Modeling):** Support arbitrary multi-layer PCB stackups with Djordjevic-Sarkar dispersive dielectrics, Huray/Hammerstad copper roughness, blind/buried/microvia definitions, back-drilled stubs, and single/differential impedance synthesis.
 - [ ] **TODO V3-059 (Interactive Push-and-Shove, Diff-Pair Phase Tuning & Multi-Net Autorouter):** Upgrade `pns_router.rs` to full obstacle push-and-shove, walkaround, differential-pair coupled routing with intra-pair phase tuning, meander length-matching, teardrops, via stitching, and rip-up-and-reroute global autorouting.
 - [ ] **TODO V3-060 (Comprehensive PCB Constraint DRC & Manufacturing DFM Signoff Engine):** Enforce net-class clearances, high-voltage IPC-2221 creepage/clearance, differential-pair rules, acid traps, copper slivers, minimum annular rings, solder-mask web bridges, silkscreen-over-pad, drill-to-copper, and trace ampacity/fusing checks.
@@ -164,6 +166,8 @@
 ---
 
 ## Track 8: Physical Quantum Hardware, Open-System Dynamics & Control Electronics (`ep-quantum`)
+
+*(Full math/physics spec: [TRACK_08_QUANTUM_HARDWARE_DYNAMICS.md](./v3-specs/TRACK_08_QUANTUM_HARDWARE_DYNAMICS.md))*
 
 - [ ] **TODO V3-066 (General Multi-Modality Quantum Hamiltonian & Operator Algebra Engine):** Build a sparse CSR/DIA/dense quantum operator core supporting arbitrary composite Hilbert spaces (superconducting transmon/fluxonium/SNAIL/tunable coupler charge-basis diagonalization, trapped-ion spin-boson modes, neutral-atom Rydberg arrays, photonic Fock/Gaussian modes, semiconductor spin qubits).
 - [ ] **TODO V3-067 (High-Order Adaptive Open-System Solvers, Steady-State & Correlation Spectra):** Upgrade `ep-quantum` with adaptive Tsit5/Vern7/Vern9 ODE integrators, Krylov subspace time evolution, sparse Liouvillian steady-state solvers, and two-time correlation / emission-spectrum calculators.
@@ -178,6 +182,8 @@
 ---
 
 ## Track 9: Quantum Compilation, High-Throughput Simulation, QEC & Fault-Tolerant Architecture (`ep-quantum`)
+
+*(Full math/physics spec: [TRACK_09_QUANTUM_COMPILER_QEC_FT.md](./v3-specs/TRACK_09_QUANTUM_COMPILER_QEC_FT.md))*
 
 - [ ] **TODO V3-075 (Sovereign Quantum Circuit IR, Symbolic Parameters & Dynamic Control Flow):** Build a unified DAG/block quantum IR supporting symbolic parameter expressions, mid-circuit measurement, classical bit/register expressions, dynamic branching/loops, and lossless OpenQASM 2/3 & OpenPulse round-trip.
 - [ ] **TODO V3-076 (Hardware-Aware Quantum Layout, Routing & Exact Unitary Synthesis):** Upgrade `dag_transpiler.rs` with VF2 exact subgraph-isomorphism layout, noise-aware SABRE routing, KAK 2-qubit Weyl-chamber synthesis, optimal 1-qubit Euler fusion, Clifford/Clifford+T & Ross-Selinger discrete synthesis, and Solovay-Kitaev decomposition.

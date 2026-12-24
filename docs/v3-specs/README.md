@@ -29,9 +29,9 @@ All modules, docs, and protocols use 100% first-party Electrophysics Lab termino
 | Track 4 | [`TRACK_04_HDL_SYNTHESIS_STA_FORMAL.md`](./TRACK_04_HDL_SYNTHESIS_STA_FORMAL.md) | `V3-033` – `V3-040` | Wave 2 |
 | Track 5 | [`TRACK_05_SILICON_PNR_SIGNOFF_PDK.md`](./TRACK_05_SILICON_PNR_SIGNOFF_PDK.md) | `V3-041` – `V3-049` | Wave 2 |
 | Track 6 | [`TRACK_06_SOC_COMPUTE_VERIFICATION.md`](./TRACK_06_SOC_COMPUTE_VERIFICATION.md) | `V3-050` – `V3-057` | Wave 3 |
-| Track 7 | `TRACK_07_PCB_SIPI_PACKAGE_MIXED.md` *(Batch 3)* | `V3-058` – `V3-065` | Wave 2 |
-| Track 8 | `TRACK_08_QUANTUM_HARDWARE_DYNAMICS.md` *(Batch 3)* | `V3-066` – `V3-074` | Wave 3 |
-| Track 9 | `TRACK_09_QUANTUM_COMPILER_QEC_FT.md` *(Batch 3)* | `V3-075` – `V3-083` | Wave 3 |
+| Track 7 | [`TRACK_07_PCB_SIPI_PACKAGE_MIXED.md`](./TRACK_07_PCB_SIPI_PACKAGE_MIXED.md) | `V3-058` – `V3-065` | Wave 2 |
+| Track 8 | [`TRACK_08_QUANTUM_HARDWARE_DYNAMICS.md`](./TRACK_08_QUANTUM_HARDWARE_DYNAMICS.md) | `V3-066` – `V3-074` | Wave 3 |
+| Track 9 | [`TRACK_09_QUANTUM_COMPILER_QEC_FT.md`](./TRACK_09_QUANTUM_COMPILER_QEC_FT.md) | `V3-075` – `V3-083` | Wave 3 |
 | Track 10 | `TRACK_10_ACAUSAL_DAE_FMI_FLOWS.md` *(Batch 4)* | `V3-084` – `V3-089` | Wave 4 |
 | Track 11 | `TRACK_11_CALIBRATION_UQ_OPTIMIZATION.md` *(Batch 4)* | `V3-090` – `V3-096` | Wave 4 |
 | Track 12 | `TRACK_12_VIEWPORT_CLUSTER_V1_AUDIT.md` *(Batch 4)* | `V3-097` – `V3-100` | Wave 4 |
