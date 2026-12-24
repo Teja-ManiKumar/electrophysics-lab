@@ -10,6 +10,11 @@ export interface AdmissionBudgets {
 }
 export declare const ADMISSION_BUDGETS: AdmissionBudgets;
 export declare const ADMISSION_DOMAINS: readonly string[];
+export type ExecutionProfile = 'browser_interactive' | 'native_desktop' | 'native_signoff';
+export declare const EXECUTION_PROFILES: readonly ExecutionProfile[];
+export declare const PROFILE_BUDGETS: Readonly<Record<ExecutionProfile, AdmissionBudgets & { readonly quantumStatevectorMaxQubits?: number }>>;
+export declare function getBudgetsForProfile(profile?: ExecutionProfile): AdmissionBudgets & { readonly quantumStatevectorMaxQubits?: number };
+export declare function admitWorkloadForProfile(request: AdmissionRequest, profile?: ExecutionProfile): AdmissionOutcome;
 export interface AdmissionRequest {
   domain: string;
   qubits?: number;

@@ -648,6 +648,7 @@ mod tests {
             version: KERNEL_PROTOCOL_VERSION.into(),
             request_id: "test-mcu-cosim".into(),
             workspace_id: "board".into(),
+            execution_profile: None,
             payload,
         }
     }

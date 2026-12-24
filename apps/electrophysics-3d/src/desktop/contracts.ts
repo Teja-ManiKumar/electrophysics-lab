@@ -1147,10 +1147,13 @@ export interface CoInventorResult {
   bundle: Record<string, unknown>;
 }
 
+export type ExecutionProfile = 'browser_interactive' | 'native_desktop' | 'native_signoff';
+
 export interface LiveRequest {
   version: typeof KERNEL_PROTOCOL_VERSION;
   requestId: string;
   workspaceId: string;
+  executionProfile?: ExecutionProfile;
   payload: LivePayload;
 }
 

@@ -8,7 +8,7 @@ use ep_chip::soc::{compare_architectures, CompareOptions, DvfsAction, DvfsContro
 use ep_chip::tpu::{Q4DequantTable, QdqScales, SystolicTpu, TpuConfig};
 use ep_chip::twin::TwinCpu;
 use ep_circuit::{solve_dc, ElementKind, MosfetParams, MosfetType, Netlist, SolveOptions};
-use ep_core::admission::{AdmissionController, AdmissionRequest};
+use ep_core::admission::{AdmissionController, AdmissionRequest, ExecutionProfile};
 use ep_core::schema_types::{
     CircuitFrame, ProvenanceBadge, ProvenanceFrame, SolverFrame, ThermalFrame,
 };
@@ -67,7 +67,8 @@ mod live_wave8;
 mod live_wave9;
 
 pub const KERNEL_PROTOCOL_VERSION: &str = "ep-kernel/live/1";
-pub const MAX_RESPONSE_BYTES: usize = 1024 * 1024; // 1 MiB frame/response bound
+pub const MAX_RESPONSE_BYTES: usize = 1024 * 1024; // 1 MiB browser interactive bound
+pub const MAX_NATIVE_RESPONSE_BYTES: usize = 64 * 1024 * 1024; // 64 MiB native desktop/signoff bound
 
 static FRAME_COUNTER: AtomicU64 = AtomicU64::new(1);
 static TIMING_LIB: OnceLock<Result<TimingLibrary, String>> = OnceLock::new();
@@ -89,6 +90,8 @@ pub struct LiveRequest {
     pub version: String,
     pub request_id: String,
     pub workspace_id: String,
+    #[serde(default)]
+    pub execution_profile: Option<ExecutionProfile>,
     pub payload: LivePayload,
 }
 
@@ -1251,7 +1254,20 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
         );
     }
 
-    let controller = AdmissionController::new();
+    let active_profile = req
+        .execution_profile
+        .unwrap_or(ExecutionProfile::BrowserInteractive);
+    let controller = match AdmissionController::for_profile(active_profile) {
+        Ok(c) => c,
+        Err(reason) => {
+            return LiveResponse::refused(
+                req,
+                backend,
+                reason,
+                ProvenanceBadge::SimulatedPhysicsModel,
+            );
+        }
+    };
     match &req.payload {
         LivePayload::Idle => {
             let frame = SolverFrame {
@@ -1290,7 +1306,11 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "ep-core::admission",
                     None,
-                    serde_json::json!({ "admitted": true, "reason": dec.reason }),
+                    serde_json::json!({
+                        "admitted": true,
+                        "reason": dec.reason,
+                        "executionProfile": active_profile.as_str(),
+                    }),
                 )
             } else {
                 LiveResponse::refused(
@@ -2540,6 +2560,17 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
 /// JSON entry point shared by native Tauri IPC and WASM.
 pub fn dispatch_json(request_json: &str, backend: &str) -> String {
     let parsed: Result<LiveRequest, _> = serde_json::from_str(request_json);
+    let max_resp_bytes = match &parsed {
+        Ok(req)
+            if matches!(
+                req.execution_profile,
+                Some(ExecutionProfile::NativeDesktop | ExecutionProfile::NativeSignoff)
+            ) =>
+        {
+            MAX_NATIVE_RESPONSE_BYTES
+        }
+        _ => MAX_RESPONSE_BYTES,
+    };
     let resp = match parsed {
         Ok(req) => dispatch(&req, backend),
         Err(e) => LiveResponse {
@@ -2560,14 +2591,14 @@ pub fn dispatch_json(request_json: &str, backend: &str) -> String {
     };
     let out = serde_json::to_string(&resp)
         .unwrap_or_else(|e| format!(r#"{{"admitted":false,"reason":"serialize error: {e}"}}"#));
-    if out.len() > MAX_RESPONSE_BYTES {
+    if out.len() > max_resp_bytes {
         return serde_json::json!({
             "version": KERNEL_PROTOCOL_VERSION,
             "requestId": resp.request_id,
             "workspaceId": resp.workspace_id,
             "backend": backend,
             "admitted": false,
-            "reason": format!("response size {} bytes exceeds {} byte bound", out.len(), MAX_RESPONSE_BYTES),
+            "reason": format!("response size {} bytes exceeds {} byte bound", out.len(), max_resp_bytes),
             "referenceVerified": resp.reference_verified,
             "provenance": resp.provenance,
             "frame": null,

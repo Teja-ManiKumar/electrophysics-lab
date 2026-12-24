@@ -12,8 +12,8 @@ pub mod sidecar_gate;
 pub mod topology_coinventor;
 
 pub use batch_runner::{
-    run_batch, run_json_document, BatchCandidate, BatchRequest, BatchResponse, CandidateResult,
-    Counterexample, BATCH_PROTOCOL_VERSION,
+    run_batch, run_json_document, run_json_document_with_profile, BatchCandidate, BatchRequest,
+    BatchResponse, CandidateResult, Counterexample, BATCH_PROTOCOL_VERSION,
 };
 pub use bench_protocol::{
     generate_bench_protocol, verify_bench_protocol, BenchInstrumentKind, BenchProtocolPlan,
@@ -24,7 +24,7 @@ pub use binary_frame::{
     EPWF_VERSION,
 };
 pub use ep_core::admission::{
-    AdmissionBudgets, AdmissionController, AdmissionDecision, AdmissionRequest,
+    AdmissionBudgets, AdmissionController, AdmissionDecision, AdmissionRequest, ExecutionProfile,
 };
 pub use ep_core::reference::{verify_library_dir, LibraryError};
 pub use ep_core::schema_types::{ProvenanceBadge, SolverFrame};

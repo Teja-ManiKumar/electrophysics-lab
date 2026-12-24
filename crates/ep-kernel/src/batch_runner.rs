@@ -594,8 +594,22 @@ pub fn run_batch(req: &BatchRequest, backend: &str) -> BatchResponse {
 }
 
 /// Dispatch a JSON document that may be either an `ep-kernel/batch/1` batch request
-/// or a single `ep-kernel/live/1` request.
+/// or a single `ep-kernel/live/1` request using default `BrowserInteractive` profile.
 pub fn run_json_document(input_json: &str, backend: &str) -> (String, bool) {
+    run_json_document_with_profile(
+        input_json,
+        backend,
+        ep_core::admission::ExecutionProfile::BrowserInteractive,
+    )
+}
+
+/// Dispatch a JSON document with an explicit default `ExecutionProfile` (used by `ep-kernel-cli --profile`).
+/// If a `LiveRequest` JSON already specifies `executionProfile`, the request's explicit profile wins.
+pub fn run_json_document_with_profile(
+    input_json: &str,
+    backend: &str,
+    default_profile: ep_core::admission::ExecutionProfile,
+) -> (String, bool) {
     let trimmed = input_json.trim();
     if trimmed.is_empty() {
         let resp = refused_batch(String::new(), backend, "empty JSON input".into());
@@ -603,7 +617,7 @@ pub fn run_json_document(input_json: &str, backend: &str) -> (String, bool) {
     }
 
     let parsed: Result<Value, _> = serde_json::from_str(trimmed);
-    let Ok(val) = parsed else {
+    let Ok(mut val) = parsed else {
         let err = parsed.unwrap_err();
         let resp = refused_batch(
             String::new(),
@@ -615,7 +629,16 @@ pub fn run_json_document(input_json: &str, backend: &str) -> (String, bool) {
 
     let version = val.get("version").and_then(Value::as_str).unwrap_or("");
     if version == KERNEL_PROTOCOL_VERSION && val.get("candidates").is_none() {
-        let out = dispatch_json(trimmed, backend);
+        if let Some(obj) = val.as_object_mut() {
+            if !obj.contains_key("executionProfile") {
+                obj.insert(
+                    "executionProfile".into(),
+                    Value::String(default_profile.as_str().into()),
+                );
+            }
+        }
+        let dispatched_src = serde_json::to_string(&val).unwrap_or_else(|_| trimmed.to_string());
+        let out = dispatch_json(&dispatched_src, backend);
         let ok = serde_json::from_str::<Value>(&out)
             .ok()
             .and_then(|v| v.get("admitted").and_then(Value::as_bool))

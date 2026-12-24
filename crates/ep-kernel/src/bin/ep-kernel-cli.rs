@@ -1,13 +1,14 @@
 //! TODO 8.1.1 / 8.1.2 — Headless `ep-kernel-cli` stdio / file / NDJSON batch runner
 //! with verified fabrication bundle materialization (`--export-dir`).
 
-use ep_kernel::batch_runner::{run_json_document, BATCH_PROTOCOL_VERSION};
+use ep_kernel::batch_runner::{run_json_document_with_profile, BATCH_PROTOCOL_VERSION};
 use ep_kernel::fab_export::{write_fab_bundle_to_dir, FabManifest, FAB_MANIFEST_VERSION};
 use ep_kernel::fmi_cosim::{build_fmi2_bundle, parse_fmi2_model_description_xml, FMI_VERSION_2_0};
 use ep_kernel::sidecar_gate::{
     seal_sidecar_manifest, sha256_file_hex, verify_sidecar_binaries_on_disk, SidecarSealEntry,
     SidecarSealManifest, SidecarToolKind, SIDECAR_GATE_VERSION,
 };
+use ep_kernel::ExecutionProfile;
 use ep_kernel::KERNEL_PROTOCOL_VERSION;
 use std::env;
 use std::fs::{self, File};
@@ -24,6 +25,7 @@ struct CliArgs {
     fmi_preset: String,
     sidecar_seal_exe: Option<String>,
     sidecar_verify_manifest: Option<String>,
+    profile: ExecutionProfile,
     ndjson: bool,
     fail_on_error: bool,
     backend: String,
@@ -41,6 +43,7 @@ fn parse_args() -> Result<CliArgs, String> {
         fmi_preset: "electro_thermal_loop_tearing".into(),
         sidecar_seal_exe: None,
         sidecar_verify_manifest: None,
+        profile: ExecutionProfile::NativeDesktop,
         ndjson: false,
         fail_on_error: false,
         backend: "native-cli".into(),
@@ -78,6 +81,12 @@ fn parse_args() -> Result<CliArgs, String> {
                     .next()
                     .ok_or_else(|| "missing backend label after --backend".to_string())?;
                 cfg.backend = val;
+            }
+            "--profile" => {
+                let val = args.next().ok_or_else(|| {
+                    "missing profile after --profile (browser|desktop|signoff)".to_string()
+                })?;
+                cfg.profile = ExecutionProfile::parse_cli(&val)?;
             }
             "--fmi-export" => {
                 let val = args
@@ -131,8 +140,9 @@ fn print_usage() {
                --fmi-preset <NAME>     Acausal model preset for --fmi-export (default: electro_thermal_loop_tearing)\n\
                --sidecar-seal <EXE>    Compute SHA-256 & emit sealed SidecarSealManifest JSON for EXE\n\
                --sidecar-verify <JSON> Verify SidecarSealManifest seal & live binary SHA-256 on disk\n\
+               --profile <PROFILE>     Execution profile: browser|desktop|signoff (default: desktop)\n\
                --ndjson                Process newline-delimited JSON line-by-line\n\
-               --backend <NAME>   Backend label in responses (default: native-cli)\n\
+               --backend <NAME>        Backend label in responses (default: native-cli)\n\
                --fail-on-error    Exit with code 1 if any request/candidate fails\n\
            -V, --version          Print version and protocol identifiers\n\
            -h, --help             Print this help message",
@@ -144,6 +154,7 @@ fn run_ndjson_stream<R: BufRead, W: Write>(
     reader: R,
     mut writer: W,
     backend: &str,
+    profile: ExecutionProfile,
 ) -> io::Result<bool> {
     let mut all_ok = true;
     for line_res in reader.lines() {
@@ -151,7 +162,7 @@ fn run_ndjson_stream<R: BufRead, W: Write>(
         if line.trim().is_empty() {
             continue;
         }
-        let (resp_json, ok) = run_json_document(&line, backend);
+        let (resp_json, ok) = run_json_document_with_profile(&line, backend, profile);
         if !ok {
             all_ok = false;
         }
@@ -350,7 +361,7 @@ fn main() -> ExitCode {
             },
             None => Box::new(BufWriter::new(io::stdout())),
         };
-        run_ndjson_stream(reader, writer, &cfg.backend)
+        run_ndjson_stream(reader, writer, &cfg.backend, cfg.profile)
     } else {
         let input_str = match &cfg.input_path {
             Some(path) => match fs::read_to_string(path) {
@@ -369,7 +380,7 @@ fn main() -> ExitCode {
                 buf
             }
         };
-        let (out_json, ok) = run_json_document(&input_str, &cfg.backend);
+        let (out_json, ok) = run_json_document_with_profile(&input_str, &cfg.backend, cfg.profile);
         if let Some(dir_str) = &cfg.export_dir {
             if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&out_json) {
                 let candidate_manifest = parsed

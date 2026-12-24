@@ -36,6 +36,42 @@ export const ADMISSION_BUDGETS = Object.freeze({
 /** The four budget domains of §2.3 (one refusal class each). */
 export const ADMISSION_DOMAINS = Object.freeze(['quantum', 'mna', 'thermal', 'arena']);
 
+/** Tiered execution profiles mirroring ep-core::admission::ExecutionProfile (TODO V3-002). */
+export const EXECUTION_PROFILES = Object.freeze([
+  'browser_interactive',
+  'native_desktop',
+  'native_signoff',
+]);
+
+export const PROFILE_BUDGETS = Object.freeze({
+  browser_interactive: ADMISSION_BUDGETS,
+  native_desktop: Object.freeze({
+    quantumMaxQubits: 12,
+    quantumStatevectorMaxQubits: 26,
+    mnaMaxNodes: 100_000,
+    mnaMaxVoltageSources: 16_384,
+    thermalMaxCols: 2_048,
+    thermalMaxRows: 2_048,
+    arenaMaxBytes: 8 * 1024 * 1024 * 1024,
+  }),
+  native_signoff: Object.freeze({
+    quantumMaxQubits: 16,
+    quantumStatevectorMaxQubits: 32,
+    mnaMaxNodes: 10_000_000,
+    mnaMaxVoltageSources: 1_000_000,
+    thermalMaxCols: 16_384,
+    thermalMaxRows: 16_384,
+    arenaMaxBytes: 64 * 1024 * 1024 * 1024,
+  }),
+});
+
+export function getBudgetsForProfile(profile = 'browser_interactive') {
+  if (typeof profile !== 'string' || !Object.prototype.hasOwnProperty.call(PROFILE_BUDGETS, profile)) {
+    throw new RangeError(`Unknown execution profile: ${String(profile)}`);
+  }
+  return PROFILE_BUDGETS[profile];
+}
+
 const REFUSAL_RING_LEN = 8;
 const refusalRing = new Array(REFUSAL_RING_LEN);
 for (let i = 0; i < REFUSAL_RING_LEN; i++) {
@@ -61,21 +97,27 @@ let notifyScheduled = false;
  * negative measures are refused too (fail-closed — no silent clamps).
  */
 export function admitWorkload(request) {
+  return admitWorkloadForProfile(request, 'browser_interactive');
+}
+
+export function admitWorkloadForProfile(request, profile = 'browser_interactive') {
+  const budgets = getBudgetsForProfile(profile);
+  const src = profile === 'browser_interactive' ? ADMISSION_SOURCE : `execution profile '${profile}' (TODO V3-002)`;
   if (!request || typeof request !== 'object') {
-    return refuse('mna', NaN, ADMISSION_BUDGETS.mnaMaxNodes, 'malformed admission request');
+    return refuse('mna', NaN, budgets.mnaMaxNodes, 'malformed admission request');
   }
   const domain = request.domain;
   const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : NaN);
   switch (domain) {
     case 'quantum': {
       const qubits = num(request.qubits);
-      if (!(qubits >= 0)) return refuse('quantum', qubits, ADMISSION_BUDGETS.quantumMaxQubits, 'non-finite qubit count');
-      if (qubits > ADMISSION_BUDGETS.quantumMaxQubits) {
+      if (!(qubits >= 0)) return refuse('quantum', qubits, budgets.quantumMaxQubits, 'non-finite qubit count');
+      if (qubits > budgets.quantumMaxQubits) {
         return refuse(
           'quantum',
           qubits,
-          ADMISSION_BUDGETS.quantumMaxQubits,
-          `admission refused: quantum workload requests ${qubits} qubits, interactive budget is ≤ ${ADMISSION_BUDGETS.quantumMaxQubits} (density matrix d ≤ 64) — ${ADMISSION_SOURCE}`
+          budgets.quantumMaxQubits,
+          `admission refused: quantum workload requests ${qubits} qubits, interactive budget is ≤ ${budgets.quantumMaxQubits} (density matrix d ≤ 64) — ${src}`
         );
       }
       return { admitted: true, request };
@@ -83,22 +125,22 @@ export function admitWorkload(request) {
     case 'mna': {
       const nodes = num(request.nodes);
       const vsrc = request.voltageSources === undefined ? 0 : num(request.voltageSources);
-      if (!(nodes >= 0)) return refuse('mna', nodes, ADMISSION_BUDGETS.mnaMaxNodes, 'non-finite node count');
-      if (nodes > ADMISSION_BUDGETS.mnaMaxNodes) {
+      if (!(nodes >= 0)) return refuse('mna', nodes, budgets.mnaMaxNodes, 'non-finite node count');
+      if (nodes > budgets.mnaMaxNodes) {
         return refuse(
           'mna',
           nodes,
-          ADMISSION_BUDGETS.mnaMaxNodes,
-          `admission refused: MNA workload requests ${nodes} nodes, budget is ≤ ${ADMISSION_BUDGETS.mnaMaxNodes} per frame — ${ADMISSION_SOURCE}`
+          budgets.mnaMaxNodes,
+          `admission refused: MNA workload requests ${nodes} nodes, budget is ≤ ${budgets.mnaMaxNodes} per frame — ${src}`
         );
       }
-      if (!(vsrc >= 0)) return refuse('mna', vsrc, ADMISSION_BUDGETS.mnaMaxVoltageSources, 'non-finite voltage-source count');
-      if (vsrc > ADMISSION_BUDGETS.mnaMaxVoltageSources) {
+      if (!(vsrc >= 0)) return refuse('mna', vsrc, budgets.mnaMaxVoltageSources, 'non-finite voltage-source count');
+      if (vsrc > budgets.mnaMaxVoltageSources) {
         return refuse(
           'mna',
           vsrc,
-          ADMISSION_BUDGETS.mnaMaxVoltageSources,
-          `admission refused: MNA workload requests ${vsrc} voltage sources, budget is ≤ ${ADMISSION_BUDGETS.mnaMaxVoltageSources} per frame — ${ADMISSION_SOURCE}`
+          budgets.mnaMaxVoltageSources,
+          `admission refused: MNA workload requests ${vsrc} voltage sources, budget is ≤ ${budgets.mnaMaxVoltageSources} per frame — ${src}`
         );
       }
       return { admitted: true, request };
@@ -106,27 +148,27 @@ export function admitWorkload(request) {
     case 'thermal': {
       const cols = num(request.cols);
       const rows = num(request.rows);
-      const lim = `${ADMISSION_BUDGETS.thermalMaxCols}×${ADMISSION_BUDGETS.thermalMaxRows}`;
+      const lim = `${budgets.thermalMaxCols}×${budgets.thermalMaxRows}`;
       if (!(cols >= 0) || !(rows >= 0)) return refuse('thermal', NaN, NaN, 'non-finite thermal grid measure');
-      if (cols > ADMISSION_BUDGETS.thermalMaxCols || rows > ADMISSION_BUDGETS.thermalMaxRows) {
+      if (cols > budgets.thermalMaxCols || rows > budgets.thermalMaxRows) {
         return refuse(
           'thermal',
           Math.max(cols, rows),
-          Math.max(ADMISSION_BUDGETS.thermalMaxCols, ADMISSION_BUDGETS.thermalMaxRows),
-          `admission refused: thermal workload requests ${cols}×${rows} cells, budget is ≤ ${lim} per workspace — ${ADMISSION_SOURCE}`
+          Math.max(budgets.thermalMaxCols, budgets.thermalMaxRows),
+          `admission refused: thermal workload requests ${cols}×${rows} cells, budget is ≤ ${lim} per workspace — ${src}`
         );
       }
       return { admitted: true, request };
     }
     case 'arena': {
       const bytes = num(request.bytes);
-      if (!(bytes >= 0)) return refuse('arena', bytes, ADMISSION_BUDGETS.arenaMaxBytes, 'non-finite byte count');
-      if (bytes > ADMISSION_BUDGETS.arenaMaxBytes) {
+      if (!(bytes >= 0)) return refuse('arena', bytes, budgets.arenaMaxBytes, 'non-finite byte count');
+      if (bytes > budgets.arenaMaxBytes) {
         return refuse(
           'arena',
           bytes,
-          ADMISSION_BUDGETS.arenaMaxBytes,
-          `admission refused: kernel arena requests ${bytes} bytes, budget is ≤ ${ADMISSION_BUDGETS.arenaMaxBytes} (512 MiB, app ≤ 2 GB per Law 4) — ${ADMISSION_SOURCE}`
+          budgets.arenaMaxBytes,
+          `admission refused: kernel arena requests ${bytes} bytes, budget is ≤ ${budgets.arenaMaxBytes} (512 MiB, app ≤ 2 GB per Law 4) — ${src}`
         );
       }
       return { admitted: true, request };
