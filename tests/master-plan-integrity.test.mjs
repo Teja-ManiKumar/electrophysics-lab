@@ -183,3 +183,58 @@ test('integrity: zero broken relative markdown links or heading anchors in docs/
     }
   }
 });
+test('integrity: Sovereign Master Plan V3 and all 13 Track specs cover 100/100 TODOs with zero third-party branding and zero broken links', () => {
+  const mpV3Path = path.join(root, 'docs', 'MASTER_PLAN_V3.md');
+  const specsDir = path.join(root, 'docs', 'v3-specs');
+  assert.ok(existsSync(mpV3Path), 'docs/MASTER_PLAN_V3.md exists');
+  assert.ok(existsSync(specsDir), 'docs/v3-specs directory exists');
+
+  const mpV3 = readFileSync(mpV3Path, 'utf8');
+  const trackFiles = readdirSync(specsDir)
+    .filter((f) => /^TRACK_\d{2}_.*\.md$/.test(f))
+    .sort();
+  assert.equal(trackFiles.length, 13, 'all 13 V3 track spec files exist (TRACK_00..TRACK_12)');
+
+  const allSpecDocs = [mpV3Path, path.join(specsDir, 'README.md'), ...trackFiles.map((f) => path.join(specsDir, f))];
+  const trackText = trackFiles.map((f) => readFileSync(path.join(specsDir, f), 'utf8')).join('\n');
+
+  for (let i = 1; i <= 100; i++) {
+    const id = `TODO V3-${String(i).padStart(3, '0')}`;
+    assert.ok(mpV3.includes(id), `docs/MASTER_PLAN_V3.md lists ${id}`);
+    assert.ok(trackText.includes(`## ${id}`), `docs/v3-specs defines detailed contract for ${id}`);
+  }
+
+  const forbiddenCI = [
+    'Xyce', 'ngspice', 'Yosys', 'OpenLane', 'OpenROAD', 'OpenSTA', 'KLayout', 'Verilator',
+    'Icarus', 'CoSpike', 'Ibex', 'LiteX', 'Chipyard', 'Vortex', 'QuTiP', 'Qiskit', 'Cirq',
+    'PyMatching', 'qsim', 'Qualtran', 'OpenFermion', 'PennyLane', 'QICK', 'ARTIQ', 'qBraid',
+    'OpenVAF', 'ElmerFEM', 'sigrok', 'KiCad', 'Synopsys', 'Cadence', 'Ansys', 'Keysight',
+    'Siemens', 'Palace', 'Netgen', 'Stim',
+  ];
+  const forbiddenCS = ['Magic'];
+
+  const linkRe = /\]\((?![a-z]+:)([^)#]*)(?:#([^)]*))?\)/gi;
+  for (const file of allSpecDocs) {
+    const content = readFileSync(file, 'utf8');
+    const relSrc = path.relative(root, file);
+    for (const brand of forbiddenCI) {
+      assert.equal(
+        new RegExp(`\\b${brand}\\b`, 'i').test(content),
+        false,
+        `${relSrc} must not contain third-party software brand '${brand}'`
+      );
+    }
+    for (const brand of forbiddenCS) {
+      assert.equal(
+        new RegExp(`\\b${brand}\\b`).test(content),
+        false,
+        `${relSrc} must not contain capitalized third-party brand '${brand}'`
+      );
+    }
+    for (const [, relative] of content.matchAll(linkRe)) {
+      if (!relative) continue;
+      const target = path.resolve(path.dirname(file), relative.trim());
+      assert.ok(existsSync(target), `${relSrc} -> broken relative link: ${relative}`);
+    }
+  }
+});
