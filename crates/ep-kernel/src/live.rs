@@ -884,6 +884,14 @@ pub enum LivePayload {
         #[serde(default = "default_qec_dem_preset")]
         preset: String,
     },
+    QuantumCalibrationFt {
+        #[serde(default = "default_quantum_cal_ft_preset")]
+        preset: String,
+    },
+}
+
+fn default_quantum_cal_ft_preset() -> String {
+    "ft_build_success_report".into()
 }
 
 fn default_qec_dem_preset() -> String {
@@ -2445,6 +2453,24 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedNoisyQuantum,
                     "circuit-to-dem-sparse-blossom",
+                    None,
+                    serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedNoisyQuantum,
+                ),
+            }
+        }
+        LivePayload::QuantumCalibrationFt { preset } => {
+            match ep_quantum::run_quantum_calibration_ft_preset(preset.as_str()) {
+                Ok(report) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedNoisyQuantum,
+                    "quantum-xeb-readout-ft-costing",
                     None,
                     serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
                 ),

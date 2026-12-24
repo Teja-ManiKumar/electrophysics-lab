@@ -38,6 +38,7 @@
 #![forbid(unsafe_code)]
 
 pub mod admission;
+pub mod calibration_ft;
 pub mod cryo_stack;
 pub mod dag_transpiler;
 pub mod dem_blossom;
@@ -57,6 +58,14 @@ pub mod qudit_coupler;
 pub mod trajectory_sim;
 
 pub use admission::{admit_offline, dense_working_set_bytes, offline_max_qubits};
+pub use calibration_ft::{
+    analyze_xeb_benchmark, estimate_hierarchical_ft_resources, evaluate_ft_build_success,
+    format_quantum_calibration_csv, mitigate_readout_distribution,
+    run_quantum_calibration_ft_preset, simulate_xeb_experiment, FtAlgorithmBlock,
+    FtBuildSuccessReport, HierarchicalFtProgram, HierarchicalFtResourceReport,
+    QuantumCalibrationFtPresetReport, ReadoutConfusionMatrix, ReadoutMitigationReport,
+    XebBenchmarkReport, XebDepthResult, XebDepthSample,
+};
 pub use cryo_stack::{
     analyze_cryo_drive_line, bose_einstein_photons, evaluate_dispersive_decoherence,
     CryoDriveLineConfig, CryoDriveLineReport, CryoStageConfig, CryoStageTelemetry,
