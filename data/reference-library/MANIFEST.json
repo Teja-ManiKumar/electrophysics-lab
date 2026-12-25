@@ -1,51 +1,56 @@
 {
-  "format": "invention-lab/reference-library-manifest/1",
-  "generatedAt": "2026-12-04T10:06:54.000Z",
-  "files": [
-    {
-      "file": "01_fundamental_constants.json",
-      "sha256": "042d50ce358d1bfe3272e5105d862fac0fd275573a3f5bab68a33ba8e5d7ecdb",
-      "size_bytes": 3339
-    },
-    {
-      "file": "02_semiconductor_pdk_silicon.json",
-      "sha256": "1477b123d15a81dcbd9af8723bcc8bbbdef29f1df828d6e065412889dc7d6d14",
-      "size_bytes": 10894
-    },
-    {
-      "file": "03_multiradix_logic_baselines.json",
-      "sha256": "26a84081c74bbeb5b689430b0ff7c80c809515058dd515ee7f0438b1fb46486b",
-      "size_bytes": 5013
-    },
-    {
-      "file": "04_quantum_hardware_modalities.json",
-      "sha256": "0cb1ab4c9ecda5d335f7a5b9cb083505a5828c0bc816d4c8aa98aef046d015fe",
-      "size_bytes": 7553
-    },
-    {
-      "file": "05_chip_architecture_benchmarks.json",
-      "sha256": "ae8fac8d364320ef5a2bffde67a1bf5030a0825b14ebb6538239827899391890",
-      "size_bytes": 5268
-    },
-    {
-      "file": "06_failure_physics_thresholds.json",
-      "sha256": "50c752500428353499ca7a4940d4e6e2780ae10bfc8b97228f6689bbac29e58c",
-      "size_bytes": 8704
-    },
-    {
-      "file": "07_soc_interposer_memory_baselines.json",
-      "sha256": "3906fc3f97d2e1954af55d060e49e23bf51d1189e9f7f2ea232edc75c283136f",
-      "size_bytes": 5339
-    },
-    {
-      "file": "08_standard_and_multiradix_cells.json",
-      "sha256": "5a85ca767e05ffa7827ed7754dc34bdf5732414ec0e4aa4f500ed4aab0658e6d",
-      "size_bytes": 5248
-    },
-    {
-      "file": "09_embedded_sensors_actuators.json",
-      "sha256": "2680df080d8abb6bfe9151ccc9bfb3cca55da028cf60d3c40b9e781bb33e5e57",
-      "size_bytes": 23662
-    }
-  ]
+    "format":  "invention-lab/reference-library-manifest/1",
+    "generatedAt":  "2026-12-04T10:06:54.000Z",
+    "files":  [
+                  {
+                      "file":  "01_fundamental_constants.json",
+                      "sha256":  "042d50ce358d1bfe3272e5105d862fac0fd275573a3f5bab68a33ba8e5d7ecdb",
+                      "size_bytes":  3339
+                  },
+                  {
+                      "file":  "02_semiconductor_pdk_silicon.json",
+                      "sha256":  "1477b123d15a81dcbd9af8723bcc8bbbdef29f1df828d6e065412889dc7d6d14",
+                      "size_bytes":  10894
+                  },
+                  {
+                      "file":  "03_multiradix_logic_baselines.json",
+                      "sha256":  "26a84081c74bbeb5b689430b0ff7c80c809515058dd515ee7f0438b1fb46486b",
+                      "size_bytes":  5013
+                  },
+                  {
+                      "file":  "04_quantum_hardware_modalities.json",
+                      "sha256":  "0cb1ab4c9ecda5d335f7a5b9cb083505a5828c0bc816d4c8aa98aef046d015fe",
+                      "size_bytes":  7553
+                  },
+                  {
+                      "file":  "05_chip_architecture_benchmarks.json",
+                      "sha256":  "ae8fac8d364320ef5a2bffde67a1bf5030a0825b14ebb6538239827899391890",
+                      "size_bytes":  5268
+                  },
+                  {
+                      "file":  "06_failure_physics_thresholds.json",
+                      "sha256":  "50c752500428353499ca7a4940d4e6e2780ae10bfc8b97228f6689bbac29e58c",
+                      "size_bytes":  8704
+                  },
+                  {
+                      "file":  "07_soc_interposer_memory_baselines.json",
+                      "sha256":  "3906fc3f97d2e1954af55d060e49e23bf51d1189e9f7f2ea232edc75c283136f",
+                      "size_bytes":  5339
+                  },
+                  {
+                      "file":  "08_standard_and_multiradix_cells.json",
+                      "sha256":  "5a85ca767e05ffa7827ed7754dc34bdf5732414ec0e4aa4f500ed4aab0658e6d",
+                      "size_bytes":  5248
+                  },
+                  {
+                      "file":  "09_embedded_sensors_actuators.json",
+                      "sha256":  "2680df080d8abb6bfe9151ccc9bfb3cca55da028cf60d3c40b9e781bb33e5e57",
+                      "size_bytes":  23662
+                  },
+                  {
+                      "file":  "10_foundry_device_families.json",
+                      "sha256":  "54c7c24988c4eb836e41249cc2324522cc6576af4236a753f3ed8469b8444690",
+                      "size_bytes":  793
+                  }
+              ]
 }

@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.0.0",
+  "category": "foundry_device_families",
+  "provenance_status": "verified_offline_standard",
+  "units": {
+    "voltage": "V",
+    "length": "m",
+    "capacitance_density": "F/m^2",
+    "sheet_resistance": "Ohm/sq",
+    "temperature": "K"
+  },
+  "provenance": {
+    "source_citation": "SkyWater SKY130A Open PDK (sky130_fd_pr, 29 device families) and GlobalFoundries GF180MCU Open PDK (3.3V/5V/6V primitives)",
+    "verified_by": "ep-circuit/foundry_models.rs (TODO V3-019)"
+  },
+  "sky130a_family_count": 29,
+  "gf180mcu_family_count": 11,
+  "soa_envelopes_v": {
+    "sky130a_core_1v8": 1.95,
+    "sky130a_io_3v3": 3.6,
+    "sky130a_io_5v0": 5.5,
+    "sky130a_hv_20v0_drain": 20.5,
+    "gf180mcu_3v3": 3.63,
+    "gf180mcu_5v0": 5.5,
+    "gf180mcu_6v0": 6.6
+  }
+}

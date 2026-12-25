@@ -24,6 +24,7 @@ mod bsim_tests;
 pub mod devices;
 pub mod emerging;
 pub mod expr_device;
+pub mod foundry_models;
 pub mod harmonic_balance;
 pub mod homotopy;
 pub mod industrial;
@@ -88,6 +89,11 @@ pub use emerging::{
     ReramParams, TeamMemristorParams,
 };
 pub use expr_device::{CustomDeviceExpr, CustomDeviceStamp, Dual, CUSTOM_DEVICE_PROVENANCE};
+pub use foundry_models::{
+    characterize_foundry_device, lookup_foundry_device, FoundryCharResult, FoundryDeviceClass,
+    FoundryDeviceSpec, FoundryModelError, FoundryPdk, FourTerminalSoa, GF180MCU_FAMILIES,
+    SKY130A_FAMILIES,
+};
 pub use harmonic_balance::{
     preset_rf_diode_rectifier_100mhz, preset_sky130_rf_pa_1ghz, solve_harmonic_balance,
     HarmonicBalanceReport, HbCapacitor, HbCircuitSpec, HbDiode, HbHarmonicBin, HbInductor,
