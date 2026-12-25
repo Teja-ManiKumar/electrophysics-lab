@@ -38,16 +38,17 @@ impl Dual {
         })
     }
 
+    /// Smooth C1-continuous `limexp(x)` linearizing above `|x| = 80.0`.
+    pub fn limexp(self) -> Self {
+        let (v, dv) = crate::va_compiler::limexp_val_deriv(self.val);
+        Self {
+            val: v,
+            deriv: dv * self.deriv,
+        }
+    }
+
     pub fn exp(self) -> Self {
-        // Clamp exponent to prevent f64 overflow during Newton-Raphson excursions
-        let clamped = self.val.clamp(-80.0, 80.0);
-        let e = clamped.exp();
-        let d = if (self.val - clamped).abs() > 0.0 {
-            0.0
-        } else {
-            e * self.deriv
-        };
-        Self { val: e, deriv: d }
+        self.limexp()
     }
 
     pub fn ln(self) -> Result<Self, String> {

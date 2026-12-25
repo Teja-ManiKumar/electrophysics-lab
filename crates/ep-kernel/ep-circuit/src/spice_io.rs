@@ -750,6 +750,160 @@ pub fn parse_spice(source: &str) -> Result<Netlist, SpiceParseError> {
     Ok(nl)
 }
 
+/// Parse a SPICE3 netlist that may contain inline `.veriloga ... .endva` blocks or
+/// `.hdl "<module>"` bindings and instantiate Verilog-A devices via `N<name> p1 p2 ... <module> [param=val ...]`.
+pub fn parse_spice_with_veriloga(
+    source: &str,
+    external_modules: &HashMap<String, crate::va_compiler::CompiledVaModule>,
+) -> Result<Netlist, SpiceParseError> {
+    let mut va_modules = external_modules.clone();
+    let mut cleaned_spice = Vec::new();
+    let mut va_cards: Vec<(usize, Vec<String>)> = Vec::new();
+
+    let lines: Vec<&str> = source.lines().collect();
+    let mut i = 0usize;
+    while i < lines.len() {
+        let raw = lines[i];
+        let trimmed = raw.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        if lower.starts_with(".veriloga") {
+            let start_line = i + 1;
+            i += 1;
+            let mut va_buf = String::new();
+            let mut closed = false;
+            while i < lines.len() {
+                if lines[i].trim().eq_ignore_ascii_case(".endva") {
+                    closed = true;
+                    i += 1;
+                    break;
+                }
+                va_buf.push_str(lines[i]);
+                va_buf.push('\n');
+                i += 1;
+            }
+            if !closed {
+                return Err(SpiceParseError {
+                    line: start_line,
+                    message: "unterminated .veriloga block (missing .endva)".into(),
+                });
+            }
+            let compiled =
+                crate::va_compiler::compile_veriloga(&va_buf).map_err(|e| SpiceParseError {
+                    line: start_line + e.line.saturating_sub(1),
+                    message: e.to_string(),
+                })?;
+            va_modules.insert(compiled.name.to_ascii_uppercase(), compiled);
+            continue;
+        }
+        if lower.starts_with(".hdl") {
+            // Optional external .hdl "<path>" directive (resolved if provided in external_modules or on native fs)
+            let rest = trimmed[4..].trim().trim_matches('"').trim_matches('\'');
+            if !rest.is_empty() && !va_modules.contains_key(&rest.to_ascii_uppercase()) {
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Ok(file_src) = std::fs::read_to_string(rest) {
+                    let compiled =
+                        crate::va_compiler::compile_veriloga(&file_src).map_err(|e| {
+                            SpiceParseError {
+                                line: i + 1,
+                                message: e.to_string(),
+                            }
+                        })?;
+                    va_modules.insert(compiled.name.to_ascii_uppercase(), compiled);
+                }
+            }
+            i += 1;
+            continue;
+        }
+        if trimmed.starts_with(['N', 'n']) && !trimmed.starts_with('*') {
+            let toks: Vec<String> = trimmed.split_whitespace().map(String::from).collect();
+            if toks.len() >= 4 {
+                va_cards.push((i + 1, toks));
+                i += 1;
+                continue;
+            }
+        }
+        cleaned_spice.push(raw);
+        i += 1;
+    }
+
+    let mut nl = parse_spice(&cleaned_spice.join("\n"))?;
+    for (line_no, toks) in va_cards {
+        let label = &toks[0];
+        let mut param_start = toks.len();
+        for (idx, tok) in toks.iter().enumerate().skip(1) {
+            if tok.contains('=') {
+                param_start = idx;
+                break;
+            }
+        }
+        if param_start < 4 {
+            return Err(SpiceParseError {
+                line: line_no,
+                message: format!(
+                    "Verilog-A card '{label}' requires at least 2 ports and a module name"
+                ),
+            });
+        }
+        let mod_name = toks[param_start - 1].to_ascii_uppercase();
+        let module = va_modules
+            .get(&mod_name)
+            .cloned()
+            .ok_or_else(|| SpiceParseError {
+                line: line_no,
+                message: format!(
+                    "unknown Verilog-A module '{}' in card '{label}'",
+                    toks[param_start - 1]
+                ),
+            })?;
+        let port_names: Vec<&str> = toks[1..(param_start - 1)]
+            .iter()
+            .map(String::as_str)
+            .collect();
+        if port_names.len() != module.ports.len() {
+            return Err(SpiceParseError {
+                line: line_no,
+                message: format!(
+                    "Verilog-A card '{label}' has {} ports but module '{}' declares {}",
+                    port_names.len(),
+                    module.name,
+                    module.ports.len()
+                ),
+            });
+        }
+        let mut params = std::collections::BTreeMap::new();
+        for kv in &toks[param_start..] {
+            if let Some((k, v_str)) = kv.split_once('=') {
+                let val = parse_spice_value(v_str).map_err(|m| SpiceParseError {
+                    line: line_no,
+                    message: m,
+                })?;
+                // Match case-insensitively against declared module parameter names
+                let canonical_k = module
+                    .params
+                    .iter()
+                    .find(|p| p.name.eq_ignore_ascii_case(k))
+                    .map(|p| p.name.clone())
+                    .unwrap_or_else(|| k.to_string());
+                params.insert(canonical_k, val);
+            }
+        }
+        module
+            .validate_params(&params)
+            .map_err(|e| SpiceParseError {
+                line: line_no,
+                message: e.to_string(),
+            })?;
+        nl.add_va_device(
+            label,
+            &port_names,
+            module,
+            params,
+            crate::va_compiler::VA_DEFAULT_TEMP_K,
+        );
+    }
+    Ok(nl)
+}
+
 /// Export an `ep_circuit::Netlist` to a self-contained SPICE3 `.cir` netlist string.
 pub fn export_spice(netlist: &Netlist, title: &str) -> String {
     let mut out = String::new();
@@ -929,6 +1083,33 @@ pub fn export_spice(netlist: &Netlist, title: &str) -> String {
                     amp.r_out_ohm,
                     rails
                 );
+            }
+            ElementKind::VerilogA => {
+                if let Some(va) = &e.va_device {
+                    let lbl = if e.label.starts_with(['N', 'n']) {
+                        e.label.clone()
+                    } else {
+                        format!("N{}", e.label)
+                    };
+                    let port_list: Vec<&str> = va
+                        .port_nodes
+                        .iter()
+                        .take(va.module.ports.len())
+                        .map(|&idx| node_str(idx))
+                        .collect();
+                    let kv_str: String = va
+                        .params
+                        .iter()
+                        .map(|(k, v)| format!(" {k}={v:.6e}"))
+                        .collect();
+                    let _ = writeln!(
+                        out,
+                        "{lbl} {} {}{}",
+                        port_list.join(" "),
+                        va.module.name,
+                        kv_str
+                    );
+                }
             }
         }
     }

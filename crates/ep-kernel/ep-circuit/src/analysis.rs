@@ -195,6 +195,7 @@ enum AcCard {
     V(String, usize, usize, f64),
     E(usize, usize, usize, usize, f64, f64),
     LinearStamp(Vec<(usize, usize, f64)>),
+    CapStamp(Vec<(usize, usize, f64)>),
 }
 
 fn prepare_dc_netlist_source(expanded: &str) -> String {
@@ -342,6 +343,45 @@ pub fn run_spice_ac_bode(
         let v_at = |idx: usize| sol.node_voltages.get(idx).copied().unwrap_or(0.0);
         for el in &dc_nl.elements {
             match el.kind {
+                ElementKind::VerilogA => {
+                    if let Some(va) = &el.va_device {
+                        let v_ports: Vec<f64> = va.port_nodes.iter().map(|&ni| v_at(ni)).collect();
+                        if let Ok(st) = va.module.eval_stamp(
+                            &v_ports,
+                            &va.params,
+                            va.temp_k,
+                            crate::va_compiler::VaAnalysisKind::Ac,
+                            &[],
+                            0.0,
+                        ) {
+                            let mapped: Vec<usize> = va
+                                .port_nodes
+                                .iter()
+                                .map(|&ni| intern(&dc_nl.node_names[ni]))
+                                .collect();
+                            let mut g_stamp = Vec::new();
+                            let mut c_stamp = Vec::new();
+                            for (ri, &rn) in mapped.iter().enumerate() {
+                                for (ci, &cn) in mapped.iter().enumerate() {
+                                    let g = st.g_jacobian[ri][ci];
+                                    if g.is_finite() && g.abs() > 1e-18 {
+                                        g_stamp.push((rn, cn, g));
+                                    }
+                                    let c = st.c_jacobian[ri][ci];
+                                    if c.is_finite() && c.abs() > 1e-24 {
+                                        c_stamp.push((rn, cn, c));
+                                    }
+                                }
+                            }
+                            if !g_stamp.is_empty() {
+                                cards.push(AcCard::LinearStamp(g_stamp));
+                            }
+                            if !c_stamp.is_empty() {
+                                cards.push(AcCard::CapStamp(c_stamp));
+                            }
+                        }
+                    }
+                }
                 ElementKind::Diode => {
                     if let Some(p) = &el.diode {
                         let a = intern(&dc_nl.node_names[el.nodes[0]]);
@@ -572,6 +612,14 @@ pub fn run_spice_ac_bode(
                     for &(rn, cn, g) in entries {
                         if rn > 0 && cn > 0 {
                             a[rn - 1][cn - 1] = a[rn - 1][cn - 1].add(C64::new(g, 0.0));
+                        }
+                    }
+                }
+                AcCard::CapStamp(entries) => {
+                    let w_va = 2.0 * std::f64::consts::PI * freq;
+                    for &(rn, cn, c) in entries {
+                        if rn > 0 && cn > 0 {
+                            a[rn - 1][cn - 1] = a[rn - 1][cn - 1].add(C64::new(0.0, w_va * c));
                         }
                     }
                 }

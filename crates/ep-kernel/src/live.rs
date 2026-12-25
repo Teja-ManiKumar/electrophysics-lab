@@ -985,6 +985,11 @@ pub enum LivePayload {
         #[serde(default, rename = "fsmSynth")]
         fsm_synth: Option<Box<ep_logic::FsmSynthRequest>>,
     },
+    /// TODO V3-015: Sovereign Verilog-A frontend & analytical-Jacobian compiler.
+    VerilogACompile {
+        #[serde(flatten)]
+        request: Box<ep_circuit::VaSimRequest>,
+    },
 }
 
 fn default_fmi_cosim_preset() -> String {
@@ -2913,6 +2918,24 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     solver,
                     None,
                     val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::VerilogACompile { request } => {
+            match ep_circuit::run_va_compile_and_sim(request) {
+                Ok(report) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "ep-circuit/veriloga-ad-compiler",
+                    None,
+                    serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
                 ),
                 Err(reason) => LiveResponse::refused(
                     req,

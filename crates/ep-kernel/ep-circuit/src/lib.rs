@@ -34,6 +34,7 @@ pub mod spice_io;
 #[cfg(test)]
 mod tests;
 pub mod transient;
+pub mod va_compiler;
 
 pub use acausal_dae::{
     build_electro_thermal_loop_spec, build_index2_parallel_capacitors_spec,
@@ -104,12 +105,18 @@ pub use sparse::{
 };
 pub use spice_io::{
     expand_subcircuits, export_spice, join_continuation_lines, parse_spice, parse_spice_value,
-    SpiceParseError,
+    parse_spice_with_veriloga, SpiceParseError,
 };
 pub use transient::{
     clamp_diode_current, Capacitor, ClampDiode, Inductor, IntegrationMethod, RailNortonStamp,
     ThermalNode, TransientCircuit, TransientError, TransientOptions, TransientState,
     TransientStepReport,
+};
+pub use va_compiler::{
+    compile_veriloga, limexp_val_deriv, run_va_compile_and_sim, run_va_transient_series_r,
+    CompiledVaModule, VaAnalysisKind, VaDcPoint, VaDeviceStamp, VaError, VaInstance, VaNoiseSource,
+    VaParamBound, VaParamSpec, VaSimReport, VaSimRequest, VaTranSample, VA_DEFAULT_TEMP_K,
+    VA_PRESET_EKV_MOSFET, VA_PRESET_RESISTOR, VA_PRESET_SHOCKLEY_DIODE, VA_PRESET_TUNNEL_DIODE,
 };
 
 use ep_core::admission::AdmissionController;

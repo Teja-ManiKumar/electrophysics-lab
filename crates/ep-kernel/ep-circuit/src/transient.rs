@@ -1122,6 +1122,26 @@ impl TransientCircuit {
                         / amp.r_out_ohm.max(1e-6);
                     stamp_kcl(out, e.nodes[0], e.nodes[1], i_out);
                 }
+                ElementKind::VerilogA => {
+                    if let Some(va) = e.va_device.as_ref() {
+                        let v_ports: Vec<f64> =
+                            va.port_nodes.iter().map(|&ni| voltage_at(x, ni)).collect();
+                        if let Ok(st) = va.module.eval_stamp(
+                            &v_ports,
+                            &va.params,
+                            va.temp_k,
+                            crate::va_compiler::VaAnalysisKind::Tran,
+                            &[],
+                            0.0,
+                        ) {
+                            for (ri, &rn) in va.port_nodes.iter().enumerate() {
+                                if rn != 0 {
+                                    out[rn - 1] += st.f_currents[ri];
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -1364,6 +1384,35 @@ impl TransientCircuit {
                         }
                         if out_n != 0 {
                             builder.add(out_n - 1, col, -di_ctrl);
+                        }
+                    }
+                }
+                ElementKind::VerilogA => {
+                    if let Some(va) = e.va_device.as_ref() {
+                        let v_ports: Vec<f64> =
+                            va.port_nodes.iter().map(|&ni| voltage_at(x, ni)).collect();
+                        if let Ok(st) = va.module.eval_stamp(
+                            &v_ports,
+                            &va.params,
+                            va.temp_k,
+                            crate::va_compiler::VaAnalysisKind::Tran,
+                            &[],
+                            0.0,
+                        ) {
+                            for (ri, &rn) in va.port_nodes.iter().enumerate() {
+                                if rn == 0 {
+                                    continue;
+                                }
+                                for (ci, &cn) in va.port_nodes.iter().enumerate() {
+                                    if cn == 0 {
+                                        continue;
+                                    }
+                                    let g = st.g_jacobian[ri][ci];
+                                    if g.is_finite() && g.abs() > 0.0 {
+                                        builder.add(rn - 1, cn - 1, g);
+                                    }
+                                }
+                            }
                         }
                     }
                 }

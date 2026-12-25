@@ -1057,6 +1057,17 @@ export type LivePayload =
       hazardSim?: Record<string, unknown>;
       qmMinimize?: Record<string, unknown>;
       fsmSynth?: Record<string, unknown>;
+    }
+  | {
+      kind: 'verilogACompile';
+      source: string;
+      params?: Record<string, number>;
+      tempK?: number;
+      vStart?: number;
+      vStop?: number;
+      points?: number;
+      fixedPortVoltages?: number[];
+      acFreqHz?: number;
     };
 
 export interface SensorEvalResultData {

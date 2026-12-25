@@ -25,6 +25,7 @@ struct CliArgs {
     export_dir: Option<String>,
     fmi_export_dir: Option<String>,
     fmi_import_xml: Option<String>,
+    va_compile_path: Option<String>,
     fmi_preset: String,
     sidecar_seal_exe: Option<String>,
     sidecar_verify_manifest: Option<String>,
@@ -46,6 +47,7 @@ fn parse_args() -> Result<CliArgs, String> {
         export_dir: None,
         fmi_export_dir: None,
         fmi_import_xml: None,
+        va_compile_path: None,
         fmi_preset: "electro_thermal_loop_tearing".into(),
         sidecar_seal_exe: None,
         sidecar_verify_manifest: None,
@@ -132,6 +134,12 @@ fn parse_args() -> Result<CliArgs, String> {
                     .next()
                     .ok_or_else(|| "missing XML path after --fmi-import".to_string())?;
                 cfg.fmi_import_xml = Some(val);
+            }
+            "--va-compile" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "missing .va file path after --va-compile".to_string())?;
+                cfg.va_compile_path = Some(val);
             }
             "--fmi-preset" => {
                 let val = args
@@ -345,6 +353,39 @@ fn main() -> ExitCode {
             env!("CARGO_PKG_VERSION")
         );
         return ExitCode::SUCCESS;
+    }
+
+    if let Some(ref va_path) = cfg.va_compile_path {
+        let src = match fs::read_to_string(va_path) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("ep-kernel-cli failed to read Verilog-A file '{va_path}': {e}");
+                return ExitCode::from(1);
+            }
+        };
+        let req = ep_circuit::VaSimRequest {
+            source: src,
+            params: std::collections::BTreeMap::new(),
+            temp_k: ep_circuit::VA_DEFAULT_TEMP_K,
+            v_start: 0.0,
+            v_stop: 1.0,
+            points: 11,
+            fixed_port_voltages: Vec::new(),
+            ac_freq_hz: 1.0e6,
+        };
+        match ep_circuit::run_va_compile_and_sim(&req) {
+            Ok(report) => {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&report).unwrap_or_else(|_| "{}".into())
+                );
+                return ExitCode::SUCCESS;
+            }
+            Err(e) => {
+                eprintln!("ep-kernel-cli Verilog-A compile/sim refused: {e}");
+                return ExitCode::from(1);
+            }
+        }
     }
 
     if let Some(ref out_dir) = cfg.fmi_export_dir {

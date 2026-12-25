@@ -4,6 +4,7 @@
 
 use crate::devices::{BjtParams, DiodeParams, VcvsParams};
 use crate::mosfet::MosfetParams;
+use crate::va_compiler::VaInstance;
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -15,6 +16,7 @@ pub enum ElementKind {
     Diode,
     Bjt,
     Vcvs,
+    VerilogA,
 }
 
 #[derive(Debug, Clone)]
@@ -35,6 +37,7 @@ pub struct Element {
     pub diode: Option<DiodeParams>,
     pub bjt: Option<BjtParams>,
     pub vcvs: Option<VcvsParams>,
+    pub va_device: Option<VaInstance>,
     /// Permanent post-breakdown fault: gate tied to source through `gate_short_r`.
     pub gate_shorted: bool,
     pub gate_short_r: f64,
@@ -107,6 +110,7 @@ impl Netlist {
             diode: Some(params),
             bjt: None,
             vcvs: None,
+            va_device: None,
             gate_shorted: false,
             gate_short_r: 0.0,
         });
@@ -127,6 +131,7 @@ impl Netlist {
             diode: None,
             bjt: Some(params),
             vcvs: None,
+            va_device: None,
             gate_shorted: false,
             gate_short_r: 0.0,
         });
@@ -160,6 +165,7 @@ impl Netlist {
             diode: None,
             bjt: None,
             vcvs: Some(params),
+            va_device: None,
             gate_shorted: false,
             gate_short_r: 0.0,
         });
@@ -192,6 +198,7 @@ impl Netlist {
             diode: None,
             bjt: None,
             vcvs: None,
+            va_device: None,
             gate_shorted: false,
             gate_short_r: 0.0,
         });
@@ -211,6 +218,7 @@ impl Netlist {
             diode: None,
             bjt: None,
             vcvs: None,
+            va_device: None,
             gate_shorted: false,
             gate_short_r: 0.0,
         });
@@ -230,6 +238,7 @@ impl Netlist {
             diode: None,
             bjt: None,
             vcvs: None,
+            va_device: None,
             gate_shorted: false,
             gate_short_r: 0.0,
         });
@@ -249,6 +258,7 @@ impl Netlist {
             diode: None,
             bjt: None,
             vcvs: None,
+            va_device: None,
             gate_shorted: false,
             gate_short_r: 1.0,
         });
@@ -277,5 +287,49 @@ impl Netlist {
 
     pub fn element(&self, label: &str) -> Option<&Element> {
         self.elements.iter().find(|e| e.label == label)
+    }
+
+    /// Attach a compiled Verilog-A compact model instance to the netlist.
+    pub fn add_va_device(
+        &mut self,
+        label: &str,
+        port_node_names: &[&str],
+        module: crate::va_compiler::CompiledVaModule,
+        params: std::collections::BTreeMap<String, f64>,
+        temp_k: f64,
+    ) {
+        let mut port_nodes: Vec<usize> = port_node_names
+            .iter()
+            .map(|n| self.ensure_node(n))
+            .collect();
+        for internal in &module.internal_nodes {
+            let iname = format!("{label}__{internal}");
+            port_nodes.push(self.ensure_node(&iname));
+        }
+        let n0 = port_nodes.first().copied().unwrap_or(0);
+        let n1 = port_nodes.get(1).copied().unwrap_or(0);
+        let n2 = port_nodes.get(2).copied().unwrap_or(0);
+        let n3 = port_nodes.get(3).copied().unwrap_or(0);
+        self.elements.push(Element {
+            kind: ElementKind::VerilogA,
+            label: label.to_string(),
+            nodes: [n0, n1, n2],
+            node4: n3,
+            r: 0.0,
+            v: 0.0,
+            i: 0.0,
+            mosfet: None,
+            diode: None,
+            bjt: None,
+            vcvs: None,
+            va_device: Some(VaInstance {
+                module,
+                port_nodes,
+                params,
+                temp_k,
+            }),
+            gate_shorted: false,
+            gate_short_r: 1.0,
+        });
     }
 }

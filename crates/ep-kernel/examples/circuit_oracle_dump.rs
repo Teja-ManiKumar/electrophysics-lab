@@ -205,6 +205,16 @@ fn dump_case(id: &str, title: &str, description: &str, netlist: &Netlist) -> Val
                     "deviceCurrentA": result.device_currents.get(&e.label).copied(),
                 })
             }
+            ElementKind::VerilogA => {
+                let va = e.va_device.as_ref().expect("va_device params");
+                json!({
+                    "kind": "N",
+                    "label": e.label,
+                    "module": va.module.name,
+                    "ports": va.port_nodes.iter().map(|&idx| netlist.node_names[idx].clone()).collect::<Vec<_>>(),
+                    "deviceCurrentA": result.device_currents.get(&e.label).copied(),
+                })
+            }
         };
         elements.push(element);
     }

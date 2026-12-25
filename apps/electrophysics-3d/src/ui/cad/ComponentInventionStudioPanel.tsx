@@ -225,6 +225,48 @@ export function ComponentInventionStudioPanel({
   const [invBusy, setInvBusy] = useState(false);
   const [invError, setInvError] = useState<string | null>(null);
   const [invResp, setInvResp] = useState<LiveResponse | null>(null);
+  const [vaSource, setVaSource] = useState<string>(
+    'module va_diode(a, k);\n  inout a, k;\n  electrical a, k;\n  parameter real Is = 1e-14 from (0.0:inf);\n  parameter real Cjo = 1e-12 from [0.0:inf);\n  real vd, id;\n  analog begin\n    vd = V(a, k);\n    id = Is * (limexp(vd / $vt) - 1.0);\n    I(a, k) <+ id + ddt(Cjo * vd);\n  end\nendmodule'
+  );
+  const [vaBusy, setVaBusy] = useState(false);
+  const [vaError, setVaError] = useState<string | null>(null);
+  const [vaSummary, setVaSummary] = useState<string | null>(null);
+
+  const runVerilogACompile = async () => {
+    setVaError(null);
+    setVaBusy(true);
+    try {
+      const resp = await kernelClient.dispatch('silicon', {
+        kind: 'verilogACompile',
+        source: vaSource,
+        vStart: 0.0,
+        vStop: 0.8,
+        points: 17,
+        acFreqHz: 1e6,
+      });
+      if (!resp.admitted || !resp.data) {
+        setVaSummary(null);
+        setVaError(resp.reason ?? 'Verilog-A compile refused');
+      } else {
+        const d = resp.data as {
+          moduleName?: string;
+          ssaOpCount?: number;
+          maxJacobianFdRelErr?: number;
+          maxKclResidual?: number;
+          acY00ImS?: number;
+        };
+        setVaSummary(
+          `Compiled ${String(d.moduleName ?? 'va')} · SSA ops=${String(d.ssaOpCount ?? 0)} · ` +
+            `AD-vs-FD err=${Number(d.maxJacobianFdRelErr ?? 0).toExponential(2)} · ` +
+            `KCL=${Number(d.maxKclResidual ?? 0).toExponential(1)} · Im(Y00)=${Number(d.acY00ImS ?? 0).toExponential(2)} S`
+        );
+      }
+    } catch (e) {
+      setVaError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setVaBusy(false);
+    }
+  };
 
   // --- Sec. 14: Progressive Aging & Fault-Propagation state ---
   const [agingPresetId, setAgingPresetId] = useState<string>('redundant_power_rail_em');
@@ -613,6 +655,59 @@ export function ComponentInventionStudioPanel({
               style={{ ...inputStyle, width: 62 }}
             />
           </label>
+        </div>
+
+        <div
+          data-testid="v3-015-veriloga-compiler-box"
+          style={{
+            background: '#111722',
+            border: '1px solid #2b3a4f',
+            borderRadius: 6,
+            padding: 8,
+            display: 'grid',
+            gap: 6,
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <strong style={{ fontSize: 11.5, color: '#93c5fd' }}>
+              Sovereign Verilog-A Compiler (SSA + Analytical AD Jacobian)
+            </strong>
+            <button
+              data-testid="v3-015-va-compile-btn"
+              type="button"
+              disabled={vaBusy}
+              onClick={() => void runVerilogACompile()}
+              style={{
+                background: '#1d4ed8',
+                color: '#fff',
+                border: '1px solid #3b82f6',
+                borderRadius: 5,
+                padding: '3px 9px',
+                fontSize: 11,
+                cursor: 'pointer',
+              }}
+            >
+              {vaBusy ? 'Compiling…' : 'Compile & Verify .va'}
+            </button>
+          </div>
+          <textarea
+            aria-label="Verilog-A compact model source"
+            value={vaSource}
+            onChange={(e) => setVaSource(e.target.value)}
+            rows={5}
+            style={{
+              width: '100%',
+              background: '#0b0f17',
+              color: '#e2e8f0',
+              border: '1px solid #2b3a4f',
+              borderRadius: 4,
+              fontFamily: 'monospace',
+              fontSize: 11,
+              padding: 6,
+            }}
+          />
+          {vaError && <div style={{ color: '#fca5a5', fontSize: 11, fontFamily: 'monospace' }}>{vaError}</div>}
+          {vaSummary && <div style={{ color: '#86efac', fontSize: 11, fontFamily: 'monospace' }}>{vaSummary}</div>}
         </div>
 
         {invError && (

@@ -315,6 +315,38 @@ fn assemble_sparse_jacobian(ctx: &ResidualContext, x: &[f64], pseudo_g: f64) -> 
                     }
                 }
             }
+            ElementKind::VerilogA => {
+                if let Some(va) = e.va_device.as_ref() {
+                    let v_ports: Vec<f64> = va
+                        .port_nodes
+                        .iter()
+                        .map(|&ni| if ni == 0 { 0.0 } else { x[ni - 1] })
+                        .collect();
+                    if let Ok(st) = va.module.eval_stamp(
+                        &v_ports,
+                        &va.params,
+                        va.temp_k,
+                        crate::va_compiler::VaAnalysisKind::Dc,
+                        &[],
+                        0.0,
+                    ) {
+                        for (ri, &rn) in va.port_nodes.iter().enumerate() {
+                            if rn == 0 {
+                                continue;
+                            }
+                            for (ci, &cn) in va.port_nodes.iter().enumerate() {
+                                if cn == 0 {
+                                    continue;
+                                }
+                                let g = st.g_jacobian[ri][ci];
+                                if g.is_finite() && g.abs() > 0.0 {
+                                    builder.add(rn - 1, cn - 1, g);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -484,6 +516,25 @@ fn residual(ctx: &ResidualContext, x: &[f64], out: &mut [f64]) {
                 }
                 if e.nodes[1] != 0 {
                     out[e.nodes[1] - 1] -= i_out;
+                }
+            }
+            ElementKind::VerilogA => {
+                if let Some(va) = e.va_device.as_ref() {
+                    let v_ports: Vec<f64> = va.port_nodes.iter().map(|&ni| v(ni)).collect();
+                    if let Ok(st) = va.module.eval_stamp(
+                        &v_ports,
+                        &va.params,
+                        va.temp_k,
+                        crate::va_compiler::VaAnalysisKind::Dc,
+                        &[],
+                        0.0,
+                    ) {
+                        for (ri, &rn) in va.port_nodes.iter().enumerate() {
+                            if rn != 0 {
+                                out[rn - 1] += st.f_currents[ri];
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -835,6 +886,29 @@ fn solve_dc_inner(
                 device_currents.insert(e.label.clone(), -i_out);
                 device_power.insert(e.label.clone(), -i_out * v_out);
             }
+            ElementKind::VerilogA => {
+                if let Some(va) = e.va_device.as_ref() {
+                    let v_ports: Vec<f64> = va.port_nodes.iter().map(|&ni| v(ni)).collect();
+                    if let Ok(st) = va.module.eval_stamp(
+                        &v_ports,
+                        &va.params,
+                        va.temp_k,
+                        crate::va_compiler::VaAnalysisKind::Dc,
+                        &[],
+                        0.0,
+                    ) {
+                        let i0 = st.f_currents.first().copied().unwrap_or(0.0);
+                        let pwr: f64 = st
+                            .f_currents
+                            .iter()
+                            .zip(v_ports.iter())
+                            .map(|(i, vp)| i * vp)
+                            .sum();
+                        device_currents.insert(e.label.clone(), i0);
+                        device_power.insert(e.label.clone(), pwr);
+                    }
+                }
+            }
         }
     }
 
@@ -966,6 +1040,25 @@ pub fn kcl_max_residual(netlist: &Netlist, result: &SolveResult) -> f64 {
                     residuals[e.nodes[1] - 1] -= i_out;
                 }
             }
+            ElementKind::VerilogA => {
+                if let Some(va) = e.va_device.as_ref() {
+                    let v_ports: Vec<f64> = va.port_nodes.iter().map(|&ni| v(ni)).collect();
+                    if let Ok(st) = va.module.eval_stamp(
+                        &v_ports,
+                        &va.params,
+                        va.temp_k,
+                        crate::va_compiler::VaAnalysisKind::Dc,
+                        &[],
+                        0.0,
+                    ) {
+                        for (ri, &rn) in va.port_nodes.iter().enumerate() {
+                            if rn != 0 {
+                                residuals[rn - 1] += st.f_currents[ri];
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
     inf_norm_strict(&residuals)
@@ -1054,6 +1147,15 @@ pub fn validate_dc_topology(netlist: &Netlist) -> TopologyReport {
                     }
                     if amp.r_out_ohm.is_finite() && amp.r_out_ohm > 0.0 {
                         add_edge(e.nodes[0], e.nodes[1]);
+                    }
+                }
+            }
+            ElementKind::VerilogA => {
+                if let Some(va) = &e.va_device {
+                    for i in 0..va.port_nodes.len() {
+                        for j in (i + 1)..va.port_nodes.len() {
+                            add_edge(va.port_nodes[i], va.port_nodes[j]);
+                        }
                     }
                 }
             }

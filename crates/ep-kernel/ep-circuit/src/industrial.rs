@@ -761,6 +761,51 @@ pub fn run_spice_noise(
         let v_at = |idx: usize| sol.node_voltages.get(idx).copied().unwrap_or(0.0);
         for el in &dc_nl.elements {
             match el.kind {
+                ElementKind::VerilogA => {
+                    if let Some(va) = &el.va_device {
+                        let v_ports: Vec<f64> = va.port_nodes.iter().map(|&ni| v_at(ni)).collect();
+                        if let Ok(st) = va.module.eval_stamp(
+                            &v_ports,
+                            &va.params,
+                            va.temp_k,
+                            crate::va_compiler::VaAnalysisKind::Noise,
+                            &[],
+                            0.0,
+                        ) {
+                            let mapped: Vec<usize> = va
+                                .port_nodes
+                                .iter()
+                                .map(|&ni| intern(&dc_nl.node_names[ni]))
+                                .collect();
+                            let mut g_stamp = Vec::new();
+                            for (ri, &rn) in mapped.iter().enumerate() {
+                                for (ci, &cn) in mapped.iter().enumerate() {
+                                    let g = st.g_jacobian[ri][ci];
+                                    if g.is_finite() && g.abs() > 1e-18 {
+                                        g_stamp.push((rn, cn, g));
+                                    }
+                                }
+                            }
+                            if !g_stamp.is_empty() {
+                                cards.push(NoiseAcCard::LinearStamp(g_stamp));
+                            }
+                            for ns in &st.noise_sources {
+                                if ns.white_psd_a2_per_hz > 0.0 {
+                                    let n1 = mapped.get(ns.node_a).copied().unwrap_or(0);
+                                    let n2 =
+                                        ns.node_b.and_then(|b| mapped.get(b).copied()).unwrap_or(0);
+                                    noise_sources.push(NoiseSource {
+                                        label: format!("{}.{}", el.label, ns.name),
+                                        mechanism: "Verilog-A white_noise".to_string(),
+                                        n1,
+                                        n2,
+                                        psd_a2_per_hz: ns.white_psd_a2_per_hz,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
                 ElementKind::Diode => {
                     if let Some(p) = &el.diode {
                         let a = intern(&dc_nl.node_names[el.nodes[0]]);
