@@ -53,7 +53,7 @@
 - [x] **TODO V3-003 (Native Parallel Compute & SIMD Math Core):** Add `ep-core::compute` providing deterministic parallel task execution, cache-aligned SIMD real/complex vector kernels, and tiled dense/sparse matrix primitives shared across circuit, EM, thermal, and quantum crates.
 - [x] **TODO V3-004 (Eliminate All 11 Preset-Only V2 IPC Endpoints):** Upgrade `RtlCompile`, `AccelPipeline`, `BusFabricDebug`, `PnsRoute`, `DrcConstraints`, `QuantumTranspile`, `QuantumTrajectory`, `QecDemDecode`, `QuantumCalibrationFt`, `AcausalDaeCompile`, and `FmiCoSim` in `crates/ep-kernel/src/live.rs` to accept full user-authored inputs alongside optional starter templates, with fail-closed validation.
 - [x] **TODO V3-005 (Streaming Binary Telemetry & Cancelable Long-Running Job Protocol):** Add progressive convergence streaming, partial waveform chunking, cancellation tokens, and deterministic checkpoint/resume to `ep-kernel` IPC and `ep-kernel-cli`.
-- [ ] **TODO V3-006 (Sovereign Naming & Open-Standards Hygiene Audit):** Audit `ep-kernel` public schemas, UI labels, and active docs to enforce 100% first-party Electrophysics Lab terminology and neutral open-standard citations.
+- [x] **TODO V3-006 (Sovereign Naming & Open-Standards Hygiene Audit):** Audit `ep-kernel` public schemas, UI labels, and active docs to enforce 100% first-party Electrophysics Lab terminology and neutral open-standard citations.
 
 ---
 

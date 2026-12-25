@@ -196,7 +196,7 @@ export const INVENTION_CHALLENGES_16 = Object.freeze([
   { id: 'C08', domain: 'Chip Floorplan', title: 'Blank-Chip Multi-Block Die Area, Power Density & Overlap Gate', payloadKind: 'customArchSim' },
   { id: 'C09', domain: 'Silicon Layout', title: 'Freeform 4T CMOS Transmission Gate to Clean SKY130A GDSII', payloadKind: 'freeformLayoutSim' },
   { id: 'C10', domain: 'Silicon Layout', title: 'Freeform Custom NOR2 with Mask-Edit DRC Defect Fail-Closed Check', payloadKind: 'freeformLayoutSim' },
-  { id: 'C11', domain: 'PCB Schematic', title: 'Multi-Sheet Hierarchical Schematic Flattening & Custom KiCad Footprint', payloadKind: 'hierarchicalPcbSystemSim' },
+  { id: 'C11', domain: 'PCB Schematic', title: 'Multi-Sheet Hierarchical Schematic Flattening & Custom S-Expression Footprint', payloadKind: 'hierarchicalPcbSystemSim' },
   { id: 'C12', domain: 'PCB Layout', title: 'Non-Rectangular 10-Layer PCB with Cutouts & Matched Diff-Pair Meander', payloadKind: 'hierarchicalPcbSystemSim' },
   { id: 'C13', domain: 'System Hardware', title: 'Multi-Board 3D Enclosure Clearance & AWG Harness IR-Drop Signoff', payloadKind: 'hierarchicalPcbSystemSim' },
   { id: 'C14', domain: 'Quantum Dynamics', title: 'Arbitrary 3-Qubit Transverse-Field Ising Pauli Hamiltonian Evolution', payloadKind: 'arbitraryHamiltonianSim' },

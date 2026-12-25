@@ -231,7 +231,7 @@ export function QuantumFullStackPanel({ onSyncRigModality }: Props) {
             {fp.feasible ? (
               <>
                 <div>Code d={String(fp.surface_code_distance)} · Total Physical Qubits: <b>{Number(fp.total_physical_qubits).toLocaleString()}</b></div>
-                <div>Data+Route: {Number(fp.data_and_routing_physical_qubits).toLocaleString()} · Magic Factories: {Number(fp.factory_physical_qubits).toLocaleString()}</div>
+                <div>Data+Route: {Number(fp.data_and_routing_physical_qubits).toLocaleString()} · Magic-State Factories: {Number(fp.factory_physical_qubits).toLocaleString()}</div>
                 {cult && (
                   <div>
                     Cultivation d_c={String(cult.cultivation_distance)} · 8T→CCZ: {cult.uses_8t_to_ccz_distillation ? 'YES' : 'Direct'} · ε_CCZ={Number(cult.ccz_output_infidelity).toExponential(2)}

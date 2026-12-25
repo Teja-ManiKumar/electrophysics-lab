@@ -238,3 +238,43 @@ test('integrity: Sovereign Master Plan V3 and all 13 Track specs cover 100/100 T
     }
   }
 });
+test('integrity: sovereign naming hygiene across UI sources and public kernel IPC dispatchers (TODO V3-006)', () => {
+  const walk = (dir, exts) => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return walk(full, exts);
+    return exts.some((e) => entry.name.endsWith(e)) ? [full] : [];
+  });
+
+  const uiFiles = walk(path.join(root, 'apps', 'electrophysics-3d', 'src'), ['.ts', '.tsx', '.js', '.mjs']);
+  const liveFiles = readdirSync(path.join(root, 'crates', 'ep-kernel', 'src'))
+    .filter((f) => /^live.*\.rs$/.test(f))
+    .map((f) => path.join(root, 'crates', 'ep-kernel', 'src', f));
+
+  const forbiddenCI = [
+    'Xyce', 'ngspice', 'Yosys', 'OpenLane', 'OpenROAD', 'OpenSTA', 'KLayout', 'Verilator',
+    'Icarus', 'CoSpike', 'Ibex', 'LiteX', 'Chipyard', 'Vortex', 'QuTiP', 'Qiskit', 'Cirq',
+    'PyMatching', 'qsim', 'Qualtran', 'OpenFermion', 'PennyLane', 'QICK', 'ARTIQ', 'qBraid',
+    'OpenVAF', 'ElmerFEM', 'sigrok', 'Synopsys', 'Ansys', 'Keysight', 'Siemens', 'Palace',
+    'Netgen', 'Stim',
+  ];
+  const forbiddenCS = ['Cadence'];
+
+  for (const file of [...uiFiles, ...liveFiles]) {
+    const content = readFileSync(file, 'utf8');
+    const rel = path.relative(root, file);
+    for (const brand of forbiddenCI) {
+      assert.equal(
+        new RegExp(`\\b${brand}\\b`, 'i').test(content),
+        false,
+        `${rel} must not contain third-party software brand '${brand}'`
+      );
+    }
+    for (const brand of forbiddenCS) {
+      assert.equal(
+        new RegExp(`\\b${brand}\\b`).test(content),
+        false,
+        `${rel} must not contain capitalized third-party brand '${brand}'`
+      );
+    }
+  }
+});

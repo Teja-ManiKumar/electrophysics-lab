@@ -17,7 +17,7 @@
  * @typedef {Object} Sky130LayerSpec
  * @property {string} key              Layer key from `order_bottom_to_top`.
  * @property {number} thicknessUm      True physical thickness in µm.
- * @property {number} colorHex         KLayout-style fill color as 0xRRGGBB.
+ * @property {number} colorHex         Standard GDSII mask fill color as 0xRRGGBB.
  * @property {boolean} clearcoat       True for the clearcoat substrate presentation.
  */
 
