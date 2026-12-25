@@ -23,6 +23,7 @@ const DATASETS_BY_FILE: Record<string, unknown> = {
   '07_soc_interposer_memory_baselines.json': REFERENCE.socMemory,
   '08_standard_and_multiradix_cells.json': REFERENCE.cells,
   '09_embedded_sensors_actuators.json': REFERENCE.sensors,
+  '10_foundry_device_families.json': REFERENCE.foundryFamilies,
 };
 
 // Persist browser state across workspace switches (WP-7.5 failure-mode guard).

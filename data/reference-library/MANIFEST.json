@@ -49,8 +49,8 @@
                   },
                   {
                       "file":  "10_foundry_device_families.json",
-                      "sha256":  "54c7c24988c4eb836e41249cc2324522cc6576af4236a753f3ed8469b8444690",
-                      "size_bytes":  793
+                      "sha256":  "930beff698350cc0103b6dbd022befc1143ab4f5fc55f40ef1390b61b56ba361",
+                      "size_bytes":  1772
                   }
               ]
 }

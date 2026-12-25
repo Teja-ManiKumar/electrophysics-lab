@@ -10,6 +10,7 @@ import rawFailures from '@reflib/06_failure_physics_thresholds.json?raw';
 import rawSocMemory from '@reflib/07_soc_interposer_memory_baselines.json?raw';
 import rawCells from '@reflib/08_standard_and_multiradix_cells.json?raw';
 import rawSensors from '@reflib/09_embedded_sensors_actuators.json?raw';
+import rawFoundryFamilies from '@reflib/10_foundry_device_families.json?raw';
 import rawManifest from '@reflib/MANIFEST.json?raw';
 
 import constantsJson from '@reflib/01_fundamental_constants.json';
@@ -21,6 +22,7 @@ import failuresJson from '@reflib/06_failure_physics_thresholds.json';
 import socMemoryJson from '@reflib/07_soc_interposer_memory_baselines.json';
 import cellsJson from '@reflib/08_standard_and_multiradix_cells.json';
 import sensorsJson from '@reflib/09_embedded_sensors_actuators.json';
+import foundryFamiliesJson from '@reflib/10_foundry_device_families.json';
 import manifestJson from '@reflib/MANIFEST.json';
 
 export interface ManifestEntry {
@@ -44,6 +46,7 @@ const RAW_FILES: Record<string, string> = {
   '07_soc_interposer_memory_baselines.json': rawSocMemory,
   '08_standard_and_multiradix_cells.json': rawCells,
   '09_embedded_sensors_actuators.json': rawSensors,
+  '10_foundry_device_families.json': rawFoundryFamilies,
 };
 
 async function sha256Hex(text: string): Promise<string> {
@@ -88,6 +91,7 @@ export const REFERENCE = {
   socMemory: socMemoryJson,
   cells: cellsJson,
   sensors: sensorsJson,
+  foundryFamilies: foundryFamiliesJson,
   manifest: manifestJson as unknown as ReferenceManifest,
 };
 

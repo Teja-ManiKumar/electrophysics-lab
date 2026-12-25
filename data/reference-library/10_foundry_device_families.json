@@ -1,7 +1,14 @@
 {
+  "id": "10_foundry_device_families",
+  "title": "SKY130A (29 Families) & GF180MCU Foundry Device Families",
+  "version": "1.0.0",
   "schema_version": "1.0.0",
+  "domain": "semiconductor_foundry_models",
   "category": "foundry_device_families",
   "provenance_status": "verified_offline_standard",
+  "license_or_access": "Apache-2.0 (Open PDK)",
+  "source_citation": "SkyWater SKY130A Open PDK (sky130_fd_pr, 29 device families) and GlobalFoundries GF180MCU Open PDK (3.3V/5V/6V primitives)",
+  "source_url": "https://github.com/google/skywater-pdk",
   "units": {
     "voltage": "V",
     "length": "m",
@@ -9,19 +16,29 @@
     "sheet_resistance": "Ohm/sq",
     "temperature": "K"
   },
-  "provenance": {
-    "source_citation": "SkyWater SKY130A Open PDK (sky130_fd_pr, 29 device families) and GlobalFoundries GF180MCU Open PDK (3.3V/5V/6V primitives)",
-    "verified_by": "ep-circuit/foundry_models.rs (TODO V3-019)"
+  "valid_operating_envelope": {
+    "temperature_c": { "min": -40.0, "max": 125.0 },
+    "voltage_v": { "min": 0.0, "max": 20.5 }
   },
-  "sky130a_family_count": 29,
-  "gf180mcu_family_count": 11,
-  "soa_envelopes_v": {
-    "sky130a_core_1v8": 1.95,
-    "sky130a_io_3v3": 3.6,
-    "sky130a_io_5v0": 5.5,
-    "sky130a_hv_20v0_drain": 20.5,
-    "gf180mcu_3v3": 3.63,
-    "gf180mcu_5v0": 5.5,
-    "gf180mcu_6v0": 6.6
+  "equations": {
+    "four_terminal_soa": "max(|Vgs|, |Vgb|, |Vsb|) <= V_gate_max && max(|Vds|, |Vgd|, |Vdb|) <= V_drain_max",
+    "oxide_capacitance": "C_ox = eps_ox / t_ox"
+  },
+  "failure_thresholds": {
+    "sky130a_core_oxide_breakdown_v": 1.95,
+    "sky130a_io_5v0_breakdown_v": 5.5,
+    "sky130a_hv_20v0_drain_breakdown_v": 20.5,
+    "gf180mcu_6v0_breakdown_v": 6.6
+  },
+  "parameters": {
+    "sky130a_family_count": { "value": 29, "unit": "families" },
+    "gf180mcu_family_count": { "value": 11, "unit": "families" },
+    "sky130a_core_1v8_soa": { "value": 1.95, "unit": "V" },
+    "sky130a_io_3v3_soa": { "value": 3.6, "unit": "V" },
+    "sky130a_io_5v0_soa": { "value": 5.5, "unit": "V" },
+    "sky130a_hv_20v0_drain_soa": { "value": 20.5, "unit": "V" },
+    "gf180mcu_3v3_soa": { "value": 3.63, "unit": "V" },
+    "gf180mcu_5v0_soa": { "value": 5.5, "unit": "V" },
+    "gf180mcu_6v0_soa": { "value": 6.6, "unit": "V" }
   }
 }

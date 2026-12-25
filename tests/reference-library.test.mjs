@@ -23,7 +23,7 @@ const jsonFiles = fs.readdirSync(LIB_DIR)
   .sort();
 
 test('reference-library: exactly 9 data files present (01-06 verified base + 07/08 v4 + 09 WP-10.3 sensors)', () => {
-  assert.equal(jsonFiles.length, 9, `expected 9 files, found: ${jsonFiles.join(', ')}`);
+  assert.equal(jsonFiles.length, 10, `expected 9 files, found: ${jsonFiles.join(', ')}`);
 });
 
 test('reference-library: every file has all required top-level fields', () => {

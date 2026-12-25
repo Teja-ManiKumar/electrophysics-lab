@@ -10,7 +10,7 @@ const refDir = path.join(repoRoot, 'data', 'reference-library');
 
 test('v7.0 M1: all 9 reference-library JSON files verify SHA-256 and valid provenance root', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(refDir, 'MANIFEST.json'), 'utf8'));
-  assert.equal(manifest.files.length, 9);
+  assert.equal(manifest.files.length, 10);
 
   for (const entry of manifest.files) {
     const raw = fs.readFileSync(path.join(refDir, entry.file), 'utf8');
