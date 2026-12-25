@@ -532,6 +532,39 @@ export class LabWorld {
   }
 
   /** Render user-placed freeform components + wires in any of the 5 hardware workspaces. */
+  private lastCrossProbeSeq = -1;
+
+  /**
+   * TODO V3-011 — Synchronous 1-frame cross-probe highlight across 3D scene meshes.
+   * Clicking a component/net in 2D schematic, PCB layout, or Silicon mask highlights
+   * matching 3D meshes immediately on the current animation frame.
+   */
+  applyCrossProbeHighlight(componentId: string | null, netId: string | null): number {
+    let highlighted = 0;
+    const compKey = componentId ? componentId.toLowerCase() : null;
+    const netKey = netId ? netId.toLowerCase() : null;
+    const group = this.workspaceGroups[this.activeWorkspace];
+    if (!group) return 0;
+    group.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      const mat = obj.material;
+      if (!(mat instanceof THREE.MeshStandardMaterial)) return;
+      const sid = typeof obj.userData?.scratchpadId === 'string' ? obj.userData.scratchpadId.toLowerCase() : '';
+      const name = (obj.name || '').toLowerCase();
+      const matchComp = compKey !== null && (sid === compKey || name.includes(compKey));
+      const matchNet = netKey !== null && (name.includes(netKey) || (typeof obj.userData?.net === 'string' && obj.userData.net.toLowerCase() === netKey));
+      if (matchComp || matchNet) {
+        mat.emissive.setHex(0x38bdf8);
+        mat.emissiveIntensity = 0.65;
+        highlighted += 1;
+      } else if (sid.length > 0 || name.startsWith('sandbox-') || name.startsWith('trace-')) {
+        mat.emissive.setHex(0x000000);
+        mat.emissiveIntensity = 0.0;
+      }
+    });
+    return highlighted;
+  }
+
   setWorkspaceScratchpad(
     workspace: WorkspaceId,
     components: Array<Pick<ScratchpadComponent, 'id' | 'kind' | 'position' | 'label'>>,
@@ -595,6 +628,11 @@ export class LabWorld {
   }
   update(dt: number): void {
     fpsTrend.frame(); // WP-1.5 FPS trend sampling (per rendered frame)
+    const cp = store.get().crossProbe;
+    if (cp && cp.frameSeq !== this.lastCrossProbeSeq) {
+      this.lastCrossProbeSeq = cp.frameSeq;
+      this.applyCrossProbeHighlight(cp.componentId, cp.netId);
+    }
     this.bay1.update(dt, performance.now() * 0.001);
     this.bay2.update(dt);
     this.bay3.update(dt);

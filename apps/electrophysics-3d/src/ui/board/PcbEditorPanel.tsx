@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { kernelClient } from '../../desktop/kernelClient.js';
-import { flashToast, store } from '../../state/store.js';
+import { flashToast, setCrossProbe, store } from '../../state/store.js';
+import { applyForwardAnnotation, diffSchematicAndPcb } from '../../bays/board/schematicSync.js';
 import {
   PCB_NET_CLASSES,
   PCB_PACKAGE_CATALOG,
@@ -148,6 +149,7 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
     }
   };
   const [kicadPreview, setKicadPreview] = useState<string | null>(null);
+  const liveSyncDiff = useMemo(() => diffSchematicAndPcb(schematicNetlist, assembly), [schematicNetlist, assembly]);
   const kicadInputRef = useRef<HTMLInputElement | null>(null);
   const [tool, setTool] = useState<PcbTool>('select');
   const [activeLayer, setActiveLayer] = useState<CopperLayerId>('FCu');
@@ -1324,6 +1326,88 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
           )}
         </div>
       )}
+
+      {/* TODO V3-011: Live Bidirectional Schematic <-> PCB <-> 3D Sync, MST Ratsnest & Cross-Probe */}
+      <div
+        data-testid="pcb-live-sync-bar"
+        style={{
+          marginTop: 8,
+          padding: 6,
+          borderRadius: 5,
+          background: 'rgba(15, 23, 42, 0.72)',
+          border: `1px solid ${liveSyncDiff.ercClean ? 'rgba(16,185,129,0.4)' : 'rgba(245,158,11,0.45)'}`,
+          fontSize: 10,
+          fontFamily: 'monospace',
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+          <span
+            data-testid="pcb-live-erc-status"
+            style={{ color: liveSyncDiff.ercClean ? '#6ee7b7' : '#fcd34d', fontWeight: 700 }}
+          >
+            SYNC ERC: {liveSyncDiff.ercClean ? '0 (CLEAN)' : `${liveSyncDiff.ercErrorCount} ISSUES`} · MST airwires:{liveSyncDiff.ratsnest.unroutedCount}
+          </span>
+          <button
+            data-testid="pcb-forward-sync-btn"
+            onClick={() => {
+              const res = applyForwardAnnotation(schematicNetlist, assembly);
+              setAssembly(res.assembly);
+              flashToast(`Forward sync: +${res.meshOperations.addedIds.length} parts, ~${res.meshOperations.updatedIds.length} net updates`);
+            }}
+            style={{
+              background: '#2563eb',
+              color: '#ffffff',
+              border: 'none',
+              borderRadius: 4,
+              padding: '2px 6px',
+              fontSize: 9.5,
+              cursor: 'pointer',
+            }}
+          >
+            Sync Sch → PCB
+          </button>
+        </div>
+        {(liveSyncDiff.orphanedFootprints.length > 0 ||
+          liveSyncDiff.renamedNets.length > 0 ||
+          liveSyncDiff.shortCircuits.length > 0) && (
+          <div data-testid="pcb-sync-diagnostics" style={{ color: '#fca5a5', marginBottom: 4 }}>
+            {liveSyncDiff.orphanedFootprints.length > 0 && `ORPHANED_FOOTPRINT(${liveSyncDiff.orphanedFootprints.length}) `}
+            {liveSyncDiff.renamedNets.length > 0 && `RENAMED_NET(${liveSyncDiff.renamedNets.length}) `}
+            {liveSyncDiff.shortCircuits.length > 0 && `SHORT_CIRCUIT_OVERLAP(${liveSyncDiff.shortCircuits.length})`}
+          </div>
+        )}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3 }}>
+          {assembly.footprints.slice(0, 8).map((fp) => (
+            <button
+              key={fp.refdes}
+              data-testid={`pcb-crossprobe-${fp.refdes}`}
+              onClick={() => {
+                const fpLike = fp as unknown as { pinNets?: Record<string, string>; pads?: Array<{ net?: string }> };
+                const firstNet =
+                  fpLike.pads?.[0]?.net ??
+                  (fpLike.pinNets ? Object.values(fpLike.pinNets)[0] : undefined) ??
+                  liveSyncDiff.ratsnest.airwires.find(
+                    (a) => a.fromId.startsWith(`${fp.refdes}.`) || a.toId.startsWith(`${fp.refdes}.`)
+                  )?.net ??
+                  null;
+                setCrossProbe({ componentId: fp.refdes, netId: firstNet, source: 'pcb' });
+                flashToast(`Cross-probed ${fp.refdes} across 2D schematic, PCB & 3D`);
+              }}
+              style={{
+                background: '#1e293b',
+                color: '#7dd3fc',
+                border: '1px solid #334155',
+                borderRadius: 3,
+                padding: '1px 5px',
+                fontSize: 9.5,
+                cursor: 'pointer',
+              }}
+            >
+              {fp.refdes}
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

@@ -315,6 +315,7 @@ export interface LabState {
   wires?: Array<{ from: string; to: string }>;
   scratchpad: Record<ScratchpadWorkspaceId, WorkspaceScratchpadState>;
   selectedScratchpadId: string | null;
+  crossProbe: { componentId: string | null; netId: string | null; source: 'schematic' | 'pcb' | 'mask' | '3d' | null; frameSeq: number };
   drilldown: MultiScaleDrilldownState;
   sandboxLoaded: boolean;
   activeBay: BayId;
@@ -422,6 +423,7 @@ const initial: LabState = {
     quantum: { components: [], wires: [] },
   },
   selectedScratchpadId: null,
+  crossProbe: { componentId: null, netId: null, source: null, frameSeq: 0 },
   drilldown: createInitialDrilldownState({ level: 'die', branch: 'quantum', activeNetId: 'Q0_XY', railVoltageV: 1.8, junctionTempC: 27.0 }),
   sandboxLoaded: false,
   soc: { arch: 'unified', radix: 'int8', result: null, rv32: null, playing: false, speed: 3 },
@@ -517,3 +519,17 @@ export function commitWithToast(patch: Partial<LabState>, msg: string, durationM
   scheduleToastClear(seq, durationMs);
 }
 
+export function setCrossProbe(patch: { componentId?: string | null; netId?: string | null; source: 'schematic' | 'pcb' | 'mask' | '3d' }): void {
+  const cur = store.get();
+  const nextComp = patch.componentId !== undefined ? patch.componentId : cur.crossProbe.componentId;
+  const nextNet = patch.netId !== undefined ? patch.netId : cur.crossProbe.netId;
+  store.set({
+    crossProbe: {
+      componentId: nextComp,
+      netId: nextNet,
+      source: patch.source,
+      frameSeq: cur.crossProbe.frameSeq + 1,
+    },
+    ...(patch.componentId !== undefined ? { selectedScratchpadId: patch.componentId } : {}),
+  });
+}

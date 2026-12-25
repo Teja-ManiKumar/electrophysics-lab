@@ -444,3 +444,577 @@ function fnv1aHex(str) {
   }
   return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
 }
+// ===========================================================================
+// TODO V3-011 — Bidirectional 2D Schematic <-> PCB Copper/Footprints <-> 3D Scene
+// & Transistor Schematic <-> Silicon Mask Polygons <-> 3D Die Synchronization
+// ===========================================================================
+
+/** @param {any} fp @returns {Array<{ id: string, refdes: string, pin: string, net: string, xMm: number, yMm: number, layer: string }>} */
+function extractAbsolutePads(fp) {
+  const rad = ((Number(fp?.rotationDeg) || 0) * Math.PI) / 180;
+  const c = Math.cos(rad);
+  const s = Math.sin(rad);
+  const fx = Number(fp?.xMm) || 0;
+  const fy = Number(fp?.yMm) || 0;
+  const refdes = String(fp?.refdes || fp?.id || 'U?');
+  const layer = String(fp?.layer || 'FCu');
+  const pads = Array.isArray(fp?.pads) ? fp.pads : [];
+  return pads.map((/** @type {any} */ p, /** @type {number} */ idx) => {
+    const lx = Number(p?.localXMm ?? p?.xMm ?? 0);
+    const ly = Number(p?.localYMm ?? p?.yMm ?? 0);
+    const pin = String(p?.name ?? p?.pin ?? p?.number ?? (idx + 1));
+    return {
+      id: `${refdes}.${pin}`,
+      refdes,
+      pin,
+      net: String(p?.net ?? ''),
+      xMm: fx + lx * c - ly * s,
+      yMm: fy + lx * s + ly * c,
+      layer: String(p?.layer || layer),
+    };
+  });
+}
+
+/** @param {number} ax @param {number} ay @param {number} bx @param {number} by @param {number} cx @param {number} cy @param {number} dx @param {number} dy */
+function segmentsIntersect2D(ax, ay, bx, by, cx, cy, dx, dy) {
+  const cross = (/** @type {number} */ ux, /** @type {number} */ uy, /** @type {number} */ vx, /** @type {number} */ vy) => ux * vy - uy * vx;
+  const d1 = cross(dx - cx, dy - cy, ax - cx, ay - cy);
+  const d2 = cross(dx - cx, dy - cy, bx - cx, by - cy);
+  const d3 = cross(bx - ax, by - ay, cx - ax, cy - ay);
+  const d4 = cross(bx - ax, by - ay, dx - ax, dy - ay);
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
+    return true;
+  }
+  const onSeg = (/** @type {number} */ px, /** @type {number} */ py, /** @type {number} */ qx, /** @type {number} */ qy, /** @type {number} */ rx, /** @type {number} */ ry) =>
+    rx >= Math.min(px, qx) - 1e-6 &&
+    rx <= Math.max(px, qx) + 1e-6 &&
+    ry >= Math.min(py, qy) - 1e-6 &&
+    ry <= Math.max(py, qy) + 1e-6;
+  if (Math.abs(d1) < 1e-6 && onSeg(cx, cy, dx, dy, ax, ay)) return true;
+  if (Math.abs(d2) < 1e-6 && onSeg(cx, cy, dx, dy, bx, by)) return true;
+  if (Math.abs(d3) < 1e-6 && onSeg(ax, ay, bx, by, cx, cy)) return true;
+  if (Math.abs(d4) < 1e-6 && onSeg(ax, ay, bx, by, dx, dy)) return true;
+  return false;
+}
+
+/** @param {number} px @param {number} py @param {number} ax @param {number} ay @param {number} bx @param {number} by */
+function pointToSegmentDist(px, py, ax, ay, bx, by) {
+  const vx = bx - ax;
+  const vy = by - ay;
+  const lenSq = vx * vx + vy * vy;
+  if (lenSq <= 1e-12) return Math.hypot(px - ax, py - ay);
+  const t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / lenSq));
+  return Math.hypot(px - (ax + t * vx), py - (ay + t * vy));
+}
+
+/**
+ * Compute live Minimum Spanning Tree (MST) ratsnest airwires per net over a PCB assembly.
+ * Pads already joined by copper segments or vias on the same net collapse into one connected cluster.
+ * @param {any} assembly
+ */
+export function computeMstRatsnest(assembly) {
+  const footprints = Array.isArray(assembly?.footprints) ? assembly.footprints : [];
+  const segments = Array.isArray(assembly?.board?.segments) ? assembly.board.segments : [];
+  const vias = Array.isArray(assembly?.board?.vias) ? assembly.board.vias : [];
+
+  /** @type {Map<string, Array<{ id: string, refdes: string, pin: string, net: string, xMm: number, yMm: number, layer: string }>>} */
+  const padsByNet = new Map();
+  for (const fp of footprints) {
+    for (const pad of extractAbsolutePads(fp)) {
+      if (!pad.net) continue;
+      const list = padsByNet.get(pad.net) ?? [];
+      list.push(pad);
+      padsByNet.set(pad.net, list);
+    }
+  }
+
+  /** @type {Array<{ net: string, fromId: string, toId: string, x1Mm: number, y1Mm: number, x2Mm: number, y2Mm: number, lengthMm: number }>} */
+  const airwires = [];
+  /** @type {Record<string, number>} */
+  const perNetUnrouted = {};
+  const touchTolMm = 0.45;
+
+  for (const [net, pads] of padsByNet.entries()) {
+    if (pads.length < 2) {
+      perNetUnrouted[net] = 0;
+      continue;
+    }
+    const netSegs = segments.filter((/** @type {any} */ s) => String(s?.net || '') === net);
+    const netVias = vias.filter((/** @type {any} */ v) => String(v?.net || '') === net);
+
+    // Union-Find over pads + segment endpoints + vias on this net
+    const nPads = pads.length;
+    const totalNodes = nPads + netSegs.length * 2 + netVias.length;
+    const parent = Array.from({ length: totalNodes }, (_, i) => i);
+    const find = (/** @type {number} */ x) => {
+      let r = x;
+      while (parent[r] !== r) r = parent[r];
+      let cur = x;
+      while (cur !== r) {
+        const nxt = parent[cur];
+        parent[cur] = r;
+        cur = nxt;
+      }
+      return r;
+    };
+    const unite = (/** @type {number} */ a, /** @type {number} */ b) => {
+      const ra = find(a);
+      const rb = find(b);
+      if (ra !== rb) parent[rb] = ra;
+    };
+
+    /** @type {Array<{ x: number, y: number, layer: string | null }>} */
+    const coords = pads.map((p) => ({ x: p.xMm, y: p.yMm, layer: p.layer }));
+    for (let i = 0; i < netSegs.length; i += 1) {
+      const seg = netSegs[i];
+      const idxA = coords.length;
+      coords.push({ x: Number(seg.x1_mm ?? seg.x1Mm ?? 0), y: Number(seg.y1_mm ?? seg.y1Mm ?? 0), layer: String(seg.layer || 'FCu') });
+      const idxB = coords.length;
+      coords.push({ x: Number(seg.x2_mm ?? seg.x2Mm ?? 0), y: Number(seg.y2_mm ?? seg.y2Mm ?? 0), layer: String(seg.layer || 'FCu') });
+      unite(idxA, idxB);
+    }
+    for (let i = 0; i < netVias.length; i += 1) {
+      const v = netVias[i];
+      coords.push({ x: Number(v.x_mm ?? v.xMm ?? 0), y: Number(v.y_mm ?? v.yMm ?? 0), layer: null });
+    }
+
+    for (let i = 0; i < coords.length; i += 1) {
+      for (let j = i + 1; j < coords.length; j += 1) {
+        const sameLayer = coords[i].layer === null || coords[j].layer === null || coords[i].layer === coords[j].layer;
+        if (!sameLayer) continue;
+        if (Math.hypot(coords[i].x - coords[j].x, coords[i].y - coords[j].y) <= touchTolMm) {
+          unite(i, j);
+        }
+      }
+    }
+
+    // Group pads by connected component root, then run Prim's MST between clusters
+    /** @type {Map<number, number[]>} */
+    const clusters = new Map();
+    for (let i = 0; i < nPads; i += 1) {
+      const r = find(i);
+      const grp = clusters.get(r) ?? [];
+      grp.push(i);
+      clusters.set(r, grp);
+    }
+    const clusterList = Array.from(clusters.values());
+    if (clusterList.length <= 1) {
+      perNetUnrouted[net] = 0;
+      continue;
+    }
+
+    const inTree = new Set([0]);
+    let netUnrouted = 0;
+    while (inTree.size < clusterList.length) {
+      let bestDist = Infinity;
+      let bestToCluster = -1;
+      let bestPadA = -1;
+      let bestPadB = -1;
+      for (const ci of inTree) {
+        for (let cj = 0; cj < clusterList.length; cj += 1) {
+          if (inTree.has(cj)) continue;
+          for (const pi of clusterList[ci]) {
+            for (const pj of clusterList[cj]) {
+              const d = Math.hypot(pads[pi].xMm - pads[pj].xMm, pads[pi].yMm - pads[pj].yMm);
+              if (d < bestDist) {
+                bestDist = d;
+                bestToCluster = cj;
+                bestPadA = pi;
+                bestPadB = pj;
+              }
+            }
+          }
+        }
+      }
+      if (bestToCluster < 0) break;
+      inTree.add(bestToCluster);
+      netUnrouted += 1;
+      airwires.push({
+        net,
+        fromId: pads[bestPadA].id,
+        toId: pads[bestPadB].id,
+        x1Mm: Number(pads[bestPadA].xMm.toFixed(3)),
+        y1Mm: Number(pads[bestPadA].yMm.toFixed(3)),
+        x2Mm: Number(pads[bestPadB].xMm.toFixed(3)),
+        y2Mm: Number(pads[bestPadB].yMm.toFixed(3)),
+        lengthMm: Number(bestDist.toFixed(3)),
+      });
+    }
+    perNetUnrouted[net] = netUnrouted;
+  }
+
+  return {
+    airwires,
+    unroutedCount: airwires.length,
+    perNetUnrouted,
+  };
+}
+
+/**
+ * Detect same-layer copper short-circuit overlaps between distinct nets fail-closed.
+ * @param {any} assembly
+ */
+export function detectCopperShortCircuits(assembly) {
+  const segments = Array.isArray(assembly?.board?.segments) ? assembly.board.segments : [];
+  /** @type {Array<{ code: string, layer: string, netA: string, netB: string, segA: string, segB: string, message: string }>} */
+  const shorts = [];
+
+  for (let i = 0; i < segments.length; i += 1) {
+    const a = segments[i];
+    const netA = String(a?.net || '');
+    const layerA = String(a?.layer || 'FCu');
+    const ax1 = Number(a?.x1_mm ?? a?.x1Mm ?? 0);
+    const ay1 = Number(a?.y1_mm ?? a?.y1Mm ?? 0);
+    const ax2 = Number(a?.x2_mm ?? a?.x2Mm ?? 0);
+    const ay2 = Number(a?.y2_mm ?? a?.y2Mm ?? 0);
+    const wa = Number(a?.width_mm ?? a?.widthMm ?? 0.25);
+
+    for (let j = i + 1; j < segments.length; j += 1) {
+      const b = segments[j];
+      const netB = String(b?.net || '');
+      const layerB = String(b?.layer || 'FCu');
+      if (layerA !== layerB || !netA || !netB || netA === netB) continue;
+
+      const bx1 = Number(b?.x1_mm ?? b?.x1Mm ?? 0);
+      const by1 = Number(b?.y1_mm ?? b?.y1Mm ?? 0);
+      const bx2 = Number(b?.x2_mm ?? b?.x2Mm ?? 0);
+      const by2 = Number(b?.y2_mm ?? b?.y2Mm ?? 0);
+      const wb = Number(b?.width_mm ?? b?.widthMm ?? 0.25);
+      const minCenterDist = (wa + wb) * 0.5;
+
+      const crossed = segmentsIntersect2D(ax1, ay1, ax2, ay2, bx1, by1, bx2, by2);
+      const minDist = Math.min(
+        pointToSegmentDist(ax1, ay1, bx1, by1, bx2, by2),
+        pointToSegmentDist(ax2, ay2, bx1, by1, bx2, by2),
+        pointToSegmentDist(bx1, by1, ax1, ay1, ax2, ay2),
+        pointToSegmentDist(bx2, by2, ax1, ay1, ax2, ay2)
+      );
+      if (crossed || minDist < minCenterDist - 1e-6) {
+        const idA = String(a?.id || `seg_${i}`);
+        const idB = String(b?.id || `seg_${j}`);
+        shorts.push({
+          code: 'SHORT_CIRCUIT_OVERLAP',
+          layer: layerA,
+          netA,
+          netB,
+          segA: idA,
+          segB: idB,
+          message: `Short-circuit overlap on ${layerA} between ${idA} (${netA}) and ${idB} (${netB})`,
+        });
+      }
+    }
+  }
+  return shorts;
+}
+
+/**
+ * Normalize schematic parts from either `buildCanonicalBoardNetlist(...)` or a lightweight
+ * `{ components: [{ id, refdes, kind, pins: [{ pin, net }] }] }` descriptor.
+ * @param {any} schematicNetlist
+ */
+function normalizeSchematicParts(schematicNetlist) {
+  /** @type {Array<{ refdes: string, id: string, kind: string, pins: Array<{ pin: string, net: string }> }>} */
+  const out = [];
+  if (!schematicNetlist || typeof schematicNetlist !== 'object') return out;
+
+  if (Array.isArray(schematicNetlist.components)) {
+    for (const c of schematicNetlist.components) {
+      const refdes = String(c.refdes || c.label || c.id || '').toUpperCase();
+      if (!refdes) continue;
+      /** @type {Array<{ pin: string, net: string }>} */
+      const pins = Array.isArray(c.pins)
+        ? c.pins.map((/** @type {any} */ p, /** @type {number} */ idx) => ({
+            pin: String(p.pin ?? p.name ?? (idx + 1)),
+            net: String(p.net ?? ''),
+          }))
+        : [
+            { pin: '1', net: String(c.netA ?? c.nodeA ?? c.pinA ?? '') },
+            { pin: '2', net: String(c.netB ?? c.nodeB ?? c.pinB ?? '') },
+          ].filter((p) => p.net.length > 0);
+      out.push({ refdes, id: String(c.id || refdes.toLowerCase()), kind: String(c.kind || 'resistor'), pins });
+    }
+    return out;
+  }
+
+  if (Array.isArray(schematicNetlist.elements)) {
+    for (const el of schematicNetlist.elements) {
+      if (el.kind === 'vSource') continue;
+      const refdes = String(el.label || el.id || '').toUpperCase();
+      if (!refdes) continue;
+      /** @type {Array<{ pin: string, net: string }>} */
+      const pins = [];
+      if (el.a) pins.push({ pin: '1', net: String(el.a) });
+      if (el.b) pins.push({ pin: '2', net: String(el.b) });
+      out.push({ refdes, id: String(el.id || refdes.toLowerCase()), kind: String(el.kind || 'resistor'), pins });
+    }
+  }
+  return out;
+}
+
+/**
+ * Deterministic incremental diff between 2D Schematic Netlist and 2D/3D PCB Assembly.
+ * Immediately surfaces missing footprints, ORPHANED_FOOTPRINT, RENAMED_NET,
+ * SHORT_CIRCUIT_OVERLAP, and live MST ratsnest airwires.
+ * @param {any} schematicNetlist
+ * @param {any} assembly
+ */
+export function diffSchematicAndPcb(schematicNetlist, assembly) {
+  const schParts = normalizeSchematicParts(schematicNetlist);
+  const footprints = Array.isArray(assembly?.footprints) ? assembly.footprints : [];
+
+  const schByRef = new Map(schParts.map((p) => [p.refdes, p]));
+  const fpByRef = new Map(footprints.map((/** @type {any} */ f) => [String(f.refdes || f.id || '').toUpperCase(), f]));
+
+  /** @type {Array<{ refdes: string, kind: string, pins: Array<{ pin: string, net: string }> }>} */
+  const missingFootprints = [];
+  /** @type {Array<{ code: string, refdes: string, message: string }>} */
+  const orphanedFootprints = [];
+  /** @type {Array<{ code: string, refdes: string, pin: string, schematicNet: string, pcbNet: string, message: string }>} */
+  const renamedNets = [];
+
+  for (const part of schParts) {
+    const fp = fpByRef.get(part.refdes);
+    if (!fp) {
+      missingFootprints.push({ refdes: part.refdes, kind: part.kind, pins: part.pins });
+      continue;
+    }
+    const pads = Array.isArray(fp.pads) ? fp.pads : [];
+    for (let i = 0; i < part.pins.length; i += 1) {
+      const sp = part.pins[i];
+      const pad = pads.find((/** @type {any} */ p) => String(p.name ?? p.pin ?? p.number) === sp.pin) ?? pads[i];
+      if (!pad) continue;
+      const pcbNet = String(pad.net ?? '');
+      if (sp.net && pcbNet && sp.net !== pcbNet) {
+        renamedNets.push({
+          code: 'RENAMED_NET',
+          refdes: part.refdes,
+          pin: sp.pin,
+          schematicNet: sp.net,
+          pcbNet,
+          message: `Net divergence on ${part.refdes}.${sp.pin}: schematic='${sp.net}' vs PCB='${pcbNet}'`,
+        });
+      }
+    }
+  }
+
+  for (const [refdes] of fpByRef.entries()) {
+    if (schParts.length > 0 && !schByRef.has(refdes)) {
+      orphanedFootprints.push({
+        code: 'ORPHANED_FOOTPRINT',
+        refdes,
+        message: `Orphaned PCB footprint '${refdes}' does not exist in schematic`,
+      });
+    }
+  }
+
+  const shortCircuits = detectCopperShortCircuits(assembly);
+  const ratsnest = computeMstRatsnest(assembly);
+  const ercErrorCount =
+    missingFootprints.length +
+    orphanedFootprints.length +
+    renamedNets.length +
+    shortCircuits.length +
+    ratsnest.unroutedCount;
+
+  const syncDigest = fnv1aHex(
+    JSON.stringify({
+      m: missingFootprints.map((x) => x.refdes).sort(),
+      o: orphanedFootprints.map((x) => x.refdes).sort(),
+      r: renamedNets.map((x) => `${x.refdes}.${x.pin}:${x.schematicNet}->${x.pcbNet}`).sort(),
+      s: shortCircuits.map((x) => `${x.segA}:${x.segB}`).sort(),
+      u: ratsnest.unroutedCount,
+    })
+  );
+
+  return {
+    missingFootprints,
+    orphanedFootprints,
+    renamedNets,
+    shortCircuits,
+    ratsnest,
+    ercErrorCount,
+    ercClean: ercErrorCount === 0,
+    syncDigest,
+  };
+}
+
+/**
+ * Forward-annotate schematic edits into a PCB assembly + 3D mesh diff operations.
+ * @param {any} schematicNetlist
+ * @param {any} assembly
+ * @param {{ pruneOrphans?: boolean }} [opts]
+ */
+export function applyForwardAnnotation(schematicNetlist, assembly, opts = {}) {
+  const next = JSON.parse(JSON.stringify(assembly || { board: { name: 'synced_pcb', width_mm: 50, height_mm: 40, segments: [], vias: [] }, footprints: [], pours: [] }));
+  if (!Array.isArray(next.footprints)) next.footprints = [];
+  const schParts = normalizeSchematicParts(schematicNetlist);
+  const schByRef = new Map(schParts.map((p) => [p.refdes, p]));
+
+  /** @type {string[]} */
+  const addedIds = [];
+  /** @type {string[]} */
+  const updatedIds = [];
+  /** @type {string[]} */
+  const removedIds = [];
+
+  for (let i = 0; i < schParts.length; i += 1) {
+    const part = schParts[i];
+    const existing = next.footprints.find((/** @type {any} */ f) => String(f.refdes || '').toUpperCase() === part.refdes);
+    if (!existing) {
+      const idx = next.footprints.length;
+      const xMm = 8 + (idx % 5) * 8;
+      const yMm = 8 + Math.floor(idx / 5) * 8;
+      const fp = {
+        id: `fp_${part.refdes.toLowerCase()}`,
+        refdes: part.refdes,
+        package: part.kind === 'ic' ? 'SOIC8' : '0603',
+        xMm,
+        yMm,
+        rotationDeg: 0,
+        layer: 'FCu',
+        pads: part.pins.map((pin, pIdx) => ({
+          name: pin.pin,
+          localXMm: pIdx === 0 ? -0.8 : 0.8 + (pIdx - 1) * 1.27,
+          localYMm: 0,
+          net: pin.net,
+        })),
+      };
+      next.footprints.push(fp);
+      addedIds.push(part.refdes);
+    } else {
+      let changed = false;
+      const pads = Array.isArray(existing.pads) ? existing.pads : [];
+      for (let pIdx = 0; pIdx < part.pins.length; pIdx += 1) {
+        const sp = part.pins[pIdx];
+        const pad = pads.find((/** @type {any} */ p) => String(p.name ?? p.pin ?? p.number) === sp.pin) ?? pads[pIdx];
+        if (pad && pad.net !== sp.net) {
+          pad.net = sp.net;
+          changed = true;
+        }
+      }
+      if (changed) updatedIds.push(part.refdes);
+    }
+  }
+
+  if (opts.pruneOrphans) {
+    next.footprints = next.footprints.filter((/** @type {any} */ f) => {
+      const ref = String(f.refdes || '').toUpperCase();
+      if (!schByRef.has(ref)) {
+        removedIds.push(ref);
+        return false;
+      }
+      return true;
+    });
+  }
+
+  const diff = diffSchematicAndPcb(schematicNetlist, next);
+  return {
+    assembly: next,
+    diff,
+    meshOperations: { addedIds, updatedIds, removedIds },
+  };
+}
+
+/**
+ * Backward-annotate PCB footprint net changes into schematic component descriptors.
+ * Flags orphaned footprints fail-closed without silently deleting schematic entities.
+ * @param {any} assembly
+ * @param {any} schematicDescriptor
+ */
+export function applyBackwardAnnotation(assembly, schematicDescriptor) {
+  const next = JSON.parse(JSON.stringify(schematicDescriptor || { components: [] }));
+  if (!Array.isArray(next.components)) next.components = [];
+  const footprints = Array.isArray(assembly?.footprints) ? assembly.footprints : [];
+  /** @type {Array<{ refdes: string, pin: string, fromNet: string, toNet: string }>} */
+  const netUpdates = [];
+  /** @type {string[]} */
+  const orphanedFootprints = [];
+
+  for (const fp of footprints) {
+    const ref = String(fp.refdes || '').toUpperCase();
+    const comp = next.components.find((/** @type {any} */ c) => String(c.refdes || c.label || c.id || '').toUpperCase() === ref);
+    if (!comp) {
+      orphanedFootprints.push(ref);
+      continue;
+    }
+    const pads = Array.isArray(fp.pads) ? fp.pads : [];
+    if (Array.isArray(comp.pins)) {
+      for (let i = 0; i < comp.pins.length; i += 1) {
+        const sp = comp.pins[i];
+        const pad = pads.find((/** @type {any} */ p) => String(p.name ?? p.pin ?? p.number) === String(sp.pin)) ?? pads[i];
+        if (pad && pad.net && pad.net !== sp.net) {
+          netUpdates.push({ refdes: ref, pin: String(sp.pin), fromNet: String(sp.net), toNet: String(pad.net) });
+          sp.net = String(pad.net);
+        }
+      }
+    }
+  }
+  return {
+    schematic: next,
+    netUpdates,
+    orphanedFootprints,
+  };
+}
+
+/**
+ * Synchronize Transistor Schematic -> Physical Silicon Mask Polygons (nwell/diff/poly/met1) -> 3D Die meshes.
+ * Detects same-layer cross-net polygon overlaps fail-closed (`MASK_SHORT_CIRCUIT`).
+ * @param {Array<{ id: string, kind: string, position: [number, number], nodes?: string[], params?: Record<string, any> }>} components
+ * @param {Array<{ from: string, to: string, busName?: string }>} [wires]
+ */
+export function syncSiliconMaskFromSchematic(components, wires = []) {
+  const comps = Array.isArray(components) ? components : [];
+  /** @type {Array<{ id: string, compId: string, layer: string, net: string, x0Um: number, y0Um: number, x1Um: number, y1Um: number, meshName: string }>} */
+  const polygons = [];
+
+  for (const c of comps) {
+    const xUm = Number(c?.position?.[0] ?? 0) * 10.0;
+    const yUm = Number(c?.position?.[1] ?? 0) * 10.0;
+    const wUm = Math.max(0.4, Number(c?.params?.W_um ?? 1.0));
+    const lUm = Math.max(0.15, Number(c?.params?.L_um ?? 0.15));
+    const net0 = String(c?.nodes?.[0] ?? c.id);
+    const net1 = String(c?.nodes?.[1] ?? c.id);
+    const meshName = `sandbox-${c.id}`;
+
+    if (c.kind === 'pmos') {
+      polygons.push({ id: `${c.id}_nwell`, compId: c.id, layer: 'nwell', net: 'vdd', x0Um: xUm - 0.6, y0Um: yUm - 0.6, x1Um: xUm + wUm + 0.6, y1Um: yUm + 1.2, meshName });
+    }
+    if (c.kind === 'nmos' || c.kind === 'pmos') {
+      polygons.push({ id: `${c.id}_diff`, compId: c.id, layer: 'diff', net: net1, x0Um: xUm, y0Um: yUm, x1Um: xUm + wUm, y1Um: yUm + 0.6, meshName });
+      polygons.push({ id: `${c.id}_poly`, compId: c.id, layer: 'poly', net: net0, x0Um: xUm + wUm * 0.5 - lUm * 0.5, y0Um: yUm - 0.25, x1Um: xUm + wUm * 0.5 + lUm * 0.5, y1Um: yUm + 0.85, meshName });
+      polygons.push({ id: `${c.id}_met1`, compId: c.id, layer: 'met1', net: net1, x0Um: xUm, y0Um: yUm + 0.1, x1Um: xUm + wUm, y1Um: yUm + 0.5, meshName });
+    } else {
+      polygons.push({ id: `${c.id}_met1`, compId: c.id, layer: 'met1', net: net0, x0Um: xUm, y0Um: yUm, x1Um: xUm + 1.2, y1Um: yUm + 0.5, meshName });
+    }
+  }
+
+  /** @type {Array<{ code: string, layer: string, polyA: string, polyB: string, netA: string, netB: string, message: string }>} */
+  const shorts = [];
+  for (let i = 0; i < polygons.length; i += 1) {
+    const a = polygons[i];
+    for (let j = i + 1; j < polygons.length; j += 1) {
+      const b = polygons[j];
+      if (a.layer !== b.layer || a.net === b.net || a.compId === b.compId) continue;
+      const overlapX = Math.min(a.x1Um, b.x1Um) - Math.max(a.x0Um, b.x0Um);
+      const overlapY = Math.min(a.y1Um, b.y1Um) - Math.max(a.y0Um, b.y0Um);
+      if (overlapX > 1e-6 && overlapY > 1e-6) {
+        shorts.push({
+          code: 'MASK_SHORT_CIRCUIT',
+          layer: a.layer,
+          polyA: a.id,
+          polyB: b.id,
+          netA: a.net,
+          netB: b.net,
+          message: `Silicon ${a.layer} short between ${a.id} (${a.net}) and ${b.id} (${b.net})`,
+        });
+      }
+    }
+  }
+
+  return {
+    polygons,
+    shorts,
+    wireCount: Array.isArray(wires) ? wires.length : 0,
+    clean: shorts.length === 0,
+  };
+}

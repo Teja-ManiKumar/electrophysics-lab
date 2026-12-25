@@ -1,3 +1,5 @@
+import { syncSiliconMaskFromSchematic } from '../board/schematicSync.js';
+import { setCrossProbe } from '../../state/store.js';
 /**
  * WP-2.5 — Direct 3D editing controller for the Silicon CAD bench.
  *
@@ -130,6 +132,10 @@ export interface SiliconEditController {
   readonly probeFrames: ReadonlyMap<number, ProbeFrameSample>;
   /** Number of live 3D probe pin meshes. */
   readonly pinCount: number;
+  /** Live Transistor Schematic -> Silicon Mask Polygons sync state (TODO V3-011). */
+  readonly maskSync: { polygons: unknown[]; shorts: unknown[]; clean: boolean };
+  /** Trigger 1-frame cross-probe highlight from Silicon mask/schematic to 3D die. */
+  crossProbe(componentId: string | null, netId?: string | null): void;
   /** Force a compile pass now (e2e determinism helper). */
   compileNow(): void;
   dispose(): void;
@@ -465,6 +471,13 @@ const controllerApi: SiliconEditController = {
   get droppedWires() { return ctl?.droppedWires ?? []; },
   get probeFrames() { return ctl?.probeFrames ?? new Map<number, ProbeFrameSample>(); },
   get pinCount() { return ctl?.pinCount ?? 0; },
+  get maskSync() {
+    const s = store.get();
+    return syncSiliconMaskFromSchematic(s.sandboxComponents ?? [], s.wires ?? []);
+  },
+  crossProbe(componentId: string | null, netId: string | null = null) {
+    setCrossProbe({ componentId, netId, source: 'mask' });
+  },
   compileNow() { schedulePass(); },
   dispose() { detachDirectEditing(); },
 };
