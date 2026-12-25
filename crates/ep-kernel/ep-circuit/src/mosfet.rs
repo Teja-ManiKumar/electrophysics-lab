@@ -7,7 +7,7 @@
 //! `in_is_drain` and exits at the other terminal (NMOS conducts
 //! drain→source; PMOS conducts source→drain; reversed operation swaps).
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum MosfetType {
     N,
     P,

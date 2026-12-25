@@ -15,6 +15,7 @@
 pub mod acausal_dae;
 pub mod analysis;
 pub mod bsim;
+pub mod bsim4;
 pub mod bsim_tables;
 #[cfg(test)]
 mod bsim_tests;
@@ -60,6 +61,11 @@ pub use bsim::{
     BsimJunctionCapParams, BsimModelId, BsimOp, BsimSelfHeatingOp, DeterministicSampler,
     DevicePerturbation, MosfetModel, OperatingCondition, PassiveToleranceClass, ProcessCorner,
     Region, SoaTelemetry, SupplyRippleClass,
+};
+pub use bsim4::{
+    bsim4_card_for, bsim4_freepdk45_nfet, bsim4_freepdk45_pfet, bsim4_sky130a_nfet,
+    bsim4_sky130a_pfet, eval_bsim4, select_bsim4_bin, Bsim4Bin, Bsim4Card, Bsim4Error, Bsim4Eval,
+    Bsim4Instance,
 };
 pub use devices::{
     bjt_terminal_currents, diode_current, diode_current_and_conductance,
