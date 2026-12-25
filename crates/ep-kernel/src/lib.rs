@@ -26,6 +26,9 @@ pub use binary_frame::{
 pub use ep_core::admission::{
     AdmissionBudgets, AdmissionController, AdmissionDecision, AdmissionRequest, ExecutionProfile,
 };
+pub use ep_core::compute::{
+    default_num_threads, set_default_num_threads, ComputeConfig, ComputeError,
+};
 pub use ep_core::reference::{verify_library_dir, LibraryError};
 pub use ep_core::schema_types::{ProvenanceBadge, SolverFrame};
 pub use ep_core::{Ampere, Celsius, Kelvin, Ohm, Volt, Watt};

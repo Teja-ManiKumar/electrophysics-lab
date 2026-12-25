@@ -8,8 +8,8 @@ use ep_kernel::sidecar_gate::{
     seal_sidecar_manifest, sha256_file_hex, verify_sidecar_binaries_on_disk, SidecarSealEntry,
     SidecarSealManifest, SidecarToolKind, SIDECAR_GATE_VERSION,
 };
-use ep_kernel::ExecutionProfile;
 use ep_kernel::KERNEL_PROTOCOL_VERSION;
+use ep_kernel::{set_default_num_threads, ExecutionProfile};
 use std::env;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Write};
@@ -26,6 +26,7 @@ struct CliArgs {
     sidecar_seal_exe: Option<String>,
     sidecar_verify_manifest: Option<String>,
     profile: ExecutionProfile,
+    threads: Option<usize>,
     ndjson: bool,
     fail_on_error: bool,
     backend: String,
@@ -44,6 +45,7 @@ fn parse_args() -> Result<CliArgs, String> {
         sidecar_seal_exe: None,
         sidecar_verify_manifest: None,
         profile: ExecutionProfile::NativeDesktop,
+        threads: None,
         ndjson: false,
         fail_on_error: false,
         backend: "native-cli".into(),
@@ -87,6 +89,18 @@ fn parse_args() -> Result<CliArgs, String> {
                     "missing profile after --profile (browser|desktop|signoff)".to_string()
                 })?;
                 cfg.profile = ExecutionProfile::parse_cli(&val)?;
+            }
+            "--threads" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "missing integer thread count after --threads".to_string())?;
+                let parsed = val.parse::<usize>().map_err(|_| {
+                    format!("invalid --threads value '{val}' (expected integer >= 1)")
+                })?;
+                if parsed == 0 {
+                    return Err("--threads must be >= 1".to_string());
+                }
+                cfg.threads = Some(parsed);
             }
             "--fmi-export" => {
                 let val = args
@@ -141,6 +155,7 @@ fn print_usage() {
                --sidecar-seal <EXE>    Compute SHA-256 & emit sealed SidecarSealManifest JSON for EXE\n\
                --sidecar-verify <JSON> Verify SidecarSealManifest seal & live binary SHA-256 on disk\n\
                --profile <PROFILE>     Execution profile: browser|desktop|signoff (default: desktop)\n\
+               --threads <N>           Native parallel compute threads (default: host CPU count)\n\
                --ndjson                Process newline-delimited JSON line-by-line\n\
                --backend <NAME>        Backend label in responses (default: native-cli)\n\
                --fail-on-error    Exit with code 1 if any request/candidate fails\n\
@@ -185,6 +200,13 @@ fn main() -> ExitCode {
         print_usage();
         return ExitCode::SUCCESS;
     }
+    if let Some(n_threads) = cfg.threads {
+        if let Err(e) = set_default_num_threads(n_threads) {
+            eprintln!("ep-kernel-cli --threads error: {e}");
+            return ExitCode::from(2);
+        }
+    }
+
     if cfg.show_version {
         println!(
             "ep-kernel-cli {} (live={KERNEL_PROTOCOL_VERSION} batch={BATCH_PROTOCOL_VERSION} fab={FAB_MANIFEST_VERSION} fmi={FMI_VERSION_2_0} sidecar={SIDECAR_GATE_VERSION})",

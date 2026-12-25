@@ -4,6 +4,7 @@
 //! No solver physics lives here (Phase 2+ crates); no UI code; no unsafe.
 
 pub mod admission;
+pub mod compute;
 pub mod det_math;
 pub mod elf_dwarf;
 pub mod reference;
@@ -51,4 +52,10 @@ pub use elf_dwarf::{
     ElfLoadSegment, ElfSymbol, EM_AVR, EM_RISCV, MAX_ELF_BYTES,
 };
 
+pub use compute::{
+    axpy, check_all_finite, complex_axpy, complex_dot_conj, default_num_threads, dot,
+    gemm_complex_soa, gemm_f64, is_all_finite, neumaier_sum, nrm2, set_default_num_threads,
+    spmv_csr, spmv_csr_complex, ComplexCsrMatrixRef, ComplexSoaMut, ComplexSoaSlice, ComputeConfig,
+    ComputeError, CsrMatrixRef, DEFAULT_GEMM_TILE, DET_REDUCE_BLOCK,
+};
 pub use det_math::{det_exp, det_ln, det_powf, det_tanh};

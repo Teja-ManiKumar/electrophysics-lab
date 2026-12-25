@@ -130,3 +130,24 @@ fn v3_002_cli_profile_flag_defaults_to_desktop_and_supports_browser_and_signoff(
         .unwrap();
     assert!(!bad.status.success());
 }
+#[test]
+fn v3_003_cli_threads_flag_accepts_positive_and_refuses_zero() {
+    let bin = env!("CARGO_BIN_EXE_ep-kernel-cli");
+    let ok = Command::new(bin)
+        .args(["--threads", "4", "--version"])
+        .output()
+        .expect("run ep-kernel-cli --threads 4 --version");
+    assert!(ok.status.success());
+
+    let bad_zero = Command::new(bin)
+        .args(["--threads", "0", "--version"])
+        .output()
+        .expect("run ep-kernel-cli --threads 0");
+    assert!(!bad_zero.status.success());
+
+    let bad_str = Command::new(bin)
+        .args(["--threads", "abc", "--version"])
+        .output()
+        .expect("run ep-kernel-cli --threads abc");
+    assert!(!bad_str.status.success());
+}
