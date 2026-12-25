@@ -53,6 +53,8 @@ mod live_mcu_cosim;
 mod live_spice;
 #[path = "live_track12.rs"]
 mod live_track12;
+#[path = "live_v3_arbitrary.rs"]
+mod live_v3_arbitrary;
 #[path = "live_v6.rs"]
 mod live_v6;
 #[path = "live_v6_phase2.rs"]
@@ -830,8 +832,12 @@ pub enum LivePayload {
     RtlCompile {
         #[serde(default = "default_rtl_preset")]
         preset: String,
-        #[serde(default)]
+        #[serde(default, alias = "verilogSource")]
         verilog: Option<String>,
+        #[serde(default, rename = "topModule")]
+        top_module: Option<String>,
+        #[serde(default, rename = "clockPeriodPs")]
+        clock_period_ps: Option<f64>,
     },
     TechMap {
         #[serde(default = "default_techmap_preset")]
@@ -862,42 +868,104 @@ pub enum LivePayload {
     AccelPipeline {
         #[serde(default = "default_accel_preset")]
         preset: String,
+        #[serde(default)]
+        tpu: Option<Box<live_v3_arbitrary::CustomTpuAccelInput>>,
+        #[serde(default)]
+        gpu: Option<Box<live_v3_arbitrary::CustomSimtGpuInput>>,
     },
     BusFabricDebug {
         #[serde(default = "default_bus_fabric_preset")]
         preset: String,
+        #[serde(default, rename = "fabricSpec")]
+        fabric_spec: Option<Box<ep_chip::BusFabricSpec>>,
+        #[serde(default, rename = "gdbSession")]
+        gdb_session: Option<Box<live_v3_arbitrary::CustomGdbSessionInput>>,
     },
     PnsRoute {
         #[serde(default = "default_pns_route_preset")]
         preset: String,
+        #[serde(default, rename = "customRoute")]
+        custom_route: Option<Box<live_v3_arbitrary::CustomPnsRouteInput>>,
     },
     DrcConstraints {
         #[serde(default = "default_drc_constraints_preset")]
         preset: String,
+        #[serde(default, rename = "customDrc")]
+        custom_drc: Option<Box<live_v3_arbitrary::CustomDrcConstraintsInput>>,
     },
     QuantumTranspile {
         #[serde(default = "default_quantum_transpile_preset")]
         preset: String,
+        #[serde(default, rename = "qasmSource")]
+        qasm_source: Option<String>,
+        #[serde(default, rename = "customGates")]
+        custom_gates: Option<Box<live_v3_arbitrary::CustomDagCircuitInput>>,
+        #[serde(default)]
+        target: Option<Box<ep_quantum::HardwareTarget>>,
+        #[serde(default)]
+        config: Option<ep_quantum::TranspileConfig>,
     },
     QuantumTrajectory {
         #[serde(default = "default_quantum_trajectory_preset")]
         preset: String,
+        #[serde(default, rename = "qasmSource")]
+        qasm_source: Option<String>,
+        #[serde(default, rename = "customGates")]
+        custom_gates: Option<Box<live_v3_arbitrary::CustomDagCircuitInput>>,
+        #[serde(default, rename = "simConfig")]
+        sim_config: Option<ep_quantum::TrajectorySimConfig>,
     },
     QecDemDecode {
         #[serde(default = "default_qec_dem_preset")]
         preset: String,
+        #[serde(default, rename = "circuitText")]
+        circuit_text: Option<String>,
+        #[serde(default, rename = "demText")]
+        dem_text: Option<String>,
+        #[serde(default, rename = "detectorEvents")]
+        detector_events: Option<Vec<usize>>,
+        #[serde(default)]
+        shots: Option<usize>,
+        #[serde(default)]
+        seed: Option<u64>,
+        #[serde(default)]
+        distance: Option<usize>,
+        #[serde(default)]
+        rounds: Option<usize>,
     },
     QuantumCalibrationFt {
         #[serde(default = "default_quantum_cal_ft_preset")]
         preset: String,
+        #[serde(default)]
+        xeb: Option<Box<live_v3_arbitrary::CustomXebInput>>,
+        #[serde(default, rename = "readoutMitigation")]
+        readout_mitigation: Option<Box<live_v3_arbitrary::CustomReadoutMitigationInput>>,
+        #[serde(default, rename = "ftProgram")]
+        ft_program: Option<Box<live_v3_arbitrary::CustomFtProgramInput>>,
     },
     AcausalDaeCompile {
         #[serde(default = "default_acausal_dae_preset")]
         preset: String,
+        #[serde(default)]
+        spec: Option<Box<ep_circuit::AcausalSystemSpec>>,
+        #[serde(default)]
+        options: Option<ep_circuit::AcausalSimOptions>,
     },
     FmiCoSim {
         #[serde(default = "default_fmi_cosim_preset")]
         preset: String,
+        #[serde(default, rename = "modelDescriptionXml")]
+        model_description_xml: Option<String>,
+        #[serde(default, rename = "customSpec")]
+        custom_spec: Option<Box<ep_circuit::AcausalSystemSpec>>,
+        #[serde(default, rename = "tEndS")]
+        t_end_s: Option<f64>,
+        #[serde(default, rename = "stepSizeS")]
+        step_size_s: Option<f64>,
+        #[serde(default)]
+        integrator: Option<ep_circuit::AcausalIntegratorKind>,
+        #[serde(default, rename = "probeVariables")]
+        probe_variables: Vec<String>,
     },
 }
 
@@ -2188,9 +2256,34 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                 ),
             }
         }
-        LivePayload::RtlCompile { preset, verilog } => {
+        LivePayload::RtlCompile {
+            preset,
+            verilog,
+            top_module,
+            clock_period_ps,
+        } => {
+            if let Some(cp) = clock_period_ps {
+                if !cp.is_finite() || *cp <= 0.0 {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        format!("rtlCompile clockPeriodPs must be finite and > 0, got {cp}"),
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            }
             let source = match verilog {
-                Some(src) => src.as_str(),
+                Some(src) => {
+                    if src.trim().is_empty() {
+                        return LiveResponse::refused(
+                            req,
+                            backend,
+                            "rtlCompile verilogSource must be non-empty".into(),
+                            ProvenanceBadge::SimulatedPhysicsModel,
+                        );
+                    }
+                    src.as_str()
+                }
                 None => match ep_logic::rtl_ir_preset_verilog(preset) {
                     Some(src) => src,
                     None => {
@@ -2204,14 +2297,29 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                 },
             };
             match ep_logic::compile_verilog_to_rtl_ir(source) {
-                Ok((_, report)) => LiveResponse::ok(
-                    req,
-                    backend,
-                    ProvenanceBadge::SimulatedPhysicsModel,
-                    "word-level-rtl-compiler",
-                    None,
-                    serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
-                ),
+                Ok((_, report)) => {
+                    if let Some(expected_top) = top_module {
+                        if !expected_top.trim().is_empty() && report.module_name != *expected_top {
+                            return LiveResponse::refused(
+                                req,
+                                backend,
+                                format!(
+                                    "rtlCompile topModule mismatch: expected '{expected_top}', compiled '{}'",
+                                    report.module_name
+                                ),
+                                ProvenanceBadge::SimulatedPhysicsModel,
+                            );
+                        }
+                    }
+                    LiveResponse::ok(
+                        req,
+                        backend,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                        "word-level-rtl-compiler",
+                        None,
+                        serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
+                    )
+                }
                 Err(e) => LiveResponse::refused(
                     req,
                     backend,
@@ -2353,15 +2461,23 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                 ),
             }
         }
-        LivePayload::AccelPipeline { preset } => {
-            match ep_chip::run_accel_pipeline_preset(preset.as_str()) {
-                Ok(report) => LiveResponse::ok(
+        LivePayload::AccelPipeline { preset, tpu, gpu } => {
+            let res = if let Some(custom_tpu) = tpu {
+                live_v3_arbitrary::handle_custom_tpu(custom_tpu)
+            } else if let Some(custom_gpu) = gpu {
+                live_v3_arbitrary::handle_custom_simt_gpu(custom_gpu)
+            } else {
+                ep_chip::run_accel_pipeline_preset(preset.as_str())
+                    .map(|r| serde_json::to_value(r).unwrap_or(serde_json::Value::Null))
+            };
+            match res {
+                Ok(val) => LiveResponse::ok(
                     req,
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "decoupled-tpu-simt-gpu",
                     None,
-                    serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
+                    val,
                 ),
                 Err(reason) => LiveResponse::refused(
                     req,
@@ -2371,18 +2487,20 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                 ),
             }
         }
-        LivePayload::BusFabricDebug { preset } => match preset.as_str() {
-            "soc_fabric_rtl" | "cdc_violation_audit" => {
-                let cdc_safe = preset == "soc_fabric_rtl";
-                let spec = ep_chip::default_soc_fabric_spec(cdc_safe);
-                match ep_chip::generate_fabric_rtl(&spec) {
-                    Ok(art) => LiveResponse::ok(
+        LivePayload::BusFabricDebug {
+            preset,
+            fabric_spec,
+            gdb_session,
+        } => {
+            if let Some(spec) = fabric_spec {
+                match live_v3_arbitrary::handle_custom_fabric(spec) {
+                    Ok(val) => LiveResponse::ok(
                         req,
                         backend,
                         ProvenanceBadge::SimulatedPhysicsModel,
                         "synthesizable-bus-fabric",
                         None,
-                        serde_json::to_value(art).unwrap_or(serde_json::Value::Null),
+                        val,
                     ),
                     Err(reason) => LiveResponse::refused(
                         req,
@@ -2391,15 +2509,88 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                         ProvenanceBadge::SimulatedPhysicsModel,
                     ),
                 }
+            } else if let Some(gdb) = gdb_session {
+                match live_v3_arbitrary::handle_custom_gdb_session(gdb) {
+                    Ok(val) => LiveResponse::ok(
+                        req,
+                        backend,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                        "gdb-rsp-logic-capture",
+                        None,
+                        val,
+                    ),
+                    Err(reason) => LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    ),
+                }
+            } else {
+                match preset.as_str() {
+                    "soc_fabric_rtl" | "cdc_violation_audit" => {
+                        let cdc_safe = preset == "soc_fabric_rtl";
+                        let spec = ep_chip::default_soc_fabric_spec(cdc_safe);
+                        match ep_chip::generate_fabric_rtl(&spec) {
+                            Ok(art) => LiveResponse::ok(
+                                req,
+                                backend,
+                                ProvenanceBadge::SimulatedPhysicsModel,
+                                "synthesizable-bus-fabric",
+                                None,
+                                serde_json::to_value(art).unwrap_or(serde_json::Value::Null),
+                            ),
+                            Err(reason) => LiveResponse::refused(
+                                req,
+                                backend,
+                                reason,
+                                ProvenanceBadge::SimulatedPhysicsModel,
+                            ),
+                        }
+                    }
+                    "gdb_rsp_session" => match ep_chip::run_gdb_rsp_demo_session() {
+                        Ok(summary) => LiveResponse::ok(
+                            req,
+                            backend,
+                            ProvenanceBadge::SimulatedPhysicsModel,
+                            "gdb-rsp-logic-capture",
+                            None,
+                            serde_json::to_value(summary).unwrap_or(serde_json::Value::Null),
+                        ),
+                        Err(reason) => LiveResponse::refused(
+                            req,
+                            backend,
+                            reason,
+                            ProvenanceBadge::SimulatedPhysicsModel,
+                        ),
+                    },
+                    other => LiveResponse::refused(
+                        req,
+                        backend,
+                        format!("unsupported busFabricDebug preset '{other}'"),
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    ),
+                }
             }
-            "gdb_rsp_session" => match ep_chip::run_gdb_rsp_demo_session() {
-                Ok(summary) => LiveResponse::ok(
+        }
+        LivePayload::PnsRoute {
+            preset,
+            custom_route,
+        } => {
+            let res = if let Some(custom) = custom_route {
+                live_v3_arbitrary::handle_custom_pns_route(custom)
+            } else {
+                ep_pcb::run_pns_router_preset(preset.as_str())
+                    .map(|r| serde_json::to_value(r).unwrap_or(serde_json::Value::Null))
+            };
+            match res {
+                Ok(val) => LiveResponse::ok(
                     req,
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
-                    "gdb-rsp-logic-capture",
+                    "pns-router-diffpair-phase",
                     None,
-                    serde_json::to_value(summary).unwrap_or(serde_json::Value::Null),
+                    val,
                 ),
                 Err(reason) => LiveResponse::refused(
                     req,
@@ -2407,36 +2598,23 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     reason,
                     ProvenanceBadge::SimulatedPhysicsModel,
                 ),
-            },
-            other => LiveResponse::refused(
-                req,
-                backend,
-                format!("unsupported busFabricDebug preset '{other}'"),
-                ProvenanceBadge::SimulatedPhysicsModel,
-            ),
-        },
-        LivePayload::PnsRoute { preset } => match ep_pcb::run_pns_router_preset(preset.as_str()) {
-            Ok(report) => LiveResponse::ok(
-                req,
-                backend,
-                ProvenanceBadge::SimulatedPhysicsModel,
-                "pns-router-diffpair-phase",
-                None,
-                serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
-            ),
-            Err(reason) => {
-                LiveResponse::refused(req, backend, reason, ProvenanceBadge::SimulatedPhysicsModel)
             }
-        },
-        LivePayload::DrcConstraints { preset } => {
-            match ep_pcb::run_drc_eda_preset(preset.as_str()) {
-                Ok(report) => LiveResponse::ok(
+        }
+        LivePayload::DrcConstraints { preset, custom_drc } => {
+            let res = if let Some(custom) = custom_drc {
+                live_v3_arbitrary::handle_custom_drc_constraints(custom)
+            } else {
+                ep_pcb::run_drc_eda_preset(preset.as_str())
+                    .map(|r| serde_json::to_value(r).unwrap_or(serde_json::Value::Null))
+            };
+            match res {
+                Ok(val) => LiveResponse::ok(
                     req,
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "declarative-drc-eda-exchange",
                     None,
-                    serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
+                    val,
                 ),
                 Err(reason) => LiveResponse::refused(
                     req,
@@ -2446,15 +2624,32 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                 ),
             }
         }
-        LivePayload::QuantumTranspile { preset } => {
-            match ep_quantum::run_quantum_transpile_preset(preset.as_str()) {
-                Ok(report) => LiveResponse::ok(
+        LivePayload::QuantumTranspile {
+            preset,
+            qasm_source,
+            custom_gates,
+            target,
+            config,
+        } => {
+            let res = if qasm_source.is_some() || custom_gates.is_some() {
+                live_v3_arbitrary::handle_custom_quantum_transpile(
+                    qasm_source.as_deref(),
+                    custom_gates.as_deref(),
+                    target.as_deref(),
+                    config.as_ref(),
+                )
+            } else {
+                ep_quantum::run_quantum_transpile_preset(preset.as_str())
+                    .map(|r| serde_json::to_value(r).unwrap_or(serde_json::Value::Null))
+            };
+            match res {
+                Ok(val) => LiveResponse::ok(
                     req,
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "dag-hardware-transpiler",
                     None,
-                    serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
+                    val,
                 ),
                 Err(reason) => LiveResponse::refused(
                     req,
@@ -2464,15 +2659,31 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                 ),
             }
         }
-        LivePayload::QuantumTrajectory { preset } => {
-            match ep_quantum::run_quantum_trajectory_preset(preset.as_str()) {
-                Ok(report) => LiveResponse::ok(
+        LivePayload::QuantumTrajectory {
+            preset,
+            qasm_source,
+            custom_gates,
+            sim_config,
+        } => {
+            let res = if qasm_source.is_some() || custom_gates.is_some() {
+                live_v3_arbitrary::handle_custom_quantum_trajectory(
+                    &controller,
+                    qasm_source.as_deref(),
+                    custom_gates.as_deref(),
+                    sim_config.as_ref(),
+                )
+            } else {
+                ep_quantum::run_quantum_trajectory_preset(preset.as_str())
+                    .map(|r| serde_json::to_value(r).unwrap_or(serde_json::Value::Null))
+            };
+            match res {
+                Ok(val) => LiveResponse::ok(
                     req,
                     backend,
                     ProvenanceBadge::SimulatedNoisyQuantum,
                     "fused-simd-quantum-trajectory",
                     None,
-                    serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
+                    val,
                 ),
                 Err(reason) => LiveResponse::refused(
                     req,
@@ -2482,15 +2693,38 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                 ),
             }
         }
-        LivePayload::QecDemDecode { preset } => {
-            match ep_quantum::run_qec_dem_preset(preset.as_str()) {
-                Ok(report) => LiveResponse::ok(
+        LivePayload::QecDemDecode {
+            preset,
+            circuit_text,
+            dem_text,
+            detector_events,
+            shots,
+            seed,
+            distance,
+            rounds,
+        } => {
+            let res = if circuit_text.is_some() || dem_text.is_some() {
+                live_v3_arbitrary::handle_custom_qec_dem(
+                    circuit_text.as_deref(),
+                    dem_text.as_deref(),
+                    detector_events.as_deref(),
+                    *shots,
+                    *seed,
+                    *distance,
+                    *rounds,
+                )
+            } else {
+                ep_quantum::run_qec_dem_preset(preset.as_str())
+                    .map(|r| serde_json::to_value(r).unwrap_or(serde_json::Value::Null))
+            };
+            match res {
+                Ok(val) => LiveResponse::ok(
                     req,
                     backend,
                     ProvenanceBadge::SimulatedNoisyQuantum,
                     "circuit-to-dem-sparse-blossom",
                     None,
-                    serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
+                    val,
                 ),
                 Err(reason) => LiveResponse::refused(
                     req,
@@ -2500,15 +2734,30 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                 ),
             }
         }
-        LivePayload::QuantumCalibrationFt { preset } => {
-            match ep_quantum::run_quantum_calibration_ft_preset(preset.as_str()) {
-                Ok(report) => LiveResponse::ok(
+        LivePayload::QuantumCalibrationFt {
+            preset,
+            xeb,
+            readout_mitigation,
+            ft_program,
+        } => {
+            let res = if let Some(x) = xeb {
+                live_v3_arbitrary::handle_custom_xeb(x)
+            } else if let Some(rm) = readout_mitigation {
+                live_v3_arbitrary::handle_custom_readout_mitigation(rm)
+            } else if let Some(ft) = ft_program {
+                live_v3_arbitrary::handle_custom_ft_program(ft)
+            } else {
+                ep_quantum::run_quantum_calibration_ft_preset(preset.as_str())
+                    .map(|r| serde_json::to_value(r).unwrap_or(serde_json::Value::Null))
+            };
+            match res {
+                Ok(val) => LiveResponse::ok(
                     req,
                     backend,
                     ProvenanceBadge::SimulatedNoisyQuantum,
                     "quantum-xeb-readout-ft-costing",
                     None,
-                    serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
+                    val,
                 ),
                 Err(reason) => LiveResponse::refused(
                     req,
@@ -2518,15 +2767,25 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                 ),
             }
         }
-        LivePayload::AcausalDaeCompile { preset } => {
-            match ep_circuit::run_acausal_dae_preset(preset.as_str()) {
-                Ok(report) => LiveResponse::ok(
+        LivePayload::AcausalDaeCompile {
+            preset,
+            spec,
+            options,
+        } => {
+            let res = if let Some(custom_spec) = spec {
+                live_v3_arbitrary::handle_custom_acausal_dae(custom_spec, options.as_ref())
+            } else {
+                ep_circuit::run_acausal_dae_preset(preset.as_str())
+                    .map(|r| serde_json::to_value(r).unwrap_or(serde_json::Value::Null))
+            };
+            match res {
+                Ok(val) => LiveResponse::ok(
                     req,
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "acausal-dae-pantelides-blt-tearing",
                     None,
-                    serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
+                    val,
                 ),
                 Err(reason) => LiveResponse::refused(
                     req,
@@ -2536,15 +2795,37 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                 ),
             }
         }
-        LivePayload::FmiCoSim { preset } => {
-            match crate::fmi_cosim::run_fmi_cosim_preset(preset.as_str()) {
-                Ok(report) => LiveResponse::ok(
+        LivePayload::FmiCoSim {
+            preset,
+            model_description_xml,
+            custom_spec,
+            t_end_s,
+            step_size_s,
+            integrator,
+            probe_variables,
+        } => {
+            let res = if let Some(xml) = model_description_xml {
+                live_v3_arbitrary::handle_custom_fmi_xml(xml)
+            } else if let Some(spec) = custom_spec {
+                live_v3_arbitrary::handle_custom_fmi_acausal_step(
+                    spec,
+                    t_end_s.unwrap_or(1.0),
+                    step_size_s.unwrap_or(0.05),
+                    integrator.unwrap_or(ep_circuit::AcausalIntegratorKind::Bdf1),
+                    probe_variables,
+                )
+            } else {
+                crate::fmi_cosim::run_fmi_cosim_preset(preset.as_str())
+                    .map(|r| serde_json::to_value(r).unwrap_or(serde_json::Value::Null))
+            };
+            match res {
+                Ok(val) => LiveResponse::ok(
                     req,
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "fmi2-cosim-and-sidecar-gate",
                     None,
-                    serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
+                    val,
                 ),
                 Err(reason) => LiveResponse::refused(
                     req,

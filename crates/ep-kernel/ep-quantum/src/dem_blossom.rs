@@ -717,6 +717,11 @@ pub fn parse_dem_text(src: &str) -> Result<DetectorErrorModel, String> {
                 let prob = *params
                     .first()
                     .ok_or_else(|| "DEM error missing probability".to_string())?;
+                if !prob.is_finite() || !(0.0..=1.0).contains(&prob) {
+                    return Err(format!(
+                        "DEM error probability must be finite and within [0.0, 1.0], got {prob}"
+                    ));
+                }
                 let mut detectors = Vec::new();
                 let mut observables = Vec::new();
                 for t in &tokens[1..] {

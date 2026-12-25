@@ -909,6 +909,105 @@ export type LivePayload =
         gridNxy?: number;
         gridNz?: number;
       };
+    }
+  | {
+      kind: 'rtlCompile';
+      preset?: string;
+      verilog?: string;
+      verilogSource?: string;
+      topModule?: string;
+      clockPeriodPs?: number;
+    }
+  | {
+      kind: 'accelPipeline';
+      preset?: string;
+      tpu?: Record<string, unknown>;
+      gpu?: Record<string, unknown>;
+    }
+  | {
+      kind: 'busFabricDebug';
+      preset?: string;
+      fabricSpec?: Record<string, unknown>;
+      gdbSession?: {
+        programWords: number[];
+        memoryBytes?: number;
+        baseAddr?: number;
+        startPc?: number;
+        commands: string[];
+      };
+    }
+  | {
+      kind: 'pnsRoute';
+      preset?: string;
+      customRoute?: {
+        board: Record<string, unknown>;
+        request: Record<string, unknown>;
+        config?: Record<string, unknown>;
+        rules?: Record<string, unknown>;
+        teardropFilletRatio?: number;
+      };
+    }
+  | {
+      kind: 'drcConstraints';
+      preset?: string;
+      customDrc?: {
+        assembly: Record<string, unknown>;
+        rulesText: string;
+        context?: Record<string, unknown>;
+      };
+    }
+  | {
+      kind: 'quantumTranspile';
+      preset?: string;
+      qasmSource?: string;
+      customGates?: { numQubits: number; gates: Array<{ op: Record<string, unknown>; qubits: number[] }> };
+      target?: Record<string, unknown>;
+      config?: Record<string, unknown>;
+    }
+  | {
+      kind: 'quantumTrajectory';
+      preset?: string;
+      qasmSource?: string;
+      customGates?: { numQubits: number; gates: Array<{ op: Record<string, unknown>; qubits: number[] }> };
+      simConfig?: Record<string, unknown>;
+    }
+  | {
+      kind: 'qecDemDecode';
+      preset?: string;
+      circuitText?: string;
+      demText?: string;
+      detectorEvents?: number[];
+      shots?: number;
+      seed?: number;
+      distance?: number;
+      rounds?: number;
+    }
+  | {
+      kind: 'quantumCalibrationFt';
+      preset?: string;
+      xeb?: { numQubits: number; depths: number[]; pIncoh: number; pCoh: number; seed?: number };
+      readoutMitigation?: {
+        perQubitErrors: Array<[number, number]>;
+        measuredProbs: number[];
+        referenceIdealProbs?: number[];
+      };
+      ftProgram?: Record<string, unknown>;
+    }
+  | {
+      kind: 'acausalDaeCompile';
+      preset?: string;
+      spec?: Record<string, unknown>;
+      options?: Record<string, unknown>;
+    }
+  | {
+      kind: 'fmiCoSim';
+      preset?: string;
+      modelDescriptionXml?: string;
+      customSpec?: Record<string, unknown>;
+      tEndS?: number;
+      stepSizeS?: number;
+      integrator?: 'rk4' | 'bdf1';
+      probeVariables?: string[];
     };
 
 export interface SensorEvalResultData {
