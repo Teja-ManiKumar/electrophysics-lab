@@ -7,9 +7,14 @@ import { SILICON_TAPEOUT_CELLS, generateSiliconTapeout } from '../../../../../pa
 import { REFERENCE, verifyReferenceIntegrity } from '../../data/reference.js';
 import type { LabState } from '../../state/store.js';
 import {
-  BUNDLE_MAX_BYTES, buildExperimentBundle, importExperimentBundle,
+  BUNDLE_MAX_BYTES, buildEvidenceDossier, buildExperimentBundle, importExperimentBundle,
   replayExperimentBundle, requestFromWorkbench, serializeExperimentBundle, sha256BundleText,
 } from '../../state/experimentBundle.js';
+import {
+  buildDeterministicEplabArchive,
+  diffEplabArchives,
+  verifyAndImportEplabArchive,
+} from '../../state/project.js';
 
 type Bundle = Awaited<ReturnType<typeof importExperimentBundle>>;
 type BundleView = {
@@ -96,6 +101,108 @@ export function BundleExporter({ state, compact = false }: { state: LabState; co
   const [error, setError] = useState('');
   const [tapeoutCell, setTapeoutCell] = useState<string>('sky130_inv1');
   const [tapeout, setTapeout] = useState<TapeoutResult | null>(null);
+  const archiveInput = useRef<HTMLInputElement>(null);
+  const [baselineArchive, setBaselineArchive] = useState<Record<string, unknown> | null>(null);
+  const [archiveDigest, setArchiveDigest] = useState<string | null>(null);
+  const [dossierDigest, setDossierDigest] = useState<string | null>(null);
+  const [diffSummary, setDiffSummary] = useState<string | null>(null);
+
+  const buildCurrentArchive = async () => {
+    const studio =
+      state.workspace === 'logic' || state.workspace === 'soc' || state.workspace === 'board' || state.workspace === 'quantum'
+        ? state.workspace
+        : 'silicon';
+    const scratch = state.scratchpad?.[studio] ?? { components: state.sandboxComponents, wires: [] };
+    return buildDeterministicEplabArchive({
+      name: `${studio}-design.eplab`,
+      studio,
+      schematics: { components: scratch.components ?? [], wires: scratch.wires ?? [], nets: [] },
+      layouts: {
+        footprints: Array.isArray((state.board?.pcbAssembly as { footprints?: unknown[] } | undefined)?.footprints)
+          ? (state.board.pcbAssembly as { footprints: unknown[] }).footprints
+          : [],
+        segments: Array.isArray((state.board?.pcbAssembly as { board?: { segments?: unknown[] } } | undefined)?.board?.segments)
+          ? (state.board.pcbAssembly as { board: { segments: unknown[] } }).board.segments
+          : [],
+        polygons: [],
+      },
+      equations: { vddSlider: state.vddSlider, drivePowerMW: state.drivePowerMW },
+      solverOptions: { workspace: state.workspace, radix: state.soc.radix, arch: state.soc.arch },
+      prngSeed: 2026,
+      physicsBuildSuccess: null,
+      simulationReceipts: [],
+    });
+  };
+
+  async function exportEplabArchive() {
+    setError('');
+    try {
+      const built = await buildCurrentArchive();
+      setBaselineArchive(built.archive);
+      setArchiveDigest(built.archiveSha256);
+      setDiffSummary(null);
+      downloadRawFile(built.jsonText, 'application/json;charset=utf-8', String(built.archive.name));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function exportDossier() {
+    setError('');
+    try {
+      const built = await buildCurrentArchive();
+      const payloadHash = await sha256BundleText(built.jsonText);
+      const res = await buildEvidenceDossier({
+        archive: built.archive,
+        simulationReceipts: [
+          {
+            id: `${built.archive.studio}-snapshot`,
+            studio: String(built.archive.studio),
+            payloadHash,
+            resultHash: built.archiveSha256,
+          },
+        ],
+        notes: 'Exported from BundleExporter (TODO V3-014)',
+      });
+      setDossierDigest(res.dossierSha256);
+      downloadRawFile(res.jsonText, 'application/json;charset=utf-8', `${built.archive.studio}-dossier.json`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function importAndDiffArchive(file: File) {
+    setError('');
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const verified = await verifyAndImportEplabArchive(bytes);
+      const cur = await buildCurrentArchive();
+      const delta = diffEplabArchives(verified.archive, cur.archive);
+      setBaselineArchive(verified.archive);
+      setArchiveDigest(verified.archiveSha256);
+      setDiffSummary(
+        `Verified .eplab (${verified.archiveSha256.slice(0, 12)}…) · Structural diff vs current: ` +
+        `${delta.summary.totalChanges} changes (comp:+${delta.components.added.length}/-${delta.components.removed.length}/~${delta.components.modified.length}, ` +
+        `params:~${delta.parameters.modified.length}, layout:+${delta.layoutDeltas.added.length}/~${delta.layoutDeltas.modified.length})`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function diffAgainstBaseline() {
+    if (!baselineArchive) return;
+    setError('');
+    try {
+      const cur = await buildCurrentArchive();
+      const delta = diffEplabArchives(baselineArchive, cur.archive);
+      setDiffSummary(
+        `Diff vs baseline: ${delta.summary.totalChanges} changes · identical=${String(delta.summary.identical)}`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
   const source = WORKSPACE_LABEL[state.workspace];
 
   async function perform(action: () => Promise<BundleView>) {
@@ -227,6 +334,55 @@ export function BundleExporter({ state, compact = false }: { state: LabState; co
             )}
           </div>
         )}
+        <div
+          data-testid="v3-014-archive-dossier-section"
+          style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid #2b3544', display: 'grid', gap: 8, fontSize: 12 }}
+        >
+          <strong>Deterministic .eplab Archive, Structural Diff &amp; Evidence Dossier</strong>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button data-testid="v3-014-export-archive-btn" type="button" style={button} disabled={busy} onClick={() => void exportEplabArchive()}>
+              Export .eplab Archive
+            </button>
+            <button data-testid="v3-014-export-dossier-btn" type="button" style={button} disabled={busy} onClick={() => void exportDossier()}>
+              Export Evidence Dossier
+            </button>
+            <button data-testid="v3-014-import-diff-btn" type="button" style={button} disabled={busy} onClick={() => archiveInput.current?.click()}>
+              Verify &amp; Diff .eplab
+            </button>
+            {baselineArchive && (
+              <button data-testid="v3-014-diff-baseline-btn" type="button" style={button} disabled={busy} onClick={() => void diffAgainstBaseline()}>
+                Diff vs Baseline
+              </button>
+            )}
+            <input
+              ref={archiveInput}
+              type="file"
+              accept=".eplab,.json,application/json"
+              hidden
+              aria-label="Deterministic .eplab archive file"
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = '';
+                if (file) void importAndDiffArchive(file);
+              }}
+            />
+          </div>
+          {archiveDigest && (
+            <code data-testid="v3-014-archive-sha" style={{ color: '#9fb2c9', overflowWrap: 'anywhere' }}>
+              .eplab SHA-256: {archiveDigest}
+            </code>
+          )}
+          {dossierDigest && (
+            <code data-testid="v3-014-dossier-sha" style={{ color: '#86efac', overflowWrap: 'anywhere' }}>
+              Dossier SHA-256: {dossierDigest}
+            </code>
+          )}
+          {diffSummary && (
+            <div data-testid="v3-014-diff-summary" style={{ color: '#bae6fd' }}>
+              {diffSummary}
+            </div>
+          )}
+        </div>
       </dialog>
     </div>
   );

@@ -636,3 +636,108 @@ export async function importYieldEvidenceBundle(bytes) {
   requireField(serializeExperimentBundle(bundle) === text, '$', 'canonical file bytes mismatch');
   return bundle;
 }
+// ===========================================================================
+// TODO V3-014 — Cryptographic Evidence Dossier Export & Verification
+// ===========================================================================
+
+export const EVIDENCE_DOSSIER_FORMAT = 'invention-lab/evidence-dossier/1';
+
+/**
+ * Build a SHA-256 sealed Evidence Dossier bundling a `.eplab` archive manifest,
+ * simulation/waveform receipts, and PhysicsBuildSuccessReport evidence.
+ *
+ * @param {{
+ *   archive: Record<string, any>,
+ *   simulationReceipts: Array<{ id: string, studio: string, payloadHash: string, resultHash: string, summary?: Record<string, any> }>,
+ *   notes?: string,
+ * }} input
+ */
+export async function buildEvidenceDossier(input) {
+  requireField(record(input), '$', 'dossier input must be an object');
+  const arch = input.archive?.archive ?? input.archive;
+  requireField(record(arch) && record(arch.manifest), '$.archive', 'verified .eplab archive with manifest required');
+  requireField(typeof arch.manifest.archiveSha256 === 'string' && SHA256.test(arch.manifest.archiveSha256), '$.archive.manifest.archiveSha256', 'valid archiveSha256 required');
+  requireField(Array.isArray(input.simulationReceipts), '$.simulationReceipts', 'simulationReceipts array required');
+
+  const receipts = [];
+  for (let i = 0; i < input.simulationReceipts.length; i += 1) {
+    const r = input.simulationReceipts[i];
+    requireField(record(r), `$.simulationReceipts[${i}]`, 'receipt must be an object');
+    requireField(nonempty(r.id), `$.simulationReceipts[${i}].id`, 'receipt id required');
+    requireField(nonempty(r.studio), `$.simulationReceipts[${i}].studio`, 'receipt studio required');
+    requireField(typeof r.payloadHash === 'string' && SHA256.test(r.payloadHash), `$.simulationReceipts[${i}].payloadHash`, 'payloadHash SHA-256 required');
+    requireField(typeof r.resultHash === 'string' && SHA256.test(r.resultHash), `$.simulationReceipts[${i}].resultHash`, 'resultHash SHA-256 required');
+    const receiptSha256 = await sha256BundleText(canonicalBundleJson(r));
+    receipts.push({ ...r, receiptSha256 });
+  }
+
+  const pbs = arch.artifacts?.['physics_build_success.json'] ?? null;
+  const payload = {
+    archiveManifest: arch.manifest,
+    archiveName: String(arch.name || 'project.eplab'),
+    format: EVIDENCE_DOSSIER_FORMAT,
+    notes: typeof input.notes === 'string' ? input.notes : '',
+    physicsBuildSuccess: pbs,
+    prngSeed: arch.prngSeed ?? 2026,
+    reproducibility: { codeVersion: PRODUCER_CODE_VERSION },
+    simulationReceipts: receipts,
+    studio: String(arch.studio || 'silicon'),
+  };
+
+  const dossierSha256 = await sha256BundleText(canonicalBundleJson(payload));
+  const dossier = { ...payload, dossierSha256 };
+  const jsonText = canonicalBundleJson(dossier);
+  return { dossier, jsonText, dossierSha256 };
+}
+
+/**
+ * Verify a SHA-256 sealed Evidence Dossier fail-closed.
+ * Any single-byte tamper in receipts, manifest, or canonical JSON throws `BundleError`
+ * with exact expected vs. actual SHA-256 diagnostics.
+ *
+ * @param {string | Uint8Array} rawInput
+ */
+export async function verifyEvidenceDossier(rawInput) {
+  const raw = typeof rawInput === 'string' ? ENCODER.encode(rawInput) : rawInput;
+  requireField(raw instanceof Uint8Array && raw.byteLength <= BUNDLE_MAX_BYTES, '$', 'evidence dossier exceeds 512 KiB limit');
+  let text;
+  let parsed;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(raw);
+    parsed = JSON.parse(text);
+  } catch {
+    throw new BundleError('$', 'expected valid UTF-8 JSON for evidence dossier');
+  }
+  requireField(record(parsed), '$', 'evidence dossier root must be an object');
+  requireField(parsed.format === EVIDENCE_DOSSIER_FORMAT, '$.format', 'unsupported evidence dossier format');
+  requireField(typeof parsed.dossierSha256 === 'string' && SHA256.test(parsed.dossierSha256), '$.dossierSha256', 'missing or malformed dossierSha256');
+  requireField(Array.isArray(parsed.simulationReceipts), '$.simulationReceipts', 'simulationReceipts array required');
+
+  for (let i = 0; i < parsed.simulationReceipts.length; i += 1) {
+    const entry = parsed.simulationReceipts[i];
+    requireField(record(entry), `$.simulationReceipts[${i}]`, 'receipt entry must be an object');
+    const { receiptSha256, ...body } = entry;
+    requireField(typeof receiptSha256 === 'string' && SHA256.test(receiptSha256), `$.simulationReceipts[${i}].receiptSha256`, 'malformed receiptSha256');
+    const actualReceiptSha = await sha256BundleText(canonicalBundleJson(body));
+    requireField(
+      actualReceiptSha === receiptSha256,
+      `$.simulationReceipts[${i}].receiptSha256`,
+      `SHA-256 mismatch: expected ${receiptSha256}, actual ${actualReceiptSha}`
+    );
+  }
+
+  const { dossierSha256, ...payload } = parsed;
+  const computed = await sha256BundleText(canonicalBundleJson(payload));
+  requireField(
+    computed === dossierSha256,
+    '$.dossierSha256',
+    `SHA-256 mismatch: expected ${dossierSha256}, actual ${computed}`
+  );
+  const canonicalText = canonicalBundleJson(parsed);
+  if (canonicalText !== text) {
+    const expHash = await sha256BundleText(canonicalText);
+    const actHash = await sha256BundleText(text);
+    throw new BundleError('$', `canonical dossier bytes SHA-256 mismatch: expected ${expHash}, actual ${actHash}`);
+  }
+  return parsed;
+}

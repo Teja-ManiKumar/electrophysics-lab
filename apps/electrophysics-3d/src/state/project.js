@@ -828,3 +828,402 @@ export function defaultProjectName() {
   const p = (/** @type {number} */ n) => String(n).padStart(2, '0');
   return `experiment-${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}-${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}.eplab`;
 }
+// ===========================================================================
+// TODO V3-014 — Deterministic .eplab Project Archive (Per-Artifact SHA-256
+// Manifest) & Structural Diff Engine across Components, Nets, Parameters,
+// Layout Deltas, and PhysicsBuildSuccessReport Margin Shifts
+// ===========================================================================
+
+export const EPLAB_ARCHIVE_FORMAT = 'invention-lab/eplab-archive/2';
+export const EPLAB_ARCHIVE_ARTIFACT_KEYS = Object.freeze([
+  'equations.json',
+  'layouts.json',
+  'physics_build_success.json',
+  'schematics.json',
+  'simulation_receipts.json',
+  'solver_options.json',
+]);
+
+const SHA256_RE = /^[a-f0-9]{64}$/;
+
+/**
+ * Build a deterministic, recursively key-sorted `.eplab` archive with per-artifact
+ * SHA-256 digests and a top-level manifest seal.
+ *
+ * @param {{
+ *   name?: string,
+ *   studio: string,
+ *   schematics?: Record<string, any>,
+ *   layouts?: Record<string, any>,
+ *   equations?: Record<string, any>,
+ *   solverOptions?: Record<string, any>,
+ *   prngSeed?: number,
+ *   physicsBuildSuccess?: Record<string, any> | null,
+ *   simulationReceipts?: Array<Record<string, any>>,
+ *   referenceLibraryLockedAt?: string,
+ *   createdAt?: string,
+ * }} input
+ */
+export async function buildDeterministicEplabArchive(input) {
+  if (!input || typeof input !== 'object') {
+    throw new EplabValidationError('Archive input must be a non-null object');
+  }
+  const studio = String(input.studio || '').trim();
+  if (!['silicon', 'logic', 'soc', 'board', 'quantum'].includes(studio)) {
+    throw new EplabValidationError(`Unsupported archive studio '${studio}'`);
+  }
+  const prngSeed = typeof input.prngSeed === 'number' && Number.isFinite(input.prngSeed)
+    ? Math.trunc(input.prngSeed)
+    : 2026;
+
+  /** @type {Record<string, any>} */
+  const artifacts = {
+    'equations.json': input.equations && typeof input.equations === 'object' ? input.equations : {},
+    'layouts.json': input.layouts && typeof input.layouts === 'object' ? input.layouts : { footprints: [], segments: [], polygons: [] },
+    'physics_build_success.json': input.physicsBuildSuccess ?? null,
+    'schematics.json': input.schematics && typeof input.schematics === 'object' ? input.schematics : { components: [], nets: [], wires: [] },
+    'simulation_receipts.json': Array.isArray(input.simulationReceipts) ? input.simulationReceipts : [],
+    'solver_options.json': input.solverOptions && typeof input.solverOptions === 'object' ? input.solverOptions : {},
+  };
+
+  /** @type {Record<string, { sha256: string, byteLength: number }>} */
+  const manifestArtifacts = {};
+  const enc = new TextEncoder();
+  for (const key of EPLAB_ARCHIVE_ARTIFACT_KEYS) {
+    const canon = canonicalJson(artifacts[key]);
+    manifestArtifacts[key] = {
+      sha256: await sha256Hex(canon),
+      byteLength: enc.encode(canon).byteLength,
+    };
+  }
+
+  const header = {
+    createdAt: typeof input.createdAt === 'string' && input.createdAt ? input.createdAt : '2026-01-01T00:00:00.000Z',
+    format: EPLAB_ARCHIVE_FORMAT,
+    formatVersion: 2,
+    name: typeof input.name === 'string' && input.name.trim() ? input.name.trim() : `${studio}-project.eplab`,
+    prngSeed,
+    referenceLibraryLockedAt: typeof input.referenceLibraryLockedAt === 'string' ? input.referenceLibraryLockedAt : '',
+    studio,
+  };
+
+  const manifestSealInput = {
+    ...header,
+    artifacts: manifestArtifacts,
+  };
+  const archiveSha256 = await sha256Hex(canonicalJson(manifestSealInput));
+
+  const archive = {
+    ...header,
+    artifacts,
+    manifest: {
+      algorithm: 'SHA-256',
+      archiveSha256,
+      artifacts: manifestArtifacts,
+    },
+  };
+
+  const jsonText = canonicalJson(archive);
+  return { archive, jsonText, archiveSha256 };
+}
+
+/**
+ * Fail-closed verification & import of a deterministic `.eplab` archive.
+ * Any single-byte tamper in any artifact, manifest entry, or canonical encoding
+ * throws `EplabValidationError` with exact expected vs. actual SHA-256 diagnostics.
+ *
+ * @param {string | Uint8Array} rawInput
+ * @param {{ expectedReferenceLibraryLockedAt?: string }} [opts]
+ */
+export async function verifyAndImportEplabArchive(rawInput, opts = {}) {
+  let text;
+  if (rawInput instanceof Uint8Array) {
+    try {
+      text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(rawInput);
+    } catch (err) {
+      throw new EplabValidationError(`Archive UTF-8 decode failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  } else if (typeof rawInput === 'string') {
+    text = rawInput;
+  } else {
+    throw new EplabValidationError('Archive input must be a UTF-8 string or Uint8Array');
+  }
+
+  /** @type {any} */
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (err) {
+    throw new EplabValidationError(`Archive JSON parse failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new EplabValidationError('Archive root must be a JSON object');
+  }
+  if (parsed.format !== EPLAB_ARCHIVE_FORMAT || parsed.formatVersion !== 2) {
+    throw new EplabValidationError(`Unsupported archive format '${String(parsed.format)}' (expected '${EPLAB_ARCHIVE_FORMAT}')`);
+  }
+  if (!parsed.artifacts || typeof parsed.artifacts !== 'object' || !parsed.manifest || typeof parsed.manifest !== 'object') {
+    throw new EplabValidationError('Archive missing required artifacts or manifest object');
+  }
+  if (parsed.manifest.algorithm !== 'SHA-256') {
+    throw new EplabValidationError(`Unsupported manifest hash algorithm '${String(parsed.manifest.algorithm)}'`);
+  }
+
+  const artKeys = Object.keys(parsed.artifacts).sort();
+  const manKeys = Object.keys(parsed.manifest.artifacts || {}).sort();
+  const expectedKeys = [...EPLAB_ARCHIVE_ARTIFACT_KEYS].sort();
+  if (JSON.stringify(artKeys) !== JSON.stringify(expectedKeys) || JSON.stringify(manKeys) !== JSON.stringify(expectedKeys)) {
+    throw new EplabValidationError(
+      `Archive manifest key set mismatch: artifacts=[${artKeys.join(',')}], manifest=[${manKeys.join(',')}]`
+    );
+  }
+
+  const enc = new TextEncoder();
+  /** @type {Record<string, string>} */
+  const artifactDigests = {};
+  for (const key of expectedKeys) {
+    const entry = parsed.manifest.artifacts[key];
+    if (!entry || typeof entry.sha256 !== 'string' || !SHA256_RE.test(entry.sha256)) {
+      throw new EplabValidationError(`Manifest entry '${key}' has invalid SHA-256 format`);
+    }
+    const canon = canonicalJson(parsed.artifacts[key]);
+    const actualSha = await sha256Hex(canon);
+    const actualBytes = enc.encode(canon).byteLength;
+    if (actualSha !== entry.sha256) {
+      throw new EplabValidationError(
+        `SHA-256 mismatch on artifact '${key}': expected ${entry.sha256}, actual ${actualSha}`
+      );
+    }
+    if (typeof entry.byteLength !== 'number' || actualBytes !== entry.byteLength) {
+      throw new EplabValidationError(
+        `Byte length mismatch on artifact '${key}': expected ${String(entry.byteLength)}, actual ${actualBytes}`
+      );
+    }
+    artifactDigests[key] = actualSha;
+  }
+
+  const declaredArchiveSha = parsed.manifest.archiveSha256;
+  if (typeof declaredArchiveSha !== 'string' || !SHA256_RE.test(declaredArchiveSha)) {
+    throw new EplabValidationError('Manifest archiveSha256 is missing or malformed');
+  }
+
+  const sealInput = {
+    artifacts: parsed.manifest.artifacts,
+    createdAt: parsed.createdAt,
+    format: parsed.format,
+    formatVersion: parsed.formatVersion,
+    name: parsed.name,
+    prngSeed: parsed.prngSeed,
+    referenceLibraryLockedAt: parsed.referenceLibraryLockedAt,
+    studio: parsed.studio,
+  };
+  const actualArchiveSha = await sha256Hex(canonicalJson(sealInput));
+  if (actualArchiveSha !== declaredArchiveSha) {
+    throw new EplabValidationError(
+      `SHA-256 mismatch on archive manifest: expected ${declaredArchiveSha}, actual ${actualArchiveSha}`
+    );
+  }
+
+  const canonicalRaw = canonicalJson(parsed);
+  if (canonicalRaw !== text) {
+    const expectedRawSha = await sha256Hex(canonicalRaw);
+    const actualRawSha = await sha256Hex(text);
+    throw new EplabValidationError(
+      `SHA-256 mismatch on canonical archive bytes: expected ${expectedRawSha}, actual ${actualRawSha}`
+    );
+  }
+
+  if (
+    opts.expectedReferenceLibraryLockedAt &&
+    parsed.referenceLibraryLockedAt !== opts.expectedReferenceLibraryLockedAt
+  ) {
+    throw new EplabValidationError(
+      `Reference library snapshot mismatch: archive='${String(parsed.referenceLibraryLockedAt)}' vs expected='${opts.expectedReferenceLibraryLockedAt}'`
+    );
+  }
+
+  return {
+    archive: parsed,
+    archiveSha256: actualArchiveSha,
+    artifactDigests,
+  };
+}
+
+/**
+ * Flatten nested plain objects into dot-keyed entries for exact parameter diffing.
+ * @param {any} obj
+ * @param {string} [prefix]
+ * @param {Map<string, any>} [out]
+ */
+function flattenParams(obj, prefix = '', out = new Map()) {
+  if (obj === null || typeof obj !== 'object' || Array.isArray(obj)) {
+    if (prefix) out.set(prefix, obj);
+    return out;
+  }
+  for (const k of Object.keys(obj).sort()) {
+    const p = prefix ? `${prefix}.${k}` : k;
+    const v = obj[k];
+    if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
+      flattenParams(v, p, out);
+    } else {
+      out.set(p, v);
+    }
+  }
+  return out;
+}
+
+/**
+ * Diff two keyed arrays by canonical identifier field.
+ * @param {any[]} arrA
+ * @param {any[]} arrB
+ * @param {(item: any, idx: number) => string} keyFn
+ */
+function diffKeyedList(arrA, arrB, keyFn) {
+  const mapA = new Map();
+  const mapB = new Map();
+  (Array.isArray(arrA) ? arrA : []).forEach((item, i) => mapA.set(keyFn(item, i), item));
+  (Array.isArray(arrB) ? arrB : []).forEach((item, i) => mapB.set(keyFn(item, i), item));
+
+  /** @type {string[]} */
+  const added = [];
+  /** @type {string[]} */
+  const removed = [];
+  /** @type {Array<{ id: string, before: any, after: any }>} */
+  const modified = [];
+
+  for (const [k, vB] of mapB.entries()) {
+    if (!mapA.has(k)) {
+      added.push(k);
+    } else {
+      const vA = mapA.get(k);
+      if (canonicalJson(vA) !== canonicalJson(vB)) {
+        modified.push({ id: k, before: vA, after: vB });
+      }
+    }
+  }
+  for (const k of mapA.keys()) {
+    if (!mapB.has(k)) removed.push(k);
+  }
+  added.sort();
+  removed.sort();
+  modified.sort((x, y) => x.id.localeCompare(y.id));
+  return { added, removed, modified };
+}
+
+/**
+ * Structural diff engine comparing two `.eplab` archives across components, nets,
+ * parameters, layout deltas, and `PhysicsBuildSuccessReport` margin shifts.
+ *
+ * @param {any} archiveAInput
+ * @param {any} archiveBInput
+ */
+export function diffEplabArchives(archiveAInput, archiveBInput) {
+  const a = archiveAInput?.archive ?? archiveAInput;
+  const b = archiveBInput?.archive ?? archiveBInput;
+  if (!a?.artifacts || !b?.artifacts) {
+    throw new EplabValidationError('diffEplabArchives requires two valid .eplab archive objects');
+  }
+
+  const schA = a.artifacts['schematics.json'] || {};
+  const schB = b.artifacts['schematics.json'] || {};
+  const components = diffKeyedList(
+    schA.components || [],
+    schB.components || [],
+    (c, i) => String(c?.id || c?.refdes || `comp_${i}`)
+  );
+
+  const netsListA = Array.isArray(schA.nets) && schA.nets.length > 0
+    ? schA.nets
+    : (Array.isArray(schA.wires) ? schA.wires : []);
+  const netsListB = Array.isArray(schB.nets) && schB.nets.length > 0
+    ? schB.nets
+    : (Array.isArray(schB.wires) ? schB.wires : []);
+  const nets = diffKeyedList(
+    netsListA,
+    netsListB,
+    (n, i) => typeof n === 'string' ? n : String(n?.name || n?.id || (n?.from && n?.to ? `${n.from}->${n.to}` : `net_${i}`))
+  );
+
+  const paramMapA = flattenParams({
+    prngSeed: a.prngSeed,
+    solverOptions: a.artifacts['solver_options.json'] || {},
+    equations: a.artifacts['equations.json'] || {},
+  });
+  const paramMapB = flattenParams({
+    prngSeed: b.prngSeed,
+    solverOptions: b.artifacts['solver_options.json'] || {},
+    equations: b.artifacts['equations.json'] || {},
+  });
+  /** @type {string[]} */
+  const paramsAdded = [];
+  /** @type {string[]} */
+  const paramsRemoved = [];
+  /** @type {Array<{ path: string, before: any, after: any }>} */
+  const paramsModified = [];
+  for (const [k, vB] of paramMapB.entries()) {
+    if (!paramMapA.has(k)) paramsAdded.push(k);
+    else if (canonicalJson(paramMapA.get(k)) !== canonicalJson(vB)) {
+      paramsModified.push({ path: k, before: paramMapA.get(k), after: vB });
+    }
+  }
+  for (const k of paramMapA.keys()) {
+    if (!paramMapB.has(k)) paramsRemoved.push(k);
+  }
+  const parameters = { added: paramsAdded, removed: paramsRemoved, modified: paramsModified };
+
+  const layA = a.artifacts['layouts.json'] || {};
+  const layB = b.artifacts['layouts.json'] || {};
+  const layoutItemsA = [
+    ...(Array.isArray(layA.footprints) ? layA.footprints.map((/** @type {any} */ f, /** @type {number} */ i) => ({ _key: `fp:${f?.refdes || f?.id || i}`, ...f })) : []),
+    ...(Array.isArray(layA.segments) ? layA.segments.map((/** @type {any} */ s, /** @type {number} */ i) => ({ _key: `seg:${s?.id || i}`, ...s })) : []),
+    ...(Array.isArray(layA.polygons) ? layA.polygons.map((/** @type {any} */ p, /** @type {number} */ i) => ({ _key: `poly:${p?.id || i}`, ...p })) : []),
+  ];
+  const layoutItemsB = [
+    ...(Array.isArray(layB.footprints) ? layB.footprints.map((/** @type {any} */ f, /** @type {number} */ i) => ({ _key: `fp:${f?.refdes || f?.id || i}`, ...f })) : []),
+    ...(Array.isArray(layB.segments) ? layB.segments.map((/** @type {any} */ s, /** @type {number} */ i) => ({ _key: `seg:${s?.id || i}`, ...s })) : []),
+    ...(Array.isArray(layB.polygons) ? layB.polygons.map((/** @type {any} */ p, /** @type {number} */ i) => ({ _key: `poly:${p?.id || i}`, ...p })) : []),
+  ];
+  const layoutDeltas = diffKeyedList(layoutItemsA, layoutItemsB, (item) => item._key);
+
+  const pbsA = a.artifacts['physics_build_success.json'] || null;
+  const pbsB = b.artifacts['physics_build_success.json'] || null;
+  const beforePct = typeof pbsA?.predictedBuildSuccessPct === 'number' ? pbsA.predictedBuildSuccessPct : null;
+  const afterPct = typeof pbsB?.predictedBuildSuccessPct === 'number' ? pbsB.predictedBuildSuccessPct : null;
+  const deltaPct = beforePct !== null && afterPct !== null ? Number((afterPct - beforePct).toFixed(4)) : null;
+
+  const buildSuccessShift = {
+    beforePct,
+    afterPct,
+    deltaPct,
+    beforeWilsonLowPct: typeof pbsA?.wilson95LowerPct === 'number' ? pbsA.wilson95LowerPct : null,
+    afterWilsonLowPct: typeof pbsB?.wilson95LowerPct === 'number' ? pbsB.wilson95LowerPct : null,
+    beforeWilsonHighPct: typeof pbsA?.wilson95UpperPct === 'number' ? pbsA.wilson95UpperPct : null,
+    afterWilsonHighPct: typeof pbsB?.wilson95UpperPct === 'number' ? pbsB.wilson95UpperPct : null,
+    beforeTier: pbsA?.validationTier ?? null,
+    afterTier: pbsB?.validationTier ?? null,
+  };
+
+  const totalChanges =
+    components.added.length + components.removed.length + components.modified.length +
+    nets.added.length + nets.removed.length + nets.modified.length +
+    parameters.added.length + parameters.removed.length + parameters.modified.length +
+    layoutDeltas.added.length + layoutDeltas.removed.length + layoutDeltas.modified.length +
+    (deltaPct !== null && Math.abs(deltaPct) > 1e-9 ? 1 : 0);
+
+  return {
+    components,
+    nets,
+    parameters,
+    layoutDeltas,
+    buildSuccessShift,
+    summary: {
+      totalChanges,
+      identical: totalChanges === 0 && a.manifest?.archiveSha256 === b.manifest?.archiveSha256,
+      studioA: String(a.studio || ''),
+      studioB: String(b.studio || ''),
+      archiveSha256A: String(a.manifest?.archiveSha256 || ''),
+      archiveSha256B: String(b.manifest?.archiveSha256 || ''),
+    },
+  };
+}

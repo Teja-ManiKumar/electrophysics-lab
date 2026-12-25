@@ -68,7 +68,7 @@
 - [x] **TODO V3-011 (Bidirectional 2D Schematic, 3D Geometry & Physical Mask Synchronization):** Keep schematic capture, 3D scene meshes, PCB copper layers, and silicon mask polygons live-synchronized with real-time ERC, ratsnest guides, and interactive waveform/field probes.
 - [x] **TODO V3-012 (Live Digital Hazard/Glitch/Oscillation Visualizer & Interactive Truth-Table/FSM Synthesizer):** Upgrade Logic Studio with real-time propagation-hazard, race, and oscillation detection, interactive truth-table / Quine-McCluskey / Karnaugh synthesis, and visual FSM-to-gate/HDL compilation.
 - [x] **TODO V3-013 (One-Click Multi-Domain Stress Campaign & 3D Fault Pinpointing):** Wire one-click PVT/thermal/SOA/EM/SI-PI/timing/QEC stress sweeps directly into `ep-kernel` and `PhysicsBuildSuccessReport`, pinpointing exact failing components/nets in 3D with live Wilson 95% CIs, `ValidationTier` badges, and unmodeled-risk disclosures.
-- [ ] **TODO V3-014 (Deterministic `.eplab` Project Archive, Structural Diff & Evidence Dossier Export):** Upgrade project serialization to bundle user schematics, layouts, equations, solver configs, and cryptographic simulation receipts with deterministic replay and side-by-side design diffing.
+- [x] **TODO V3-014 (Deterministic `.eplab` Project Archive, Structural Diff & Evidence Dossier Export):** Upgrade project serialization to bundle user schematics, layouts, equations, solver configs, and cryptographic simulation receipts with deterministic replay and side-by-side design diffing.
 
 ---
 
