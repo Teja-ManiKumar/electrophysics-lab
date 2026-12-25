@@ -16,6 +16,7 @@ pub mod acausal_dae;
 pub mod analysis;
 pub mod bsim;
 pub mod bsim4;
+pub mod bsim_cmg;
 pub mod bsim_tables;
 #[cfg(test)]
 mod bsim_tests;
@@ -29,6 +30,7 @@ pub mod ltra;
 pub mod monte_carlo;
 pub mod mosfet;
 pub mod netlist;
+pub mod psp;
 pub mod solver;
 pub mod sparse;
 pub mod spice_io;
@@ -67,6 +69,11 @@ pub use bsim4::{
     bsim4_sky130a_pfet, eval_bsim4, select_bsim4_bin, Bsim4Bin, Bsim4Card, Bsim4Error, Bsim4Eval,
     Bsim4Instance,
 };
+pub use bsim_cmg::{
+    bsim_cmg_asap7_nfet_rvt, bsim_cmg_asap7_pfet_rvt, bsim_cmg_card_for, eval_bsim_cmg,
+    solve_asap7_inverter_vout, solve_cmg_surface_potential_halley, BsimCmgCard, BsimCmgError,
+    BsimCmgEval, BsimCmgInstance, MultiGateArch,
+};
 pub use devices::{
     bjt_terminal_currents, diode_current, diode_current_and_conductance,
     diode_current_self_heating, diode_junction_charge_cap, BjtParams, BjtPolarity,
@@ -101,6 +108,7 @@ pub use monte_carlo::{
 };
 pub use mosfet::{mosfet_current, operating_point, MosfetParams, MosfetType, OperatingPoint};
 pub use netlist::{Element, ElementKind, Netlist};
+pub use psp::{eval_psp, psp_nominal_nmos, PspCard, PspError, PspEval};
 pub use solver::{
     kcl_max_residual, solve_dc, solve_dc_batch, solve_dc_default, solve_dc_homotopy,
     solve_dc_ser_ptc, solve_dc_warm, validate_dc_topology, BsimDeviceTelemetry, SolveError,
