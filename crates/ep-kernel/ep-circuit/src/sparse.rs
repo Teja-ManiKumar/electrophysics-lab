@@ -761,3 +761,481 @@ mod tests {
         );
     }
 }
+
+// ============================================================================
+// TODO V3-020 — Symbolic Reuse, Iterative Refinement, Fail-Closed Singularity
+// & BiCGSTAB + ILUT(p, tol) Krylov Linear Solver
+// ============================================================================
+
+/// Fail-closed sparse linear algebra error telemetry.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SparseError {
+    /// Structurally or numerically singular matrix (e.g., floating node or voltage-source loop).
+    SingularNode { row: usize, col: usize },
+    /// RHS or matrix dimension mismatch.
+    DimensionMismatch { expected: usize, actual: usize },
+    /// Krylov iterative solver did not reach target tolerance within `max_iters`.
+    KrylovNoConvergence { iters: usize, rel_residual: f64 },
+}
+
+impl std::fmt::Display for SparseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::SingularNode { row, col } => {
+                write!(
+                    f,
+                    "sparse solver fail-closed: singular pivot at row {row}, col {col}"
+                )
+            }
+            Self::DimensionMismatch { expected, actual } => {
+                write!(
+                    f,
+                    "sparse solver dimension mismatch: expected {expected}, got {actual}"
+                )
+            }
+            Self::KrylovNoConvergence {
+                iters,
+                rel_residual,
+            } => {
+                write!(
+                    f,
+                    "Krylov solver failed to converge in {iters} iterations (rel_residual={rel_residual:.3e})"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for SparseError {}
+
+/// Reusable symbolic ordering and elimination-tree metadata for repeated Newton / transient steps.
+#[derive(Debug, Clone)]
+pub struct SymbolicAnalysis {
+    pub n: usize,
+    pub perm: Vec<usize>,
+    pub inv_perm: Vec<usize>,
+    pub supernode_count: usize,
+}
+
+impl SymbolicAnalysis {
+    /// Analyze sparsity structure once and compute AMD fill-reducing ordering.
+    pub fn analyze(a: &SparseCscMatrix) -> Self {
+        let n = a.n;
+        let perm = fill_reducing_ordering(a);
+        let mut inv_perm = vec![0usize; n];
+        for (new_i, &old_i) in perm.iter().enumerate() {
+            inv_perm[old_i] = new_i;
+        }
+        // Group consecutive columns with identical lower-triangle degree into supernodes.
+        let mut supernode_count = 0usize;
+        let mut prev_deg = usize::MAX;
+        for &old_c in &perm {
+            let deg = a.col_ptr[old_c + 1] - a.col_ptr[old_c];
+            if deg != prev_deg {
+                supernode_count += 1;
+                prev_deg = deg;
+            }
+        }
+        Self {
+            n,
+            perm,
+            inv_perm,
+            supernode_count,
+        }
+    }
+}
+
+/// Compute `y = A * x` for a CSC matrix.
+pub fn spmv_csc(a: &SparseCscMatrix, x: &[f64]) -> Vec<f64> {
+    let mut y = vec![0.0_f64; a.n];
+    for c in 0..a.n {
+        let xc = x[c];
+        if xc == 0.0 {
+            continue;
+        }
+        for idx in a.col_ptr[c]..a.col_ptr[c + 1] {
+            y[a.row_idx[idx]] += a.values[idx] * xc;
+        }
+    }
+    y
+}
+
+/// Compute `||A||_inf` (maximum absolute row sum) for a CSC matrix.
+pub fn matrix_inf_norm(a: &SparseCscMatrix) -> f64 {
+    let mut row_sums = vec![0.0_f64; a.n];
+    for idx in 0..a.values.len() {
+        row_sums[a.row_idx[idx]] += a.values[idx].abs();
+    }
+    row_sums.into_iter().fold(0.0_f64, f64::max)
+}
+
+/// Scaled backward error `||Ax - b||_inf / (||A||_inf * ||x||_inf + ||b||_inf)`.
+pub fn scaled_backward_error(a: &SparseCscMatrix, x: &[f64], b: &[f64]) -> f64 {
+    let ax = spmv_csc(a, x);
+    let mut r_inf = 0.0_f64;
+    let mut x_inf = 0.0_f64;
+    let mut b_inf = 0.0_f64;
+    for i in 0..a.n {
+        r_inf = r_inf.max((ax[i] - b[i]).abs());
+        x_inf = x_inf.max(x[i].abs());
+        b_inf = b_inf.max(b[i].abs());
+    }
+    let a_inf = matrix_inf_norm(a);
+    let denom = a_inf * x_inf + b_inf;
+    if denom == 0.0 {
+        0.0
+    } else {
+        r_inf / denom
+    }
+}
+
+impl SparseLuFactor {
+    /// Fail-closed numeric factorization reusing a precomputed `SymbolicAnalysis`.
+    /// Returns `Err(SparseError::SingularNode { row, col })` on any zero/structurally singular pivot.
+    pub fn try_factorize_symbolic(
+        analysis: &SymbolicAnalysis,
+        a: &SparseCscMatrix,
+        pivot_tol: f64,
+    ) -> Result<Self, SparseError> {
+        if a.n != analysis.n {
+            return Err(SparseError::DimensionMismatch {
+                expected: analysis.n,
+                actual: a.n,
+            });
+        }
+        // Fast structural check: any completely empty column or empty row is immediately singular.
+        let mut row_has_nz = vec![false; a.n];
+        for c in 0..a.n {
+            let start = a.col_ptr[c];
+            let end = a.col_ptr[c + 1];
+            let mut col_nz = false;
+            for idx in start..end {
+                if a.values[idx].abs() > 0.0 {
+                    col_nz = true;
+                    row_has_nz[a.row_idx[idx]] = true;
+                }
+            }
+            if !col_nz {
+                return Err(SparseError::SingularNode { row: c, col: c });
+            }
+        }
+        for (r, &has_nz) in row_has_nz.iter().enumerate() {
+            if !has_nz {
+                return Err(SparseError::SingularNode { row: r, col: r });
+            }
+        }
+
+        let lu = Self::factorize_with_ordering(a, &analysis.perm, pivot_tol);
+        // Verify all diagonal pivots of U are finite and non-zero.
+        for k in 0..lu.n {
+            let start = lu.u_col_ptr[k];
+            let end = lu.u_col_ptr[k + 1];
+            let mut diag = 0.0_f64;
+            for idx in start..end {
+                if lu.u_row_idx[idx] == k {
+                    diag = lu.u_val[idx];
+                    break;
+                }
+            }
+            if !diag.is_finite() || diag.abs() < 1e-14 {
+                let orig_col = lu.perm[k];
+                let orig_row = lu.perm[lu.row_perm[k]];
+                return Err(SparseError::SingularNode {
+                    row: orig_row,
+                    col: orig_col,
+                });
+            }
+        }
+        Ok(lu)
+    }
+
+    /// Solve `A x = b` with iterative refinement (`dx += LU \ (b - A x)`) to achieve full `f64` precision.
+    pub fn solve_refined(
+        &self,
+        a: &SparseCscMatrix,
+        b: &[f64],
+        max_refine_iters: usize,
+    ) -> Result<Vec<f64>, SparseError> {
+        if b.len() != self.n || a.n != self.n {
+            return Err(SparseError::DimensionMismatch {
+                expected: self.n,
+                actual: b.len(),
+            });
+        }
+        let mut x = self.solve(b);
+        for _ in 0..max_refine_iters {
+            let ax = spmv_csc(a, &x);
+            let mut res = vec![0.0_f64; self.n];
+            let mut max_r = 0.0_f64;
+            for i in 0..self.n {
+                res[i] = b[i] - ax[i];
+                max_r = max_r.max(res[i].abs());
+            }
+            if max_r == 0.0 {
+                break;
+            }
+            let dx = self.solve(&res);
+            let mut max_dx = 0.0_f64;
+            let mut max_x = 0.0_f64;
+            for i in 0..self.n {
+                x[i] += dx[i];
+                max_dx = max_dx.max(dx[i].abs());
+                max_x = max_x.max(x[i].abs());
+            }
+            if max_dx <= 1e-15 * max_x.max(1.0) {
+                break;
+            }
+        }
+        Ok(x)
+    }
+}
+
+/// Row-wise Incomplete LU preconditioner with threshold dropping and fill-in cap `ILUT(p, tol)`.
+#[derive(Debug, Clone)]
+pub struct IlutPreconditioner {
+    n: usize,
+    l_rows: Vec<Vec<(usize, f64)>>,
+    u_rows: Vec<Vec<(usize, f64)>>,
+    u_diag: Vec<f64>,
+}
+
+impl IlutPreconditioner {
+    /// Build `ILUT(p, drop_tol)` from a CSR matrix.
+    pub fn factorize(
+        a: &SparseCsrMatrix,
+        p_fill: usize,
+        drop_tol: f64,
+    ) -> Result<Self, SparseError> {
+        let n = a.n;
+        let mut l_rows: Vec<Vec<(usize, f64)>> = vec![Vec::new(); n];
+        let mut u_rows: Vec<Vec<(usize, f64)>> = vec![Vec::new(); n];
+        let mut u_diag = vec![0.0_f64; n];
+
+        let mut work = vec![0.0_f64; n];
+        let mut mark = vec![0usize; n];
+        let mut touched: Vec<usize> = Vec::with_capacity(64);
+        let mut stamp = 0usize;
+
+        for i in 0..n {
+            stamp += 1;
+            touched.clear();
+            let row_start = a.row_ptr[i];
+            let row_end = a.row_ptr[i + 1];
+            let mut row_norm = 0.0_f64;
+            for idx in row_start..row_end {
+                let c = a.col_idx[idx];
+                let v = a.values[idx];
+                row_norm += v * v;
+                if mark[c] != stamp {
+                    mark[c] = stamp;
+                    work[c] = v;
+                    touched.push(c);
+                } else {
+                    work[c] += v;
+                }
+            }
+            let thresh = drop_tol * row_norm.sqrt();
+
+            // Process lower-triangular columns k < i in ascending order
+            let mut lower_cols: Vec<usize> = touched.iter().copied().filter(|&c| c < i).collect();
+            lower_cols.sort_unstable();
+            let mut idx_pos = 0usize;
+            while idx_pos < lower_cols.len() {
+                let k = lower_cols[idx_pos];
+                idx_pos += 1;
+                let lik = work[k] / u_diag[k];
+                if lik.abs() <= thresh {
+                    work[k] = 0.0;
+                    continue;
+                }
+                work[k] = lik;
+                for &(j, ukj) in &u_rows[k] {
+                    if j <= k {
+                        continue;
+                    }
+                    let delta = lik * ukj;
+                    if mark[j] != stamp {
+                        mark[j] = stamp;
+                        work[j] = -delta;
+                        touched.push(j);
+                        if j < i {
+                            if let Err(ins) = lower_cols.binary_search(&j) {
+                                lower_cols.insert(ins, j);
+                            }
+                        }
+                    } else {
+                        work[j] -= delta;
+                    }
+                }
+            }
+
+            let diag = work[i];
+            if !diag.is_finite() || diag.abs() < 1e-14 {
+                return Err(SparseError::SingularNode { row: i, col: i });
+            }
+            u_diag[i] = diag;
+
+            // Keep largest p_fill entries in L and U (above thresh)
+            let mut l_entries: Vec<(usize, f64)> = touched
+                .iter()
+                .copied()
+                .filter(|&c| c < i && work[c].abs() > thresh)
+                .map(|c| (c, work[c]))
+                .collect();
+            if l_entries.len() > p_fill {
+                l_entries.sort_unstable_by(|a, b| b.1.abs().total_cmp(&a.1.abs()));
+                l_entries.truncate(p_fill);
+            }
+            l_entries.sort_unstable_by_key(|&(c, _)| c);
+            l_rows[i] = l_entries;
+
+            let mut u_entries: Vec<(usize, f64)> = touched
+                .iter()
+                .copied()
+                .filter(|&c| c > i && work[c].abs() > thresh)
+                .map(|c| (c, work[c]))
+                .collect();
+            if u_entries.len() > p_fill {
+                u_entries.sort_unstable_by(|a, b| b.1.abs().total_cmp(&a.1.abs()));
+                u_entries.truncate(p_fill);
+            }
+            u_entries.sort_unstable_by_key(|&(c, _)| c);
+            u_rows[i] = u_entries;
+        }
+
+        Ok(Self {
+            n,
+            l_rows,
+            u_rows,
+            u_diag,
+        })
+    }
+
+    /// Apply `M^{-1} r = U^{-1} L^{-1} r`.
+    pub fn apply(&self, r: &[f64], out: &mut [f64]) {
+        // Forward substitution: L y = r
+        for i in 0..self.n {
+            let mut sum = r[i];
+            for &(j, val) in &self.l_rows[i] {
+                sum -= val * out[j];
+            }
+            out[i] = sum;
+        }
+        // Backward substitution: U x = y
+        for i in (0..self.n).rev() {
+            let mut sum = out[i];
+            for &(j, val) in &self.u_rows[i] {
+                sum -= val * out[j];
+            }
+            out[i] = sum / self.u_diag[i];
+        }
+    }
+}
+
+impl SparseCsrMatrix {
+    /// Compute `out = A * x` in-place for a CSR matrix.
+    pub fn spmv(&self, x: &[f64], out: &mut [f64]) {
+        for (i, out_i) in out.iter_mut().enumerate().take(self.n) {
+            let mut sum = 0.0_f64;
+            for idx in self.row_ptr[i]..self.row_ptr[i + 1] {
+                sum += self.values[idx] * x[self.col_idx[idx]];
+            }
+            *out_i = sum;
+        }
+    }
+}
+
+/// Right-preconditioned BiCGSTAB with `ILUT(p, tol)` for large-scale sparse linear systems.
+pub fn solve_bicgstab_ilut(
+    a_csr: &SparseCsrMatrix,
+    b: &[f64],
+    p_fill: usize,
+    drop_tol: f64,
+    rel_tol: f64,
+    max_iters: usize,
+) -> Result<(Vec<f64>, usize, f64), SparseError> {
+    let n = a_csr.n;
+    if b.len() != n {
+        return Err(SparseError::DimensionMismatch {
+            expected: n,
+            actual: b.len(),
+        });
+    }
+    let precond = IlutPreconditioner::factorize(a_csr, p_fill, drop_tol)?;
+    let b_norm = b.iter().map(|v| v * v).sum::<f64>().sqrt();
+    if b_norm == 0.0 {
+        return Ok((vec![0.0_f64; n], 0, 0.0));
+    }
+
+    let mut x = vec![0.0_f64; n];
+    let mut r = b.to_vec();
+    let r_hat = r.clone();
+    let mut p = vec![0.0_f64; n];
+    let mut v = vec![0.0_f64; n];
+    let mut s = vec![0.0_f64; n];
+    let mut t = vec![0.0_f64; n];
+    let mut y = vec![0.0_f64; n];
+    let mut z = vec![0.0_f64; n];
+
+    let mut rho_prev = 1.0_f64;
+    let mut alpha = 1.0_f64;
+    let mut omega = 1.0_f64;
+
+    let mut last_rel = 1.0_f64;
+    for iter in 1..=max_iters {
+        let rho: f64 = r_hat.iter().zip(r.iter()).map(|(a, b)| a * b).sum();
+        if rho.abs() < 1e-30 {
+            break;
+        }
+        if iter == 1 {
+            p.copy_from_slice(&r);
+        } else {
+            let beta = (rho / rho_prev) * (alpha / omega);
+            for i in 0..n {
+                p[i] = r[i] + beta * (p[i] - omega * v[i]);
+            }
+        }
+        precond.apply(&p, &mut y);
+        a_csr.spmv(&y, &mut v);
+        let r_hat_v: f64 = r_hat.iter().zip(v.iter()).map(|(a, b)| a * b).sum();
+        if r_hat_v.abs() < 1e-30 {
+            break;
+        }
+        alpha = rho / r_hat_v;
+        for i in 0..n {
+            s[i] = r[i] - alpha * v[i];
+        }
+        let s_norm = s.iter().map(|v| v * v).sum::<f64>().sqrt();
+        if s_norm / b_norm <= rel_tol {
+            for i in 0..n {
+                x[i] += alpha * y[i];
+            }
+            return Ok((x, iter, s_norm / b_norm));
+        }
+
+        precond.apply(&s, &mut z);
+        a_csr.spmv(&z, &mut t);
+        let tt: f64 = t.iter().map(|v| v * v).sum();
+        let ts: f64 = t.iter().zip(s.iter()).map(|(a, b)| a * b).sum();
+        omega = if tt > 1e-30 { ts / tt } else { 0.0 };
+
+        for i in 0..n {
+            x[i] += alpha * y[i] + omega * z[i];
+            r[i] = s[i] - omega * t[i];
+        }
+        let r_norm = r.iter().map(|v| v * v).sum::<f64>().sqrt();
+        last_rel = r_norm / b_norm;
+        if last_rel <= rel_tol {
+            return Ok((x, iter, last_rel));
+        }
+        if omega.abs() < 1e-30 {
+            break;
+        }
+        rho_prev = rho;
+    }
+
+    Err(SparseError::KrylovNoConvergence {
+        iters: max_iters,
+        rel_residual: last_rel,
+    })
+}
