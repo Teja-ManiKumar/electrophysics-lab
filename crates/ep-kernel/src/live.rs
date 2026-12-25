@@ -340,6 +340,10 @@ pub enum LivePayload {
         qec_physical_error_rate: Option<f64>,
         #[serde(rename = "qecThresholdRate", default)]
         qec_threshold_rate: Option<f64>,
+        #[serde(rename = "activeDesign", default)]
+        active_design: Option<ep_core::ActiveDesignSpec>,
+        #[serde(rename = "verifiedCalibrationSha256", default)]
+        verified_calibration_sha256: Option<String>,
     },
     McuRun {
         #[serde(default = "default_mcu_firmware")]
@@ -1637,6 +1641,8 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             pcb_si_pi_violations,
             qec_physical_error_rate,
             qec_threshold_rate,
+            active_design,
+            verified_calibration_sha256,
         } => dispatch_yield_report(
             req,
             backend,
@@ -1666,6 +1672,8 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             *pcb_si_pi_violations,
             *qec_physical_error_rate,
             *qec_threshold_rate,
+            active_design.as_ref(),
+            verified_calibration_sha256.as_deref(),
         ),
         LivePayload::McuRun {
             firmware,
@@ -3816,6 +3824,8 @@ fn dispatch_yield_report(
     pcb_si_pi_violations: Option<u32>,
     qec_physical_error_rate: Option<f64>,
     qec_threshold_rate: Option<f64>,
+    active_design: Option<&ep_core::ActiveDesignSpec>,
+    verified_calibration_sha256: Option<&str>,
 ) -> LiveResponse {
     for (name, val) in [
         ("socMaxPowerW", soc_max_power_w),
@@ -3871,6 +3881,49 @@ fn dispatch_yield_report(
         ep_circuit::MonteCarloDeviceFamily::Asap7 => (0.10, 0.20, 0.021),
     };
 
+    let mut effective_uncalibrated: Vec<String> = uncalibrated_components.to_vec();
+    if let Some(design) = active_design {
+        for dev in &design.devices {
+            if !dev.calibrated && !effective_uncalibrated.contains(&dev.component_id) {
+                effective_uncalibrated.push(dev.component_id.clone());
+            }
+        }
+    }
+
+    // Fail-closed negative control (TODO V3-013): n == 0 returns UNKNOWN (INSUFFICIENT_MODEL_DATA), never 100%.
+    if trials == 0 {
+        let corners_zero = match corner_mode {
+            ep_circuit::CornerSweepMode::AllCorners => vec!["SS".into(), "TT".into(), "FF".into()],
+            ep_circuit::CornerSweepMode::Fixed(c) => vec![c.as_str().into()],
+        };
+        let env_zero = ep_core::TestedEnvelope {
+            pdk: device_family_str.to_string(),
+            corners: corners_zero,
+            temp_min_c: nominal_temp_c,
+            temp_max_c: nominal_temp_c,
+            vdd_nominal_v: nominal_vdd_v,
+            supply_ripple_pct: supply_ripple.map(|r| r.rel_3sigma() * 100.0).unwrap_or(0.0),
+            seed,
+        };
+        let scope = lab_scope
+            .map(ep_core::LabScope::parse)
+            .unwrap_or_else(|| ep_core::LabScope::parse(&req.workspace_id));
+        let report = ep_core::unknown_insufficient_data_report(
+            env_zero,
+            scope,
+            "INSUFFICIENT_MODEL_DATA: zero Monte Carlo trials (n == 0) cannot establish build confidence",
+            effective_uncalibrated,
+        );
+        return LiveResponse::ok(
+            req,
+            backend,
+            ProvenanceBadge::SimulatedPhysicsModel,
+            "ep-core::yield_report (multi-domain Wilson 95% CI)",
+            None,
+            serde_json::to_value(&report).unwrap_or_else(|_| serde_json::json!({})),
+        );
+    }
+
     let cfg = ep_circuit::MonteCarloConfig {
         device_family,
         trials,
@@ -3907,7 +3960,33 @@ fn dispatch_yield_report(
         let mut flags = Vec::new();
         let corner_str = t.corner.as_str();
 
-        if t.soa_failed {
+        let v_scale = if nominal_vdd_v > 1e-9 {
+            t.vdd_v / nominal_vdd_v
+        } else {
+            1.0
+        };
+        let default_soa_v = match device_family {
+            ep_circuit::MonteCarloDeviceFamily::Sky130a => 1.95,
+            ep_circuit::MonteCarloDeviceFamily::FreePdk45 => 1.20,
+            ep_circuit::MonteCarloDeviceFamily::Asap7 => 0.85,
+        };
+        if let Some(design) = active_design.filter(|d| !d.devices.is_empty()) {
+            for dev in &design.devices {
+                let v_nom_dev = dev.v_stress_v.unwrap_or(nominal_vdd_v);
+                let v_trial_dev = v_nom_dev * v_scale;
+                let soa_lim = dev.soa_limit_v.unwrap_or(default_soa_v);
+                if v_trial_dev > soa_lim {
+                    flags.push(ep_core::TrialFailureFlag {
+                        domain: ep_core::FailureDomain::Sky130SoaOverstress,
+                        component_id: dev.component_id.clone(),
+                        node_id: dev.net_id.clone(),
+                        corner: corner_str.into(),
+                        margin_shortfall: v_trial_dev - soa_lim,
+                        unit: "V".into(),
+                    });
+                }
+            }
+        } else if t.soa_failed {
             flags.push(ep_core::TrialFailureFlag {
                 domain: ep_core::FailureDomain::Sky130SoaOverstress,
                 component_id: "MN_Q4".into(),
@@ -3916,6 +3995,26 @@ fn dispatch_yield_report(
                 margin_shortfall: (t.vdd_v - 1.95).max(0.0),
                 unit: "V".into(),
             });
+        }
+        if let Some(design) = active_design {
+            for tr in &design.traces {
+                let base_ampacity = tr.ampacity_limit_a.unwrap_or_else(|| {
+                    ep_core::ipc2221_copper_ampacity_a(tr.width_mm, tr.thickness_um, 30.0)
+                });
+                let temp_derate = (1.0 - 0.003 * (t.temp_c - 25.0)).clamp(0.4, 1.2);
+                let ampacity_trial = (base_ampacity * temp_derate).max(1e-6);
+                let current_trial = tr.current_a * v_scale;
+                if current_trial > ampacity_trial {
+                    flags.push(ep_core::TrialFailureFlag {
+                        domain: ep_core::FailureDomain::CopperFusing,
+                        component_id: tr.trace_id.clone(),
+                        node_id: tr.net_id.clone(),
+                        corner: corner_str.into(),
+                        margin_shortfall: current_trial - ampacity_trial,
+                        unit: "A".into(),
+                    });
+                }
+            }
         }
         if t.delay_failed {
             flags.push(ep_core::TrialFailureFlag {
@@ -4058,11 +4157,11 @@ fn dispatch_yield_report(
     let resolved_scope = lab_scope
         .map(ep_core::LabScope::parse)
         .unwrap_or_else(|| ep_core::LabScope::parse(&req.workspace_id));
-    let report = match ep_core::aggregate_yield_report_for_lab(
+    let mut report = match ep_core::aggregate_yield_report_for_lab(
         trials,
         &records,
         &[],
-        uncalibrated_components,
+        &effective_uncalibrated,
         envelope,
         resolved_scope,
     ) {
@@ -4071,6 +4170,15 @@ fn dispatch_yield_report(
             return LiveResponse::refused(req, backend, err, ProvenanceBadge::SimulatedPhysicsModel)
         }
     };
+
+    report.physics_build_success.validation_tier =
+        ep_core::resolve_validation_tier(verified_calibration_sha256);
+    if report.conditional_simulated_yield.status == ep_core::YieldStatus::Unknown {
+        report.physics_build_success.predicted_build_success_pct = 0.0;
+        report.physics_build_success.wilson_95_lower_pct = 0.0;
+        report.physics_build_success.wilson_95_upper_pct = 0.0;
+        report.physics_build_success.wilson_95_half_width_pct = 0.0;
+    }
 
     let report_json = serde_json::to_value(&report).unwrap_or_else(|_| serde_json::json!({}));
     LiveResponse::ok(

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { kernelClient } from '../../desktop/kernelClient.js';
 import type { RankedFailureAttribution, YieldReportData } from '../../desktop/contracts.js';
-import { resolveFailureTarget, pinpointFromYieldReport } from '../../bays/cad/stressPinpointModel.mjs';
+import { extractActiveDesignFromStore, resolveFailureTarget, pinpointFromYieldReport } from '../../bays/cad/stressPinpointModel.mjs';
 import { flashToast, store } from '../../state/store.js';
 import { worldRef } from '../../worldRef.js';
 import {
@@ -113,10 +113,11 @@ export function BuildConfidencePanel({ onOpenCoInventor }: Props): React.ReactEl
     try {
       await kernelClient.init();
       const uncal = active.uncalibratedPart.trim() ? [active.uncalibratedPart.trim()] : [];
+      const activeDesign = extractActiveDesignFromStore(state);
       const resp = await kernelClient.dispatch(state.workspace, {
         kind: 'yieldReport',
         deviceFamily: active.deviceFamily,
-        trials: Math.max(1, Math.round(active.trials)),
+        trials: Math.max(0, Math.round(active.trials)),
         seed: Math.max(1, Math.round(active.seed)),
         cornerMode: 'ALL',
         nominalTempC: 30,
@@ -130,6 +131,10 @@ export function BuildConfidencePanel({ onOpenCoInventor }: Props): React.ReactEl
         minNoiseMarginV: active.minNoiseMarginV,
         cryoLoadW: state.drivePowerMW > 12 ? state.drivePowerMW / 1000 : null,
         uncalibratedComponents: uncal,
+        activeDesign:
+          activeDesign.devices.length > 0 || activeDesign.traces.length > 0
+            ? activeDesign
+            : undefined,
         labScope:
           state.workspace === 'logic'
             ? 'logic'
@@ -390,7 +395,12 @@ export function BuildConfidencePanel({ onOpenCoInventor }: Props): React.ReactEl
             }}
           >
             <div>
-              Physics Build Success: <b>{pbs.predictedBuildSuccessPct.toFixed(1)}% +/- {pbs.wilson95HalfWidthPct.toFixed(1)}%</b>
+              Physics Build Success:{' '}
+              <b>
+                {isCalibrated
+                  ? `${pbs.predictedBuildSuccessPct.toFixed(1)}% +/- ${pbs.wilson95HalfWidthPct.toFixed(1)}%`
+                  : 'UNKNOWN (INSUFFICIENT_MODEL_DATA)'}
+              </b>
             </div>
             <div data-testid="physics-validation-tier" style={{ color: '#93c5fd' }}>
               Tier: <b>{pbs.validationTier}</b> ({pbs.labScope})

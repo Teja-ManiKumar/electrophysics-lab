@@ -3,12 +3,35 @@ import type { RankedFailureAttribution, YieldReportData } from '../../desktop/co
 export type PinpointWorkspaceId = 'silicon' | 'logic' | 'soc' | 'board' | 'quantum';
 export type PinpointFxKind = 'arc' | 'melt' | 'smoke' | 'quench' | null;
 
+export interface ActiveDesignStressSpec {
+  designId?: string;
+  devices: Array<{
+    componentId: string;
+    netId: string;
+    kind?: string;
+    vStressV?: number;
+    soaLimitV?: number;
+    calibrated?: boolean;
+    position3d?: [number, number, number];
+  }>;
+  traces: Array<{
+    traceId: string;
+    netId: string;
+    currentA: number;
+    widthMm?: number;
+    thicknessUm?: number;
+    ampacityLimitA?: number;
+    position3d?: [number, number, number];
+  }>;
+}
+
 export interface FaultPinpointTarget {
   workspace: PinpointWorkspaceId;
   componentId: string;
   nodeId: string;
   domain: string;
   label: string;
+  physicalMechanism: string;
   worstCorner: string;
   failingTrials: number;
   maxMarginShortfall: number;
@@ -16,6 +39,7 @@ export interface FaultPinpointTarget {
   fxKind: PinpointFxKind;
   beaconHex: number;
   severity: 'critical' | 'high' | 'warning';
+  cameraFocusTarget: [number, number, number];
 }
 
 export interface StressPinpointSummary {
@@ -29,14 +53,22 @@ export interface StressPinpointSummary {
   primaryFault: FaultPinpointTarget | null;
   allFaults: FaultPinpointTarget[];
   unknownReason: string | null;
+  validationTier: string;
+  unmodeledRisks: string[];
 }
 
-export function resolveFailureTarget(item: RankedFailureAttribution): FaultPinpointTarget;
+export function extractActiveDesignFromStore(state: unknown): ActiveDesignStressSpec;
+export function resolveFailureTarget(
+  item: RankedFailureAttribution,
+  activeDesign?: ActiveDesignStressSpec | null
+): FaultPinpointTarget;
 export function buildOneClickStressRequest(opts?: {
   workspace?: string;
+  labScope?: string;
   deviceFamily?: string;
   trials?: number;
   seed?: number;
+  cornerMode?: string;
   nominalTempC?: number;
   tempSigmaC?: number;
   nominalVddV?: number;
@@ -46,5 +78,10 @@ export function buildOneClickStressRequest(opts?: {
   minNoiseMarginV?: number;
   drivePowerMW?: number;
   uncalibratedComponents?: string[];
+  activeDesign?: ActiveDesignStressSpec;
+  verifiedCalibrationSha256?: string | null;
 }): Record<string, unknown>;
-export function pinpointFromYieldReport(report: YieldReportData): StressPinpointSummary;
+export function pinpointFromYieldReport(
+  report: YieldReportData,
+  activeDesign?: ActiveDesignStressSpec | null
+): StressPinpointSummary;

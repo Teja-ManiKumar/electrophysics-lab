@@ -281,6 +281,28 @@ export type LivePayload =
       pcbSiPiViolations?: number | null;
       qecPhysicalErrorRate?: number | null;
       qecThresholdRate?: number | null;
+      activeDesign?: {
+        designId?: string;
+        devices: Array<{
+          componentId: string;
+          netId: string;
+          kind?: string;
+          vStressV?: number;
+          soaLimitV?: number;
+          calibrated?: boolean;
+          position3d?: [number, number, number];
+        }>;
+        traces: Array<{
+          traceId: string;
+          netId: string;
+          currentA: number;
+          widthMm?: number;
+          thicknessUm?: number;
+          ampacityLimitA?: number;
+          position3d?: [number, number, number];
+        }>;
+      };
+      verifiedCalibrationSha256?: string | null;
     }
   | {
       kind: 'mcuRun';

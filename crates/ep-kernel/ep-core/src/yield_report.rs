@@ -122,24 +122,24 @@ impl LabScope {
                     .into(),
             ],
             Self::Silicon => vec![
-                "Random wafer defect density (D0) and lithographic edge-placement variation".into(),
-                "Die-to-package bondwire / bump stray inductance outside extracted netlist".into(),
+                "Random wafer defect density (D0), cosmic SEU, and lithographic edge-placement variation".into(),
+                "Die-to-package bondwire / bump stray inductance, mechanical shock, and assembly solder voids".into(),
             ],
             Self::ChipsSoc => vec![
                 "Silicon wafer-lot leakage spread and package thermal-interface aging".into(),
                 "Board-level VRM transient droop during simultaneous multi-tile wakeups".into(),
             ],
             Self::Pcb => vec![
-                "Reflow solder-joint voiding, fiberglass weave skew, and assembly tolerance".into(),
-                "Enclosure airflow turbulence and real connector contact resistance".into(),
+                "Assembly solder voids, fiberglass weave skew, and mechanical shock fatigue".into(),
+                "Enclosure airflow turbulence, cosmic SEU, and real connector contact resistance".into(),
             ],
             Self::Quantum => vec![
                 "Time-varying two-level-system (TLS) defects and quasiparticle bursts".into(),
                 "Real cryostat infrared radiation leaks and coaxial thermalization variance".into(),
             ],
             Self::FullSystem => vec![
-                "Wafer random defect density (D0) and unmeasured lot-to-lot process skew".into(),
-                "PCB reflow solder-joint variance and stray package/connector parasitics".into(),
+                "Wafer random defect density (D0), cosmic SEU, and unmeasured lot-to-lot process skew".into(),
+                "Assembly solder voids, mechanical shock, and stray package/connector parasitics".into(),
                 "Environmental drift (airflow, EMI ambient, cryogenic TLS fluctuations)".into(),
             ],
         }
@@ -589,6 +589,164 @@ pub fn aggregate_yield_report_for_lab(
         domain_failure_counts,
         physical_hardware_qualification,
     })
+}
+
+/// User-placed active device evaluated during a multi-domain stress campaign (TODO V3-013).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveDesignDevice {
+    pub component_id: String,
+    pub net_id: String,
+    #[serde(default = "default_active_device_kind")]
+    pub kind: String,
+    /// Optional explicit nominal gate/drain stress voltage (V); defaults to campaign `nominalVddV`.
+    #[serde(default)]
+    pub v_stress_v: Option<f64>,
+    /// Optional explicit SOA breakdown limit (V); defaults to PDK core SOA (e.g. 1.95 V for SKY130A).
+    #[serde(default)]
+    pub soa_limit_v: Option<f64>,
+    /// Whether calibrated corner tolerance models exist for this device; `false` triggers fail-closed UNKNOWN.
+    #[serde(default = "default_true_bool")]
+    pub calibrated: bool,
+    /// Optional 3D scene coordinates `[x, y, z]` for direct camera focus & fault beacon placement.
+    #[serde(default)]
+    pub position_3d: Option<[f64; 3]>,
+}
+
+fn default_active_device_kind() -> String {
+    "nmos".into()
+}
+
+fn default_true_bool() -> bool {
+    true
+}
+
+/// User-routed copper trace evaluated against IPC-2221 ampacity & thermal limits (TODO V3-013).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveDesignTrace {
+    pub trace_id: String,
+    pub net_id: String,
+    /// Nominal DC/RMS current carried by the trace (A).
+    pub current_a: f64,
+    /// Trace copper width (mm).
+    #[serde(default = "default_trace_width_mm")]
+    pub width_mm: f64,
+    /// Copper plating thickness (um, default 35 um = 1 oz/ft^2).
+    #[serde(default = "default_trace_thickness_um")]
+    pub thickness_um: f64,
+    /// Optional explicit ampacity cap (A); when omitted, computed via IPC-2221 external-layer formula.
+    #[serde(default)]
+    pub ampacity_limit_a: Option<f64>,
+    /// Optional 3D scene coordinates `[x, y, z]` for direct camera focus & fault beacon placement.
+    #[serde(default)]
+    pub position_3d: Option<[f64; 3]>,
+}
+
+fn default_trace_width_mm() -> f64 {
+    0.25
+}
+
+fn default_trace_thickness_um() -> f64 {
+    35.0
+}
+
+/// Active arbitrary user design snapshot fed directly into live stress campaigns (TODO V3-013).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveDesignSpec {
+    #[serde(default)]
+    pub design_id: Option<String>,
+    #[serde(default)]
+    pub devices: Vec<ActiveDesignDevice>,
+    #[serde(default)]
+    pub traces: Vec<ActiveDesignTrace>,
+}
+
+/// IPC-2221 external copper trace ampacity in Amperes:
+/// `I = 0.048 * (delta_T_C ^ 0.44) * (Area_mil2 ^ 0.725)`.
+#[must_use]
+pub fn ipc2221_copper_ampacity_a(width_mm: f64, thickness_um: f64, delta_t_c: f64) -> f64 {
+    if !width_mm.is_finite()
+        || !thickness_um.is_finite()
+        || !delta_t_c.is_finite()
+        || width_mm <= 0.0
+        || thickness_um <= 0.0
+        || delta_t_c <= 0.0
+    {
+        return 0.0;
+    }
+    let width_mil = width_mm * 39.370_078_74;
+    let thickness_mil = thickness_um * 0.039_370_078_74;
+    let area_mil2 = width_mil * thickness_mil;
+    0.048 * delta_t_c.powf(0.44) * area_mil2.powf(0.725)
+}
+
+/// Strictly enforce `ValidationTier::ModelPredictedPreHardware` unless backed by a
+/// well-formed 64-hex SHA-256 physical calibration manifest digest.
+#[must_use]
+pub fn resolve_validation_tier(verified_calibration_sha256: Option<&str>) -> ValidationTier {
+    if let Some(hex) = verified_calibration_sha256 {
+        let s = hex.trim();
+        if s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return ValidationTier::HardwareCalibrated;
+        }
+    }
+    ValidationTier::ModelPredictedPreHardware
+}
+
+/// Construct a fail-closed `YieldReport` with `YieldStatus::Unknown` (`INSUFFICIENT_MODEL_DATA`)
+/// when `n == 0` trials or model data is insufficient (never fabricates `100%`).
+#[must_use]
+pub fn unknown_insufficient_data_report(
+    tested_envelope: TestedEnvelope,
+    lab_scope: LabScope,
+    reason: impl Into<String>,
+    uncalibrated_components: Vec<String>,
+) -> YieldReport {
+    let reason_str = reason.into();
+    let full_reason = if reason_str.contains("INSUFFICIENT_MODEL_DATA") {
+        reason_str
+    } else {
+        format!("INSUFFICIENT_MODEL_DATA: {reason_str}")
+    };
+    let mut disclosures = lab_scope.default_unmodeled_risk_disclosures();
+    disclosures.insert(0, full_reason.clone());
+    YieldReport {
+        format: YIELD_REPORT_FORMAT.into(),
+        conditional_simulated_yield: ConditionalSimulatedYield {
+            status: YieldStatus::Unknown,
+            build_success_pct: None,
+            wilson_95_lower_pct: None,
+            wilson_95_upper_pct: None,
+            passed_trials: 0,
+            failed_trials: 0,
+            total_trials: 0,
+            unknown_reason: Some(full_reason),
+            uncalibrated_components,
+            tested_envelope,
+        },
+        physics_build_success: PhysicsBuildSuccessReport {
+            lab_scope,
+            validation_tier: ValidationTier::ModelPredictedPreHardware,
+            predicted_build_success_pct: 0.0,
+            wilson_95_lower_pct: 0.0,
+            wilson_95_upper_pct: 0.0,
+            wilson_95_half_width_pct: 0.0,
+            passed_trials: 0,
+            failed_trials: 0,
+            total_trials: 0,
+            dominant_failure_modes: Vec::new(),
+            unmodeled_risk_disclosures: disclosures,
+        },
+        ranked_failures: Vec::new(),
+        domain_failure_counts: BTreeMap::new(),
+        physical_hardware_qualification: PhysicalHardwareQualification {
+            status: HardwareQualificationStatus::UnqualifiedNoGo,
+            note: "Simulated Monte Carlo yield is UNKNOWN due to insufficient model/trial data; physical hardware remains UNQUALIFIED_NO_GO.".into(),
+            authenticated_measurement_sha256: None,
+        },
+    }
 }
 
 #[cfg(test)]
