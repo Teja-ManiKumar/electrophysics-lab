@@ -14,6 +14,7 @@ import { SpiceAnalogPanel } from './SpiceAnalogPanel.js';
 import { MixedSignalCosimPanel } from './MixedSignalCosimPanel.js';
 import { Wave6McuInstrumentsPanel } from './Wave6McuInstrumentsPanel.js';
 import { HierarchicalPcbSystemPanel } from './HierarchicalPcbSystemPanel.js';
+import { V3PcbEnginesPanel } from './V3PcbEnginesPanel.js';
 import {
   attachLogicStream,
   publishLogicEvents,
@@ -1170,7 +1171,7 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
       )}
 
       {/* Placed Components List */}
-      {boardTab === 'system' && <HierarchicalPcbSystemPanel />}
+      {boardTab === 'system' && (<><HierarchicalPcbSystemPanel /><V3PcbEnginesPanel /></>)}
 
       {boardTab === 'netlist' && (
         <>

@@ -9,8 +9,9 @@ import {
 import { flashToast, store } from '../../state/store.js';
 import { PhysicalQpuAndHamiltonianPanel } from './PhysicalQpuAndHamiltonianPanel.js';
 import { QuantumFullStackPanel } from './QuantumFullStackPanel.js';
+import { V3QuantumEnginesPanel } from './V3QuantumEnginesPanel.js';
 
-type QuantumStudioTab = 'qasm' | 'hybrid' | 'qec' | 'mps' | 'qpu_design' | 'hamiltonian' | 'fullstack';
+type QuantumStudioTab = 'qasm' | 'hybrid' | 'qec' | 'mps' | 'qpu_design' | 'hamiltonian' | 'fullstack' | 'v3_stack';
 
 const QASM_PRESETS: Record<string, { label: string; qasm: string; seed: number; fidelity: number }> = {
   bell: {
@@ -444,6 +445,9 @@ export function QuantumStudio() {
         </button>
         <button data-testid="quantum-tab-fullstack" style={smallBtn(tab === 'fullstack', '#10b981')} onClick={() => setTab('fullstack')}>
           Full-Stack QPU
+        </button>
+        <button data-testid="quantum-tab-v3-stack" style={smallBtn(tab === 'v3_stack', '#059669')} onClick={() => setTab('v3_stack')}>
+          V3 Comp/QEC/FT
         </button>
       </div>
 
@@ -993,6 +997,8 @@ export function QuantumStudio() {
           }}
         />
       )}
+
+      {tab === 'v3_stack' && <V3QuantumEnginesPanel />}
     </div>
   );
 }

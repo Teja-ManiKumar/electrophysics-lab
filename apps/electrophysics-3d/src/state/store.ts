@@ -232,7 +232,7 @@ export interface StudioConfigsState {
     wPNm: number;
   };
   chip?: {
-    tab: 'cpu' | 'gpu' | 'tpu' | 'noc' | 'tapeout' | 'custom_isa' | 'freeform_layout';
+    tab: 'cpu' | 'gpu' | 'tpu' | 'noc' | 'tapeout' | 'custom_isa' | 'freeform_layout' | 'v3_engines';
     cpuProg: 'asm' | 'cbinary';
     cpuMaxCycles: string;
     gpuLanes: string;
@@ -249,7 +249,7 @@ export interface StudioConfigsState {
     dvfsTempC: string;
   };
   quantum?: {
-    tab: 'qasm' | 'hybrid' | 'qec' | 'mps' | 'qpu_design' | 'hamiltonian' | 'fullstack';
+    tab: 'qasm' | 'hybrid' | 'qec' | 'mps' | 'qpu_design' | 'hamiltonian' | 'fullstack' | 'v3_stack';
     modality: 'fridge' | 'mzi' | 'tweezer';
     qasmPreset: string;
     qasmSource: string;

@@ -5,9 +5,10 @@ import { physicsClient } from '../../physics/physicsClient.js';
 import { store, flashToast } from '../../state/store.js';
 import { SiliconTapeoutPanel } from './SiliconTapeoutPanel.js';
 import { CustomArchAndLayoutPanel } from './CustomArchAndLayoutPanel.js';
+import { V3SocEnginesPanel } from './V3SocEnginesPanel.js';
 import * as chipEngine from '@chip/index.mjs';
 
-type StudioTab = 'cpu' | 'gpu' | 'tpu' | 'noc' | 'tapeout' | 'custom_isa' | 'freeform_layout';
+type StudioTab = 'cpu' | 'gpu' | 'tpu' | 'noc' | 'tapeout' | 'custom_isa' | 'freeform_layout' | 'v3_engines';
 
 const panelBox: React.CSSProperties = {
   background: 'rgba(14, 21, 31, 0.88)',
@@ -416,7 +417,8 @@ export const ChipStudio = React.memo(function ChipStudio(): React.ReactElement {
         <button data-testid="chip-tab-noc" style={smallBtn(tab === 'noc', '#3b82f6')} onClick={() => setTab('noc')}>NoC &amp; DVFS</button>
         <button data-testid="chip-tab-tapeout" style={smallBtn(tab === 'tapeout', '#3b82f6')} onClick={() => setTab('tapeout')}>SKY130A</button>
         <button data-testid="chip-tab-custom-isa" style={smallBtn(tab === 'custom_isa', '#3b82f6')} onClick={() => setTab('custom_isa')}>Custom ISA</button>
-        <button data-testid="chip-tab-freeform-layout" style={{ ...smallBtn(tab === 'freeform_layout', '#3b82f6'), gridColumn: '1 / -1' }} onClick={() => setTab('freeform_layout')}>Freeform SKY130A Layout</button>
+        <button data-testid="chip-tab-freeform-layout" style={smallBtn(tab === 'freeform_layout', '#3b82f6')} onClick={() => setTab('freeform_layout')}>Freeform SKY130A Layout</button>
+        <button data-testid="chip-tab-v3-engines" style={smallBtn(tab === 'v3_engines', '#6366f1')} onClick={() => setTab('v3_engines')}>V3 Accel &amp; Fabric</button>
       </div>
 
       {refusal && (
@@ -597,6 +599,7 @@ export const ChipStudio = React.memo(function ChipStudio(): React.ReactElement {
       )}
       {tab === 'tapeout' && <SiliconTapeoutPanel />}
       {(tab === 'custom_isa' || tab === 'freeform_layout') && <CustomArchAndLayoutPanel mode={tab} />}
+      {tab === 'v3_engines' && <V3SocEnginesPanel />}
     </div>
   );
 });

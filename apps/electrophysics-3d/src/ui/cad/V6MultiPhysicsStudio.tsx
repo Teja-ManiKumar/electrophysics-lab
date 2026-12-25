@@ -4,12 +4,13 @@ import type { EpwfDecoded } from '../../desktop/binaryFrame.js';
 import type { LiveResponse } from '../../desktop/contracts.js';
 import { V6Instruments } from './V6Instruments.js';
 import { ComponentInventionStudioPanel } from './ComponentInventionStudioPanel.js';
+import { V3AcausalFmiPanel } from './V3AcausalFmiPanel.js';
 import { desktopBridge } from '../../desktop/bridge.js';
 import { DEFAULT_ARDUINO_SKETCH, compileArduinoSketchToHex } from '../../bays/board/arduinoSketchCompiler.mjs';
 import { worldRef } from '../../worldRef.js';
 import { buildPcbOverlayFromResponse } from '../../bays/board/physicsOverlay.mjs';
 
-type V6Tool = 'mixed' | 'avr' | 'pcb' | 'packager' | 'cryo' | 'custom' | 'invention' | 'aging';
+type V6Tool = 'mixed' | 'avr' | 'pcb' | 'packager' | 'cryo' | 'custom' | 'invention' | 'aging' | 'acausal_dae' | 'fmi_cosim';
 
 const TOOLS: Array<{ id: V6Tool; label: string }> = [
   { id: 'mixed', label: 'Mixed-Signal Scope' },
@@ -20,6 +21,8 @@ const TOOLS: Array<{ id: V6Tool; label: string }> = [
   { id: 'custom', label: 'Custom AD Device' },
   { id: 'invention', label: 'Component Invention' },
   { id: 'aging', label: 'Progressive Aging' },
+  { id: 'acausal_dae', label: 'Acausal DAE' },
+  { id: 'fmi_cosim', label: 'FMI 2.0 Co-Sim' },
 ];
 
 const TRACE_COLORS = ['#62d0ff', '#f0a94f', '#7ee787', '#ff7b72', '#d2a8ff', '#ffa657'];
@@ -613,7 +616,11 @@ export function V6MultiPhysicsStudio(): React.ReactElement {
         <ComponentInventionStudioPanel mode={tool} />
       )}
 
-      {tool !== 'invention' && tool !== 'aging' && lastResp && (
+      {(tool === 'acausal_dae' || tool === 'fmi_cosim') && (
+        <V3AcausalFmiPanel mode={tool} />
+      )}
+
+      {tool !== 'invention' && tool !== 'aging' && tool !== 'acausal_dae' && tool !== 'fmi_cosim' && lastResp && (
         <>
           <V6Instruments tool={tool} resp={lastResp} />
           <details style={{ marginTop: 6 }}>

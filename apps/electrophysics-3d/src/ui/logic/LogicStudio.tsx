@@ -4,6 +4,7 @@ import { COMMAND_TYPES, historyManager } from '../../state/history.js';
 import { kernelClient } from '../../desktop/kernelClient.js';
 import { LogicHdlTimingPanel } from './LogicHdlTimingPanel.js';
 import { Wave5LogicPanel } from './Wave5LogicPanel.js';
+import { V3RtlCompilerPanel } from './V3RtlCompilerPanel.js';
 import { placeCustomIcOnPcb } from '../../bays/board/pcbLayoutModel.mjs';
 import {
   RADIX_CONFIGS,
@@ -61,7 +62,7 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
   const snap = useSyncExternalStore(subscribeStore, getStore);
   const logic = snap.logic;
 
-  const [tab, setTab] = useState<'builder' | 'packager' | 'alu' | 'hdl' | 'wave5'>('builder');
+  const [tab, setTab] = useState<'builder' | 'packager' | 'alu' | 'hdl' | 'wave5' | 'rtl_v3'>('builder');
   const [icIdInput, setIcIdInput] = useState('q4_and_macro');
   const [icLabelInput, setIcLabelInput] = useState('Q4 AND Macro');
   const [importText, setImportText] = useState('');
@@ -486,7 +487,8 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
             ['wave5', '7-State & Equiv'],
             ['alu', 'ALU'],
             ['hdl', 'HDL / STA'],
-          ] as Array<['builder' | 'packager' | 'alu' | 'hdl' | 'wave5', string]>
+            ['rtl_v3', 'RTL V3'],
+          ] as Array<['builder' | 'packager' | 'alu' | 'hdl' | 'wave5' | 'rtl_v3', string]>
         ).map(([id, title]) => (
           <button
             key={id}
@@ -935,6 +937,7 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
       )}
       {tab === 'hdl' && <LogicHdlTimingPanel />}
       {tab === 'wave5' && <Wave5LogicPanel />}
+      {tab === 'rtl_v3' && <V3RtlCompilerPanel />}
     </div>
   );
 }
