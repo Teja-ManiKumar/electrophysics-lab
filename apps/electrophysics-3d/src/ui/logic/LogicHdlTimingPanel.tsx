@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { kernelClient } from '../../desktop/kernelClient.js';
 import { flashToast } from '../../state/store.js';
 import { VERILOG_RTL_PRESETS, type VerilogRtlPreset } from '../../bays/logic/verilogPresets.mjs';
+import { LogicHazardSynthPanel } from './LogicHazardSynthPanel.js';
 
 type LogicPresetId =
   | 'pipeline_sta'
@@ -447,6 +448,12 @@ export function LogicHdlTimingPanel(): React.ReactElement {
           )}
         </>
       )}
+      <details style={{ marginTop: 8 }}>
+        <summary style={{ cursor: 'pointer', color: '#7dd3fc', fontSize: 10.5, fontWeight: 600 }}>
+          Hazard / Oscillation &amp; QM / FSM Synthesizer (V3-012)
+        </summary>
+        <LogicHazardSynthPanel />
+      </details>
     </div>
   );
 }

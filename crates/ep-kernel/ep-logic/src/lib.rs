@@ -35,6 +35,7 @@ pub mod components;
 pub mod custom_algebra;
 pub mod engine;
 pub mod equivalence;
+pub mod hazard_synth;
 pub mod liberty;
 pub mod packager;
 pub mod queue;
@@ -85,6 +86,12 @@ pub use engine::{
 pub use equivalence::{
     check_symbolic_equivalence, CounterexampleWitness, EquivalenceReport, MddManager,
     OutputEquivalence, SymbolicCircuit, SymbolicGate,
+};
+pub use hazard_synth::{
+    minimize_boolean_qm, simulate_hazards_and_oscillation, synthesize_fsm, DelayModel,
+    FsmMachineKind, FsmStateDef, FsmSynthRequest, FsmSynthResult, FsmTraceStep, FsmTransitionDef,
+    GlitchEvent, GlitchKind, HazardSimReport, HazardSimRequest, PrimeImplicant, QmMinimizeRequest,
+    QmMinimizeResult, SignalTransition, TimingGateSpec, WaveformPoint,
 };
 pub use liberty::{
     eval_liberty_function_scalar, eval_liberty_function_tt4, parse_liberty,

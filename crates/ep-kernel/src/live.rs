@@ -972,6 +972,15 @@ pub enum LivePayload {
         #[serde(flatten)]
         request: Box<crate::multiscale_handoff::MultiScaleHandoffRequest>,
     },
+    /// TODO V3-012: Live digital hazard/oscillation simulator, QM minimizer & FSM synthesizer.
+    LogicHazardSynth {
+        #[serde(default, rename = "hazardSim")]
+        hazard_sim: Option<Box<ep_logic::HazardSimRequest>>,
+        #[serde(default, rename = "qmMinimize")]
+        qm_minimize: Option<Box<ep_logic::QmMinimizeRequest>>,
+        #[serde(default, rename = "fsmSynth")]
+        fsm_synth: Option<Box<ep_logic::FsmSynthRequest>>,
+    },
 }
 
 fn default_fmi_cosim_preset() -> String {
@@ -2849,6 +2858,53 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     "ep-kernel/multiscale-boundary-handoff",
                     None,
                     serde_json::to_value(res).unwrap_or(serde_json::Value::Null),
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::LogicHazardSynth {
+            hazard_sim,
+            qm_minimize,
+            fsm_synth,
+        } => {
+            let res: Result<(serde_json::Value, &'static str), String> = if let Some(h) = hazard_sim
+            {
+                ep_logic::simulate_hazards_and_oscillation(h).map(|r| {
+                    (
+                        serde_json::to_value(r).unwrap_or(serde_json::Value::Null),
+                        "ep-logic/hazard-oscillation-sim",
+                    )
+                })
+            } else if let Some(q) = qm_minimize {
+                ep_logic::minimize_boolean_qm(q).map(|r| {
+                    (
+                        serde_json::to_value(r).unwrap_or(serde_json::Value::Null),
+                        "ep-logic/quine-mccluskey-petrick",
+                    )
+                })
+            } else if let Some(f) = fsm_synth {
+                ep_logic::synthesize_fsm(f).map(|r| {
+                    (
+                        serde_json::to_value(r).unwrap_or(serde_json::Value::Null),
+                        "ep-logic/moore-mealy-fsm-synth",
+                    )
+                })
+            } else {
+                Err("logicHazardSynth requires one of hazardSim, qmMinimize, or fsmSynth".into())
+            };
+            match res {
+                Ok((val, solver)) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    solver,
+                    None,
+                    val,
                 ),
                 Err(reason) => LiveResponse::refused(
                     req,

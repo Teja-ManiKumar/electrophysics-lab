@@ -1029,6 +1029,12 @@ export type LivePayload =
       tFlightTracePs?: number;
       boundaryRevision?: number;
       expectedRevision?: number;
+    }
+  | {
+      kind: 'logicHazardSynth';
+      hazardSim?: Record<string, unknown>;
+      qmMinimize?: Record<string, unknown>;
+      fsmSynth?: Record<string, unknown>;
     };
 
 export interface SensorEvalResultData {

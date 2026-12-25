@@ -24,6 +24,14 @@ use crate::radix::Radix;
 use crate::value::LogicValue;
 
 /// A block instance (oracle `diagram.blocks` entry).
+// TODO V3-012 re-exports: inertial/transport hazard, oscillation, QM & FSM synthesis
+pub use crate::hazard_synth::{
+    minimize_boolean_qm, simulate_hazards_and_oscillation, synthesize_fsm, DelayModel,
+    FsmMachineKind, FsmStateDef, FsmSynthRequest, FsmSynthResult, FsmTraceStep, FsmTransitionDef,
+    GlitchEvent, GlitchKind, HazardSimReport, HazardSimRequest, PrimeImplicant, QmMinimizeRequest,
+    QmMinimizeResult, SignalTransition, TimingGateSpec, WaveformPoint,
+};
+
 #[derive(Debug, Clone)]
 pub struct Block {
     pub id: String,
