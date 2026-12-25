@@ -144,3 +144,37 @@ export function resolveLevelFromWorkspace(
   workspace: string,
   submodes?: { boardViewMode?: string; siliconViewMode?: string }
 ): ScaleLevel;
+export interface LiveBoundaryGraph {
+  canonicalNet: string;
+  revision: number;
+  boundaryStatus: 'CONVERGED' | 'BOUNDARY_STALE';
+  vUpperV: number;
+  vLowerV: number;
+  zPkgOhm: number;
+  tUpperC: number;
+  tLowerC: number;
+  rThIntCPerW: number;
+  transistorWUm: number;
+  transistorLUm: number;
+  deviceCount: number;
+  iPortA: number;
+  qDieW: number;
+  pBoardTotalW: number;
+  tArrDiePs: number;
+  tIoPs: number;
+  tFlightTracePs: number;
+  tArrBoardPs: number;
+  electricalMismatchRel: number;
+  thermalMismatchRel: number;
+}
+
+export const BOUNDARY_STATUS: { readonly CONVERGED: 'CONVERGED'; readonly BOUNDARY_STALE: 'BOUNDARY_STALE' };
+export function createLiveBoundaryGraph(opts?: Partial<LiveBoundaryGraph>): LiveBoundaryGraph;
+export function markBoundaryStale(graph: LiveBoundaryGraph, patch?: Partial<LiveBoundaryGraph>): LiveBoundaryGraph;
+export function buildMultiScaleHandoffPayload(
+  graph: LiveBoundaryGraph,
+  fromLevel: ScaleLevel,
+  toLevel: ScaleLevel,
+  mappedPorts: string[]
+): Record<string, unknown>;
+export function applySolvedBoundaryResult(graph: LiveBoundaryGraph, kernelData: Record<string, unknown> | null): LiveBoundaryGraph;

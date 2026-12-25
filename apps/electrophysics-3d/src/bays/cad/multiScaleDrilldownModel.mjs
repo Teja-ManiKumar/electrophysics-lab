@@ -336,3 +336,90 @@ export function resolveLevelFromWorkspace(workspace, submodes = {}) {
   }
   return 'system';
 }
+/**
+ * TODO V3-010 — Live Multi-Scale Boundary Graph & Bidirectional Conservation Handoff.
+ */
+export const BOUNDARY_STATUS = Object.freeze({
+  CONVERGED: 'CONVERGED',
+  BOUNDARY_STALE: 'BOUNDARY_STALE',
+});
+
+export function createLiveBoundaryGraph(opts = {}) {
+  return {
+    canonicalNet: typeof opts.canonicalNet === 'string' && opts.canonicalNet.trim() ? opts.canonicalNet.trim() : 'VDD_CORE',
+    revision: 0,
+    boundaryStatus: BOUNDARY_STATUS.BOUNDARY_STALE,
+    vUpperV: Number.isFinite(opts.vUpperV) ? opts.vUpperV : 1.8,
+    vLowerV: Number.isFinite(opts.vUpperV) ? opts.vUpperV : 1.8,
+    zPkgOhm: Number.isFinite(opts.zPkgOhm) ? opts.zPkgOhm : 0.08,
+    tUpperC: Number.isFinite(opts.tUpperC) ? opts.tUpperC : 35.0,
+    tLowerC: Number.isFinite(opts.tUpperC) ? opts.tUpperC : 35.0,
+    rThIntCPerW: Number.isFinite(opts.rThIntCPerW) ? opts.rThIntCPerW : 12.0,
+    transistorWUm: Number.isFinite(opts.transistorWUm) ? opts.transistorWUm : 2.0,
+    transistorLUm: Number.isFinite(opts.transistorLUm) ? opts.transistorLUm : 0.15,
+    deviceCount: Number.isInteger(opts.deviceCount) && opts.deviceCount > 0 ? opts.deviceCount : 64,
+    iPortA: 0,
+    qDieW: 0,
+    pBoardTotalW: 0,
+    tArrDiePs: Number.isFinite(opts.tArrDiePs) ? opts.tArrDiePs : 145.0,
+    tIoPs: Number.isFinite(opts.tIoPs) ? opts.tIoPs : 85.0,
+    tFlightTracePs: Number.isFinite(opts.tFlightTracePs) ? opts.tFlightTracePs : 120.0,
+    tArrBoardPs: 350.0,
+    electricalMismatchRel: 0,
+    thermalMismatchRel: 0,
+  };
+}
+
+export function markBoundaryStale(graph, patch = {}) {
+  return {
+    ...graph,
+    ...patch,
+    revision: (graph.revision ?? 0) + 1,
+    boundaryStatus: BOUNDARY_STATUS.BOUNDARY_STALE,
+  };
+}
+
+export function buildMultiScaleHandoffPayload(graph, fromLevel, toLevel, mappedPorts) {
+  return {
+    kind: 'multiScaleHandoff',
+    fromLevel,
+    toLevel,
+    canonicalNet: graph.canonicalNet,
+    mappedPorts: Array.isArray(mappedPorts) ? mappedPorts : [],
+    vUpperV: graph.vUpperV,
+    zPkgOhm: graph.zPkgOhm,
+    tUpperC: graph.tUpperC,
+    rThIntCPerW: graph.rThIntCPerW,
+    transistorWUm: graph.transistorWUm,
+    transistorLUm: graph.transistorLUm,
+    deviceCount: graph.deviceCount,
+    tArrDiePs: graph.tArrDiePs,
+    tIoPs: graph.tIoPs,
+    tFlightTracePs: graph.tFlightTracePs,
+    boundaryRevision: graph.revision,
+    expectedRevision: graph.revision,
+  };
+}
+
+export function applySolvedBoundaryResult(graph, kernelData) {
+  if (!kernelData || kernelData.boundaryStatus !== BOUNDARY_STATUS.CONVERGED) {
+    return {
+      ...graph,
+      boundaryStatus: BOUNDARY_STATUS.BOUNDARY_STALE,
+    };
+  }
+  return {
+    ...graph,
+    boundaryStatus: BOUNDARY_STATUS.CONVERGED,
+    vUpperV: Number(kernelData.vUpperV),
+    vLowerV: Number(kernelData.vLowerV),
+    iPortA: Number(kernelData.iPortA),
+    qDieW: Number(kernelData.qDieW),
+    pBoardTotalW: Number(kernelData.pBoardTotalW),
+    tUpperC: Number(kernelData.tUpperC),
+    tLowerC: Number(kernelData.tLowerC),
+    tArrBoardPs: Number(kernelData.tArrBoardPs),
+    electricalMismatchRel: Number(kernelData.electricalMismatchRel ?? 0),
+    thermalMismatchRel: Number(kernelData.thermalMismatchRel ?? 0),
+  };
+}

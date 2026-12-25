@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { kernelClient } from '../../desktop/kernelClient.js';
 import {
   SCALE_LEVELS,
   getScaleDescriptor,
@@ -23,6 +24,31 @@ export function MultiScaleBreadcrumbBar({
   onStepDown,
 }: Props): React.ReactElement {
   const activeIdx = scaleLevelIndex(drilldown.level);
+  const [boundaryStatus, setBoundaryStatus] = useState<'CONVERGED' | 'BOUNDARY_STALE'>('BOUNDARY_STALE');
+  const [boundaryTelemetry, setBoundaryTelemetry] = useState<string | null>(null);
+
+  const syncCrossScaleBoundary = async () => {
+    const resp = await kernelClient.dispatch('silicon', {
+      kind: 'multiScaleHandoff',
+      fromLevel: drilldown.level,
+      toLevel: drilldown.level === 'device' ? 'pcb' : 'device',
+      canonicalNet: drilldown.activeNetId,
+      mappedPorts: drilldown.connectedPorts.length > 0 ? drilldown.connectedPorts : ['U1.VDD'],
+      vUpperV: drilldown.railVoltageV,
+      tUpperC: drilldown.junctionTempC,
+      boundaryRevision: drilldown.seq,
+      expectedRevision: drilldown.seq,
+    });
+    if (resp.admitted && resp.data) {
+      setBoundaryStatus('CONVERGED');
+      const pW = Number(resp.data.pBoardTotalW ?? 0);
+      const tC = Number(resp.data.tLowerC ?? drilldown.junctionTempC);
+      setBoundaryTelemetry(`${pW.toFixed(3)}W · ${tC.toFixed(1)}°C`);
+    } else {
+      setBoundaryStatus('BOUNDARY_STALE');
+      setBoundaryTelemetry(resp.reason ?? 'BOUNDARY_STALE');
+    }
+  };
 
   return (
     <div
@@ -174,6 +200,25 @@ export function MultiScaleBreadcrumbBar({
           }}
         >
           {drilldown.deviceTrack === 'transistor' ? 'MOSFET' : 'Gate'}
+        </button>
+
+        <button
+          data-testid="drilldown-sync-boundary"
+          onClick={() => void syncCrossScaleBoundary()}
+          title="Run live bidirectional electrical-thermal-timing conservation solve across scales"
+          style={{
+            background: boundaryStatus === 'CONVERGED' ? 'rgba(16, 185, 129, 0.2)' : 'rgba(245, 158, 11, 0.2)',
+            border: `1px solid ${boundaryStatus === 'CONVERGED' ? '#10b981' : '#f59e0b'}`,
+            color: boundaryStatus === 'CONVERGED' ? '#86efac' : '#fde68a',
+            borderRadius: 4,
+            padding: '2px 6px',
+            fontSize: 9.5,
+            fontFamily: 'monospace',
+            cursor: 'pointer',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {boundaryStatus === 'CONVERGED' ? `SYNCED${boundaryTelemetry ? ` (${boundaryTelemetry})` : ''}` : 'BOUNDARY_STALE · Sync'}
         </button>
 
         <span

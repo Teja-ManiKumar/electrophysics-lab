@@ -967,6 +967,11 @@ pub enum LivePayload {
         #[serde(default, rename = "probeVariables")]
         probe_variables: Vec<String>,
     },
+    /// TODO V3-010: Live bidirectional multi-scale boundary handoff solver.
+    MultiScaleHandoff {
+        #[serde(flatten)]
+        request: Box<crate::multiscale_handoff::MultiScaleHandoffRequest>,
+    },
 }
 
 fn default_fmi_cosim_preset() -> String {
@@ -2826,6 +2831,24 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     "fmi2-cosim-and-sidecar-gate",
                     None,
                     val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::MultiScaleHandoff { request } => {
+            match crate::multiscale_handoff::solve_multiscale_handoff(request) {
+                Ok(res) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "ep-kernel/multiscale-boundary-handoff",
+                    None,
+                    serde_json::to_value(res).unwrap_or(serde_json::Value::Null),
                 ),
                 Err(reason) => LiveResponse::refused(
                     req,

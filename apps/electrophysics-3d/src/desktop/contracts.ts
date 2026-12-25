@@ -1008,6 +1008,27 @@ export type LivePayload =
       stepSizeS?: number;
       integrator?: 'rk4' | 'bdf1';
       probeVariables?: string[];
+    }
+  | {
+      kind: 'multiScaleHandoff';
+      fromLevel: 'system' | 'pcb' | 'package' | 'die' | 'device';
+      toLevel: 'system' | 'pcb' | 'package' | 'die' | 'device';
+      canonicalNet: string;
+      mappedPorts: string[];
+      vUpperV: number;
+      zPkgOhm?: number;
+      tUpperC?: number;
+      rThIntCPerW?: number;
+      transistorWUm?: number;
+      transistorLUm?: number;
+      deviceCount?: number;
+      vthV?: number;
+      kNAPerV2?: number;
+      tArrDiePs?: number;
+      tIoPs?: number;
+      tFlightTracePs?: number;
+      boundaryRevision?: number;
+      expectedRevision?: number;
     };
 
 export interface SensorEvalResultData {

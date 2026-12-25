@@ -8,6 +8,7 @@ pub mod fmi_cosim;
 pub mod hardware_ingestion;
 pub mod job_stream;
 pub mod live;
+pub mod multiscale_handoff;
 pub mod rtl_to_gds;
 pub mod sidecar_gate;
 pub mod topology_coinventor;
