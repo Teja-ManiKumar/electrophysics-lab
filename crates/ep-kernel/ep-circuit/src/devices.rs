@@ -162,7 +162,7 @@ pub fn diode_current(p: &DiodeParams, v_ak: f64) -> f64 {
 }
 
 /// BJT polarity.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum BjtPolarity {
     Npn,
     Pnp,
@@ -525,4 +525,188 @@ pub fn diode_current_self_heating(
     Err(format!(
         "diode self-heating failed to converge within 60 iterations (last T_j={t_c:.2} C)"
     ))
+}
+// ============================================================================
+// TODO V3-018 — pnjlim, JFET/MESFET, and Specialized Diode Models
+// ============================================================================
+
+/// Classic SPICE3 `pnjlim` smooth junction-voltage limiter for Newton-Raphson convergence.
+/// Limits large forward steps above `v_crit = vt * ln(vt / (sqrt(2) * is))`.
+#[inline]
+pub fn pnjlim(v_new: f64, v_old: f64, vt: f64, v_crit: f64) -> f64 {
+    if v_new > v_crit && (v_new - v_old).abs() > 2.0 * vt {
+        if v_old > 0.0 {
+            let arg = 1.0 + (v_new - v_old) / vt;
+            if arg > 0.0 {
+                v_old + vt * arg.ln()
+            } else {
+                v_crit
+            }
+        } else {
+            vt * (v_new / vt).max(1.0).ln()
+        }
+    } else {
+        v_new
+    }
+}
+
+/// JFET / MESFET channel law selector.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum JfetModelKind {
+    /// Standard SPICE Shichman-Hodges quadratic JFET.
+    QuadraticJfet,
+    /// Curtice hyperbolic-tangent MESFET.
+    CurticeMesfet,
+}
+
+/// JFET / MESFET parameters with gate-junction diode clamping and depletion capacitance.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JfetParams {
+    pub kind: JfetModelKind,
+    pub vto_v: f64,
+    pub beta_a_v2: f64,
+    pub lambda_1_v: f64,
+    pub alpha_curtice: f64,
+    pub is_gate_a: f64,
+    pub cgs0_f: f64,
+    pub cgd0_f: f64,
+    pub pb_v: f64,
+}
+
+impl JfetParams {
+    pub fn n_jfet_2n5457() -> Self {
+        Self {
+            kind: JfetModelKind::QuadraticJfet,
+            vto_v: -2.0,
+            beta_a_v2: 1.2e-3,
+            lambda_1_v: 0.015,
+            alpha_curtice: 2.0,
+            is_gate_a: 1.0e-14,
+            cgs0_f: 4.5e-12,
+            cgd0_f: 1.5e-12,
+            pb_v: 0.75,
+        }
+    }
+
+    pub fn gaas_mesfet() -> Self {
+        Self {
+            kind: JfetModelKind::CurticeMesfet,
+            vto_v: -1.5,
+            beta_a_v2: 2.5e-2,
+            lambda_1_v: 0.04,
+            alpha_curtice: 2.2,
+            is_gate_a: 1.0e-12,
+            cgs0_f: 0.35e-12,
+            cgd0_f: 0.06e-12,
+            pb_v: 0.8,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JfetEval {
+    pub id_a: f64,
+    pub ig_a: f64,
+    pub is_a: f64,
+    pub cgs_f: f64,
+    pub cgd_f: f64,
+}
+
+/// Evaluate JFET/MESFET terminal currents (exact KCL: `id + ig + is == 0`) & depletion capacitances.
+pub fn eval_jfet_mesfet(p: &JfetParams, vg: f64, vd: f64, vs: f64) -> JfetEval {
+    let vgs = vg - vs;
+    let vgd = vg - vd;
+    let vds = vd - vs;
+
+    // Gate-source and gate-drain junction clamping diodes
+    let igs = p.is_gate_a * safe_exp_m1(vgs / VT_300K, 35.0);
+    let igd = p.is_gate_a * safe_exp_m1(vgd / VT_300K, 35.0);
+    let ig = igs + igd;
+
+    let (v_eff_gs, v_eff_ds, dir) = if vds >= 0.0 {
+        (vgs, vds, 1.0)
+    } else {
+        (vgd, -vds, -1.0)
+    };
+    let vgst = (v_eff_gs - p.vto_v).max(0.0);
+    let i_ch_mag = match p.kind {
+        JfetModelKind::QuadraticJfet => {
+            if vgst <= 0.0 {
+                0.0
+            } else if v_eff_ds < vgst {
+                p.beta_a_v2 * (2.0 * vgst - v_eff_ds) * v_eff_ds * (1.0 + p.lambda_1_v * v_eff_ds)
+            } else {
+                p.beta_a_v2 * vgst * vgst * (1.0 + p.lambda_1_v * v_eff_ds)
+            }
+        }
+        JfetModelKind::CurticeMesfet => {
+            p.beta_a_v2
+                * vgst
+                * vgst
+                * (1.0 + p.lambda_1_v * v_eff_ds)
+                * (p.alpha_curtice * v_eff_ds).tanh()
+        }
+    };
+    let id = dir * i_ch_mag - igd;
+    let is = -(id + ig);
+
+    let cgs = p.cgs0_f / (1.0 - vgs.min(0.5 * p.pb_v) / p.pb_v).sqrt();
+    let cgd = p.cgd0_f / (1.0 - vgd.min(0.5 * p.pb_v) / p.pb_v).sqrt();
+    JfetEval {
+        id_a: id,
+        ig_a: ig,
+        is_a: is,
+        cgs_f: cgs,
+        cgd_f: cgd,
+    }
+}
+
+/// Specialized diode presets: Schottky, Zener 5.1V, PIN, Hyperabrupt Varactor, and ESD Snapback.
+impl DiodeParams {
+    pub fn schottky_1n5819() -> Self {
+        Self {
+            is_a: 3.1e-5,
+            n: 1.05,
+            vt_v: VT_300K,
+            rs_ohm: 0.08,
+            bv_v: 40.0,
+            ibv_a: 1.0e-3,
+            gmin: 1.0e-12,
+        }
+    }
+
+    pub fn zener_5v1() -> Self {
+        Self {
+            is_a: 1.0e-14,
+            n: 1.05,
+            vt_v: VT_300K,
+            rs_ohm: 4.5,
+            bv_v: 5.1,
+            ibv_a: 5.0e-3,
+            gmin: 1.0e-12,
+        }
+    }
+}
+
+/// Hyperabrupt varactor capacitance `Cj(V_rev) = Cj0 / (1 + V_rev / Vj)^M` (M ~ 1.5..2.0).
+pub fn varactor_capacitance_f(cj0_f: f64, vj_v: f64, m_hyper: f64, v_ak: f64) -> f64 {
+    let v_rev = (-v_ak).max(-0.5 * vj_v);
+    cj0_f / (1.0 + v_rev / vj_v.max(0.1)).powf(m_hyper)
+}
+
+/// ESD snapback clamp current (trigger voltage `v_t1`, holding voltage `v_h`, on-resistance `r_on`).
+pub fn esd_snapback_current_a(v: f64, v_t1: f64, v_h: f64, r_on: f64) -> f64 {
+    let va = v.abs();
+    let sgn = v.signum();
+    let leakage = 1.0e-12 * v;
+    if va <= v_h {
+        return leakage;
+    }
+    // Smooth snapback transition from off-state to low-impedance holding branch
+    let sw = 0.5 * (1.0 + ((va - v_t1) / 0.15).tanh());
+    let i_on = (va - v_h) / r_on.max(0.05);
+    leakage + sgn * sw * i_on
 }

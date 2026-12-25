@@ -14,6 +14,7 @@
 
 pub mod acausal_dae;
 pub mod analysis;
+pub mod bjt_vbic;
 pub mod bsim;
 pub mod bsim4;
 pub mod bsim_cmg;
@@ -21,6 +22,7 @@ pub mod bsim_tables;
 #[cfg(test)]
 mod bsim_tests;
 pub mod devices;
+pub mod emerging;
 pub mod expr_device;
 pub mod harmonic_balance;
 pub mod homotopy;
@@ -30,6 +32,7 @@ pub mod ltra;
 pub mod monte_carlo;
 pub mod mosfet;
 pub mod netlist;
+pub mod power_devices;
 pub mod psp;
 pub mod solver;
 pub mod sparse;
@@ -51,6 +54,7 @@ pub use analysis::{
     run_spice_tran_exact, AcBodePoint, AcBodeReport, AdaptiveTranOptions, AdaptiveTranReport,
     DcSweepPoint, DcSweepReport, MultiNodeTranReport, TranPoint, TranReport,
 };
+pub use bjt_vbic::{eval_vbic, VbicEval, VbicParams};
 pub use bsim::{
     bsim_junction_capacitances, bsim_junction_charges, capacitance_matrix,
     corner_table as bsim_corner_table, gate_capacitances, mosfet_current as bsim_mosfet_current,
@@ -78,6 +82,10 @@ pub use devices::{
     bjt_terminal_currents, diode_current, diode_current_and_conductance,
     diode_current_self_heating, diode_junction_charge_cap, BjtParams, BjtPolarity,
     DiodeJunctionCapParams, DiodeParams, DiodeSelfHeatingOp, SelfHeatingParams, VcvsParams,
+};
+pub use emerging::{
+    step_landau_khalatnikov, step_reram_filament, step_team_memristor, FerroelectricLkParams,
+    ReramParams, TeamMemristorParams,
 };
 pub use expr_device::{CustomDeviceExpr, CustomDeviceStamp, Dual, CUSTOM_DEVICE_PROVENANCE};
 pub use harmonic_balance::{
@@ -108,6 +116,10 @@ pub use monte_carlo::{
 };
 pub use mosfet::{mosfet_current, operating_point, MosfetParams, MosfetType, OperatingPoint};
 pub use netlist::{Element, ElementKind, Netlist};
+pub use power_devices::{
+    eval_vdmos, simulate_vdmos_inductive_turn_on, vdmos_crss_f, VdmosBuckTurnOnReport, VdmosEval,
+    VdmosParams,
+};
 pub use psp::{eval_psp, psp_nominal_nmos, PspCard, PspError, PspEval};
 pub use solver::{
     kcl_max_residual, solve_dc, solve_dc_batch, solve_dc_default, solve_dc_homotopy,
