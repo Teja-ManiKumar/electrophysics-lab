@@ -34,6 +34,8 @@ export interface ScratchpadComponent {
   rotationDeg?: number;
   mirroredX?: boolean;
   backingSource?: string | null;
+  macroId?: string;
+  paramOverrides?: Record<string, unknown>;
 }
 
 export interface ScratchpadWire {

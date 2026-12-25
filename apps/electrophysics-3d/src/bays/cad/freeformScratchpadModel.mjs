@@ -757,6 +757,10 @@ export function compileScratchpadToKernelPayload(wsState, workspace, opts = {}) 
         lines.push(`  assign ${wid} = ~${in0};`);
       } else if (c.kind.includes('nand')) {
         lines.push(`  assign ${wid} = ~(${in0} & ${in1});`);
+      } else if (c.kind.includes('nor')) {
+        lines.push(`  assign ${wid} = ~(${in0} | ${in1});`);
+      } else if (c.kind.includes('or')) {
+        lines.push(`  assign ${wid} = ${in0} | ${in1};`);
       } else {
         lines.push(`  assign ${wid} = ${in0} & ${in1};`);
       }

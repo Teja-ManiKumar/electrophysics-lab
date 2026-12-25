@@ -49,7 +49,20 @@ export interface SandboxComponent {
   kind: string;
   params?: Record<string, unknown>;
   nodes: string[];
+  pins?: Array<{
+    name: string;
+    domain: 'electrical' | 'logic' | 'thermal' | 'mechanical' | 'quantum_rf' | 'acausal';
+    width: number;
+    radix?: number;
+    direction?: 'in' | 'out' | 'inout' | 'power';
+    acausalDomain?: string;
+  }>;
   position: [number, number];
+  rotationDeg?: number;
+  mirroredX?: boolean;
+  backingSource?: string | null;
+  macroId?: string;
+  paramOverrides?: Record<string, unknown>;
   label?: string;
 }
 
@@ -57,7 +70,16 @@ export type ScratchpadWorkspaceId = 'silicon' | 'logic' | 'soc' | 'board' | 'qua
 
 export interface WorkspaceScratchpadState {
   components: SandboxComponent[];
-  wires: Array<{ from: string; to: string }>;
+  wires: Array<{
+    from: string;
+    to: string;
+    fromPin?: string;
+    toPin?: string;
+    domain?: 'electrical' | 'logic' | 'thermal' | 'mechanical' | 'quantum_rf' | 'acausal';
+    width?: number;
+    busName?: string;
+    waypoints?: Array<[number, number]>;
+  }>;
 }
 
 export interface SocExec {

@@ -15,6 +15,15 @@ import {
   isScratchpadWorkspace,
   type WorkspaceScratchpadState,
 } from '../../bays/cad/freeformScratchpadModel.mjs';
+import {
+  createSubcircuitMacro,
+  registerSubcircuitMacro,
+  instantiateSubcircuitMacro,
+  flattenScratchpadHierarchy,
+  exportSubcircuitToLanguage,
+  type MacroLibrary,
+  type SubcircuitDefinition,
+} from '../../bays/cad/subcircuitMacroModel.mjs';
 import { kernelClient, type LivePayload } from '../../desktop/kernelClient.js';
 import { physicsClient } from '../../physics/physicsClient.js';
 
@@ -127,6 +136,9 @@ export function FreeformScratchpadPanel({ workspace, state, onSaveProject }: Pro
   const [wireBusName, setWireBusName] = useState('');
   const [snapToGrid, setSnapToGrid] = useState(true);
   const [liveSimStatus, setLiveSimStatus] = useState<string | null>(null);
+  const [macroName, setMacroName] = useState('');
+  const [macroLibrary, setMacroLibrary] = useState<MacroLibrary>({});
+  const [macroExportPreview, setMacroExportPreview] = useState<string | null>(null);
 
   const selected = wsState.components.find((c) => c.id === state.selectedScratchpadId) ?? null;
 
@@ -181,9 +193,45 @@ export function FreeformScratchpadPanel({ workspace, state, onSaveProject }: Pro
     }
   };
 
+  const handleSaveAsMacro = () => {
+    try {
+      const name = macroName.trim() || `${ws}_macro_${Object.keys(macroLibrary).length + 1}`;
+      const def = createSubcircuitMacro({
+        name,
+        workspace: ws,
+        components: wsState.components,
+        wires: wsState.wires,
+      });
+      const nextLib = registerSubcircuitMacro(macroLibrary, def);
+      setMacroLibrary(nextLib);
+      setMacroName('');
+      const lang = ws === 'silicon' || ws === 'board' ? 'spice' : ws === 'quantum' ? 'qasm' : 'verilog';
+      setMacroExportPreview(exportSubcircuitToLanguage(def, lang));
+      flashToast(`Saved reusable macro '${def.name}' (${def.ports.length} ports, seal ${def.contentHash})`);
+    } catch (err) {
+      flashToast(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleInstantiateMacro = (def: SubcircuitDefinition) => {
+    try {
+      const inst = instantiateSubcircuitMacro(def, {
+        existingComponents: wsState.components,
+        position: [0.35 * (wsState.components.length % 4), 0.35 * Math.floor(wsState.components.length / 4)],
+      });
+      const next = placeScratchpadComponent(wsState, inst);
+      commitWorkspaceScratchpad(ws, next, inst.id);
+      flashToast(`Instantiated macro ${def.name} as ${inst.id}`);
+    } catch (err) {
+      flashToast(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   const handleRunLiveKernel = async () => {
     try {
-      const payload = compileScratchpadToKernelPayload(wsState, ws, { vddV: state.vddSlider }) as unknown as LivePayload;
+      const hasMacros = wsState.components.some((c) => Boolean(c.macroId));
+      const runnable = hasMacros ? flattenScratchpadHierarchy(wsState, macroLibrary) : wsState;
+      const payload = compileScratchpadToKernelPayload(runnable, ws, { vddV: state.vddSlider }) as unknown as LivePayload;
       setLiveSimStatus(`Dispatching ${payload.kind}...`);
       const resp = await kernelClient.dispatch(ws, payload);
       if (resp.admitted) {
@@ -540,6 +588,62 @@ export function FreeformScratchpadPanel({ workspace, state, onSaveProject }: Pro
           )}
         </div>
       )}
+
+      <div style={{ marginTop: 8, borderTop: '1px solid rgba(148,163,184,0.14)', paddingTop: 6 }}>
+        <div style={{ fontSize: 10.5, color: '#cbd5e1', fontWeight: 600, marginBottom: 4 }}>
+          Hierarchical Subcircuits &amp; Reusable Macros ({Object.keys(macroLibrary).length})
+        </div>
+        <div style={{ display: 'flex', gap: 4, marginBottom: 4 }}>
+          <input
+            data-testid="scratchpad-macro-name"
+            style={inputStyle}
+            placeholder="Macro name (e.g. full_adder)"
+            value={macroName}
+            onChange={(e) => setMacroName(e.target.value)}
+          />
+          <button
+            data-testid="scratchpad-save-macro"
+            disabled={wsState.components.length === 0}
+            style={{ ...pillBtn(true, '#6366f1'), marginRight: 0, marginBottom: 0, whiteSpace: 'nowrap' }}
+            onClick={handleSaveAsMacro}
+          >
+            Group → Macro
+          </button>
+        </div>
+        {Object.values(macroLibrary).length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 4 }}>
+            {Object.values(macroLibrary).map((m) => (
+              <button
+                key={m.id}
+                data-testid={`scratchpad-inst-macro-${m.id}`}
+                style={pillBtn(false, '#818cf8')}
+                onClick={() => handleInstantiateMacro(m)}
+                title={`Instantiate ${m.name} (${m.ports.length} ports)`}
+              >
+                + {m.name} ({m.ports.length}p)
+              </button>
+            ))}
+          </div>
+        )}
+        {macroExportPreview && (
+          <pre
+            data-testid="scratchpad-macro-export-preview"
+            style={{
+              margin: '4px 0 0 0',
+              padding: 5,
+              maxHeight: 84,
+              overflow: 'auto',
+              background: '#060b14',
+              border: '1px solid #2b3a4e',
+              borderRadius: 4,
+              fontSize: 9,
+              color: '#cbd5e1',
+            }}
+          >
+            {macroExportPreview}
+          </pre>
+        )}
+      </div>
 
       {wsState.wires.length > 0 && (
         <div style={{ marginTop: 6, borderTop: '1px solid rgba(148,163,184,0.14)', paddingTop: 4 }}>

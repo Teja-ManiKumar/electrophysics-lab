@@ -357,7 +357,7 @@ function requireSealedContainer(json) {
     if (!Array.isArray(ws.components)) throw new EplabValidationError(`Open refused: workspace ${ws.id} components must be an array`);
     for (const c of ws.components) {
       if (!isPlainObject(c)) throw new EplabValidationError(`Open refused: workspace ${ws.id} has a non-object component`);
-      requireClosedProps(c, ['id', 'kind', 'params', 'nodes', 'position', 'label', 'pins', 'rotationDeg', 'mirroredX', 'backingSource'], 'component');
+      requireClosedProps(c, ['id', 'kind', 'params', 'nodes', 'position', 'label', 'pins', 'rotationDeg', 'mirroredX', 'backingSource', 'macroId', 'paramOverrides'], 'component');
       if (typeof c.id !== 'string' || !/^[a-z0-9_\-]+$/.test(c.id)) {
         throw new EplabValidationError(`Open refused: component id "${String(c.id)}" violates the schema pattern ^[a-z0-9_\\-]+$`);
       }
@@ -386,6 +386,12 @@ function requireSealedContainer(json) {
       }
       if (c.backingSource !== undefined && c.backingSource !== null && typeof c.backingSource !== 'string') {
         throw new EplabValidationError(`Open refused: component ${c.id} backingSource must be a string or null`);
+      }
+      if (c.macroId !== undefined && typeof c.macroId !== 'string') {
+        throw new EplabValidationError(`Open refused: component ${c.id} macroId must be a string`);
+      }
+      if (c.paramOverrides !== undefined && !isPlainObject(c.paramOverrides)) {
+        throw new EplabValidationError(`Open refused: component ${c.id} paramOverrides must be an object`);
       }
     }
     if (!Array.isArray(ws.wires)) throw new EplabValidationError(`Open refused: workspace ${ws.id} wires must be an array`);

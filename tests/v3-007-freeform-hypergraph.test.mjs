@@ -159,7 +159,14 @@ test('V3-007: multi-select copy, rotate90, mirrorX & bit-identical undo/redo sta
   assert.equal(stateHash(state), hFinal);
 });
 
-test('V3-007: compile and live-execute arbitrary freeform graphs across all 5 studios in WASM (0 presets)', async () => {
+test('V3-007: compile and live-execute arbitrary freeform graphs across all 5 studios in WASM (0 presets)', async (t) => {
+  if (!fs.existsSync(wasmPath)) {
+    if (process.env.EP_REQUIRE_WASM === '1') {
+      assert.fail(`EP_REQUIRE_WASM=1 but missing ${wasmPath}`);
+    }
+    t.skip('ep_kernel_wasm.wasm not built in plain Node CI (verified in WASM job with EP_REQUIRE_WASM=1)');
+    return;
+  }
   const dispatchWasm = await loadWasmDispatcher();
 
   // 1. Silicon divider graph -> circuitDc
