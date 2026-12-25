@@ -10,7 +10,14 @@ import {
   type LiveResponse,
 } from './contracts.js';
 
+export interface JobProgressEvent {
+  jobId: string;
+  progress01: number;
+  status: 'running' | 'completed' | 'canceled' | 'failed';
+}
+
 type Listener = (status: KernelStatus) => void;
+type ProgressListener = (event: JobProgressEvent) => void;
 
 export interface KernelClient {
   init(): Promise<KernelStatus>;
@@ -19,6 +26,8 @@ export interface KernelClient {
   solveDivider(workspaceId: string, vdd: number, r1?: number, r2?: number): Promise<LiveResponse>;
   dispatchMixedBinary(workspaceId: string, payload: Extract<LivePayload, { kind: 'mixedSignalRun' }>): Promise<EpwfDecoded>;
   cancelWorkspace(workspaceId: string): void;
+  cancelJob(jobId: string): void;
+  subscribeJobProgress(fn: ProgressListener): () => void;
   getStatus(): KernelStatus;
   subscribe(fn: Listener): () => void;
 }
@@ -46,6 +55,7 @@ export function createKernelClient(bridge: DesktopBridge = desktopBridge): Kerne
   const pendingBin = new Map<string, { resolve: (buf: ArrayBuffer) => void; reject: (err: Error) => void }>();
   const latestWorkspaceSeq = new Map<string, number>();
   const listeners = new Set<Listener>();
+  const progressListeners = new Set<ProgressListener>();
 
   let status: KernelStatus = {
     backend: 'starting',
@@ -72,11 +82,23 @@ export function createKernelClient(bridge: DesktopBridge = desktopBridge): Kerne
       const msg = e.data as {
         type: string;
         id: string;
+        jobId?: string;
+        progress01?: number;
+        status?: JobProgressEvent['status'];
         ok: boolean;
         responseJson?: string;
         buffer?: ArrayBuffer;
         error?: string;
       };
+      if (msg.type === 'jobProgress' && msg.jobId && msg.status) {
+        const ev: JobProgressEvent = {
+          jobId: msg.jobId,
+          progress01: msg.progress01 ?? 0,
+          status: msg.status,
+        };
+        for (const fn of progressListeners) fn(ev);
+        return;
+      }
       if (msg.type === 'dispatchBinaryResult') {
         const pb = pendingBin.get(msg.id);
         if (!pb) return;
@@ -313,6 +335,15 @@ export function createKernelClient(bridge: DesktopBridge = desktopBridge): Kerne
     dispatchMixedBinary,
     cancelWorkspace(workspaceId: string) {
       latestWorkspaceSeq.set(workspaceId, ++seq);
+    },
+    cancelJob(jobId: string) {
+      if (worker) {
+        worker.postMessage({ type: 'cancelJob', jobId });
+      }
+    },
+    subscribeJobProgress(fn: ProgressListener) {
+      progressListeners.add(fn);
+      return () => { progressListeners.delete(fn); };
     },
     getStatus: () => status,
     subscribe(fn: Listener) {

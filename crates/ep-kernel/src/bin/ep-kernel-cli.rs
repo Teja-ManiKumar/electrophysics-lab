@@ -9,7 +9,10 @@ use ep_kernel::sidecar_gate::{
     SidecarSealManifest, SidecarToolKind, SIDECAR_GATE_VERSION,
 };
 use ep_kernel::KERNEL_PROTOCOL_VERSION;
-use ep_kernel::{set_default_num_threads, ExecutionProfile};
+use ep_kernel::{
+    set_default_num_threads, CancelToken, ExecutionProfile, JobCheckpoint,
+    CHECKPOINT_PROTOCOL_VERSION,
+};
 use std::env;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Write};
@@ -27,6 +30,8 @@ struct CliArgs {
     sidecar_verify_manifest: Option<String>,
     profile: ExecutionProfile,
     threads: Option<usize>,
+    checkpoint_path: Option<String>,
+    resume_path: Option<String>,
     ndjson: bool,
     fail_on_error: bool,
     backend: String,
@@ -46,6 +51,8 @@ fn parse_args() -> Result<CliArgs, String> {
         sidecar_verify_manifest: None,
         profile: ExecutionProfile::NativeDesktop,
         threads: None,
+        checkpoint_path: None,
+        resume_path: None,
         ndjson: false,
         fail_on_error: false,
         backend: "native-cli".into(),
@@ -102,6 +109,18 @@ fn parse_args() -> Result<CliArgs, String> {
                 }
                 cfg.threads = Some(parsed);
             }
+            "--checkpoint" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "missing file path after --checkpoint".to_string())?;
+                cfg.checkpoint_path = Some(val);
+            }
+            "--resume" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "missing file path after --resume".to_string())?;
+                cfg.resume_path = Some(val);
+            }
             "--fmi-export" => {
                 let val = args
                     .next()
@@ -156,6 +175,8 @@ fn print_usage() {
                --sidecar-verify <JSON> Verify SidecarSealManifest seal & live binary SHA-256 on disk\n\
                --profile <PROFILE>     Execution profile: browser|desktop|signoff (default: desktop)\n\
                --threads <N>           Native parallel compute threads (default: host CPU count)\n\
+               --checkpoint <FILE>     Write SHA-256-sealed deterministic checkpoint JSON to FILE\n\
+               --resume <FILE>         Verify SHA-256 checkpoint JSON and resume deterministically\n\
                --ndjson                Process newline-delimited JSON line-by-line\n\
                --backend <NAME>        Backend label in responses (default: native-cli)\n\
                --fail-on-error    Exit with code 1 if any request/candidate fails\n\
@@ -204,6 +225,117 @@ fn main() -> ExitCode {
         if let Err(e) = set_default_num_threads(n_threads) {
             eprintln!("ep-kernel-cli --threads error: {e}");
             return ExitCode::from(2);
+        }
+    }
+
+    if let Some(ref resume_file) = cfg.resume_path {
+        let raw = match fs::read_to_string(resume_file) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("ep-kernel-cli failed reading checkpoint '{resume_file}': {e}");
+                return ExitCode::from(1);
+            }
+        };
+        let cp: JobCheckpoint = match serde_json::from_str(&raw) {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("ep-kernel-cli invalid checkpoint JSON '{resume_file}': {e}");
+                return ExitCode::from(1);
+            }
+        };
+        if let Err(e) = cp.verify() {
+            eprintln!("ep-kernel-cli checkpoint integrity refused: {e}");
+            return ExitCode::from(1);
+        }
+        let token = CancelToken::new();
+        let resumed = match cp.domain.as_str() {
+            "transient_mna" => {
+                let r_ohm = cp
+                    .metadata
+                    .get("rOhm")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(1000.0);
+                let c_f = cp
+                    .metadata
+                    .get("cF")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(1e-6);
+                let v_drive = cp
+                    .metadata
+                    .get("vDrive")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(5.0);
+                let dt_s = cp
+                    .metadata
+                    .get("dtS")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(1e-5);
+                ep_kernel::run_streamed_transient_job(
+                    cp.job_id,
+                    r_ohm,
+                    c_f,
+                    v_drive,
+                    dt_s,
+                    cp.total_steps,
+                    (cp.total_steps / 4).max(1),
+                    Some(&cp),
+                    &token,
+                    |_| {},
+                )
+            }
+            "monte_carlo_yield" => {
+                let nom = cp
+                    .metadata
+                    .get("nominalVth")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.42);
+                let sig = cp
+                    .metadata
+                    .get("sigmaVth")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.03);
+                let spec = cp
+                    .metadata
+                    .get("maxVthSpec")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.50);
+                ep_kernel::run_streamed_monte_carlo_job(
+                    cp.job_id,
+                    nom,
+                    sig,
+                    spec,
+                    cp.prng_state,
+                    cp.total_steps,
+                    (cp.total_steps / 4).max(1),
+                    Some(&cp),
+                    &token,
+                    |_| {},
+                )
+            }
+            other => Err(format!("unsupported checkpoint resume domain '{other}'")),
+        };
+        match resumed {
+            Ok(summary) => {
+                if let Some(ref out_cp) = cfg.checkpoint_path {
+                    if let Ok(cp_json) = serde_json::to_string_pretty(&summary.checkpoint) {
+                        let _ = fs::write(out_cp, cp_json);
+                    }
+                }
+                let out_json = serde_json::to_string_pretty(&summary).unwrap_or_default();
+                if let Some(ref out_p) = cfg.output_path {
+                    if let Err(e) = fs::write(out_p, &out_json) {
+                        eprintln!("ep-kernel-cli failed writing '{out_p}': {e}");
+                        return ExitCode::from(1);
+                    }
+                } else {
+                    println!("{out_json}");
+                }
+                return ExitCode::SUCCESS;
+            }
+            Err(e) => {
+                eprintln!("ep-kernel-cli checkpoint resume error: {e}");
+                return ExitCode::from(1);
+            }
         }
     }
 
@@ -420,6 +552,35 @@ fn main() -> ExitCode {
                         return ExitCode::from(1);
                     }
                 }
+            }
+        }
+        if let Some(ref cp_path) = cfg.checkpoint_path {
+            let cp = match JobCheckpoint::new_sealed(
+                1,
+                "cli_live_dispatch",
+                1,
+                1,
+                0.0,
+                0,
+                vec![if ok { 1.0 } else { 0.0 }],
+                serde_json::json!({
+                    "protocol": CHECKPOINT_PROTOCOL_VERSION,
+                    "backend": cfg.backend,
+                    "admitted": ok,
+                }),
+            ) {
+                Ok(c) => c,
+                Err(e) => {
+                    eprintln!("ep-kernel-cli checkpoint seal error: {e}");
+                    return ExitCode::from(1);
+                }
+            };
+            if let Err(e) = fs::write(
+                cp_path,
+                serde_json::to_string_pretty(&cp).unwrap_or_default(),
+            ) {
+                eprintln!("ep-kernel-cli failed writing checkpoint '{cp_path}': {e}");
+                return ExitCode::from(1);
             }
         }
         match &cfg.output_path {

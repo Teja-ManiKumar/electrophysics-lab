@@ -7,6 +7,7 @@
 //!   and extract structured counterexamples / failing PVT corners.
 //! - Seals every candidate and batch summary with deterministic SHA-256 digests.
 
+use crate::job_stream::{CancelToken, JobStatus};
 use crate::live::{dispatch_json, KERNEL_PROTOCOL_VERSION};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -591,6 +592,141 @@ pub fn run_batch(req: &BatchRequest, backend: &str) -> BatchResponse {
     let seal_payload = serde_json::to_value(&resp).unwrap_or(Value::Null);
     resp.batch_sha256 = canonical_sha256(&seal_payload);
     resp
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchProgressEvent {
+    pub batch_id: String,
+    pub candidate_id: String,
+    pub completed: usize,
+    pub total: usize,
+    pub progress_0_1: f32,
+    pub status: JobStatus,
+}
+
+/// Execute a batch request with cooperative cancellation and progressive completion callbacks.
+/// When canceled mid-batch, returns a valid sealed `BatchResponse` containing all completed
+/// candidates and an explicit `reason` indicating `"status: canceled"`.
+pub fn run_batch_cancelable<F>(
+    req: &BatchRequest,
+    backend: &str,
+    cancel: &CancelToken,
+    mut on_progress: F,
+) -> (BatchResponse, JobStatus)
+where
+    F: FnMut(BatchProgressEvent),
+{
+    if req.version != BATCH_PROTOCOL_VERSION
+        || req.batch_id.trim().is_empty()
+        || req.candidates.is_empty()
+        || req.candidates.len() > MAX_BATCH_CANDIDATES
+    {
+        return (run_batch(req, backend), JobStatus::Failed);
+    }
+
+    let mut results = Vec::with_capacity(req.candidates.len());
+    let mut passed_count = 0usize;
+    let mut failed_count = 0usize;
+    let mut was_canceled = false;
+    let total = req.candidates.len();
+
+    for cand in &req.candidates {
+        if cancel.is_canceled() {
+            was_canceled = true;
+            on_progress(BatchProgressEvent {
+                batch_id: req.batch_id.clone(),
+                candidate_id: cand.candidate_id.clone(),
+                completed: results.len(),
+                total,
+                progress_0_1: (results.len() as f32) / (total as f32),
+                status: JobStatus::Canceled,
+            });
+            break;
+        }
+        let single_req = BatchRequest {
+            version: req.version.clone(),
+            batch_id: req.batch_id.clone(),
+            stop_on_failure: false,
+            candidates: vec![cand.clone()],
+        };
+        let sub = run_batch(&single_req, backend);
+        if !sub.admitted {
+            return (sub, JobStatus::Failed);
+        }
+        if let Some(cr) = sub.results.into_iter().next() {
+            if cr.passed {
+                passed_count += 1;
+            } else {
+                failed_count += 1;
+            }
+            let stop_now = req.stop_on_failure && !cr.passed;
+            let cid = cr.candidate_id.clone();
+            results.push(cr);
+            on_progress(BatchProgressEvent {
+                batch_id: req.batch_id.clone(),
+                candidate_id: cid,
+                completed: results.len(),
+                total,
+                progress_0_1: (results.len() as f32) / (total as f32),
+                status: if results.len() == total {
+                    JobStatus::Completed
+                } else {
+                    JobStatus::Running
+                },
+            });
+            if stop_now {
+                break;
+            }
+        }
+    }
+
+    let best_candidate_id = results
+        .iter()
+        .filter(|r| r.admitted)
+        .max_by(|a, b| {
+            a.passed
+                .cmp(&b.passed)
+                .then_with(|| {
+                    let ay = a.build_success_pct.unwrap_or(-1.0);
+                    let by = b.build_success_pct.unwrap_or(-1.0);
+                    ay.total_cmp(&by)
+                })
+                .then_with(|| b.counterexamples.len().cmp(&a.counterexamples.len()))
+                .then_with(|| b.candidate_id.cmp(&a.candidate_id))
+        })
+        .map(|r| r.candidate_id.clone());
+
+    let status = if was_canceled {
+        JobStatus::Canceled
+    } else {
+        JobStatus::Completed
+    };
+    let mut resp = BatchResponse {
+        version: BATCH_PROTOCOL_VERSION.into(),
+        batch_id: req.batch_id.clone(),
+        backend: backend.into(),
+        admitted: !was_canceled,
+        reason: if was_canceled {
+            Some(format!(
+                "status: canceled after {}/{} candidates",
+                results.len(),
+                total
+            ))
+        } else {
+            None
+        },
+        total_candidates: total,
+        evaluated_candidates: results.len(),
+        passed_candidates: passed_count,
+        failed_candidates: failed_count,
+        best_candidate_id,
+        results,
+        batch_sha256: String::new(),
+    };
+    let seal_payload = serde_json::to_value(&resp).unwrap_or(Value::Null);
+    resp.batch_sha256 = canonical_sha256(&seal_payload);
+    (resp, status)
 }
 
 /// Dispatch a JSON document that may be either an `ep-kernel/batch/1` batch request

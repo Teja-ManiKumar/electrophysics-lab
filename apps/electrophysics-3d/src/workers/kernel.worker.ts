@@ -17,6 +17,7 @@ const decoder = new TextDecoder();
 
 let exportsRef: WasmKernelExports | null = null;
 let initError: string | null = null;
+const canceledJobs = new Set<string>();
 
 function buildDynamicImports(mod: WebAssembly.Module, getMem: () => WebAssembly.Memory | null): WebAssembly.Imports {
   const imports: Record<string, Record<string, WebAssembly.ImportValue>> = {};
@@ -115,7 +116,19 @@ self.onmessage = async (event: MessageEvent) => {
   const msg = event.data as
     | { type: 'init'; id: string; wasmUrl: string }
     | { type: 'dispatch'; id: string; requestJson: string }
-    | { type: 'dispatchBinary'; id: string; requestJson: string };
+    | { type: 'dispatchBinary'; id: string; requestJson: string }
+    | { type: 'cancelJob'; jobId: string };
+
+  if (msg.type === 'cancelJob') {
+    canceledJobs.add(msg.jobId);
+    (self as unknown as Worker).postMessage({
+      type: 'jobProgress',
+      jobId: msg.jobId,
+      progress01: 0,
+      status: 'canceled',
+    });
+    return;
+  }
 
   if (msg.type === 'init') {
     try {
@@ -129,8 +142,19 @@ self.onmessage = async (event: MessageEvent) => {
   }
 
   if (msg.type === 'dispatch') {
+    if (canceledJobs.delete(msg.id)) {
+      const canceledJson = JSON.stringify({
+        admitted: false,
+        status: 'canceled',
+        reason: `job ${msg.id} canceled before execution`,
+      });
+      (self as unknown as Worker).postMessage({ type: 'dispatchResult', id: msg.id, ok: true, responseJson: canceledJson });
+      return;
+    }
     try {
+      (self as unknown as Worker).postMessage({ type: 'jobProgress', jobId: msg.id, progress01: 0.1, status: 'running' });
       const responseJson = dispatchSync(msg.requestJson);
+      (self as unknown as Worker).postMessage({ type: 'jobProgress', jobId: msg.id, progress01: 1.0, status: 'completed' });
       (self as unknown as Worker).postMessage({ type: 'dispatchResult', id: msg.id, ok: true, responseJson });
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);

@@ -6,14 +6,16 @@ pub mod binary_frame;
 pub mod fab_export;
 pub mod fmi_cosim;
 pub mod hardware_ingestion;
+pub mod job_stream;
 pub mod live;
 pub mod rtl_to_gds;
 pub mod sidecar_gate;
 pub mod topology_coinventor;
 
 pub use batch_runner::{
-    run_batch, run_json_document, run_json_document_with_profile, BatchCandidate, BatchRequest,
-    BatchResponse, CandidateResult, Counterexample, BATCH_PROTOCOL_VERSION,
+    run_batch, run_batch_cancelable, run_json_document, run_json_document_with_profile,
+    BatchCandidate, BatchProgressEvent, BatchRequest, BatchResponse, CandidateResult,
+    Counterexample, BATCH_PROTOCOL_VERSION,
 };
 pub use bench_protocol::{
     generate_bench_protocol, verify_bench_protocol, BenchInstrumentKind, BenchProtocolPlan,
@@ -48,6 +50,12 @@ pub use hardware_ingestion::{
     ingest_heldout_hardware_calibration, verify_hardware_calibration_report,
     HardwareCalibrationReport, HardwareCalibrationRequest, HardwareRecordKind, MeasurementOrigin,
     ParameterCalibrationSummary, SealedHardwareDataset, HARDWARE_CALIBRATION_VERSION,
+};
+pub use job_stream::{
+    decode_epwf_chunk, encode_epwf_chunk, run_streamed_monte_carlo_job, run_streamed_transient_job,
+    CancelToken, EpwfChunk, EpwfChunkHeader, JobCheckpoint, JobStatus, StreamedJobSummary,
+    CHECKPOINT_PROTOCOL_VERSION, EPWF_CHUNK_HEADER_BYTES, EPWF_CHUNK_MAGIC, EPWF_CHUNK_VERSION,
+    EPWF_FLAG_CANCELED, EPWF_FLAG_CHECKPOINT, EPWF_FLAG_FINAL,
 };
 pub use live::{
     dispatch, dispatch_json, LivePayload, LiveRequest, LiveResponse, KERNEL_PROTOCOL_VERSION,
