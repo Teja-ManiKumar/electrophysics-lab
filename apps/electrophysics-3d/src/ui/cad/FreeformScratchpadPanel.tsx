@@ -7,11 +7,15 @@ import {
   updateScratchpadComponent,
   deleteScratchpadComponent,
   connectScratchpadWire,
+  connectScratchpadPin,
   disconnectScratchpadWire,
+  transformScratchpadComponents,
+  compileScratchpadToKernelPayload,
   summarizeScratchpad,
   isScratchpadWorkspace,
   type WorkspaceScratchpadState,
 } from '../../bays/cad/freeformScratchpadModel.mjs';
+import { kernelClient, type LivePayload } from '../../desktop/kernelClient.js';
 import { physicsClient } from '../../physics/physicsClient.js';
 
 interface Props {
@@ -111,13 +115,18 @@ export function FreeformScratchpadPanel({ workspace, state, onSaveProject }: Pro
   const ws = workspace as ScratchpadWorkspaceId;
   const catalog = useMemo(() => getCatalogForWorkspace(ws), [ws]);
   const wsState = readWorkspaceScratchpad(state, ws);
-  const summary = useMemo(() => summarizeScratchpad(wsState), [wsState]);
+  const summary = useMemo(() => summarizeScratchpad(wsState, ws), [wsState, ws]);
 
   const [customName, setCustomName] = useState('');
   const [customKind, setCustomKind] = useState('');
   const [customNodes, setCustomNodes] = useState('in0, out0, ctrl');
   const [wireFrom, setWireFrom] = useState('');
+  const [wireFromPin, setWireFromPin] = useState('');
   const [wireTo, setWireTo] = useState('');
+  const [wireToPin, setWireToPin] = useState('');
+  const [wireBusName, setWireBusName] = useState('');
+  const [snapToGrid, setSnapToGrid] = useState(true);
+  const [liveSimStatus, setLiveSimStatus] = useState<string | null>(null);
 
   const selected = wsState.components.find((c) => c.id === state.selectedScratchpadId) ?? null;
 
@@ -125,6 +134,7 @@ export function FreeformScratchpadPanel({ workspace, state, onSaveProject }: Pro
     const comp = createScratchpadComponent(ws, kind, {
       label: labelOverride,
       nodes: nodesOverride,
+      snap: snapToGrid,
       existingComponents: wsState.components,
     });
     const next = placeScratchpadComponent(wsState, comp);
@@ -149,9 +159,45 @@ export function FreeformScratchpadPanel({ workspace, state, onSaveProject }: Pro
       flashToast('Select two distinct components to wire');
       return;
     }
-    const next = connectScratchpadWire(wsState, wireFrom, wireTo);
-    commitWorkspaceScratchpad(ws, next);
-    flashToast(`Wired ${wireFrom} -> ${wireTo}`);
+    try {
+      const next = wireFromPin.trim() && wireToPin.trim()
+        ? connectScratchpadPin(wsState, {
+            fromId: wireFrom,
+            fromPin: wireFromPin.trim(),
+            toId: wireTo,
+            toPin: wireToPin.trim(),
+            busName: wireBusName.trim() || undefined,
+            workspace: ws,
+          })
+        : connectScratchpadWire(wsState, wireFrom, wireTo);
+      commitWorkspaceScratchpad(ws, next);
+      flashToast(
+        wireFromPin.trim() && wireToPin.trim()
+          ? `Wired ${wireFrom}.${wireFromPin.trim()} -> ${wireTo}.${wireToPin.trim()}`
+          : `Wired ${wireFrom} -> ${wireTo}`
+      );
+    } catch (err) {
+      flashToast(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleRunLiveKernel = async () => {
+    try {
+      const payload = compileScratchpadToKernelPayload(wsState, ws, { vddV: state.vddSlider }) as unknown as LivePayload;
+      setLiveSimStatus(`Dispatching ${payload.kind}...`);
+      const resp = await kernelClient.dispatch(ws, payload);
+      if (resp.admitted) {
+        setLiveSimStatus(`OK (${resp.provenance.solver})`);
+        flashToast(`Live ${ws} graph solved via ${resp.provenance.solver}`);
+      } else {
+        setLiveSimStatus(`Refused: ${resp.reason ?? 'admission refused'}`);
+        flashToast(`Kernel refused: ${resp.reason ?? 'unknown'}`);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setLiveSimStatus(`ERC/Compile error: ${msg}`);
+      flashToast(msg);
+    }
   };
 
   const handleParamChange = (comp: SandboxComponent, key: string, rawVal: string) => {
@@ -193,6 +239,22 @@ export function FreeformScratchpadPanel({ workspace, state, onSaveProject }: Pro
         >
           Click-to-Wire [W]
         </button>
+        <button
+          data-testid="scratchpad-snap-toggle"
+          style={pillBtn(snapToGrid, '#22c55e')}
+          onClick={() => setSnapToGrid((v) => !v)}
+        >
+          Snap: {snapToGrid ? 'ON' : 'OFF'}
+        </button>
+        {wsState.components.length > 0 && (
+          <button
+            data-testid="scratchpad-run-live"
+            style={pillBtn(true, '#10b981')}
+            onClick={() => void handleRunLiveKernel()}
+          >
+            Run Live Kernel
+          </button>
+        )}
         {onSaveProject && (
           <button
             data-testid="scratchpad-save-eplab"
@@ -203,6 +265,26 @@ export function FreeformScratchpadPanel({ workspace, state, onSaveProject }: Pro
           </button>
         )}
       </div>
+
+      {wsState.components.length > 0 && (
+        <div
+          data-testid="scratchpad-erc-banner"
+          style={{
+            marginBottom: 8,
+            padding: '4px 6px',
+            borderRadius: 5,
+            fontSize: 10,
+            fontFamily: 'monospace',
+            background: summary.erc.clean ? 'rgba(16,185,129,0.12)' : 'rgba(239,68,68,0.14)',
+            border: `1px solid ${summary.erc.clean ? '#10b98155' : '#ef444466'}`,
+            color: summary.erc.clean ? '#6ee7b7' : '#fca5a5',
+          }}
+        >
+          ERC: {summary.erc.clean ? 'CLEAN' : `${summary.erc.errorCount} ERR`} · {summary.erc.warningCount} WARN
+          {summary.busCount > 0 ? ` · ${summary.busCount} buses` : ''}
+          {liveSimStatus ? ` · ${liveSimStatus}` : ''}
+        </div>
+      )}
 
       <div style={{ fontSize: 10.5, color: '#94a3b8', marginBottom: 4 }}>
         Domain palette (select for 3D click-place or click + to drop now):
@@ -264,7 +346,7 @@ export function FreeformScratchpadPanel({ workspace, state, onSaveProject }: Pro
           <div style={{ fontSize: 10.5, color: '#cbd5e1', fontWeight: 600, marginBottom: 4 }}>
             Connect components (3D Manhattan trace)
           </div>
-          <div style={{ display: 'flex', gap: 4 }}>
+          <div style={{ display: 'flex', gap: 4, marginBottom: 4 }}>
             <select style={inputStyle} value={wireFrom} onChange={(e) => setWireFrom(e.target.value)}>
               <option value="">From...</option>
               {wsState.components.map((c) => (
@@ -284,6 +366,29 @@ export function FreeformScratchpadPanel({ workspace, state, onSaveProject }: Pro
             >
               Wire
             </button>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 4 }}>
+            <input
+              data-testid="scratchpad-wire-from-pin"
+              style={inputStyle}
+              placeholder="From pin / slice"
+              value={wireFromPin}
+              onChange={(e) => setWireFromPin(e.target.value)}
+            />
+            <input
+              data-testid="scratchpad-wire-to-pin"
+              style={inputStyle}
+              placeholder="To pin / slice"
+              value={wireToPin}
+              onChange={(e) => setWireToPin(e.target.value)}
+            />
+            <input
+              data-testid="scratchpad-wire-bus-name"
+              style={inputStyle}
+              placeholder="Bus/net name"
+              value={wireBusName}
+              onChange={(e) => setWireBusName(e.target.value)}
+            />
           </div>
         </div>
       )}
@@ -334,8 +439,33 @@ export function FreeformScratchpadPanel({ workspace, state, onSaveProject }: Pro
           data-testid="scratchpad-component-editor"
           style={{ marginTop: 8, padding: 6, borderRadius: 6, background: 'rgba(2,6,23,0.65)', border: '1px solid #334155' }}
         >
-          <div style={{ fontSize: 10.5, fontWeight: 700, color: '#38bdf8', marginBottom: 4 }}>
-            EDIT {selected.id} ({selected.kind})
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+            <div style={{ fontSize: 10.5, fontWeight: 700, color: '#38bdf8' }}>
+              EDIT {selected.id} ({selected.kind})
+            </div>
+            <div style={{ display: 'flex', gap: 3 }}>
+              <button
+                data-testid="scratchpad-rotate-selected"
+                style={{ ...pillBtn(false, '#38bdf8'), marginRight: 0, marginBottom: 0, padding: '2px 5px', fontSize: 9.5 }}
+                onClick={() => commitWorkspaceScratchpad(ws, transformScratchpadComponents(wsState, [selected.id], { action: 'rotate90', snap: snapToGrid }))}
+              >
+                Rot 90°
+              </button>
+              <button
+                data-testid="scratchpad-mirror-selected"
+                style={{ ...pillBtn(false, '#38bdf8'), marginRight: 0, marginBottom: 0, padding: '2px 5px', fontSize: 9.5 }}
+                onClick={() => commitWorkspaceScratchpad(ws, transformScratchpadComponents(wsState, [selected.id], { action: 'mirrorX', snap: snapToGrid }))}
+              >
+                Mirror
+              </button>
+              <button
+                data-testid="scratchpad-copy-selected"
+                style={{ ...pillBtn(false, '#a855f7'), marginRight: 0, marginBottom: 0, padding: '2px 5px', fontSize: 9.5 }}
+                onClick={() => commitWorkspaceScratchpad(ws, transformScratchpadComponents(wsState, [selected.id], { action: 'copy', snap: snapToGrid }))}
+              >
+                Copy
+              </button>
+            </div>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4, marginBottom: 4 }}>
             <label style={{ fontSize: 10, color: '#94a3b8' }}>
@@ -414,12 +544,15 @@ export function FreeformScratchpadPanel({ workspace, state, onSaveProject }: Pro
       {wsState.wires.length > 0 && (
         <div style={{ marginTop: 6, borderTop: '1px solid rgba(148,163,184,0.14)', paddingTop: 4 }}>
           <div style={{ fontSize: 10, color: '#94a3b8', marginBottom: 2 }}>Wires ({wsState.wires.length}):</div>
-          {wsState.wires.map((w) => (
-            <div key={`${w.from}-${w.to}`} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, fontFamily: 'monospace', color: '#cbd5e1', marginBottom: 2 }}>
-              <span>{w.from} -&gt; {w.to}</span>
+          {wsState.wires.map((w, idx) => (
+            <div key={`${w.from}-${w.fromPin ?? ''}-${w.to}-${w.toPin ?? ''}-${idx}`} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, fontFamily: 'monospace', color: '#cbd5e1', marginBottom: 2 }}>
+              <span>
+                {w.from}{w.fromPin ? `.${w.fromPin}` : ''} -&gt; {w.to}{w.toPin ? `.${w.toPin}` : ''}
+                {w.busName ? ` [${w.busName}]` : ''}
+              </span>
               <button
                 style={{ background: 'none', border: '1px solid #475569', color: '#fca5a5', borderRadius: 4, cursor: 'pointer', fontSize: 9.5, padding: '0 4px' }}
-                onClick={() => commitWorkspaceScratchpad(ws, disconnectScratchpadWire(wsState, w.from, w.to))}
+                onClick={() => commitWorkspaceScratchpad(ws, disconnectScratchpadWire(wsState, w.from, w.to, w.fromPin, w.toPin))}
               >
                 cut
               </button>

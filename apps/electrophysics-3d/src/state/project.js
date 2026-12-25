@@ -357,7 +357,7 @@ function requireSealedContainer(json) {
     if (!Array.isArray(ws.components)) throw new EplabValidationError(`Open refused: workspace ${ws.id} components must be an array`);
     for (const c of ws.components) {
       if (!isPlainObject(c)) throw new EplabValidationError(`Open refused: workspace ${ws.id} has a non-object component`);
-      requireClosedProps(c, ['id', 'kind', 'params', 'nodes', 'position', 'label'], 'component');
+      requireClosedProps(c, ['id', 'kind', 'params', 'nodes', 'position', 'label', 'pins', 'rotationDeg', 'mirroredX', 'backingSource'], 'component');
       if (typeof c.id !== 'string' || !/^[a-z0-9_\-]+$/.test(c.id)) {
         throw new EplabValidationError(`Open refused: component id "${String(c.id)}" violates the schema pattern ^[a-z0-9_\\-]+$`);
       }
@@ -370,6 +370,23 @@ function requireSealedContainer(json) {
         throw new EplabValidationError(`Open refused: component ${c.id} position must be 2–3 finite numbers`);
       }
       if (c.label !== undefined && typeof c.label !== 'string') throw new EplabValidationError(`Open refused: component ${c.id} label must be a string`);
+      if (c.pins !== undefined) {
+        if (!Array.isArray(c.pins)) throw new EplabValidationError(`Open refused: component ${c.id} pins must be an array`);
+        for (const p of c.pins) {
+          if (!isPlainObject(p) || typeof p.name !== 'string' || typeof p.domain !== 'string' || !Number.isInteger(p.width) || p.width < 1) {
+            throw new EplabValidationError(`Open refused: component ${c.id} has malformed typed pin entry`);
+          }
+        }
+      }
+      if (c.rotationDeg !== undefined && (typeof c.rotationDeg !== 'number' || !Number.isFinite(c.rotationDeg))) {
+        throw new EplabValidationError(`Open refused: component ${c.id} rotationDeg must be a finite number`);
+      }
+      if (c.mirroredX !== undefined && typeof c.mirroredX !== 'boolean') {
+        throw new EplabValidationError(`Open refused: component ${c.id} mirroredX must be a boolean`);
+      }
+      if (c.backingSource !== undefined && c.backingSource !== null && typeof c.backingSource !== 'string') {
+        throw new EplabValidationError(`Open refused: component ${c.id} backingSource must be a string or null`);
+      }
     }
     if (!Array.isArray(ws.wires)) throw new EplabValidationError(`Open refused: workspace ${ws.id} wires must be an array`);
     for (const w of ws.wires) {
