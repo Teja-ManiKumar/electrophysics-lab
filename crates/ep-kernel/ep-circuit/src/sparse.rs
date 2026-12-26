@@ -646,122 +646,6 @@ impl SparseLuFactor {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn csc_csr_matvec_and_duplicate_sum_match() {
-        let mut b = SparseTripletBuilder::with_capacity(3, 8);
-        b.add(0, 0, 1.5);
-        b.add(0, 0, 0.5); // duplicate sums to 2.0
-        b.add(0, 2, -1.0);
-        b.add(1, 1, 3.0);
-        b.add(2, 0, 4.0);
-        b.add(2, 2, 5.0);
-        let csc = b.to_csc();
-        let csr = csc.to_csr();
-        assert_eq!(csc.nnz(), 5);
-        assert_eq!(csr.nnz(), 5);
-
-        let x = [1.0, -2.0, 3.0];
-        let y_csc = csc.matvec(&x);
-        let y_csr = csr.matvec(&x);
-        let expected = [-1.0, -6.0, 19.0];
-        for i in 0..3 {
-            assert!((y_csc[i] - expected[i]).abs() < 1e-14);
-            assert!((y_csr[i] - expected[i]).abs() < 1e-14);
-        }
-    }
-
-    #[test]
-    fn sparse_lu_solves_zero_diagonal_mna_saddle_point() {
-        // 3-node resistive divider + 1 voltage source (4x4 indefinite MNA):
-        // [ g1     -g1      0     1 ] [ v1 ]   [ 0 ]
-        // [-g1   g1+g2    -g2     0 ] [ v2 ] = [ 0 ]
-        // [  0     -g2   g2+g3    0 ] [ v3 ]   [ 0 ]
-        // [  1       0      0     0 ] [ iV ]   [ 5 ]
-        let g = 1e-3;
-        let mut b = SparseTripletBuilder::with_capacity(4, 12);
-        b.add(0, 0, g);
-        b.add(0, 1, -g);
-        b.add(1, 0, -g);
-        b.add(1, 1, 2.0 * g);
-        b.add(1, 2, -g);
-        b.add(2, 1, -g);
-        b.add(2, 2, 2.0 * g);
-        b.add(0, 3, 1.0);
-        b.add(3, 0, 1.0);
-        let csc = b.to_csc();
-        let lu = SparseLuFactor::factorize(&csc);
-        let rhs = [0.0, 0.0, 0.0, 5.0];
-        let x = lu.solve(&rhs);
-
-        let res = csc.matvec(&x);
-        let err = res
-            .iter()
-            .zip(rhs.iter())
-            .map(|(a, b)| (a - b).abs())
-            .fold(0.0_f64, f64::max);
-        assert!(err < 1e-13, "saddle-point residual too high: {err}");
-        assert!((x[0] - 5.0).abs() < 1e-12);
-        assert!((x[1] - (10.0 / 3.0)).abs() < 1e-12);
-        assert!((x[2] - (5.0 / 3.0)).abs() < 1e-12);
-    }
-
-    #[test]
-    fn fill_reducing_ordering_keeps_2d_mesh_sparse() {
-        // 25x25 = 625-node 2D grid Laplacian + hub node at index 0
-        let side = 25usize;
-        let n = side * side;
-        let mut b = SparseTripletBuilder::with_capacity(n, n * 6);
-        for r in 0..side {
-            for c in 0..side {
-                let u = r * side + c;
-                let mut diag = 1.0;
-                if r > 0 {
-                    let v = (r - 1) * side + c;
-                    b.add(u, v, -1.0);
-                    diag += 1.0;
-                }
-                if r + 1 < side {
-                    let v = (r + 1) * side + c;
-                    b.add(u, v, -1.0);
-                    diag += 1.0;
-                }
-                if c > 0 {
-                    let v = r * side + (c - 1);
-                    b.add(u, v, -1.0);
-                    diag += 1.0;
-                }
-                if c + 1 < side {
-                    let v = r * side + (c + 1);
-                    b.add(u, v, -1.0);
-                    diag += 1.0;
-                }
-                b.add(u, u, diag);
-            }
-        }
-        let csc = b.to_csc();
-        let lu = SparseLuFactor::factorize(&csc);
-        let rhs: Vec<f64> = (0..n).map(|i| ((i % 7) as f64) * 0.5 - 1.0).collect();
-        let x = lu.solve(&rhs);
-        let ax = csc.matvec(&x);
-        let max_err = ax
-            .iter()
-            .zip(rhs.iter())
-            .map(|(a, b)| (a - b).abs())
-            .fold(0.0_f64, f64::max);
-        assert!(max_err < 1e-11, "2D mesh max residual too high: {max_err}");
-        let dense_entries = n * n;
-        let factor_nnz = lu.nnz_l() + lu.nnz_u();
-        assert!(
-            factor_nnz < dense_entries / 8,
-            "expected sparse LU fill << dense ({factor_nnz} vs {dense_entries})"
-        );
-    }
-}
-
 // ============================================================================
 // TODO V3-020 — Symbolic Reuse, Iterative Refinement, Fail-Closed Singularity
 // & BiCGSTAB + ILUT(p, tol) Krylov Linear Solver
@@ -1238,4 +1122,120 @@ pub fn solve_bicgstab_ilut(
         iters: max_iters,
         rel_residual: last_rel,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn csc_csr_matvec_and_duplicate_sum_match() {
+        let mut b = SparseTripletBuilder::with_capacity(3, 8);
+        b.add(0, 0, 1.5);
+        b.add(0, 0, 0.5); // duplicate sums to 2.0
+        b.add(0, 2, -1.0);
+        b.add(1, 1, 3.0);
+        b.add(2, 0, 4.0);
+        b.add(2, 2, 5.0);
+        let csc = b.to_csc();
+        let csr = csc.to_csr();
+        assert_eq!(csc.nnz(), 5);
+        assert_eq!(csr.nnz(), 5);
+
+        let x = [1.0, -2.0, 3.0];
+        let y_csc = csc.matvec(&x);
+        let y_csr = csr.matvec(&x);
+        let expected = [-1.0, -6.0, 19.0];
+        for i in 0..3 {
+            assert!((y_csc[i] - expected[i]).abs() < 1e-14);
+            assert!((y_csr[i] - expected[i]).abs() < 1e-14);
+        }
+    }
+
+    #[test]
+    fn sparse_lu_solves_zero_diagonal_mna_saddle_point() {
+        // 3-node resistive divider + 1 voltage source (4x4 indefinite MNA):
+        // [ g1     -g1      0     1 ] [ v1 ]   [ 0 ]
+        // [-g1   g1+g2    -g2     0 ] [ v2 ] = [ 0 ]
+        // [  0     -g2   g2+g3    0 ] [ v3 ]   [ 0 ]
+        // [  1       0      0     0 ] [ iV ]   [ 5 ]
+        let g = 1e-3;
+        let mut b = SparseTripletBuilder::with_capacity(4, 12);
+        b.add(0, 0, g);
+        b.add(0, 1, -g);
+        b.add(1, 0, -g);
+        b.add(1, 1, 2.0 * g);
+        b.add(1, 2, -g);
+        b.add(2, 1, -g);
+        b.add(2, 2, 2.0 * g);
+        b.add(0, 3, 1.0);
+        b.add(3, 0, 1.0);
+        let csc = b.to_csc();
+        let lu = SparseLuFactor::factorize(&csc);
+        let rhs = [0.0, 0.0, 0.0, 5.0];
+        let x = lu.solve(&rhs);
+
+        let res = csc.matvec(&x);
+        let err = res
+            .iter()
+            .zip(rhs.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f64, f64::max);
+        assert!(err < 1e-13, "saddle-point residual too high: {err}");
+        assert!((x[0] - 5.0).abs() < 1e-12);
+        assert!((x[1] - (10.0 / 3.0)).abs() < 1e-12);
+        assert!((x[2] - (5.0 / 3.0)).abs() < 1e-12);
+    }
+
+    #[test]
+    fn fill_reducing_ordering_keeps_2d_mesh_sparse() {
+        // 25x25 = 625-node 2D grid Laplacian + hub node at index 0
+        let side = 25usize;
+        let n = side * side;
+        let mut b = SparseTripletBuilder::with_capacity(n, n * 6);
+        for r in 0..side {
+            for c in 0..side {
+                let u = r * side + c;
+                let mut diag = 1.0;
+                if r > 0 {
+                    let v = (r - 1) * side + c;
+                    b.add(u, v, -1.0);
+                    diag += 1.0;
+                }
+                if r + 1 < side {
+                    let v = (r + 1) * side + c;
+                    b.add(u, v, -1.0);
+                    diag += 1.0;
+                }
+                if c > 0 {
+                    let v = r * side + (c - 1);
+                    b.add(u, v, -1.0);
+                    diag += 1.0;
+                }
+                if c + 1 < side {
+                    let v = r * side + (c + 1);
+                    b.add(u, v, -1.0);
+                    diag += 1.0;
+                }
+                b.add(u, u, diag);
+            }
+        }
+        let csc = b.to_csc();
+        let lu = SparseLuFactor::factorize(&csc);
+        let rhs: Vec<f64> = (0..n).map(|i| ((i % 7) as f64) * 0.5 - 1.0).collect();
+        let x = lu.solve(&rhs);
+        let ax = csc.matvec(&x);
+        let max_err = ax
+            .iter()
+            .zip(rhs.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f64, f64::max);
+        assert!(max_err < 1e-11, "2D mesh max residual too high: {max_err}");
+        let dense_entries = n * n;
+        let factor_nnz = lu.nnz_l() + lu.nnz_u();
+        assert!(
+            factor_nnz < dense_entries / 8,
+            "expected sparse LU fill << dense ({factor_nnz} vs {dense_entries})"
+        );
+    }
 }

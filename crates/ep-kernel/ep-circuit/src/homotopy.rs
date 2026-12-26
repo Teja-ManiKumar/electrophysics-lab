@@ -195,6 +195,7 @@ pub enum HomotopyStage {
     AdaptiveSourceStepping,
     PseudoTransientContinuation,
     SerPseudoTransientContinuation,
+    ArcLengthHomotopy,
     Failed,
 }
 
@@ -207,4 +208,234 @@ pub struct HomotopyConvergenceInfo {
     pub voltage_limited_steps: usize,
     pub sparse_nnz_l: usize,
     pub sparse_nnz_u: usize,
+}
+
+/// Configuration for Stage 5 Predictor-Corrector Arc-Length Homotopy.
+#[derive(Debug, Clone, Copy)]
+pub struct ArcLengthConfig {
+    pub initial_ds: f64,
+    pub min_ds: f64,
+    pub max_ds: f64,
+    pub max_steps: usize,
+    pub corrector_tol: f64,
+    pub max_corrector_iters: usize,
+}
+
+impl Default for ArcLengthConfig {
+    fn default() -> Self {
+        Self {
+            initial_ds: 0.05,
+            min_ds: 1e-5,
+            max_ds: 0.25,
+            max_steps: 400,
+            corrector_tol: 1e-11,
+            max_corrector_iters: 12,
+        }
+    }
+}
+
+/// Trace of an arc-length continuation solve, including fold/turning-point detection.
+#[derive(Debug, Clone)]
+pub struct ArcLengthResult {
+    pub x: Vec<f64>,
+    pub lambda: f64,
+    pub steps: usize,
+    pub turning_points: usize,
+    pub residual_inf: f64,
+}
+
+/// Predictor-Corrector Arc-Length Homotopy solver for `H(x, lambda) = 0` from `lambda = 0` to `lambda = 1`.
+/// Tracks folds / turning points (`dlambda/ds` sign changes) on snapback, Schmitt, and latch circuits,
+/// and verifies the final solution strictly at `lambda = 1.0`.
+pub fn solve_arclength_homotopy<F>(
+    x0: &[f64],
+    cfg: ArcLengthConfig,
+    mut eval_h_and_jac: F,
+) -> Result<ArcLengthResult, String>
+where
+    F: FnMut(&[f64], f64) -> (Vec<f64>, Vec<Vec<f64>>, Vec<f64>),
+{
+    let n = x0.len();
+    let mut x = x0.to_vec();
+    let mut lam = 0.0_f64;
+    let mut ds = cfg.initial_ds;
+
+    // Initial tangent vector t = (dx/ds, dlam/ds), initialized along +lambda.
+    let mut tx = vec![0.0_f64; n];
+    let mut tlam = 1.0_f64;
+    let mut prev_tlam = 1.0_f64;
+    let mut turning_points = 0usize;
+
+    for step in 1..=cfg.max_steps {
+        // Compute tangent vector from [J_x | dH/dlam] * [tx; tlam] = 0 with ||t||_2 = 1.
+        let (_h0, jx0, hl0) = eval_h_and_jac(&x, lam);
+        if let Some(dx_dlam) = solve_dense_linear(&jx0, &hl0.iter().map(|v| -v).collect::<Vec<_>>())
+        {
+            let norm = (dx_dlam.iter().map(|v| v * v).sum::<f64>() + 1.0).sqrt();
+            let mut cand_tx: Vec<f64> = dx_dlam.iter().map(|v| v / norm).collect();
+            let mut cand_tlam = 1.0 / norm;
+            // Maintain orientation continuity with previous tangent (allows dlam/ds to flip sign at folds).
+            let dot: f64 = cand_tx
+                .iter()
+                .zip(tx.iter())
+                .map(|(a, b)| a * b)
+                .sum::<f64>()
+                + cand_tlam * tlam;
+            if dot < 0.0 {
+                for v in &mut cand_tx {
+                    *v = -*v;
+                }
+                cand_tlam = -cand_tlam;
+            }
+            if step > 1 && prev_tlam * cand_tlam < 0.0 {
+                turning_points += 1;
+            }
+            prev_tlam = cand_tlam;
+            tx = cand_tx;
+            tlam = cand_tlam;
+        }
+
+        // Predictor step along tangent
+        let mut x_pred = vec![0.0_f64; n];
+        for i in 0..n {
+            x_pred[i] = x[i] + ds * tx[i];
+        }
+        let mut lam_pred = lam + ds * tlam;
+
+        // Clamp final landing step to hit lambda = 1.0 exactly if crossing from below.
+        let landing = lam < 1.0 && lam_pred >= 1.0 && tlam > 0.0;
+        if landing {
+            let scale = (1.0 - lam) / (lam_pred - lam);
+            for i in 0..n {
+                x_pred[i] = x[i] + scale * ds * tx[i];
+            }
+            lam_pred = 1.0;
+        }
+
+        // Corrector: bordered Newton system enforcing orthogonality to tangent (or fixed lam = 1.0 on landing).
+        let mut xc = x_pred;
+        let mut lc = lam_pred;
+        let mut converged = false;
+        let mut res_inf = f64::INFINITY;
+
+        for _ in 0..cfg.max_corrector_iters {
+            let (h, jx, hl) = eval_h_and_jac(&xc, lc);
+            res_inf = h.iter().fold(0.0_f64, |acc, v| acc.max(v.abs()));
+            if res_inf < cfg.corrector_tol {
+                converged = true;
+                break;
+            }
+            if landing {
+                // Exact lambda = 1.0 verification Newton step
+                let neg_h: Vec<f64> = h.iter().map(|v| -v).collect();
+                let Some(dx) = solve_dense_linear(&jx, &neg_h) else {
+                    break;
+                };
+                for i in 0..n {
+                    xc[i] += dx[i];
+                }
+            } else {
+                // Augmented (n+1)x(n+1) bordered system
+                let mut aug = vec![vec![0.0_f64; n + 1]; n + 1];
+                let mut rhs = vec![0.0_f64; n + 1];
+                for i in 0..n {
+                    for j in 0..n {
+                        aug[i][j] = jx[i][j];
+                    }
+                    aug[i][n] = hl[i];
+                    rhs[i] = -h[i];
+                }
+                let mut arc_res = 0.0_f64;
+                for i in 0..n {
+                    aug[n][i] = tx[i];
+                    arc_res += tx[i] * (xc[i] - x[i]);
+                }
+                aug[n][n] = tlam;
+                arc_res += tlam * (lc - lam) - ds;
+                rhs[n] = -arc_res;
+
+                let Some(delta) = solve_dense_linear(&aug, &rhs) else {
+                    break;
+                };
+                for i in 0..n {
+                    xc[i] += delta[i];
+                }
+                lc += delta[n];
+            }
+        }
+
+        if converged {
+            x = xc;
+            lam = lc;
+            if (lam - 1.0).abs() <= 1e-12 {
+                // Final invariant verification strictly at lambda = 1.0
+                let (h_final, _, _) = eval_h_and_jac(&x, 1.0);
+                let final_res = h_final.iter().fold(0.0_f64, |acc, v| acc.max(v.abs()));
+                if final_res < cfg.corrector_tol * 10.0 {
+                    return Ok(ArcLengthResult {
+                        x,
+                        lambda: 1.0,
+                        steps: step,
+                        turning_points,
+                        residual_inf: final_res,
+                    });
+                }
+            }
+            ds = (ds * 1.25).min(cfg.max_ds);
+        } else {
+            ds *= 0.5;
+            if ds < cfg.min_ds {
+                return Err(format!(
+                    "arc-length homotopy step underflow at step {step}, lambda={lam:.4}, res={res_inf:.3e}"
+                ));
+            }
+        }
+    }
+
+    Err(format!(
+        "arc-length homotopy exceeded {} steps (final lambda={lam:.4})",
+        cfg.max_steps
+    ))
+}
+
+fn solve_dense_linear(a: &[Vec<f64>], b: &[f64]) -> Option<Vec<f64>> {
+    let n = b.len();
+    let mut m: Vec<Vec<f64>> = a.to_vec();
+    let mut rhs = b.to_vec();
+    for k in 0..n {
+        let mut piv = k;
+        let mut max_v = m[k][k].abs();
+        for (i, row) in m.iter().enumerate().skip(k + 1) {
+            if row[k].abs() > max_v {
+                max_v = row[k].abs();
+                piv = i;
+            }
+        }
+        if max_v < 1e-15 || !max_v.is_finite() {
+            return None;
+        }
+        if piv != k {
+            m.swap(k, piv);
+            rhs.swap(k, piv);
+        }
+        let diag = m[k][k];
+        for i in (k + 1)..n {
+            let factor = m[i][k] / diag;
+            if factor != 0.0 {
+                for j in k..n {
+                    m[i][j] -= factor * m[k][j];
+                }
+                rhs[i] -= factor * rhs[k];
+            }
+        }
+    }
+    let mut x = vec![0.0_f64; n];
+    for i in (0..n).rev() {
+        let mut s = rhs[i];
+        for j in (i + 1)..n {
+            s -= m[i][j] * x[j];
+        }
+        x[i] = s / m[i][i];
+    }
+    Some(x)
 }
