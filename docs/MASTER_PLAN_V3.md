@@ -93,7 +93,7 @@
 
 *(Full math/physics spec: [TRACK_03_FULLWAVE_EM_THERMAL_CRYO.md](./v3-specs/TRACK_03_FULLWAVE_EM_THERMAL_CRYO.md))*
 
-- [ ] **TODO V3-025 (Unstructured 2D/3D Conforming Mesh Generator & Adaptive Refinement):** Build a clean-room constrained Delaunay 2D triangular & 3D tetrahedral mesher with conductor skin-depth boundary layers, multi-material dielectric interfaces, and error-driven adaptive h-refinement.
+- [x] **TODO V3-025 (Unstructured 2D/3D Conforming Mesh Generator & Adaptive Refinement):** Build a clean-room constrained Delaunay 2D triangular & 3D tetrahedral mesher with conductor skin-depth boundary layers, multi-material dielectric interfaces, and error-driven adaptive h-refinement.
 - [ ] **TODO V3-026 (3D Frequency-Domain Curl-Curl Full-Wave Maxwell Vector FEM):** Implement Nedelec H(curl) edge-element vector FEM solving $\nabla \times (\mu_r^{-1} \nabla \times \mathbf{E}) - k_0^2 \varepsilon_r \mathbf{E} = -j\omega\mu_0 \mathbf{J}$ with PML absorbing boundaries, surface-impedance conductors, and wave/lumped excitation ports.
 - [ ] **TODO V3-027 (3D Electromagnetic Eigenmode Solver):** Implement shift-invert Krylov/Arnoldi generalized eigensolving on the curl-curl FEM system to compute resonant frequencies, unloaded/loaded $Q$ factors, field distributions, and parasitic package/box modes.
 - [ ] **TODO V3-028 (Full-Wave Multi-Port S/Y/Z Extraction & Passivity-Enforced Circuit Macromodels):** Extract broadband Touchstone `.sNp` matrices from 3D FEM, apply rational vector fitting with guaranteed passivity/causality enforcement, and stamp directly into `ep-circuit` transient MNA.

@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod mesh;
 pub mod solver_2d;
 pub mod solver_3d;
 pub mod tline;
