@@ -6,4 +6,5 @@ license.workspace = true
 description = "Pure-Rust sparse 2D/3D Finite-Volume Laplace-Poisson EM field solver: Maxwell capacitance matrices, quasi-TEM PCB/CPW RLGC & S-parameters, and 3D superconducting transmon extraction"
 
 [dependencies]
+ep-core = { path = "../ep-core" }
 serde = { workspace = true }
