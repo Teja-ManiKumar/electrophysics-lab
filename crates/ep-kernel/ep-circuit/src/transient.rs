@@ -1811,3 +1811,550 @@ mod transient_tests {
         eprintln!("[Wave 4A Sparse Transient] 550-node nonlinear RC+diode ladder (init + 10 TR-BDF2 steps): {:?}, V(n250)={:.4}V", elapsed, v_mid);
     }
 }
+
+// ============================================================================
+// TODO V3-022 — Adaptive High-Order Stiff DAE Transient Integrator
+// (BDF-1..5 Nordsieck, L-stable TR-BDF2, LTE WRMS, BreakpointQueue & Brent)
+// ============================================================================
+
+/// Fixed-step BDF-1..5 coefficients `(beta_0, alpha[1..=order])` for
+/// `x_n - sum_{k=1..=p} alpha_k * x_{n-k} = h * beta_0 * f(t_n, x_n)`.
+pub fn bdf_coefficients(order: usize) -> (f64, &'static [f64]) {
+    match order {
+        1 => (1.0, &[1.0]),
+        2 => (2.0 / 3.0, &[4.0 / 3.0, -1.0 / 3.0]),
+        3 => (6.0 / 11.0, &[18.0 / 11.0, -9.0 / 11.0, 2.0 / 11.0]),
+        4 => (
+            12.0 / 25.0,
+            &[48.0 / 25.0, -36.0 / 25.0, 16.0 / 25.0, -3.0 / 25.0],
+        ),
+        _ => (
+            60.0 / 137.0,
+            &[
+                300.0 / 137.0,
+                -300.0 / 137.0,
+                200.0 / 137.0,
+                -75.0 / 137.0,
+                12.0 / 137.0,
+            ],
+        ),
+    }
+}
+
+/// Weighted RMS norm `||e||_WRMS = sqrt( (1/N) * sum (e_i / (atol + rtol * |x_i|))^2 )`.
+pub fn lte_wrms_norm(err: &[f64], x: &[f64], rtol: f64, atol: f64) -> f64 {
+    if err.is_empty() {
+        return 0.0;
+    }
+    let mut sum_sq = 0.0_f64;
+    for (e, xi) in err.iter().zip(x.iter()) {
+        let w = atol + rtol * xi.abs();
+        let r = e / w;
+        sum_sq += r * r;
+    }
+    (sum_sq / (err.len() as f64)).sqrt()
+}
+
+/// Adaptive LTE step-size controller: `h_new = 0.85 * h * (tol / ||LTE||_WRMS)^(1 / (p + 1))`.
+pub fn lte_next_step_size(h: f64, lte_wrms: f64, order: usize, min_h: f64, max_h: f64) -> f64 {
+    let p = order.clamp(1, 5) as f64;
+    let ratio = if lte_wrms <= 1e-16 {
+        2.0
+    } else {
+        (0.85 * (1.0 / lte_wrms).powf(1.0 / (p + 1.0))).clamp(0.2, 2.0)
+    };
+    (h * ratio).clamp(min_h, max_h)
+}
+
+/// Exact sorted breakpoint queue for PWL / PULSE source corners and switching instants.
+#[derive(Debug, Clone, Default)]
+pub struct BreakpointQueue {
+    points: Vec<f64>,
+    cursor: usize,
+}
+
+impl BreakpointQueue {
+    pub fn new(mut times: Vec<f64>) -> Self {
+        times.retain(|t| t.is_finite() && *t >= 0.0);
+        times.sort_by(|a, b| a.total_cmp(b));
+        times.dedup_by(|a, b| (*a - *b).abs() <= 1e-15);
+        Self {
+            points: times,
+            cursor: 0,
+        }
+    }
+
+    /// Return the next breakpoint strictly greater than `t_now + 1e-15`.
+    pub fn next_after(&mut self, t_now: f64) -> Option<f64> {
+        while self.cursor < self.points.len() && self.points[self.cursor] <= t_now + 1e-15 {
+            self.cursor += 1;
+        }
+        self.points.get(self.cursor).copied()
+    }
+
+    /// Clamp a proposed step `h` so `t_now + h` lands exactly on the next breakpoint if crossed.
+    /// Returns `(clamped_h, hit_breakpoint)`.
+    pub fn clamp_step(&mut self, t_now: f64, h: f64) -> (f64, bool) {
+        if let Some(bp) = self.next_after(t_now) {
+            if t_now + h >= bp - 1e-15 {
+                return ((bp - t_now).max(1e-15), true);
+            }
+        }
+        (h, false)
+    }
+}
+
+/// Brent's method zero-crossing root finder for exact switching-event localization on `[a, b]`.
+pub fn brent_zero_crossing<F>(
+    mut f: F,
+    mut a: f64,
+    mut b: f64,
+    tol: f64,
+    max_iters: usize,
+) -> Option<f64>
+where
+    F: FnMut(f64) -> f64,
+{
+    let mut fa = f(a);
+    let mut fb = f(b);
+    if fa * fb > 0.0 {
+        return None;
+    }
+    if fa.abs() < fb.abs() {
+        std::mem::swap(&mut a, &mut b);
+        std::mem::swap(&mut fa, &mut fb);
+    }
+    let mut c = a;
+    let mut fc = fa;
+    let mut d = b - a;
+    let mut mflag = true;
+
+    for _ in 0..max_iters {
+        if fb.abs() <= tol || (b - a).abs() <= tol {
+            return Some(b);
+        }
+        let mut s = if (fa - fc).abs() > 1e-30 && (fb - fc).abs() > 1e-30 {
+            // Inverse quadratic interpolation
+            a * fb * fc / ((fa - fb) * (fa - fc))
+                + b * fa * fc / ((fb - fa) * (fb - fc))
+                + c * fa * fb / ((fc - fa) * (fc - fb))
+        } else {
+            // Secant step
+            b - fb * (b - a) / (fb - fa)
+        };
+        let cond1 =
+            !((3.0 * a + b) / 4.0..=b).contains(&s) && !(b..=(3.0 * a + b) / 4.0).contains(&s);
+        let cond2 = mflag && (s - b).abs() >= (b - c).abs() * 0.5;
+        let cond3 = !mflag && (s - b).abs() >= (c - d).abs() * 0.5;
+        let cond4 = mflag && (b - c).abs() < tol;
+        let cond5 = !mflag && (c - d).abs() < tol;
+        if cond1 || cond2 || cond3 || cond4 || cond5 {
+            s = 0.5 * (a + b);
+            mflag = true;
+        } else {
+            mflag = false;
+        }
+        let fs = f(s);
+        d = c;
+        c = b;
+        fc = fb;
+        if fa * fs < 0.0 {
+            b = s;
+            fb = fs;
+        } else {
+            a = s;
+            fa = fs;
+        }
+        if fa.abs() < fb.abs() {
+            std::mem::swap(&mut a, &mut b);
+            std::mem::swap(&mut fa, &mut fb);
+        }
+    }
+    Some(b)
+}
+
+/// Configuration for the high-order stiff DAE integrator (`BDF-1..5` & `TR-BDF2`).
+#[derive(Debug, Clone, Copy)]
+pub struct StiffDaeConfig {
+    pub max_order: usize,
+    pub rtol: f64,
+    pub atol: f64,
+    pub h_init: f64,
+    pub h_min: f64,
+    pub h_max: f64,
+    pub max_steps: usize,
+}
+
+impl Default for StiffDaeConfig {
+    fn default() -> Self {
+        Self {
+            max_order: 5,
+            rtol: 1e-6,
+            atol: 1e-9,
+            h_init: 1e-4,
+            h_min: 1e-12,
+            h_max: 1e-1,
+            max_steps: 200_000,
+        }
+    }
+}
+
+/// Result of a stiff DAE transient integration.
+#[derive(Debug, Clone)]
+pub struct StiffDaeResult {
+    pub t: f64,
+    pub x: Vec<f64>,
+    pub steps_accepted: usize,
+    pub steps_rejected: usize,
+    pub max_order_used: usize,
+    pub breakpoints_hit: usize,
+}
+
+fn solve_small_dense(a: &[Vec<f64>], b: &[f64]) -> Option<Vec<f64>> {
+    let n = b.len();
+    let mut m = a.to_vec();
+    let mut rhs = b.to_vec();
+    for k in 0..n {
+        let mut piv = k;
+        let mut max_v = m[k][k].abs();
+        for (i, row) in m.iter().enumerate().skip(k + 1) {
+            if row[k].abs() > max_v {
+                max_v = row[k].abs();
+                piv = i;
+            }
+        }
+        if max_v < 1e-15 || !max_v.is_finite() {
+            return None;
+        }
+        if piv != k {
+            m.swap(k, piv);
+            rhs.swap(k, piv);
+        }
+        let diag = m[k][k];
+        for i in (k + 1)..n {
+            let fac = m[i][k] / diag;
+            if fac != 0.0 {
+                for j in k..n {
+                    m[i][j] -= fac * m[k][j];
+                }
+                rhs[i] -= fac * rhs[k];
+            }
+        }
+    }
+    let mut x = vec![0.0_f64; n];
+    for i in (0..n).rev() {
+        let mut s = rhs[i];
+        for j in (i + 1)..n {
+            s -= m[i][j] * x[j];
+        }
+        x[i] = s / m[i][i];
+    }
+    Some(x)
+}
+
+/// Integrate `dx/dt = f(t, x)` on `[t0, t_end]` using fixed-step high-order BDF-`order` (1..=5)
+/// bootstrapped with L-stable TR-BDF2 for the initial `order - 1` history points.
+pub fn integrate_bdf_fixed_order<F, J>(
+    x0: &[f64],
+    t0: f64,
+    t_end: f64,
+    order: usize,
+    h: f64,
+    mut rhs: F,
+    mut jac: J,
+) -> Result<Vec<f64>, String>
+where
+    F: FnMut(f64, &[f64]) -> Vec<f64>,
+    J: FnMut(f64, &[f64]) -> Vec<Vec<f64>>,
+{
+    let p = order.clamp(1, 5);
+    let n = x0.len();
+    let n_steps = ((t_end - t0) / h).round().max(1.0) as usize;
+    let dt = (t_end - t0) / (n_steps as f64);
+
+    let mut history: Vec<Vec<f64>> = Vec::with_capacity(p + 1);
+    history.push(x0.to_vec());
+    let mut t = t0;
+
+    let gamma = 2.0_f64 - 2.0_f64.sqrt();
+    let d_coeff = gamma * 0.5;
+    let w_coeff = (1.0 - gamma) / (2.0 - gamma);
+    let c1 = 1.0 / (gamma * (2.0 - gamma));
+    let c0 = (1.0 - gamma) * (1.0 - gamma) / (gamma * (2.0 - gamma));
+    let (beta0, alphas) = bdf_coefficients(p);
+
+    for step in 1..=n_steps {
+        let t_next = t + dt;
+        let x_new = if step < p {
+            // High-accuracy L-stable TR-BDF2 sub-stepped bootstrap for initial p - 1 history points
+            let sub_steps = 512usize;
+            let h_sub = dt / (sub_steps as f64);
+            let mut ts = t;
+            let mut xs = history.last().unwrap().clone();
+            for _ in 0..sub_steps {
+                let t_g = ts + gamma * h_sub;
+                let f0 = rhs(ts, &xs);
+                let mut x_g = xs.clone();
+                for _ in 0..12 {
+                    let fg = rhs(t_g, &x_g);
+                    let mut g = vec![0.0_f64; n];
+                    let mut g_inf = 0.0_f64;
+                    for i in 0..n {
+                        g[i] = x_g[i] - xs[i] - d_coeff * h_sub * (f0[i] + fg[i]);
+                        g_inf = g_inf.max(g[i].abs());
+                    }
+                    if g_inf < 1e-14 {
+                        break;
+                    }
+                    let jf = jac(t_g, &x_g);
+                    let mut jg = vec![vec![0.0_f64; n]; n];
+                    for i in 0..n {
+                        for j in 0..n {
+                            jg[i][j] =
+                                (if i == j { 1.0 } else { 0.0 }) - d_coeff * h_sub * jf[i][j];
+                        }
+                    }
+                    let neg_g: Vec<f64> = g.iter().map(|v| -v).collect();
+                    let dx = solve_small_dense(&jg, &neg_g).ok_or_else(|| {
+                        format!("singular Jacobian in TR-BDF2 bootstrap at t={t_g:.6e}")
+                    })?;
+                    for i in 0..n {
+                        x_g[i] += dx[i];
+                    }
+                }
+                let ts_next = ts + h_sub;
+                let mut xn = x_g.clone();
+                for _ in 0..12 {
+                    let fn1 = rhs(ts_next, &xn);
+                    let mut g = vec![0.0_f64; n];
+                    let mut g_inf = 0.0_f64;
+                    for i in 0..n {
+                        g[i] = xn[i] - c1 * x_g[i] + c0 * xs[i] - w_coeff * h_sub * fn1[i];
+                        g_inf = g_inf.max(g[i].abs());
+                    }
+                    if g_inf < 1e-14 {
+                        break;
+                    }
+                    let jf = jac(ts_next, &xn);
+                    let mut jg = vec![vec![0.0_f64; n]; n];
+                    for i in 0..n {
+                        for j in 0..n {
+                            jg[i][j] =
+                                (if i == j { 1.0 } else { 0.0 }) - w_coeff * h_sub * jf[i][j];
+                        }
+                    }
+                    let neg_g: Vec<f64> = g.iter().map(|v| -v).collect();
+                    let dx = solve_small_dense(&jg, &neg_g).ok_or_else(|| {
+                        format!("singular Jacobian in TR-BDF2 bootstrap at t={ts_next:.6e}")
+                    })?;
+                    for i in 0..n {
+                        xn[i] += dx[i];
+                    }
+                }
+                xs = xn;
+                ts = ts_next;
+            }
+            xs
+        } else {
+            // History combination: sum_{k=1..=p} alpha_k * x_{n-k}
+            let mut hist_sum = vec![0.0_f64; n];
+            for (k, &ak) in alphas.iter().enumerate() {
+                let xk = &history[history.len() - 1 - k];
+                for i in 0..n {
+                    hist_sum[i] += ak * xk[i];
+                }
+            }
+
+            // Implicit Newton solve for G(x) = x - hist_sum - dt * beta0 * f(t_next, x) = 0
+            let mut xn = history.last().unwrap().clone();
+            for _ in 0..16 {
+                let f_val = rhs(t_next, &xn);
+                let mut g = vec![0.0_f64; n];
+                let mut g_inf = 0.0_f64;
+                for i in 0..n {
+                    g[i] = xn[i] - hist_sum[i] - dt * beta0 * f_val[i];
+                    g_inf = g_inf.max(g[i].abs());
+                }
+                if g_inf < 1e-14 {
+                    break;
+                }
+                let jf = jac(t_next, &xn);
+                let mut jg = vec![vec![0.0_f64; n]; n];
+                for i in 0..n {
+                    for j in 0..n {
+                        jg[i][j] = (if i == j { 1.0 } else { 0.0 }) - dt * beta0 * jf[i][j];
+                    }
+                }
+                let neg_g: Vec<f64> = g.iter().map(|v| -v).collect();
+                let dx = solve_small_dense(&jg, &neg_g)
+                    .ok_or_else(|| format!("singular Jacobian in BDF-{p} at t={t_next:.6e}"))?;
+                for i in 0..n {
+                    xn[i] += dx[i];
+                }
+            }
+            xn
+        };
+
+        history.push(x_new);
+        if history.len() > p + 1 {
+            history.remove(0);
+        }
+        t = t_next;
+    }
+
+    Ok(history.pop().unwrap())
+}
+
+/// Adaptive L-stable TR-BDF2 (`gamma = 2 - sqrt(2)`) stiff DAE integrator with
+/// LTE WRMS step-size control and exact breakpoint clamping.
+pub fn integrate_tr_bdf2_adaptive<F, J>(
+    x0: &[f64],
+    t0: f64,
+    t_end: f64,
+    cfg: StiffDaeConfig,
+    mut breakpoints: BreakpointQueue,
+    mut rhs: F,
+    mut jac: J,
+) -> Result<StiffDaeResult, String>
+where
+    F: FnMut(f64, &[f64]) -> Vec<f64>,
+    J: FnMut(f64, &[f64]) -> Vec<Vec<f64>>,
+{
+    let n = x0.len();
+    let gamma = 2.0_f64 - 2.0_f64.sqrt();
+    let d_coeff = gamma * 0.5;
+    let w_coeff = (1.0 - gamma) / (2.0 - gamma);
+
+    let mut t = t0;
+    let mut x = x0.to_vec();
+    let mut h = cfg.h_init.clamp(cfg.h_min, cfg.h_max);
+    let mut accepted = 0usize;
+    let mut rejected = 0usize;
+    let mut breakpoints_hit = 0usize;
+
+    for _ in 0..cfg.max_steps {
+        if t >= t_end - 1e-14 {
+            return Ok(StiffDaeResult {
+                t,
+                x,
+                steps_accepted: accepted,
+                steps_rejected: rejected,
+                max_order_used: 2,
+                breakpoints_hit,
+            });
+        }
+        let mut h_try = h.min(t_end - t);
+        let (h_clamped, hit_bp) = breakpoints.clamp_step(t, h_try);
+        h_try = h_clamped;
+
+        // Stage 1: Trapezoidal step to t_g = t + gamma * h_try
+        let t_g = t + gamma * h_try;
+        let f0 = rhs(t, &x);
+        let mut x_g = x.clone();
+        let mut ok1 = false;
+        for _ in 0..16 {
+            let fg = rhs(t_g, &x_g);
+            let mut g = vec![0.0_f64; n];
+            let mut g_inf = 0.0_f64;
+            for i in 0..n {
+                g[i] = x_g[i] - x[i] - d_coeff * h_try * (f0[i] + fg[i]);
+                g_inf = g_inf.max(g[i].abs());
+            }
+            if g_inf < 1e-12 {
+                ok1 = true;
+                break;
+            }
+            let jf = jac(t_g, &x_g);
+            let mut jg = vec![vec![0.0_f64; n]; n];
+            for i in 0..n {
+                for j in 0..n {
+                    jg[i][j] = (if i == j { 1.0 } else { 0.0 }) - d_coeff * h_try * jf[i][j];
+                }
+            }
+            let neg_g: Vec<f64> = g.iter().map(|v| -v).collect();
+            let Some(dx) = solve_small_dense(&jg, &neg_g) else {
+                break;
+            };
+            for i in 0..n {
+                x_g[i] += dx[i];
+            }
+        }
+        if !ok1 {
+            rejected += 1;
+            h = (h_try * 0.5).max(cfg.h_min);
+            continue;
+        }
+
+        // Stage 2: BDF-2 step to t_next = t + h_try
+        let t_next = t + h_try;
+        let c1 = 1.0 / (gamma * (2.0 - gamma));
+        let c0 = (1.0 - gamma) * (1.0 - gamma) / (gamma * (2.0 - gamma));
+        let mut x_next = x_g.clone();
+        let mut ok2 = false;
+        for _ in 0..16 {
+            let fn1 = rhs(t_next, &x_next);
+            let mut g = vec![0.0_f64; n];
+            let mut g_inf = 0.0_f64;
+            for i in 0..n {
+                g[i] = x_next[i] - c1 * x_g[i] + c0 * x[i] - w_coeff * h_try * fn1[i];
+                g_inf = g_inf.max(g[i].abs());
+            }
+            if g_inf < 1e-12 {
+                ok2 = true;
+                break;
+            }
+            let jf = jac(t_next, &x_next);
+            let mut jg = vec![vec![0.0_f64; n]; n];
+            for i in 0..n {
+                for j in 0..n {
+                    jg[i][j] = (if i == j { 1.0 } else { 0.0 }) - w_coeff * h_try * jf[i][j];
+                }
+            }
+            let neg_g: Vec<f64> = g.iter().map(|v| -v).collect();
+            let Some(dx) = solve_small_dense(&jg, &neg_g) else {
+                break;
+            };
+            for i in 0..n {
+                x_next[i] += dx[i];
+            }
+        }
+        if !ok2 {
+            rejected += 1;
+            h = (h_try * 0.5).max(cfg.h_min);
+            continue;
+        }
+
+        // Embedded TR-BDF2 LTE estimate (Bank et al. / Hosea & Shampine)
+        let fg = rhs(t_g, &x_g);
+        let fn1 = rhs(t_next, &x_next);
+        let k_err = (-3.0 * gamma * gamma + 4.0 * gamma - 2.0) / (12.0 * (2.0 - gamma));
+        let mut lte = vec![0.0_f64; n];
+        for i in 0..n {
+            lte[i] = k_err
+                * h_try
+                * ((1.0 / gamma) * f0[i] - (1.0 / (gamma * (1.0 - gamma))) * fg[i]
+                    + (1.0 / (1.0 - gamma)) * fn1[i]);
+        }
+        let wrms = lte_wrms_norm(&lte, &x_next, cfg.rtol, cfg.atol);
+        if wrms <= 1.0 || h_try <= cfg.h_min * 1.01 {
+            t = t_next;
+            x = x_next;
+            accepted += 1;
+            if hit_bp {
+                breakpoints_hit += 1;
+                // Clamp step gently after discontinuity to prevent ringing
+                h = h_try.min(cfg.h_init);
+            } else {
+                h = lte_next_step_size(h_try, wrms, 2, cfg.h_min, cfg.h_max);
+            }
+        } else {
+            rejected += 1;
+            h = lte_next_step_size(h_try, wrms, 2, cfg.h_min, cfg.h_max).min(h_try * 0.5);
+        }
+    }
+
+    Err(format!(
+        "TR-BDF2 exceeded {} steps at t={t:.6e}/{t_end:.6e}",
+        cfg.max_steps
+    ))
+}
