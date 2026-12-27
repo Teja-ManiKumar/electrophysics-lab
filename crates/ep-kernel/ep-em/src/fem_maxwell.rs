@@ -824,7 +824,7 @@ pub fn solve_shifted_laplacian_gmres(
 // ============================================================================
 
 #[inline]
-fn cross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+pub(crate) fn cross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [
         a[1] * b[2] - a[2] * b[1],
         a[2] * b[0] - a[0] * b[2],
@@ -833,17 +833,17 @@ fn cross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 }
 
 #[inline]
-fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
+pub(crate) fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
 #[inline]
-fn sub3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+pub(crate) fn sub3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
 #[inline]
-fn canon_edge(u: usize, v: usize) -> (usize, usize) {
+pub(crate) fn canon_edge(u: usize, v: usize) -> (usize, usize) {
     if u < v {
         (u, v)
     } else {
@@ -852,16 +852,17 @@ fn canon_edge(u: usize, v: usize) -> (usize, usize) {
 }
 
 #[inline]
-fn canon_face(a: usize, b: usize, c: usize) -> [usize; 3] {
+pub(crate) fn canon_face(a: usize, b: usize, c: usize) -> [usize; 3] {
     let mut f = [a, b, c];
     f.sort_unstable();
     f
 }
 
 /// Local edge vertex pairs on a tetrahedron `(0, 1, 2, 3)`.
-const TET_LOCAL_EDGES: [(usize, usize); 6] = [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)];
+pub(crate) const TET_LOCAL_EDGES: [(usize, usize); 6] =
+    [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)];
 /// Local face vertex triples on a tetrahedron.
-const TET_LOCAL_FACES: [[usize; 3]; 4] = [[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]];
+pub(crate) const TET_LOCAL_FACES: [[usize; 3]; 4] = [[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]];
 
 /// Global H(curl) DOF numbering for a 3D tetrahedral mesh.
 #[derive(Debug, Clone)]
@@ -990,7 +991,7 @@ impl NedelecDofMap {
 }
 
 /// Exact barycentric gradients `grad(lambda_0..3)` and volume `V` of positively oriented tet `(p0,p1,p2,p3)`.
-fn tet_barycentric_gradients(p: [[f64; 3]; 4]) -> ([[f64; 3]; 4], f64) {
+pub(crate) fn tet_barycentric_gradients(p: [[f64; 3]; 4]) -> ([[f64; 3]; 4], f64) {
     let det = orient3d(p[0], p[1], p[2], p[3]);
     let inv_det = 1.0 / det;
     let e01 = sub3(p[1], p[0]);
@@ -1031,7 +1032,7 @@ fn dot_diag_c64(u: [f64; 3], d: [C64; 3], v: [f64; 3]) -> C64 {
 }
 
 /// Evaluate exact first-order Nedelec element stiffness `S_e` (curl-curl) and mass `M_e` matrices.
-fn tet_nedelec_order1_matrices(
+pub(crate) fn tet_nedelec_order1_matrices(
     p: [[f64; 3]; 4],
     inv_mu: [C64; 3],
     eps_eff: [C64; 3],
@@ -1092,7 +1093,7 @@ fn tet_quad_deg4() -> Vec<([f64; 4], f64)> {
 }
 
 /// Evaluate all 20 second-order hierarchical Nedelec basis values & curls at barycentric point `lam`.
-fn eval_nedelec_order2_at(
+pub(crate) fn eval_nedelec_order2_at(
     t: [usize; 4],
     g: &[[f64; 3]; 4],
     lam: [f64; 4],
@@ -1161,7 +1162,7 @@ fn eval_nedelec_order2_at(
 }
 
 /// Evaluate second-order Nedelec element stiffness `S_e` and mass `M_e` matrices via exact degree-4 quadrature.
-fn tet_nedelec_order2_matrices(
+pub(crate) fn tet_nedelec_order2_matrices(
     t: [usize; 4],
     p: [[f64; 3]; 4],
     inv_mu: [C64; 3],
@@ -1187,7 +1188,7 @@ fn tet_nedelec_order2_matrices(
 }
 
 /// 7-point degree-5 exact quadrature rule on a reference triangle.
-fn tri_quad_deg5() -> [([f64; 3], f64); 7] {
+pub(crate) fn tri_quad_deg5() -> [([f64; 3], f64); 7] {
     let a1 = 0.059_715_871_789_769_82;
     let b1 = 0.470_142_064_105_115_1;
     let w1 = 0.132_394_152_788_506_2;
@@ -1206,7 +1207,7 @@ fn tri_quad_deg5() -> [([f64; 3], f64); 7] {
 }
 
 /// Evaluate tangential surface gradients `grad_S(lambda_0..2)` and area on triangle `(p0, p1, p2)`.
-fn tri_surface_gradients(p: [[f64; 3]; 3]) -> ([[f64; 3]; 3], f64) {
+pub(crate) fn tri_surface_gradients(p: [[f64; 3]; 3]) -> ([[f64; 3]; 3], f64) {
     let e01 = sub3(p[1], p[0]);
     let e02 = sub3(p[2], p[0]);
     let n_raw = cross3(e01, e02);
