@@ -1649,169 +1649,6 @@ fn unique_node_cols(nodes: &[usize]) -> ([usize; 4], usize) {
     (cols, len)
 }
 
-#[cfg(test)]
-mod transient_tests {
-    use super::*;
-    use crate::admission;
-
-    #[test]
-    fn rc_step_response_matches_analytic_exponential() {
-        let mut nl = Netlist::new(&["gnd", "vin", "vout"]);
-        nl.add_v_source("vin", "gnd", 5.0, "V1");
-        nl.add_resistor("vin", "vout", 1_000.0, "R1");
-
-        let mut tc = TransientCircuit::new(nl);
-        tc.add_capacitor("vout", "gnd", 100e-12, Some(0.0), "C1")
-            .unwrap();
-
-        let opts = TransientOptions::default();
-        let mut state = tc.initialize(&[], &opts, admission()).unwrap();
-        let out_idx = tc.node_index("vout").unwrap();
-        assert!(TransientCircuit::node_voltage(&state, out_idx).abs() < 1e-4);
-
-        // Step 100 ns (= 1 tau = RC) in 2 ns increments.
-        let dt = 2e-9;
-        for _ in 0..50 {
-            tc.step(&mut state, dt, &[], &opts).unwrap();
-        }
-        let v_sim = TransientCircuit::node_voltage(&state, out_idx);
-        let v_exact = 5.0 * (1.0 - (-1.0_f64).exp());
-        let rel_err = (v_sim - v_exact).abs() / v_exact;
-        assert!(
-            rel_err < 5e-3,
-            "RC 1-tau mismatch: sim={v_sim:.6}, exact={v_exact:.6}, rel_err={rel_err:.4e}"
-        );
-    }
-
-    #[test]
-    fn rl_step_current_matches_analytic_exponential() {
-        let mut nl = Netlist::new(&["gnd", "vin", "mid"]);
-        nl.add_v_source("vin", "gnd", 5.0, "V1");
-        nl.add_resistor("vin", "mid", 100.0, "R1");
-
-        let mut tc = TransientCircuit::new(nl);
-        // L = 10 uH, R_total = 100 Ohm -> tau = L/R = 100 ns
-        tc.add_inductor("mid", "gnd", 10e-6, 0.0, Some(0.0), "L1")
-            .unwrap();
-
-        let opts = TransientOptions::default();
-        let mut state = tc.initialize(&[], &opts, admission()).unwrap();
-        for _ in 0..50 {
-            tc.step(&mut state, 2e-9, &[], &opts).unwrap();
-        }
-        let i_sim = state.ind_i[0];
-        let i_exact = (5.0 / 100.0) * (1.0 - (-1.0_f64).exp());
-        let rel_err = (i_sim - i_exact).abs() / i_exact;
-        assert!(
-            rel_err < 5e-3,
-            "RL 1-tau mismatch: sim={i_sim:.6}, exact={i_exact:.6}, rel_err={rel_err:.4e}"
-        );
-    }
-
-    #[test]
-    fn electro_thermal_joule_heating_raises_temperature_and_resistance() {
-        let mut nl = Netlist::new(&["gnd", "vdd"]);
-        nl.add_v_source("vdd", "gnd", 5.0, "V1");
-        nl.add_resistor("vdd", "gnd", 10.0, "R_heater");
-
-        let mut tc = TransientCircuit::new(nl);
-        tc.add_thermal_node(ThermalNode {
-            element_label: "R_heater".to_string(),
-            t_amb_c: 25.0,
-            r_th_c_per_w: 40.0, // 40 C/W
-            c_th_j_per_c: 1e-3, // 1 mJ/C -> thermal tau = 40 ms
-            alpha_tcr_per_c: 0.004,
-        });
-
-        let opts = TransientOptions::default();
-        let mut state = tc.initialize(&[], &opts, admission()).unwrap();
-        for _ in 0..20 {
-            tc.step(&mut state, 2e-3, &[], &opts).unwrap();
-        }
-        let t_final = *state.thermal_c.get("R_heater").unwrap();
-        assert!(
-            t_final > 70.0 && t_final < 130.0,
-            "expected coupled self-limiting Joule rise, got {t_final:.2} C"
-        );
-    }
-    #[test]
-    fn wave4a_sparse_transient_solves_over_500_node_rc_diode_ladder() {
-        use crate::devices::DiodeParams;
-        use ep_core::admission::{AdmissionBudgets, AdmissionController};
-        use std::time::Instant;
-
-        let n_stages = 550usize;
-        let mut nl = Netlist::new(&["gnd"]);
-        for k in 1..=n_stages {
-            nl.ensure_node(&format!("n{k}"));
-        }
-        nl.add_v_source("n1", "gnd", 3.3, "V_IN");
-        for k in 1..n_stages {
-            nl.add_resistor(
-                &format!("n{k}"),
-                &format!("n{}", k + 1),
-                50.0,
-                &format!("R_{k}"),
-            );
-            if k % 25 == 0 {
-                nl.add_diode(
-                    &format!("n{}", k + 1),
-                    "gnd",
-                    DiodeParams::default(),
-                    &format!("D_{k}"),
-                );
-            }
-        }
-        nl.add_resistor(&format!("n{n_stages}"), "gnd", 1000.0, "R_END");
-
-        let mut tc = TransientCircuit::new(nl);
-        for k in (10..=n_stages).step_by(10) {
-            tc.add_capacitor(
-                &format!("n{k}"),
-                "gnd",
-                10e-12,
-                Some(0.0),
-                &format!("C_{k}"),
-            )
-            .unwrap();
-        }
-
-        let ctrl = AdmissionController {
-            budgets: AdmissionBudgets {
-                mna_max_nodes: 2048,
-                mna_max_voltage_sources: 64,
-                ..AdmissionBudgets::default()
-            },
-        };
-        let opts = TransientOptions::default();
-        let t0 = Instant::now();
-        let mut state = tc
-            .initialize(&[], &opts, &ctrl)
-            .expect("550-node transient initialized");
-        for _ in 0..10 {
-            let rep = tc
-                .step(&mut state, 5e-9, &[], &opts)
-                .expect("550-node transient step");
-            assert!(
-                rep.newton_iterations > 0,
-                "expected at least one Newton iteration"
-            );
-            assert!(
-                rep.residual_norm.is_finite() && rep.residual_norm < 1e-7,
-                "high KCL residual: {}",
-                rep.residual_norm
-            );
-        }
-        let elapsed = t0.elapsed();
-        let v_mid = TransientCircuit::node_voltage(&state, tc.node_index("n250").unwrap());
-        assert!(
-            v_mid.is_finite() && v_mid > 0.0 && v_mid < 3.3,
-            "unexpected mid voltage {v_mid}"
-        );
-        eprintln!("[Wave 4A Sparse Transient] 550-node nonlinear RC+diode ladder (init + 10 TR-BDF2 steps): {:?}, V(n250)={:.4}V", elapsed, v_mid);
-    }
-}
-
 // ============================================================================
 // TODO V3-022 — Adaptive High-Order Stiff DAE Transient Integrator
 // (BDF-1..5 Nordsieck, L-stable TR-BDF2, LTE WRMS, BreakpointQueue & Brent)
@@ -2357,4 +2194,167 @@ where
         "TR-BDF2 exceeded {} steps at t={t:.6e}/{t_end:.6e}",
         cfg.max_steps
     ))
+}
+
+#[cfg(test)]
+mod transient_tests {
+    use super::*;
+    use crate::admission;
+
+    #[test]
+    fn rc_step_response_matches_analytic_exponential() {
+        let mut nl = Netlist::new(&["gnd", "vin", "vout"]);
+        nl.add_v_source("vin", "gnd", 5.0, "V1");
+        nl.add_resistor("vin", "vout", 1_000.0, "R1");
+
+        let mut tc = TransientCircuit::new(nl);
+        tc.add_capacitor("vout", "gnd", 100e-12, Some(0.0), "C1")
+            .unwrap();
+
+        let opts = TransientOptions::default();
+        let mut state = tc.initialize(&[], &opts, admission()).unwrap();
+        let out_idx = tc.node_index("vout").unwrap();
+        assert!(TransientCircuit::node_voltage(&state, out_idx).abs() < 1e-4);
+
+        // Step 100 ns (= 1 tau = RC) in 2 ns increments.
+        let dt = 2e-9;
+        for _ in 0..50 {
+            tc.step(&mut state, dt, &[], &opts).unwrap();
+        }
+        let v_sim = TransientCircuit::node_voltage(&state, out_idx);
+        let v_exact = 5.0 * (1.0 - (-1.0_f64).exp());
+        let rel_err = (v_sim - v_exact).abs() / v_exact;
+        assert!(
+            rel_err < 5e-3,
+            "RC 1-tau mismatch: sim={v_sim:.6}, exact={v_exact:.6}, rel_err={rel_err:.4e}"
+        );
+    }
+
+    #[test]
+    fn rl_step_current_matches_analytic_exponential() {
+        let mut nl = Netlist::new(&["gnd", "vin", "mid"]);
+        nl.add_v_source("vin", "gnd", 5.0, "V1");
+        nl.add_resistor("vin", "mid", 100.0, "R1");
+
+        let mut tc = TransientCircuit::new(nl);
+        // L = 10 uH, R_total = 100 Ohm -> tau = L/R = 100 ns
+        tc.add_inductor("mid", "gnd", 10e-6, 0.0, Some(0.0), "L1")
+            .unwrap();
+
+        let opts = TransientOptions::default();
+        let mut state = tc.initialize(&[], &opts, admission()).unwrap();
+        for _ in 0..50 {
+            tc.step(&mut state, 2e-9, &[], &opts).unwrap();
+        }
+        let i_sim = state.ind_i[0];
+        let i_exact = (5.0 / 100.0) * (1.0 - (-1.0_f64).exp());
+        let rel_err = (i_sim - i_exact).abs() / i_exact;
+        assert!(
+            rel_err < 5e-3,
+            "RL 1-tau mismatch: sim={i_sim:.6}, exact={i_exact:.6}, rel_err={rel_err:.4e}"
+        );
+    }
+
+    #[test]
+    fn electro_thermal_joule_heating_raises_temperature_and_resistance() {
+        let mut nl = Netlist::new(&["gnd", "vdd"]);
+        nl.add_v_source("vdd", "gnd", 5.0, "V1");
+        nl.add_resistor("vdd", "gnd", 10.0, "R_heater");
+
+        let mut tc = TransientCircuit::new(nl);
+        tc.add_thermal_node(ThermalNode {
+            element_label: "R_heater".to_string(),
+            t_amb_c: 25.0,
+            r_th_c_per_w: 40.0, // 40 C/W
+            c_th_j_per_c: 1e-3, // 1 mJ/C -> thermal tau = 40 ms
+            alpha_tcr_per_c: 0.004,
+        });
+
+        let opts = TransientOptions::default();
+        let mut state = tc.initialize(&[], &opts, admission()).unwrap();
+        for _ in 0..20 {
+            tc.step(&mut state, 2e-3, &[], &opts).unwrap();
+        }
+        let t_final = *state.thermal_c.get("R_heater").unwrap();
+        assert!(
+            t_final > 70.0 && t_final < 130.0,
+            "expected coupled self-limiting Joule rise, got {t_final:.2} C"
+        );
+    }
+    #[test]
+    fn wave4a_sparse_transient_solves_over_500_node_rc_diode_ladder() {
+        use crate::devices::DiodeParams;
+        use ep_core::admission::{AdmissionBudgets, AdmissionController};
+        use std::time::Instant;
+
+        let n_stages = 550usize;
+        let mut nl = Netlist::new(&["gnd"]);
+        for k in 1..=n_stages {
+            nl.ensure_node(&format!("n{k}"));
+        }
+        nl.add_v_source("n1", "gnd", 3.3, "V_IN");
+        for k in 1..n_stages {
+            nl.add_resistor(
+                &format!("n{k}"),
+                &format!("n{}", k + 1),
+                50.0,
+                &format!("R_{k}"),
+            );
+            if k % 25 == 0 {
+                nl.add_diode(
+                    &format!("n{}", k + 1),
+                    "gnd",
+                    DiodeParams::default(),
+                    &format!("D_{k}"),
+                );
+            }
+        }
+        nl.add_resistor(&format!("n{n_stages}"), "gnd", 1000.0, "R_END");
+
+        let mut tc = TransientCircuit::new(nl);
+        for k in (10..=n_stages).step_by(10) {
+            tc.add_capacitor(
+                &format!("n{k}"),
+                "gnd",
+                10e-12,
+                Some(0.0),
+                &format!("C_{k}"),
+            )
+            .unwrap();
+        }
+
+        let ctrl = AdmissionController {
+            budgets: AdmissionBudgets {
+                mna_max_nodes: 2048,
+                mna_max_voltage_sources: 64,
+                ..AdmissionBudgets::default()
+            },
+        };
+        let opts = TransientOptions::default();
+        let t0 = Instant::now();
+        let mut state = tc
+            .initialize(&[], &opts, &ctrl)
+            .expect("550-node transient initialized");
+        for _ in 0..10 {
+            let rep = tc
+                .step(&mut state, 5e-9, &[], &opts)
+                .expect("550-node transient step");
+            assert!(
+                rep.newton_iterations > 0,
+                "expected at least one Newton iteration"
+            );
+            assert!(
+                rep.residual_norm.is_finite() && rep.residual_norm < 1e-7,
+                "high KCL residual: {}",
+                rep.residual_norm
+            );
+        }
+        let elapsed = t0.elapsed();
+        let v_mid = TransientCircuit::node_voltage(&state, tc.node_index("n250").unwrap());
+        assert!(
+            v_mid.is_finite() && v_mid > 0.0 && v_mid < 3.3,
+            "unexpected mid voltage {v_mid}"
+        );
+        eprintln!("[Wave 4A Sparse Transient] 550-node nonlinear RC+diode ladder (init + 10 TR-BDF2 steps): {:?}, V(n250)={:.4}V", elapsed, v_mid);
+    }
 }

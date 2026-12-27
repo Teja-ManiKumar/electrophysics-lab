@@ -35,6 +35,7 @@ pub mod mosfet;
 pub mod netlist;
 pub mod power_devices;
 pub mod psp;
+pub mod rf_pss;
 pub mod solver;
 pub mod sparse;
 pub mod spice_io;

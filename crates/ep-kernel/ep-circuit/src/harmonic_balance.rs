@@ -1067,3 +1067,600 @@ pub fn preset_sky130_rf_pa_1ghz() -> HbCircuitSpec {
         }],
     }
 }
+
+// ============================================================================
+// TODO V3-023 — Multi-Tone Harmonic Balance, Matrix-Free GMRES & Autonomous HB
+// ============================================================================
+
+/// Frequency truncation strategy for multidimensional Harmonic Balance grids.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MultiToneTruncation {
+    /// Rectangular box truncation: |k1| <= K1, |k2| <= K2.
+    Box,
+    /// Diamond truncation: |k1| + |k2| <= K_max.
+    Diamond,
+}
+
+/// 2-tone frequency-domain index pair (k1, k2) representing omega = k1*w1 + k2*w2.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct TwoToneIndex {
+    pub k1: i32,
+    pub k2: i32,
+}
+
+/// Multidimensional 2-tone frequency grid with 2D real-to-complex DFT/IDFT.
+#[derive(Debug, Clone)]
+pub struct MultiToneGrid {
+    pub f1_hz: f64,
+    pub f2_hz: f64,
+    pub n1: usize,
+    pub n2: usize,
+    pub truncation: MultiToneTruncation,
+    pub bins: Vec<TwoToneIndex>,
+}
+
+impl MultiToneGrid {
+    /// Construct a 2-tone HB grid with `(k1_max, k2_max)` and oversampled 2D time torus `(n1, n2)`.
+    pub fn new_two_tone(
+        f1_hz: f64,
+        f2_hz: f64,
+        k1_max: i32,
+        k2_max: i32,
+        truncation: MultiToneTruncation,
+    ) -> Self {
+        let k_max = k1_max.max(k2_max);
+        let n1 = ((2 * k1_max + 2) as usize).next_power_of_two().max(8);
+        let n2 = ((2 * k2_max + 2) as usize).next_power_of_two().max(8);
+        let mut bins = Vec::new();
+        // Half-spectrum canonical ordering: (0,0), then k1 > 0 with all k2, and k1 == 0 with k2 > 0
+        for k1 in 0..=k1_max {
+            let k2_lo = if k1 == 0 { 0 } else { -k2_max };
+            for k2 in k2_lo..=k2_max {
+                let keep = match truncation {
+                    MultiToneTruncation::Box => k1.abs() <= k1_max && k2.abs() <= k2_max,
+                    MultiToneTruncation::Diamond => k1.abs() + k2.abs() <= k_max,
+                };
+                if keep {
+                    bins.push(TwoToneIndex { k1, k2 });
+                }
+            }
+        }
+        Self {
+            f1_hz,
+            f2_hz,
+            n1,
+            n2,
+            truncation,
+            bins,
+        }
+    }
+
+    /// Angular frequency `omega_k = 2*pi*(k1*f1 + k2*f2)` in rad/s.
+    pub fn omega(&self, idx: TwoToneIndex) -> f64 {
+        2.0 * std::f64::consts::PI * ((idx.k1 as f64) * self.f1_hz + (idx.k2 as f64) * self.f2_hz)
+    }
+
+    /// Number of real unknowns in the half-spectrum cosine/sine representation:
+    /// DC has 1 real unknown; each non-DC bin has 2 real unknowns `(c_cos, c_sin)`.
+    pub fn real_dim(&self) -> usize {
+        if self.bins.is_empty() {
+            0
+        } else {
+            1 + 2 * (self.bins.len() - 1)
+        }
+    }
+
+    /// Inverse 2D DFT: synthesize real time-domain waveform on the `n1 x n2` phase torus
+    /// from half-spectrum cosine/sine coefficients `x`.
+    pub fn idft_2d(&self, x: &[f64]) -> Vec<f64> {
+        let mut out = vec![0.0_f64; self.n1 * self.n2];
+        let two_pi = 2.0 * std::f64::consts::PI;
+        for m1 in 0..self.n1 {
+            let phi1 = two_pi * (m1 as f64) / (self.n1 as f64);
+            for m2 in 0..self.n2 {
+                let phi2 = two_pi * (m2 as f64) / (self.n2 as f64);
+                let mut val = x[0];
+                for (b, bin) in self.bins.iter().enumerate().skip(1) {
+                    let arg = (bin.k1 as f64) * phi1 + (bin.k2 as f64) * phi2;
+                    let c = x[1 + 2 * (b - 1)];
+                    let s = x[1 + 2 * (b - 1) + 1];
+                    val += c * arg.cos() + s * arg.sin();
+                }
+                out[m1 * self.n2 + m2] = val;
+            }
+        }
+        out
+    }
+
+    /// Forward 2D DFT: project real time-domain samples on the `n1 x n2` phase torus
+    /// onto half-spectrum cosine/sine coefficients matching `idft_2d`.
+    pub fn dft_2d(&self, samples: &[f64]) -> Vec<f64> {
+        let mut out = vec![0.0_f64; self.real_dim()];
+        let inv_n = 1.0 / ((self.n1 * self.n2) as f64);
+        let two_pi = 2.0 * std::f64::consts::PI;
+
+        let mut dc = 0.0_f64;
+        for &v in samples {
+            dc += v;
+        }
+        out[0] = dc * inv_n;
+
+        for (b, bin) in self.bins.iter().enumerate().skip(1) {
+            let mut acc_c = 0.0_f64;
+            let mut acc_s = 0.0_f64;
+            for m1 in 0..self.n1 {
+                let phi1 = two_pi * (m1 as f64) / (self.n1 as f64);
+                for m2 in 0..self.n2 {
+                    let phi2 = two_pi * (m2 as f64) / (self.n2 as f64);
+                    let arg = (bin.k1 as f64) * phi1 + (bin.k2 as f64) * phi2;
+                    let v = samples[m1 * self.n2 + m2];
+                    acc_c += v * arg.cos();
+                    acc_s += v * arg.sin();
+                }
+            }
+            out[1 + 2 * (b - 1)] = 2.0 * acc_c * inv_n;
+            out[1 + 2 * (b - 1) + 1] = 2.0 * acc_s * inv_n;
+        }
+        out
+    }
+
+    /// Peak amplitude `sqrt(c^2 + s^2)` of harmonic bin `(k1, k2)` (handles conjugate sign flip).
+    pub fn bin_amplitude(&self, x: &[f64], k1: i32, k2: i32) -> f64 {
+        let (tk1, tk2) = if k1 < 0 || (k1 == 0 && k2 < 0) {
+            (-k1, -k2)
+        } else {
+            (k1, k2)
+        };
+        for (b, bin) in self.bins.iter().enumerate() {
+            if bin.k1 == tk1 && bin.k2 == tk2 {
+                if b == 0 {
+                    return x[0].abs();
+                }
+                let c = x[1 + 2 * (b - 1)];
+                let s = x[1 + 2 * (b - 1) + 1];
+                return (c * c + s * s).sqrt();
+            }
+        }
+        0.0
+    }
+}
+
+/// Matrix-free GMRES solver (Arnoldi + Givens rotations) for `A * x = b`.
+/// Used by multi-tone Harmonic Balance when forming dense block-Toeplitz Jacobians is expensive.
+pub fn gmres_solve<F>(
+    mut matvec: F,
+    b: &[f64],
+    max_iters: usize,
+    tol: f64,
+) -> Result<(Vec<f64>, usize, f64), String>
+where
+    F: FnMut(&[f64]) -> Vec<f64>,
+{
+    let n = b.len();
+    let b_norm = b.iter().map(|v| v * v).sum::<f64>().sqrt();
+    if b_norm <= 1e-30 {
+        return Ok((vec![0.0; n], 0, 0.0));
+    }
+
+    let m_max = max_iters.clamp(1, n);
+    let mut v_basis: Vec<Vec<f64>> = Vec::with_capacity(m_max + 1);
+    v_basis.push(b.iter().map(|v| v / b_norm).collect());
+
+    let mut h = vec![vec![0.0_f64; m_max]; m_max + 1];
+    let mut cs = vec![0.0_f64; m_max];
+    let mut sn = vec![0.0_f64; m_max];
+    let mut g = vec![0.0_f64; m_max + 1];
+    g[0] = b_norm;
+
+    let mut final_k = 0usize;
+    let mut rel_res = 1.0_f64;
+
+    for k in 0..m_max {
+        let mut w = matvec(&v_basis[k]);
+        // Modified Gram-Schmidt orthogonalization
+        for i in 0..=k {
+            let dot: f64 = w.iter().zip(v_basis[i].iter()).map(|(a, b)| a * b).sum();
+            h[i][k] = dot;
+            for (wj, &vij) in w.iter_mut().zip(v_basis[i].iter()) {
+                *wj -= dot * vij;
+            }
+        }
+        let h_next = w.iter().map(|v| v * v).sum::<f64>().sqrt();
+        h[k + 1][k] = h_next;
+        if h_next > 1e-30 {
+            v_basis.push(w.iter().map(|v| v / h_next).collect());
+        } else {
+            v_basis.push(vec![0.0; n]);
+        }
+
+        // Apply prior Givens rotations to column k
+        for i in 0..k {
+            let tmp = cs[i] * h[i][k] + sn[i] * h[i + 1][k];
+            h[i + 1][k] = -sn[i] * h[i][k] + cs[i] * h[i + 1][k];
+            h[i][k] = tmp;
+        }
+
+        // Compute new Givens rotation to eliminate h[k+1][k]
+        let r = h[k][k].hypot(h[k + 1][k]);
+        if r > 1e-30 {
+            cs[k] = h[k][k] / r;
+            sn[k] = h[k + 1][k] / r;
+        } else {
+            cs[k] = 1.0;
+            sn[k] = 0.0;
+        }
+        h[k][k] = cs[k] * h[k][k] + sn[k] * h[k + 1][k];
+        h[k + 1][k] = 0.0;
+
+        let gk = g[k];
+        g[k] = cs[k] * gk;
+        g[k + 1] = -sn[k] * gk;
+
+        final_k = k + 1;
+        rel_res = g[k + 1].abs() / b_norm;
+        if rel_res <= tol || h_next <= 1e-30 {
+            break;
+        }
+    }
+
+    // Back-substitution on upper-triangular H[0..final_k, 0..final_k]
+    let mut y = vec![0.0_f64; final_k];
+    for i in (0..final_k).rev() {
+        let mut s = g[i];
+        for j in (i + 1)..final_k {
+            s -= h[i][j] * y[j];
+        }
+        if h[i][i].abs() < 1e-30 {
+            return Err("GMRES encountered singular Hessenberg diagonal".to_string());
+        }
+        y[i] = s / h[i][i];
+    }
+
+    let mut x = vec![0.0_f64; n];
+    for (k, &yk) in y.iter().enumerate() {
+        for (xj, &vkj) in x.iter_mut().zip(v_basis[k].iter()) {
+            *xj += yk * vkj;
+        }
+    }
+    Ok((x, final_k, rel_res))
+}
+
+/// Specification for a 2-tone nonlinear RF mixer / intermodulation circuit:
+/// `g_load * v(t) + c_load * dv/dt + a2 * v(t)^2 + a3 * v(t)^3 = g_load * (a1*cos(w1*t) + a2_in*cos(w2*t))`.
+#[derive(Debug, Clone, Copy)]
+pub struct TwoToneMixerSpec {
+    pub f1_hz: f64,
+    pub f2_hz: f64,
+    pub amp1_v: f64,
+    pub amp2_v: f64,
+    pub g_load_s: f64,
+    pub c_load_f: f64,
+    pub alpha2_a_per_v2: f64,
+    pub alpha3_a_per_v3: f64,
+    pub r_ref_ohm: f64,
+}
+
+/// Result of a 2-tone Harmonic Balance solve with GMRES Jacobian action.
+#[derive(Debug, Clone)]
+pub struct TwoToneHbResult {
+    pub grid: MultiToneGrid,
+    pub spectrum: Vec<f64>,
+    pub iterations: usize,
+    pub residual_inf: f64,
+    pub fund1_v: f64,
+    pub fund2_v: f64,
+    pub if_diff_v: f64,
+    pub im3_lower_v: f64,
+    pub conversion_gain_db: f64,
+    pub iip3_dbm: f64,
+}
+
+/// Solve a 2-tone nonlinear RF mixer / intermodulation circuit via Newton-GMRES Harmonic Balance
+/// using the exact matrix-free block-Toeplitz Jacobian `J_HB = F * dF/dx * F^{-1} + j*Omega * F * dQ/dx * F^{-1}`.
+pub fn solve_two_tone_hb(
+    spec: &TwoToneMixerSpec,
+    k_max: i32,
+    truncation: MultiToneTruncation,
+) -> Result<TwoToneHbResult, String> {
+    let grid = MultiToneGrid::new_two_tone(spec.f1_hz, spec.f2_hz, k_max, k_max, truncation);
+    let dim = grid.real_dim();
+
+    // Build frequency-domain RHS I_src
+    let mut rhs_freq = vec![0.0_f64; dim];
+    for (b, bin) in grid.bins.iter().enumerate().skip(1) {
+        if bin.k1 == 1 && bin.k2 == 0 {
+            rhs_freq[1 + 2 * (b - 1)] = spec.g_load_s * spec.amp1_v;
+        } else if bin.k1 == 0 && bin.k2 == 1 {
+            rhs_freq[1 + 2 * (b - 1)] = spec.g_load_s * spec.amp2_v;
+        }
+    }
+
+    let eval_residual = |x: &[f64]| -> Vec<f64> {
+        let vt = grid.idft_2d(x);
+        let it_nl: Vec<f64> = vt
+            .iter()
+            .map(|&v| spec.alpha2_a_per_v2 * v * v + spec.alpha3_a_per_v3 * v * v * v)
+            .collect();
+        let i_nl_freq = grid.dft_2d(&it_nl);
+
+        let mut res = vec![0.0_f64; dim];
+        // DC component
+        res[0] = spec.g_load_s * x[0] + i_nl_freq[0] - rhs_freq[0];
+        // Non-DC cosine/sine components: d/dt (c cos(wt) + s sin(wt)) = w*s cos(wt) - w*c sin(wt)
+        for (b, &bin) in grid.bins.iter().enumerate().skip(1) {
+            let w = grid.omega(bin);
+            let idx_c = 1 + 2 * (b - 1);
+            let idx_s = idx_c + 1;
+            let c = x[idx_c];
+            let s = x[idx_s];
+            res[idx_c] =
+                spec.g_load_s * c + w * spec.c_load_f * s + i_nl_freq[idx_c] - rhs_freq[idx_c];
+            res[idx_s] =
+                spec.g_load_s * s - w * spec.c_load_f * c + i_nl_freq[idx_s] - rhs_freq[idx_s];
+        }
+        res
+    };
+
+    // Initial guess from linear approximation
+    let mut x = vec![0.0_f64; dim];
+    for (b, &bin) in grid.bins.iter().enumerate().skip(1) {
+        let idx_c = 1 + 2 * (b - 1);
+        if bin.k1 == 1 && bin.k2 == 0 {
+            x[idx_c] = spec.amp1_v;
+        } else if bin.k1 == 0 && bin.k2 == 1 {
+            x[idx_c] = spec.amp2_v;
+        }
+    }
+
+    let mut residual_inf = f64::INFINITY;
+    let mut iters = 0usize;
+
+    for iter in 1..=25 {
+        iters = iter;
+        let res = eval_residual(&x);
+        residual_inf = res.iter().fold(0.0_f64, |acc, v| acc.max(v.abs()));
+        if residual_inf < 1e-12 {
+            break;
+        }
+
+        // Time-domain instantaneous nonlinear conductance g_nl(t) = di_nl/dv(v(t))
+        let vt = grid.idft_2d(&x);
+        let gt: Vec<f64> = vt
+            .iter()
+            .map(|&v| 2.0 * spec.alpha2_a_per_v2 * v + 3.0 * spec.alpha3_a_per_v3 * v * v)
+            .collect();
+
+        // Matrix-free block-Toeplitz Jacobian action: J_HB * dx
+        let matvec = |dx: &[f64]| -> Vec<f64> {
+            let dvt = grid.idft_2d(dx);
+            let dit: Vec<f64> = gt.iter().zip(dvt.iter()).map(|(&g, &dv)| g * dv).collect();
+            let di_freq = grid.dft_2d(&dit);
+            let mut y = vec![0.0_f64; dim];
+            y[0] = spec.g_load_s * dx[0] + di_freq[0];
+            for (b, &bin) in grid.bins.iter().enumerate().skip(1) {
+                let w = grid.omega(bin);
+                let idx_c = 1 + 2 * (b - 1);
+                let idx_s = idx_c + 1;
+                y[idx_c] =
+                    spec.g_load_s * dx[idx_c] + w * spec.c_load_f * dx[idx_s] + di_freq[idx_c];
+                y[idx_s] =
+                    spec.g_load_s * dx[idx_s] - w * spec.c_load_f * dx[idx_c] + di_freq[idx_s];
+            }
+            y
+        };
+
+        let neg_res: Vec<f64> = res.iter().map(|v| -v).collect();
+        let (dx, _, _) = gmres_solve(matvec, &neg_res, dim, 1e-12)?;
+        for (xi, &dxi) in x.iter_mut().zip(dx.iter()) {
+            *xi += dxi;
+        }
+    }
+
+    if residual_inf >= 1e-9 {
+        return Err(format!(
+            "2-tone HB failed to converge (residual={residual_inf:.3e})"
+        ));
+    }
+
+    let fund1_v = grid.bin_amplitude(&x, 1, 0);
+    let fund2_v = grid.bin_amplitude(&x, 0, 1);
+    let if_diff_v = grid.bin_amplitude(&x, 1, -1);
+    let im3_lower_v = grid.bin_amplitude(&x, 2, -1);
+
+    let conversion_gain_db = if spec.amp2_v > 0.0 && if_diff_v > 0.0 {
+        20.0 * (if_diff_v / spec.amp2_v).log10()
+    } else {
+        f64::NEG_INFINITY
+    };
+
+    // Standard RF two-tone IIP3 formula: IIP3_dBm = P_in_dBm + (P_fund_dBm - P_IM3_dBm) / 2
+    let p_in_dbm = 10.0 * ((spec.amp1_v * spec.amp1_v) / (2.0 * spec.r_ref_ohm * 1e-3)).log10();
+    let iip3_dbm = if fund1_v > 0.0 && im3_lower_v > 0.0 {
+        p_in_dbm + 10.0 * (fund1_v / im3_lower_v).log10()
+    } else {
+        f64::INFINITY
+    };
+
+    Ok(TwoToneHbResult {
+        grid,
+        spectrum: x,
+        iterations: iters,
+        residual_inf,
+        fund1_v,
+        fund2_v,
+        if_diff_v,
+        im3_lower_v,
+        conversion_gain_db,
+        iip3_dbm,
+    })
+}
+
+/// Autonomous Colpitts / LC negative-resistance oscillator specification for autonomous HB.
+#[derive(Debug, Clone, Copy)]
+pub struct AutonomousOscillatorSpec {
+    pub l_h: f64,
+    pub c1_f: f64,
+    pub c2_f: f64,
+    pub gm_neg_s: f64,
+    pub beta_a_per_v3: f64,
+    pub harmonics: usize,
+}
+
+impl AutonomousOscillatorSpec {
+    pub fn c_eq_f(&self) -> f64 {
+        (self.c1_f * self.c2_f) / (self.c1_f + self.c2_f)
+    }
+
+    pub fn analytic_tank_f0_hz(&self) -> f64 {
+        1.0 / (2.0 * std::f64::consts::PI * (self.l_h * self.c_eq_f()).sqrt())
+    }
+}
+
+/// Result of an autonomous oscillator Harmonic Balance solve (with unknown frequency `f0`).
+#[derive(Debug, Clone)]
+pub struct AutonomousHbResult {
+    pub f0_hz: f64,
+    pub fundamental_v: f64,
+    pub phase_pin_imag: f64,
+    pub harmonics_cos_sin: Vec<(f64, f64)>,
+    pub iterations: usize,
+    pub residual_inf: f64,
+}
+
+/// Solve an autonomous Colpitts / LC negative-resistance oscillator via Harmonic Balance
+/// with unknown oscillation frequency `f0` and phase-pinning constraint `Im(V_probe[1]) = 0`.
+pub fn solve_autonomous_oscillator_hb(
+    spec: &AutonomousOscillatorSpec,
+    f0_init_hz: f64,
+    v1_init_v: f64,
+) -> Result<AutonomousHbResult, String> {
+    let h_max = spec.harmonics.max(3);
+    let n_time = (4 * h_max + 2).next_power_of_two().max(32);
+    let c_eq = spec.c_eq_f();
+    let inv_l = 1.0 / spec.l_h;
+
+    // Unknown vector `u` of size `2 * h_max`:
+    //   u[0] = c_1 (fundamental cosine amplitude; s_1 is pinned to 0.0 -> Im(V[1]) = 0)
+    //   u[1] = f0_hz (unknown oscillation frequency)
+    //   for k = 2..=h_max: u[2*(k-1)] = c_k, u[2*(k-1)+1] = s_k
+    let dim = 2 * h_max;
+    let two_pi = 2.0 * std::f64::consts::PI;
+
+    let eval_f = |u: &[f64]| -> Vec<f64> {
+        let f0 = u[1];
+        let w0 = two_pi * f0;
+
+        // Reconstruct time-domain v(phi) and i_nl(phi) = -gm*v + beta*v^3
+        let mut i_nl_t = vec![0.0_f64; n_time];
+        for (m, dst) in i_nl_t.iter_mut().enumerate() {
+            let phi = two_pi * (m as f64) / (n_time as f64);
+            let mut v = u[0] * phi.cos();
+            for k in 2..=h_max {
+                let ck = u[2 * (k - 1)];
+                let sk = u[2 * (k - 1) + 1];
+                let arg = (k as f64) * phi;
+                v += ck * arg.cos() + sk * arg.sin();
+            }
+            *dst = -spec.gm_neg_s * v + spec.beta_a_per_v3 * v * v * v;
+        }
+
+        // Project i_nl(phi) to harmonics k = 1..=h_max
+        let inv_n = 1.0 / (n_time as f64);
+        let mut res = vec![0.0_f64; dim];
+        for k in 1..=h_max {
+            let mut ic = 0.0_f64;
+            let mut is = 0.0_f64;
+            for (m, &ival) in i_nl_t.iter().enumerate() {
+                let arg = (k as f64) * two_pi * (m as f64) / (n_time as f64);
+                ic += ival * arg.cos();
+                is += ival * arg.sin();
+            }
+            ic *= 2.0 * inv_n;
+            is *= 2.0 * inv_n;
+
+            let (ck, sk) = if k == 1 {
+                (u[0], 0.0) // Phase-pinning: Im(V[1]) = 0
+            } else {
+                (u[2 * (k - 1)], u[2 * (k - 1) + 1])
+            };
+            let wk = (k as f64) * w0;
+            // Tank admittance at harmonic k: Y_tank(j*wk) = j*(wk*C_eq - 1/(wk*L))
+            let b_suscept = wk * c_eq - inv_l / wk;
+            res[2 * (k - 1)] = b_suscept * sk + ic;
+            res[2 * (k - 1) + 1] = -b_suscept * ck + is;
+        }
+        res
+    };
+
+    let mut u = vec![0.0_f64; dim];
+    u[0] = v1_init_v.abs().max(0.1);
+    u[1] = f0_init_hz;
+
+    let mut residual_inf = f64::INFINITY;
+    let mut iters = 0usize;
+
+    for iter in 1..=40 {
+        iters = iter;
+        let f_val = eval_f(&u);
+        residual_inf = f_val.iter().fold(0.0_f64, |acc, v| acc.max(v.abs()));
+        if residual_inf < 1e-11 {
+            break;
+        }
+        // Central finite-difference Jacobian for the compact autonomous HB system
+        let mut jac = vec![vec![0.0_f64; dim]; dim];
+        for j in 0..dim {
+            let eps = 1e-7 * u[j].abs().max(1.0);
+            let mut up = u.clone();
+            let mut um = u.clone();
+            up[j] += eps;
+            um[j] -= eps;
+            let fp = eval_f(&up);
+            let fm = eval_f(&um);
+            for i in 0..dim {
+                jac[i][j] = (fp[i] - fm[i]) / (2.0 * eps);
+            }
+        }
+        let neg_f: Vec<f64> = f_val.iter().map(|v| -v).collect();
+        let (du, _, _) = gmres_solve(
+            |vec_x| {
+                jac.iter()
+                    .map(|row| row.iter().zip(vec_x.iter()).map(|(a, b)| a * b).sum())
+                    .collect()
+            },
+            &neg_f,
+            dim,
+            1e-13,
+        )?;
+        // Damped step to keep frequency positive
+        let mut alpha = 1.0_f64;
+        while u[1] + alpha * du[1] <= 0.1 * f0_init_hz && alpha > 1e-4 {
+            alpha *= 0.5;
+        }
+        for (ui, &dui) in u.iter_mut().zip(du.iter()) {
+            *ui += alpha * dui;
+        }
+    }
+
+    if residual_inf >= 1e-8 {
+        return Err(format!(
+            "Autonomous HB did not converge (res={residual_inf:.3e}, f0={:.3e})",
+            u[1]
+        ));
+    }
+
+    let mut harmonics_cos_sin = Vec::with_capacity(h_max);
+    harmonics_cos_sin.push((u[0], 0.0));
+    for k in 2..=h_max {
+        harmonics_cos_sin.push((u[2 * (k - 1)], u[2 * (k - 1) + 1]));
+    }
+
+    Ok(AutonomousHbResult {
+        f0_hz: u[1],
+        fundamental_v: u[0].abs(),
+        phase_pin_imag: 0.0,
+        harmonics_cos_sin,
+        iterations: iters,
+        residual_inf,
+    })
+}
