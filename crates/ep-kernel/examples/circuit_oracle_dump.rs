@@ -215,6 +215,16 @@ fn dump_case(id: &str, title: &str, description: &str, netlist: &Netlist) -> Val
                     "deviceCurrentA": result.device_currents.get(&e.label).copied(),
                 })
             }
+            ElementKind::Macromodel => {
+                let mm = e.macromodel.as_ref().expect("macromodel params");
+                json!({
+                    "kind": "X",
+                    "label": e.label,
+                    "ports": mm.port_nodes.iter().map(|&idx| netlist.node_names[idx].clone()).collect::<Vec<_>>(),
+                    "numPoles": mm.poles.len(),
+                    "deviceCurrentA": result.device_currents.get(&e.label).copied(),
+                })
+            }
         };
         elements.push(element);
     }

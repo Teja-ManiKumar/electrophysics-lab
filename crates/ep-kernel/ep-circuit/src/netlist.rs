@@ -7,6 +7,67 @@ use crate::mosfet::MosfetParams;
 use crate::va_compiler::VaInstance;
 use std::collections::HashMap;
 
+/// Single real pole or real-form complex conjugate pole pair for a passive N-port rational macromodel.
+#[derive(Debug, Clone)]
+pub enum MacromodelPole {
+    /// Real LHP pole `pole < 0` with symmetric real residue matrix `residue` (`N x N`).
+    Real { pole: f64, residue: Vec<Vec<f64>> },
+    /// Complex-conjugate LHP pole pair `sigma +/- j*omega` (`sigma < 0`, `omega > 0`) with
+    /// symmetric real residue matrices `r1`, `r2` (`N x N`).
+    ConjPair {
+        sigma: f64,
+        omega: f64,
+        r1: Vec<Vec<f64>>,
+        r2: Vec<Vec<f64>>,
+    },
+}
+
+/// Passivity-enforced N-port rational admittance macromodel stamped directly into DC/AC/Transient MNA.
+/// Represents `I(s) = (D + s*E + sum_k Y_k(s)) * V(s)` referenced to ground (node 0).
+#[derive(Debug, Clone)]
+pub struct PassiveMacromodel {
+    pub port_nodes: Vec<usize>,
+    pub d_mat: Vec<Vec<f64>>,
+    pub e_mat: Vec<Vec<f64>>,
+    pub poles: Vec<MacromodelPole>,
+}
+
+impl PassiveMacromodel {
+    /// Exact DC admittance matrix `Y(0) = D + sum_real (-R/a) + sum_conj (-2*sigma*R1 - 2*omega*R2)/(sigma^2 + omega^2)`.
+    pub fn dc_admittance(&self) -> Vec<Vec<f64>> {
+        let n = self.port_nodes.len();
+        let mut y = self.d_mat.clone();
+        for p in &self.poles {
+            match p {
+                MacromodelPole::Real { pole, residue } => {
+                    let k = -1.0 / pole;
+                    for (y_row, r_row) in y.iter_mut().zip(residue.iter()).take(n) {
+                        for (yv, &rv) in y_row.iter_mut().zip(r_row.iter()).take(n) {
+                            *yv += k * rv;
+                        }
+                    }
+                }
+                MacromodelPole::ConjPair {
+                    sigma,
+                    omega,
+                    r1,
+                    r2,
+                } => {
+                    let det = sigma * sigma + omega * omega;
+                    let k1 = -2.0 * sigma / det;
+                    let k2 = -2.0 * omega / det;
+                    for (i, y_row) in y.iter_mut().enumerate().take(n) {
+                        for (j, yv) in y_row.iter_mut().enumerate().take(n) {
+                            *yv += k1 * r1[i][j] + k2 * r2[i][j];
+                        }
+                    }
+                }
+            }
+        }
+        y
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ElementKind {
     Resistor,
@@ -17,6 +78,7 @@ pub enum ElementKind {
     Bjt,
     Vcvs,
     VerilogA,
+    Macromodel,
 }
 
 #[derive(Debug, Clone)]
@@ -38,6 +100,7 @@ pub struct Element {
     pub bjt: Option<BjtParams>,
     pub vcvs: Option<VcvsParams>,
     pub va_device: Option<VaInstance>,
+    pub macromodel: Option<PassiveMacromodel>,
     /// Permanent post-breakdown fault: gate tied to source through `gate_short_r`.
     pub gate_shorted: bool,
     pub gate_short_r: f64,
@@ -111,6 +174,7 @@ impl Netlist {
             bjt: None,
             vcvs: None,
             va_device: None,
+            macromodel: None,
             gate_shorted: false,
             gate_short_r: 0.0,
         });
@@ -132,6 +196,7 @@ impl Netlist {
             bjt: Some(params),
             vcvs: None,
             va_device: None,
+            macromodel: None,
             gate_shorted: false,
             gate_short_r: 0.0,
         });
@@ -166,6 +231,7 @@ impl Netlist {
             bjt: None,
             vcvs: Some(params),
             va_device: None,
+            macromodel: None,
             gate_shorted: false,
             gate_short_r: 0.0,
         });
@@ -199,6 +265,7 @@ impl Netlist {
             bjt: None,
             vcvs: None,
             va_device: None,
+            macromodel: None,
             gate_shorted: false,
             gate_short_r: 0.0,
         });
@@ -219,6 +286,7 @@ impl Netlist {
             bjt: None,
             vcvs: None,
             va_device: None,
+            macromodel: None,
             gate_shorted: false,
             gate_short_r: 0.0,
         });
@@ -239,6 +307,7 @@ impl Netlist {
             bjt: None,
             vcvs: None,
             va_device: None,
+            macromodel: None,
             gate_shorted: false,
             gate_short_r: 0.0,
         });
@@ -259,6 +328,7 @@ impl Netlist {
             bjt: None,
             vcvs: None,
             va_device: None,
+            macromodel: None,
             gate_shorted: false,
             gate_short_r: 1.0,
         });
@@ -327,6 +397,48 @@ impl Netlist {
                 port_nodes,
                 params,
                 temp_k,
+            }),
+            macromodel: None,
+            gate_shorted: false,
+            gate_short_r: 1.0,
+        });
+    }
+
+    /// Attach a passivity-enforced N-port rational state-space admittance macromodel (TODO V3-028).
+    pub fn add_passive_macromodel(
+        &mut self,
+        label: &str,
+        port_node_names: &[&str],
+        d_mat: Vec<Vec<f64>>,
+        e_mat: Vec<Vec<f64>>,
+        poles: Vec<MacromodelPole>,
+    ) {
+        let port_nodes: Vec<usize> = port_node_names
+            .iter()
+            .map(|n| self.ensure_node(n))
+            .collect();
+        let n0 = port_nodes.first().copied().unwrap_or(0);
+        let n1 = port_nodes.get(1).copied().unwrap_or(0);
+        let n2 = port_nodes.get(2).copied().unwrap_or(0);
+        let n3 = port_nodes.get(3).copied().unwrap_or(0);
+        self.elements.push(Element {
+            kind: ElementKind::Macromodel,
+            label: label.to_string(),
+            nodes: [n0, n1, n2],
+            node4: n3,
+            r: 0.0,
+            v: 0.0,
+            i: 0.0,
+            mosfet: None,
+            diode: None,
+            bjt: None,
+            vcvs: None,
+            va_device: None,
+            macromodel: Some(PassiveMacromodel {
+                port_nodes,
+                d_mat,
+                e_mat,
+                poles,
             }),
             gate_shorted: false,
             gate_short_r: 1.0,

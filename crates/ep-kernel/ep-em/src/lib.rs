@@ -14,6 +14,7 @@ pub mod fem_maxwell;
 pub mod mesh;
 pub mod solver_2d;
 pub mod solver_3d;
+pub mod sparam_macromodel;
 pub mod tline;
 
 pub use solver_2d::{

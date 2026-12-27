@@ -9,7 +9,7 @@
 use crate::bsim::{self, MosfetModel, OperatingCondition};
 use crate::ltra::{build_ltra_companion, LossyTline, LtraCompanion, LtraHistoryState};
 use crate::mosfet::operating_point;
-use crate::netlist::{ElementKind, Netlist};
+use crate::netlist::{ElementKind, MacromodelPole, Netlist, PassiveMacromodel};
 use crate::solver::{solve_dc, SolveError, SolveOptions};
 use crate::sparse::{
     fill_reducing_ordering, SparseCscMatrix, SparseLuFactor, SparseTripletBuilder,
@@ -159,8 +159,404 @@ pub struct TransientState {
     pub prev_dt_s: Option<f64>,
     /// Causal convolution histories for lossy transmission lines.
     pub ltra_states: Vec<LtraHistoryState>,
+    /// Pole-state histories for passivity-enforced rational macromodels (TODO V3-028).
+    pub macromodel_states: Vec<MacromodelState>,
+    /// Previous accepted macromodel states for variable-step Gear/BDF-2.
+    pub prev_macromodel_states: Option<Vec<MacromodelState>>,
     /// Remaining Backward-Euler damping steps after a digital breakpoint.
     pub damping_steps_remaining: u8,
+}
+
+/// Pole-state vectors for a single passive rational macromodel instance.
+#[derive(Debug, Clone)]
+pub enum MacromodelPoleState {
+    Real(Vec<f64>),
+    ConjPair(Vec<f64>, Vec<f64>),
+}
+
+/// Time-domain state of one passive rational macromodel instance (`x` per pole + last port voltages).
+#[derive(Debug, Clone)]
+pub struct MacromodelState {
+    pub v_port: Vec<f64>,
+    pub i_e: Vec<f64>,
+    pub pole_states: Vec<MacromodelPoleState>,
+}
+
+#[derive(Clone)]
+struct MacromodelCompanion {
+    port_nodes: Vec<usize>,
+    g_eq: Vec<Vec<f64>>,
+    i_hist: Vec<f64>,
+    pole_hist: Vec<MacromodelPoleHist>,
+    e_alpha: f64,
+    e_i_hist: Vec<f64>,
+}
+
+#[derive(Clone)]
+enum MacromodelPoleHist {
+    Real {
+        gain: f64,
+        x_hist: Vec<f64>,
+    },
+    ConjPair {
+        g1: f64,
+        g2: f64,
+        x1_hist: Vec<f64>,
+        x2_hist: Vec<f64>,
+    },
+}
+
+fn build_macromodel_dc_companion(mm: &PassiveMacromodel) -> MacromodelCompanion {
+    let n = mm.port_nodes.len();
+    let g_eq = mm.dc_admittance();
+    let pole_hist = mm
+        .poles
+        .iter()
+        .map(|p| match p {
+            MacromodelPole::Real { pole, .. } => MacromodelPoleHist::Real {
+                gain: -1.0 / pole,
+                x_hist: vec![0.0; n],
+            },
+            MacromodelPole::ConjPair { sigma, omega, .. } => {
+                let det = sigma * sigma + omega * omega;
+                MacromodelPoleHist::ConjPair {
+                    g1: -2.0 * sigma / det,
+                    g2: -2.0 * omega / det,
+                    x1_hist: vec![0.0; n],
+                    x2_hist: vec![0.0; n],
+                }
+            }
+        })
+        .collect();
+    MacromodelCompanion {
+        port_nodes: mm.port_nodes.clone(),
+        g_eq,
+        i_hist: vec![0.0; n],
+        pole_hist,
+        e_alpha: 0.0,
+        e_i_hist: vec![0.0; n],
+    }
+}
+
+#[allow(clippy::needless_range_loop)]
+fn build_macromodel_be_companion(
+    mm: &PassiveMacromodel,
+    st: &MacromodelState,
+    dt_s: f64,
+) -> MacromodelCompanion {
+    let n = mm.port_nodes.len();
+    let alpha = 1.0 / dt_s;
+    let mut g_eq = mm.d_mat.clone();
+    let mut i_hist = vec![0.0; n];
+    let mut e_i_hist = vec![0.0; n];
+    for i in 0..n {
+        for j in 0..n {
+            g_eq[i][j] += alpha * mm.e_mat[i][j];
+            e_i_hist[i] -= alpha * mm.e_mat[i][j] * st.v_port[j];
+        }
+        i_hist[i] += e_i_hist[i];
+    }
+
+    let mut pole_hist = Vec::with_capacity(mm.poles.len());
+    for (p, ps) in mm.poles.iter().zip(st.pole_states.iter()) {
+        match (p, ps) {
+            (MacromodelPole::Real { pole, residue }, MacromodelPoleState::Real(xn)) => {
+                let gain = 1.0 / (alpha - pole);
+                let x_hist: Vec<f64> = xn.iter().map(|&v| gain * alpha * v).collect();
+                for i in 0..n {
+                    for j in 0..n {
+                        g_eq[i][j] += gain * residue[i][j];
+                        i_hist[i] += residue[i][j] * x_hist[j];
+                    }
+                }
+                pole_hist.push(MacromodelPoleHist::Real { gain, x_hist });
+            }
+            (
+                MacromodelPole::ConjPair {
+                    sigma,
+                    omega,
+                    r1,
+                    r2,
+                },
+                MacromodelPoleState::ConjPair(x1n, x2n),
+            ) => {
+                let d_a = alpha - sigma;
+                let det = d_a * d_a + omega * omega;
+                let g1 = 2.0 * d_a / det;
+                let g2 = -2.0 * omega / det;
+                let mut x1_h = vec![0.0; n];
+                let mut x2_h = vec![0.0; n];
+                for j in 0..n {
+                    let r1_v = alpha * x1n[j];
+                    let r2_v = alpha * x2n[j];
+                    x1_h[j] = (d_a * r1_v + omega * r2_v) / det;
+                    x2_h[j] = (-omega * r1_v + d_a * r2_v) / det;
+                }
+                for i in 0..n {
+                    for j in 0..n {
+                        g_eq[i][j] += g1 * r1[i][j] + g2 * r2[i][j];
+                        i_hist[i] += r1[i][j] * x1_h[j] + r2[i][j] * x2_h[j];
+                    }
+                }
+                pole_hist.push(MacromodelPoleHist::ConjPair {
+                    g1,
+                    g2,
+                    x1_hist: x1_h,
+                    x2_hist: x2_h,
+                });
+            }
+            _ => unreachable!("macromodel pole/state mismatch"),
+        }
+    }
+
+    MacromodelCompanion {
+        port_nodes: mm.port_nodes.clone(),
+        g_eq,
+        i_hist,
+        pole_hist,
+        e_alpha: alpha,
+        e_i_hist,
+    }
+}
+
+#[allow(clippy::needless_range_loop)]
+fn build_macromodel_trap_companion(
+    mm: &PassiveMacromodel,
+    st: &MacromodelState,
+    h1: f64,
+) -> MacromodelCompanion {
+    let n = mm.port_nodes.len();
+    let alpha = 2.0 / h1;
+    let mut g_eq = mm.d_mat.clone();
+    let mut i_hist = vec![0.0; n];
+    let mut e_i_hist = vec![0.0; n];
+    for i in 0..n {
+        e_i_hist[i] = -st.i_e[i];
+        for j in 0..n {
+            g_eq[i][j] += alpha * mm.e_mat[i][j];
+            e_i_hist[i] -= alpha * mm.e_mat[i][j] * st.v_port[j];
+        }
+        i_hist[i] += e_i_hist[i];
+    }
+
+    let mut pole_hist = Vec::with_capacity(mm.poles.len());
+    for (p, ps) in mm.poles.iter().zip(st.pole_states.iter()) {
+        match (p, ps) {
+            (MacromodelPole::Real { pole, residue }, MacromodelPoleState::Real(xn)) => {
+                let gain = 1.0 / (alpha - pole);
+                let x_hist: Vec<f64> = xn
+                    .iter()
+                    .zip(st.v_port.iter())
+                    .map(|(&x, &v)| gain * ((alpha + pole) * x + v))
+                    .collect();
+                for i in 0..n {
+                    for j in 0..n {
+                        g_eq[i][j] += gain * residue[i][j];
+                        i_hist[i] += residue[i][j] * x_hist[j];
+                    }
+                }
+                pole_hist.push(MacromodelPoleHist::Real { gain, x_hist });
+            }
+            (
+                MacromodelPole::ConjPair {
+                    sigma,
+                    omega,
+                    r1,
+                    r2,
+                },
+                MacromodelPoleState::ConjPair(x1n, x2n),
+            ) => {
+                let d_a = alpha - sigma;
+                let det = d_a * d_a + omega * omega;
+                let g1 = 2.0 * d_a / det;
+                let g2 = -2.0 * omega / det;
+                let mut x1_h = vec![0.0; n];
+                let mut x2_h = vec![0.0; n];
+                for j in 0..n {
+                    let r1_v = (alpha + sigma) * x1n[j] + omega * x2n[j] + 2.0 * st.v_port[j];
+                    let r2_v = -omega * x1n[j] + (alpha + sigma) * x2n[j];
+                    x1_h[j] = (d_a * r1_v + omega * r2_v) / det;
+                    x2_h[j] = (-omega * r1_v + d_a * r2_v) / det;
+                }
+                for i in 0..n {
+                    for j in 0..n {
+                        g_eq[i][j] += g1 * r1[i][j] + g2 * r2[i][j];
+                        i_hist[i] += r1[i][j] * x1_h[j] + r2[i][j] * x2_h[j];
+                    }
+                }
+                pole_hist.push(MacromodelPoleHist::ConjPair {
+                    g1,
+                    g2,
+                    x1_hist: x1_h,
+                    x2_hist: x2_h,
+                });
+            }
+            _ => unreachable!("macromodel pole/state mismatch"),
+        }
+    }
+
+    MacromodelCompanion {
+        port_nodes: mm.port_nodes.clone(),
+        g_eq,
+        i_hist,
+        pole_hist,
+        e_alpha: alpha,
+        e_i_hist,
+    }
+}
+
+#[allow(clippy::needless_range_loop)]
+fn build_macromodel_bdf2_companion(
+    mm: &PassiveMacromodel,
+    st_prev1: &MacromodelState,
+    st_prev2: &MacromodelState,
+    a0: f64,
+    a1: f64,
+    a2: f64,
+) -> MacromodelCompanion {
+    let n = mm.port_nodes.len();
+    let mut g_eq = mm.d_mat.clone();
+    let mut i_hist = vec![0.0; n];
+    let mut e_i_hist = vec![0.0; n];
+    for i in 0..n {
+        for j in 0..n {
+            g_eq[i][j] += a0 * mm.e_mat[i][j];
+            e_i_hist[i] += mm.e_mat[i][j] * (a1 * st_prev1.v_port[j] + a2 * st_prev2.v_port[j]);
+        }
+        i_hist[i] += e_i_hist[i];
+    }
+
+    let mut pole_hist = Vec::with_capacity(mm.poles.len());
+    for ((p, ps1), ps2) in mm
+        .poles
+        .iter()
+        .zip(st_prev1.pole_states.iter())
+        .zip(st_prev2.pole_states.iter())
+    {
+        match (p, ps1, ps2) {
+            (
+                MacromodelPole::Real { pole, residue },
+                MacromodelPoleState::Real(x1),
+                MacromodelPoleState::Real(x2),
+            ) => {
+                let gain = 1.0 / (a0 - pole);
+                let x_hist: Vec<f64> = x1
+                    .iter()
+                    .zip(x2.iter())
+                    .map(|(&u1, &u2)| gain * (-a1 * u1 - a2 * u2))
+                    .collect();
+                for i in 0..n {
+                    for j in 0..n {
+                        g_eq[i][j] += gain * residue[i][j];
+                        i_hist[i] += residue[i][j] * x_hist[j];
+                    }
+                }
+                pole_hist.push(MacromodelPoleHist::Real { gain, x_hist });
+            }
+            (
+                MacromodelPole::ConjPair {
+                    sigma,
+                    omega,
+                    r1,
+                    r2,
+                },
+                MacromodelPoleState::ConjPair(x1_a, x2_a),
+                MacromodelPoleState::ConjPair(x1_b, x2_b),
+            ) => {
+                let d_a = a0 - sigma;
+                let det = d_a * d_a + omega * omega;
+                let g1 = 2.0 * d_a / det;
+                let g2 = -2.0 * omega / det;
+                let mut x1_h = vec![0.0; n];
+                let mut x2_h = vec![0.0; n];
+                for j in 0..n {
+                    let r1_v = -a1 * x1_a[j] - a2 * x1_b[j];
+                    let r2_v = -a1 * x2_a[j] - a2 * x2_b[j];
+                    x1_h[j] = (d_a * r1_v + omega * r2_v) / det;
+                    x2_h[j] = (-omega * r1_v + d_a * r2_v) / det;
+                }
+                for i in 0..n {
+                    for j in 0..n {
+                        g_eq[i][j] += g1 * r1[i][j] + g2 * r2[i][j];
+                        i_hist[i] += r1[i][j] * x1_h[j] + r2[i][j] * x2_h[j];
+                    }
+                }
+                pole_hist.push(MacromodelPoleHist::ConjPair {
+                    g1,
+                    g2,
+                    x1_hist: x1_h,
+                    x2_hist: x2_h,
+                });
+            }
+            _ => unreachable!("macromodel pole/state mismatch"),
+        }
+    }
+
+    MacromodelCompanion {
+        port_nodes: mm.port_nodes.clone(),
+        g_eq,
+        i_hist,
+        pole_hist,
+        e_alpha: a0,
+        e_i_hist,
+    }
+}
+
+#[allow(clippy::needless_range_loop)]
+fn extract_macromodel_state(
+    mm: &PassiveMacromodel,
+    comp: &MacromodelCompanion,
+    x_sol: &[f64],
+) -> MacromodelState {
+    let n = mm.port_nodes.len();
+    let v_port: Vec<f64> = mm
+        .port_nodes
+        .iter()
+        .map(|&ni| voltage_at(x_sol, ni))
+        .collect();
+    let mut i_e = comp.e_i_hist.clone();
+    for i in 0..n {
+        for j in 0..n {
+            i_e[i] += comp.e_alpha * mm.e_mat[i][j] * v_port[j];
+        }
+    }
+    let pole_states = comp
+        .pole_hist
+        .iter()
+        .map(|ph| match ph {
+            MacromodelPoleHist::Real { gain, x_hist } => {
+                let x_new: Vec<f64> = x_hist
+                    .iter()
+                    .zip(v_port.iter())
+                    .map(|(&xh, &vp)| xh + gain * vp)
+                    .collect();
+                MacromodelPoleState::Real(x_new)
+            }
+            MacromodelPoleHist::ConjPair {
+                g1,
+                g2,
+                x1_hist,
+                x2_hist,
+            } => {
+                let x1_new: Vec<f64> = x1_hist
+                    .iter()
+                    .zip(v_port.iter())
+                    .map(|(&xh, &vp)| xh + g1 * vp)
+                    .collect();
+                let x2_new: Vec<f64> = x2_hist
+                    .iter()
+                    .zip(v_port.iter())
+                    .map(|(&xh, &vp)| xh + g2 * vp)
+                    .collect();
+                MacromodelPoleState::ConjPair(x1_new, x2_new)
+            }
+        })
+        .collect();
+    MacromodelState {
+        v_port,
+        i_e,
+        pole_states,
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -447,8 +843,13 @@ impl TransientCircuit {
                 i_hist2: 0.0,
             })
             .collect();
+        let mm_dc: Vec<MacromodelCompanion> = self
+            .macromodels()
+            .into_iter()
+            .map(build_macromodel_dc_companion)
+            .collect();
         let (_, res_norm, converged) = self.solve_newton(
-            &mut x, &cap_comp, &ind_comp, &ltra_dc, true, stamps, &thermal_c, opts,
+            &mut x, &cap_comp, &ind_comp, &ltra_dc, &mm_dc, true, stamps, &thermal_c, opts,
         );
         if !converged {
             return Err(TransientError::NonConvergence {
@@ -504,6 +905,13 @@ impl TransientCircuit {
             })
             .collect();
 
+        let macromodel_states: Vec<MacromodelState> = self
+            .macromodels()
+            .into_iter()
+            .zip(mm_dc.iter())
+            .map(|(mm, comp)| extract_macromodel_state(mm, comp, &x))
+            .collect();
+
         Ok(TransientState {
             time_s: 0.0,
             x,
@@ -517,8 +925,24 @@ impl TransientCircuit {
             prev_ind_i: None,
             prev_dt_s: None,
             ltra_states,
+            macromodel_states,
+            prev_macromodel_states: None,
             damping_steps_remaining: 2,
         })
+    }
+
+    fn macromodels(&self) -> Vec<&PassiveMacromodel> {
+        self.netlist
+            .elements
+            .iter()
+            .filter_map(|e| {
+                if e.kind == ElementKind::Macromodel {
+                    e.macromodel.as_ref()
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     /// Advance the circuit by `dt_s` seconds, retrying with halved substeps on stiffness.
@@ -655,8 +1079,18 @@ impl TransientCircuit {
             Vec::new()
         };
 
-        let (x_new, cap_v_new, cap_i_new, ind_v_new, ind_i_new, iters, res_norm, lte) = match method
-        {
+        let mms = self.macromodels();
+        let (
+            x_new,
+            cap_v_new,
+            cap_i_new,
+            ind_v_new,
+            ind_i_new,
+            mm_states_new,
+            iters,
+            res_norm,
+            lte,
+        ) = match method {
             IntegrationMethod::BackwardEuler => {
                 let cap_comp: Vec<CompanionEntry> = self
                     .capacitors
@@ -684,12 +1118,19 @@ impl TransientCircuit {
                     })
                     .collect();
 
+                let mm_comp: Vec<MacromodelCompanion> = mms
+                    .iter()
+                    .zip(state.macromodel_states.iter())
+                    .map(|(mm, st)| build_macromodel_be_companion(mm, st, dt_s))
+                    .collect();
+
                 let mut x_cand = state.x.clone();
                 let (iters, res_norm, ok) = self.solve_newton(
                     &mut x_cand,
                     &cap_comp,
                     &ind_comp,
                     &ltra_comp_end,
+                    &mm_comp,
                     false,
                     stamps_stage2,
                     &state.thermal_c,
@@ -704,13 +1145,18 @@ impl TransientCircuit {
                 }
 
                 let (cv, ci, iv, ii) = self.extract_reactive(&x_cand, &cap_comp, &ind_comp);
+                let mm_new: Vec<MacromodelState> = mms
+                    .iter()
+                    .zip(mm_comp.iter())
+                    .map(|(mm, comp)| extract_macromodel_state(mm, comp, &x_cand))
+                    .collect();
                 let lte = state
                     .x
                     .iter()
                     .zip(x_cand.iter())
                     .map(|(a, b)| (b - a).abs() * 0.25)
                     .fold(0.0_f64, f64::max);
-                (x_cand, cv, ci, iv, ii, iters, res_norm, lte)
+                (x_cand, cv, ci, iv, ii, mm_new, iters, res_norm, lte)
             }
             IntegrationMethod::TrBdf2 => {
                 // Stage 1: Trapezoidal substep h1 = gamma * dt_s
@@ -742,12 +1188,19 @@ impl TransientCircuit {
                     })
                     .collect();
 
+                let mm_comp_1: Vec<MacromodelCompanion> = mms
+                    .iter()
+                    .zip(state.macromodel_states.iter())
+                    .map(|(mm, st)| build_macromodel_trap_companion(mm, st, h1))
+                    .collect();
+
                 let mut x_g = state.x.clone();
                 let (it1, r1, ok1) = self.solve_newton(
                     &mut x_g,
                     &cap_comp_1,
                     &ind_comp_1,
                     &ltra_comp_stage1,
+                    &mm_comp_1,
                     false,
                     stamps_stage1,
                     &state.thermal_c,
@@ -761,6 +1214,11 @@ impl TransientCircuit {
                     });
                 }
                 let (cv_g, _, _, ii_g) = self.extract_reactive(&x_g, &cap_comp_1, &ind_comp_1);
+                let mm_g: Vec<MacromodelState> = mms
+                    .iter()
+                    .zip(mm_comp_1.iter())
+                    .map(|(mm, comp)| extract_macromodel_state(mm, comp, &x_g))
+                    .collect();
 
                 // Stage 2: Non-uniform BDF-2 from (t_n, t_{n+gamma}) to t_{n+1}
                 let g = TRBDF2_GAMMA;
@@ -790,12 +1248,22 @@ impl TransientCircuit {
                     })
                     .collect();
 
+                let mm_comp_2: Vec<MacromodelCompanion> = mms
+                    .iter()
+                    .zip(mm_g.iter())
+                    .zip(state.macromodel_states.iter())
+                    .map(|((mm, st_g), st_n)| {
+                        build_macromodel_bdf2_companion(mm, st_g, st_n, c_new, -c_gamma, c_n)
+                    })
+                    .collect();
+
                 let mut x_new = x_g.clone();
                 let (it2, r2, ok2) = self.solve_newton(
                     &mut x_new,
                     &cap_comp_2,
                     &ind_comp_2,
                     &ltra_comp_end,
+                    &mm_comp_2,
                     false,
                     stamps_stage2,
                     &state.thermal_c,
@@ -810,6 +1278,11 @@ impl TransientCircuit {
                 }
 
                 let (cv, ci, iv, ii) = self.extract_reactive(&x_new, &cap_comp_2, &ind_comp_2);
+                let mm_new: Vec<MacromodelState> = mms
+                    .iter()
+                    .zip(mm_comp_2.iter())
+                    .map(|(mm, comp)| extract_macromodel_state(mm, comp, &x_new))
+                    .collect();
                 let lte = state
                     .x
                     .iter()
@@ -820,7 +1293,7 @@ impl TransientCircuit {
                         (x1 - pred).abs() / 3.0
                     })
                     .fold(0.0_f64, f64::max);
-                (x_new, cv, ci, iv, ii, it1 + it2, r2, lte)
+                (x_new, cv, ci, iv, ii, mm_new, it1 + it2, r2, lte)
             }
             IntegrationMethod::GearBdf2 => {
                 // Variable-step Gear/BDF-2 (r = dt_s / prev_dt_s):
@@ -855,12 +1328,26 @@ impl TransientCircuit {
                     })
                     .collect();
 
+                let prev_mm = state
+                    .prev_macromodel_states
+                    .as_deref()
+                    .unwrap_or(&state.macromodel_states);
+                let mm_comp: Vec<MacromodelCompanion> = mms
+                    .iter()
+                    .zip(state.macromodel_states.iter())
+                    .zip(prev_mm.iter())
+                    .map(|((mm, st_n), st_nm1)| {
+                        build_macromodel_bdf2_companion(mm, st_n, st_nm1, a0, a1, a2)
+                    })
+                    .collect();
+
                 let mut x_cand = state.x.clone();
                 let (iters, res_norm, ok) = self.solve_newton(
                     &mut x_cand,
                     &cap_comp,
                     &ind_comp,
                     &ltra_comp_end,
+                    &mm_comp,
                     false,
                     stamps_stage2,
                     &state.thermal_c,
@@ -875,6 +1362,11 @@ impl TransientCircuit {
                 }
 
                 let (cv, ci, iv, ii) = self.extract_reactive(&x_cand, &cap_comp, &ind_comp);
+                let mm_new: Vec<MacromodelState> = mms
+                    .iter()
+                    .zip(mm_comp.iter())
+                    .map(|(mm, comp)| extract_macromodel_state(mm, comp, &x_cand))
+                    .collect();
                 let prev_x = state.prev_x.as_deref().unwrap_or(&state.x);
                 let lte = state
                     .x
@@ -886,7 +1378,7 @@ impl TransientCircuit {
                         (x1 - pred).abs() / 6.0
                     })
                     .fold(0.0_f64, f64::max);
-                (x_cand, cv, ci, iv, ii, iters, res_norm, lte)
+                (x_cand, cv, ci, iv, ii, mm_new, iters, res_norm, lte)
             }
         };
 
@@ -915,6 +1407,8 @@ impl TransientCircuit {
         state.cap_i = cap_i_new;
         state.ind_v = ind_v_new;
         state.ind_i = ind_i_new;
+        state.prev_macromodel_states = Some(state.macromodel_states.clone());
+        state.macromodel_states = mm_states_new;
         if state.damping_steps_remaining > 0 {
             state.damping_steps_remaining -= 1;
         }
@@ -1044,6 +1538,7 @@ impl TransientCircuit {
         cap_comp: &[CompanionEntry],
         ind_comp: &[CompanionEntry],
         ltra_comp: &[LtraCompanion],
+        mm_comp: &[MacromodelCompanion],
         ltra_dc_mode: bool,
         stamps: &[RailNortonStamp],
         thermal_c: &BTreeMap<String, f64>,
@@ -1122,6 +1617,7 @@ impl TransientCircuit {
                         / amp.r_out_ohm.max(1e-6);
                     stamp_kcl(out, e.nodes[0], e.nodes[1], i_out);
                 }
+                ElementKind::Macromodel => {}
                 ElementKind::VerilogA => {
                     if let Some(va) = e.va_device.as_ref() {
                         let v_ports: Vec<f64> =
@@ -1172,6 +1668,23 @@ impl TransientCircuit {
             }
         }
 
+        for comp in mm_comp {
+            let v_ports: Vec<f64> = comp
+                .port_nodes
+                .iter()
+                .map(|&ni| voltage_at(x, ni))
+                .collect();
+            for (ri, &rn) in comp.port_nodes.iter().enumerate() {
+                if rn != 0 {
+                    let mut i_r = comp.i_hist[ri];
+                    for (ci, &vp) in v_ports.iter().enumerate() {
+                        i_r += comp.g_eq[ri][ci] * vp;
+                    }
+                    out[rn - 1] += i_r;
+                }
+            }
+        }
+
         for d in &self.clamp_diodes {
             let i = clamp_diode_current(d, voltage_at(x, d.anode), voltage_at(x, d.cathode));
             stamp_kcl(out, d.anode, d.cathode, i);
@@ -1203,6 +1716,7 @@ impl TransientCircuit {
         cap_comp: &[CompanionEntry],
         ind_comp: &[CompanionEntry],
         ltra_comp: &[LtraCompanion],
+        mm_comp: &[MacromodelCompanion],
         ltra_dc_mode: bool,
         stamps: &[RailNortonStamp],
         thermal_c: &BTreeMap<String, f64>,
@@ -1387,6 +1901,7 @@ impl TransientCircuit {
                         }
                     }
                 }
+                ElementKind::Macromodel => {}
                 ElementKind::VerilogA => {
                     if let Some(va) = e.va_device.as_ref() {
                         let v_ports: Vec<f64> =
@@ -1450,6 +1965,23 @@ impl TransientCircuit {
             }
         }
 
+        for comp in mm_comp {
+            for (ri, &rn) in comp.port_nodes.iter().enumerate() {
+                if rn == 0 {
+                    continue;
+                }
+                for (ci, &cn) in comp.port_nodes.iter().enumerate() {
+                    if cn == 0 {
+                        continue;
+                    }
+                    let g = comp.g_eq[ri][ci];
+                    if g.is_finite() && g.abs() > 0.0 {
+                        builder.add(rn - 1, cn - 1, g);
+                    }
+                }
+            }
+        }
+
         for d in &self.clamp_diodes {
             let (cols, col_len) = unique_node_cols(&[d.anode, d.cathode]);
             for &col in &cols[..col_len] {
@@ -1488,6 +2020,7 @@ impl TransientCircuit {
         cap_comp: &[CompanionEntry],
         ind_comp: &[CompanionEntry],
         ltra_comp: &[LtraCompanion],
+        mm_comp: &[MacromodelCompanion],
         ltra_dc_mode: bool,
         stamps: &[RailNortonStamp],
         thermal_c: &BTreeMap<String, f64>,
@@ -1506,6 +2039,7 @@ impl TransientCircuit {
                 cap_comp,
                 ind_comp,
                 ltra_comp,
+                mm_comp,
                 ltra_dc_mode,
                 stamps,
                 thermal_c,
@@ -1525,6 +2059,7 @@ impl TransientCircuit {
                 cap_comp,
                 ind_comp,
                 ltra_comp,
+                mm_comp,
                 ltra_dc_mode,
                 stamps,
                 thermal_c,
@@ -1558,6 +2093,7 @@ impl TransientCircuit {
                     cap_comp,
                     ind_comp,
                     ltra_comp,
+                    mm_comp,
                     ltra_dc_mode,
                     stamps,
                     thermal_c,

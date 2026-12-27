@@ -1084,6 +1084,23 @@ pub fn export_spice(netlist: &Netlist, title: &str) -> String {
                     rails
                 );
             }
+            ElementKind::Macromodel => {
+                if let Some(mm) = &e.macromodel {
+                    let lbl = if e.label.starts_with(['X', 'x']) {
+                        e.label.clone()
+                    } else {
+                        format!("X{}", e.label)
+                    };
+                    let port_list: Vec<&str> =
+                        mm.port_nodes.iter().map(|&idx| node_str(idx)).collect();
+                    let _ = writeln!(
+                        out,
+                        "{lbl} {} 0 {}_MACROMODEL",
+                        port_list.join(" "),
+                        e.label
+                    );
+                }
+            }
             ElementKind::VerilogA => {
                 if let Some(va) = &e.va_device {
                     let lbl = if e.label.starts_with(['N', 'n']) {

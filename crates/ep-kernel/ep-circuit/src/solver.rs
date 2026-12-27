@@ -315,6 +315,25 @@ fn assemble_sparse_jacobian(ctx: &ResidualContext, x: &[f64], pseudo_g: f64) -> 
                     }
                 }
             }
+            ElementKind::Macromodel => {
+                if let Some(mm) = e.macromodel.as_ref() {
+                    let y_dc = mm.dc_admittance();
+                    for (ri, &rn) in mm.port_nodes.iter().enumerate() {
+                        if rn == 0 {
+                            continue;
+                        }
+                        for (ci, &cn) in mm.port_nodes.iter().enumerate() {
+                            if cn == 0 {
+                                continue;
+                            }
+                            let g = y_dc[ri][ci];
+                            if g.is_finite() && g.abs() > 0.0 {
+                                builder.add(rn - 1, cn - 1, g);
+                            }
+                        }
+                    }
+                }
+            }
             ElementKind::VerilogA => {
                 if let Some(va) = e.va_device.as_ref() {
                     let v_ports: Vec<f64> = va
@@ -516,6 +535,22 @@ fn residual(ctx: &ResidualContext, x: &[f64], out: &mut [f64]) {
                 }
                 if e.nodes[1] != 0 {
                     out[e.nodes[1] - 1] -= i_out;
+                }
+            }
+            ElementKind::Macromodel => {
+                if let Some(mm) = e.macromodel.as_ref() {
+                    let y_dc = mm.dc_admittance();
+                    let v_ports: Vec<f64> = mm.port_nodes.iter().map(|&ni| v(ni)).collect();
+                    for (ri, &rn) in mm.port_nodes.iter().enumerate() {
+                        if rn != 0 {
+                            let i_r: f64 = y_dc[ri]
+                                .iter()
+                                .zip(v_ports.iter())
+                                .map(|(g, vp)| g * vp)
+                                .sum();
+                            out[rn - 1] += i_r;
+                        }
+                    }
                 }
             }
             ElementKind::VerilogA => {
@@ -886,6 +921,27 @@ fn solve_dc_inner(
                 device_currents.insert(e.label.clone(), -i_out);
                 device_power.insert(e.label.clone(), -i_out * v_out);
             }
+            ElementKind::Macromodel => {
+                if let Some(mm) = e.macromodel.as_ref() {
+                    let y_dc = mm.dc_admittance();
+                    let v_ports: Vec<f64> = mm.port_nodes.iter().map(|&ni| v(ni)).collect();
+                    let mut i0 = 0.0_f64;
+                    let mut pwr = 0.0_f64;
+                    for (ri, &vp) in v_ports.iter().enumerate() {
+                        let i_r: f64 = y_dc[ri]
+                            .iter()
+                            .zip(v_ports.iter())
+                            .map(|(g, vj)| g * vj)
+                            .sum();
+                        if ri == 0 {
+                            i0 = i_r;
+                        }
+                        pwr += i_r * vp;
+                    }
+                    device_currents.insert(e.label.clone(), i0);
+                    device_power.insert(e.label.clone(), pwr);
+                }
+            }
             ElementKind::VerilogA => {
                 if let Some(va) = e.va_device.as_ref() {
                     let v_ports: Vec<f64> = va.port_nodes.iter().map(|&ni| v(ni)).collect();
@@ -1040,6 +1096,22 @@ pub fn kcl_max_residual(netlist: &Netlist, result: &SolveResult) -> f64 {
                     residuals[e.nodes[1] - 1] -= i_out;
                 }
             }
+            ElementKind::Macromodel => {
+                if let Some(mm) = e.macromodel.as_ref() {
+                    let y_dc = mm.dc_admittance();
+                    let v_ports: Vec<f64> = mm.port_nodes.iter().map(|&ni| v(ni)).collect();
+                    for (ri, &rn) in mm.port_nodes.iter().enumerate() {
+                        if rn != 0 {
+                            let i_r: f64 = y_dc[ri]
+                                .iter()
+                                .zip(v_ports.iter())
+                                .map(|(g, vp)| g * vp)
+                                .sum();
+                            residuals[rn - 1] += i_r;
+                        }
+                    }
+                }
+            }
             ElementKind::VerilogA => {
                 if let Some(va) = e.va_device.as_ref() {
                     let v_ports: Vec<f64> = va.port_nodes.iter().map(|&ni| v(ni)).collect();
@@ -1147,6 +1219,13 @@ pub fn validate_dc_topology(netlist: &Netlist) -> TopologyReport {
                     }
                     if amp.r_out_ohm.is_finite() && amp.r_out_ohm > 0.0 {
                         add_edge(e.nodes[0], e.nodes[1]);
+                    }
+                }
+            }
+            ElementKind::Macromodel => {
+                if let Some(mm) = &e.macromodel {
+                    for &pn in &mm.port_nodes {
+                        add_edge(pn, 0);
                     }
                 }
             }

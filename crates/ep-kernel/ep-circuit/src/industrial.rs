@@ -761,6 +761,28 @@ pub fn run_spice_noise(
         let v_at = |idx: usize| sol.node_voltages.get(idx).copied().unwrap_or(0.0);
         for el in &dc_nl.elements {
             match el.kind {
+                ElementKind::Macromodel => {
+                    if let Some(mm) = &el.macromodel {
+                        let y_dc = mm.dc_admittance();
+                        let mapped: Vec<usize> = mm
+                            .port_nodes
+                            .iter()
+                            .map(|&ni| intern(&dc_nl.node_names[ni]))
+                            .collect();
+                        let mut g_stamp = Vec::new();
+                        for (ri, &rn) in mapped.iter().enumerate() {
+                            for (ci, &cn) in mapped.iter().enumerate() {
+                                let g = y_dc[ri][ci];
+                                if g.is_finite() && g.abs() > 1e-18 {
+                                    g_stamp.push((rn, cn, g));
+                                }
+                            }
+                        }
+                        if !g_stamp.is_empty() {
+                            cards.push(NoiseAcCard::LinearStamp(g_stamp));
+                        }
+                    }
+                }
                 ElementKind::VerilogA => {
                     if let Some(va) = &el.va_device {
                         let v_ports: Vec<f64> = va.port_nodes.iter().map(|&ni| v_at(ni)).collect();
