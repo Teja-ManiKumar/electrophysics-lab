@@ -94,6 +94,6 @@ mod tests {
             .expect("repo root")
             .to_path_buf();
         let n = verify_reference_library(&root.join("data").join("reference-library")).unwrap();
-        assert_eq!(n, 9);
+        assert_eq!(n, 10);
     }
 }
