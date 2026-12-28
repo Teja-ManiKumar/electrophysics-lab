@@ -26,6 +26,8 @@ struct CliArgs {
     fmi_export_dir: Option<String>,
     fmi_import_xml: Option<String>,
     va_compile_path: Option<String>,
+    sv_compile_paths: Vec<String>,
+    sv_top_module: Option<String>,
     fmi_preset: String,
     sidecar_seal_exe: Option<String>,
     sidecar_verify_manifest: Option<String>,
@@ -48,6 +50,8 @@ fn parse_args() -> Result<CliArgs, String> {
         fmi_export_dir: None,
         fmi_import_xml: None,
         va_compile_path: None,
+        sv_compile_paths: Vec::new(),
+        sv_top_module: None,
         fmi_preset: "electro_thermal_loop_tearing".into(),
         sidecar_seal_exe: None,
         sidecar_verify_manifest: None,
@@ -134,6 +138,20 @@ fn parse_args() -> Result<CliArgs, String> {
                     .next()
                     .ok_or_else(|| "missing XML path after --fmi-import".to_string())?;
                 cfg.fmi_import_xml = Some(val);
+            }
+            "--sv-compile" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "missing HDL file path(s) after --sv-compile".to_string())?;
+                for part in val.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                    cfg.sv_compile_paths.push(part.to_string());
+                }
+            }
+            "--sv-top" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "missing module name after --sv-top".to_string())?;
+                cfg.sv_top_module = Some(val);
             }
             "--va-compile" => {
                 let val = args
@@ -353,6 +371,61 @@ fn main() -> ExitCode {
             env!("CARGO_PKG_VERSION")
         );
         return ExitCode::SUCCESS;
+    }
+
+    if !cfg.sv_compile_paths.is_empty() {
+        let mut files = std::collections::BTreeMap::new();
+        let mut root_files = Vec::new();
+        for p in &cfg.sv_compile_paths {
+            let src = match fs::read_to_string(p) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("ep-kernel-cli: failed to read HDL file '{p}': {e}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let key = Path::new(p)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or(p.as_str())
+                .to_string();
+            files.insert(key.clone(), src);
+            root_files.push(key);
+        }
+        let proj = ep_logic::SvProject {
+            files,
+            root_files,
+            defines: std::collections::BTreeMap::new(),
+            top_module: cfg.sv_top_module.clone(),
+            strict_synthesis: true,
+        };
+        match ep_logic::elaborate_sv_project(&proj) {
+            Ok(elab) => {
+                let out_json = serde_json::json!({
+                    "admitted": true,
+                    "engine": "ieee1800-sv-rtl-compiler",
+                    "topModule": elab.top_module,
+                    "report": elab.compile_report,
+                    "elaboratedInstances": elab.elaborated_instances,
+                    "diagnostics": elab.diagnostics,
+                    "timescale": elab.timescale,
+                });
+                let rendered = serde_json::to_string_pretty(&out_json).unwrap_or_default();
+                if let Some(ref out_path) = cfg.output_path {
+                    if let Err(e) = fs::write(out_path, &rendered) {
+                        eprintln!("ep-kernel-cli: failed to write '{out_path}': {e}");
+                        return ExitCode::FAILURE;
+                    }
+                } else {
+                    println!("{rendered}");
+                }
+                return ExitCode::SUCCESS;
+            }
+            Err(e) => {
+                eprintln!("ep-kernel-cli: SystemVerilog compilation failed: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
     }
 
     if let Some(ref va_path) = cfg.va_compile_path {

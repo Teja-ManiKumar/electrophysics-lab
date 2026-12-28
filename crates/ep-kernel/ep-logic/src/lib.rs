@@ -42,6 +42,7 @@ pub mod queue;
 pub mod radix;
 pub mod radix_synth;
 pub mod rtl_ir;
+pub mod sv_frontend;
 pub mod timing;
 pub mod truth_table;
 pub mod value;
@@ -113,15 +114,21 @@ pub use rtl_ir::{
     RtlCompileReport, RtlExpr, RtlIrError, RtlModule, RtlOptStats, RtlProcess, RtlStmt, RtlWire,
     Sensitivity, SignalRef, UnaryOp,
 };
+pub use sv_frontend::{
+    compile_sv_to_rtl_ir, elaborate_sv_project, parse_sv_design, parse_sv_project,
+    preprocess_sv_project, tokenize_sv, ExprType, SourceLoc, SvConstVal, SvDesignAst,
+    SvDiagSeverity, SvDiagnostic, SvElaboratedDesign, SvFrontendError, SvProject, TimescaleSpec,
+};
 pub use timing::{
     analyze_static_timing, check_dynamic_timing, DynamicTimingReport, StaticTimingReport,
     TimingPath, TimingViolation, TimingViolationKind,
 };
 pub use truth_table::{truth_table, TruthRow, TruthTable};
 pub use value::LogicValue;
-pub use verilog_io::{export_vcd, export_verilog, VerilogError};
+pub use verilog_io::{export_rtl_module_systemverilog, export_vcd, export_verilog, VerilogError};
 pub use verilog_synth::{
-    synthesize_verilog, SynthSummary, SynthesizedRtl, VerilogSynthError, VerilogSynthOptions,
+    synthesize_systemverilog_project, synthesize_verilog, SynthSummary, SynthesizedRtl,
+    VerilogSynthError, VerilogSynthOptions,
 };
 
 #[cfg(test)]

@@ -71,7 +71,7 @@ export function buildDefaultFr4Stackup() {
   };
 }
 
-export function buildRtlCompilePayload(verilogSource, topModule = '', clockPeriodPs = 1000) {
+export function buildRtlCompilePayload(verilogSource, topModule = '', clockPeriodPs = 1000, extra = {}) {
   const payload = {
     kind: 'rtlCompile',
     verilogSource: String(verilogSource ?? ''),
@@ -79,6 +79,21 @@ export function buildRtlCompilePayload(verilogSource, topModule = '', clockPerio
   };
   if (typeof topModule === 'string' && topModule.trim().length > 0) {
     payload.topModule = topModule.trim();
+  }
+  if (extra && typeof extra === 'object') {
+    if (extra.files && typeof extra.files === 'object') {
+      payload.files = extra.files;
+      delete payload.verilogSource;
+    }
+    if (Array.isArray(extra.rootFiles)) {
+      payload.rootFiles = extra.rootFiles;
+    }
+    if (extra.defines && typeof extra.defines === 'object') {
+      payload.defines = extra.defines;
+    }
+    if (typeof extra.strictSynthesis === 'boolean') {
+      payload.strictSynthesis = extra.strictSynthesis;
+    }
   }
   return payload;
 }

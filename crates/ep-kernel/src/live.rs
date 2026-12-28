@@ -838,6 +838,14 @@ pub enum LivePayload {
         preset: String,
         #[serde(default, alias = "verilogSource")]
         verilog: Option<String>,
+        #[serde(default)]
+        files: Option<std::collections::BTreeMap<String, String>>,
+        #[serde(default, rename = "rootFiles")]
+        root_files: Option<Vec<String>>,
+        #[serde(default)]
+        defines: Option<std::collections::BTreeMap<String, String>>,
+        #[serde(default, rename = "strictSynthesis")]
+        strict_synthesis: Option<bool>,
         #[serde(default, rename = "topModule")]
         top_module: Option<String>,
         #[serde(default, rename = "clockPeriodPs")]
@@ -2286,6 +2294,10 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
         LivePayload::RtlCompile {
             preset,
             verilog,
+            files,
+            root_files,
+            defines,
+            strict_synthesis,
             top_module,
             clock_period_ps,
         } => {
@@ -2299,6 +2311,68 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     );
                 }
             }
+            let clean_top = top_module
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+
+            // Multi-file IEEE 1800 SystemVerilog / Verilog-2005 project path (TODO V3-033)
+            if let Some(file_map) = files {
+                if file_map.is_empty() || file_map.values().all(|v| v.trim().is_empty()) {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        "rtlCompile files map must contain at least one non-empty HDL source"
+                            .into(),
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+                let proj = ep_logic::SvProject {
+                    files: file_map.clone(),
+                    root_files: root_files.clone().unwrap_or_default(),
+                    defines: defines.clone().unwrap_or_default(),
+                    top_module: clean_top,
+                    strict_synthesis: strict_synthesis.unwrap_or(true),
+                };
+                return match ep_logic::elaborate_sv_project(&proj) {
+                    Ok(elab) => {
+                        let mut payload = serde_json::to_value(&elab.compile_report)
+                            .unwrap_or(serde_json::Value::Null);
+                        if let Some(obj) = payload.as_object_mut() {
+                            obj.insert(
+                                "elaboratedInstances".into(),
+                                serde_json::json!(elab.elaborated_instances),
+                            );
+                            obj.insert(
+                                "diagnostics".into(),
+                                serde_json::to_value(&elab.diagnostics)
+                                    .unwrap_or(serde_json::Value::Null),
+                            );
+                            obj.insert(
+                                "timescale".into(),
+                                serde_json::to_value(&elab.timescale)
+                                    .unwrap_or(serde_json::Value::Null),
+                            );
+                        }
+                        LiveResponse::ok(
+                            req,
+                            backend,
+                            ProvenanceBadge::SimulatedPhysicsModel,
+                            "ieee1800-sv-rtl-compiler",
+                            None,
+                            payload,
+                        )
+                    }
+                    Err(e) => LiveResponse::refused(
+                        req,
+                        backend,
+                        e.to_string(),
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    ),
+                };
+            }
+
             let source = match verilog {
                 Some(src) => {
                     if src.trim().is_empty() {
@@ -2323,10 +2397,69 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     }
                 },
             };
+
+            let uses_sv_features = source.contains("`define")
+                || source.contains("`include")
+                || source.contains("`ifdef")
+                || source.contains("`ifndef")
+                || source.contains("`timescale")
+                || source.contains("always_ff")
+                || source.contains("always_comb")
+                || source.contains("always_latch")
+                || source.contains("package ")
+                || source.contains("interface ")
+                || source.contains("typedef ")
+                || source.contains("generate")
+                || source.contains("logic")
+                || source.contains("fork");
+
+            if uses_sv_features || defines.is_some() {
+                let mut proj = ep_logic::SvProject::single_file("top.sv", source);
+                proj.top_module = clean_top;
+                proj.defines = defines.clone().unwrap_or_default();
+                proj.strict_synthesis = strict_synthesis.unwrap_or(true);
+                return match ep_logic::elaborate_sv_project(&proj) {
+                    Ok(elab) => {
+                        let mut payload = serde_json::to_value(&elab.compile_report)
+                            .unwrap_or(serde_json::Value::Null);
+                        if let Some(obj) = payload.as_object_mut() {
+                            obj.insert(
+                                "elaboratedInstances".into(),
+                                serde_json::json!(elab.elaborated_instances),
+                            );
+                            obj.insert(
+                                "diagnostics".into(),
+                                serde_json::to_value(&elab.diagnostics)
+                                    .unwrap_or(serde_json::Value::Null),
+                            );
+                            obj.insert(
+                                "timescale".into(),
+                                serde_json::to_value(&elab.timescale)
+                                    .unwrap_or(serde_json::Value::Null),
+                            );
+                        }
+                        LiveResponse::ok(
+                            req,
+                            backend,
+                            ProvenanceBadge::SimulatedPhysicsModel,
+                            "ieee1800-sv-rtl-compiler",
+                            None,
+                            payload,
+                        )
+                    }
+                    Err(e) => LiveResponse::refused(
+                        req,
+                        backend,
+                        e.to_string(),
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    ),
+                };
+            }
+
             match ep_logic::compile_verilog_to_rtl_ir(source) {
                 Ok((_, report)) => {
-                    if let Some(expected_top) = top_module {
-                        if !expected_top.trim().is_empty() && report.module_name != *expected_top {
+                    if let Some(expected_top) = &clean_top {
+                        if report.module_name != *expected_top {
                             return LiveResponse::refused(
                                 req,
                                 backend,
@@ -2347,12 +2480,29 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                         serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
                     )
                 }
-                Err(e) => LiveResponse::refused(
-                    req,
-                    backend,
-                    e.to_string(),
-                    ProvenanceBadge::SimulatedPhysicsModel,
-                ),
+                Err(legacy_err) => {
+                    // Fallback to IEEE 1800 elaborator for multi-module or parameterized Verilog-2005
+                    let mut proj = ep_logic::SvProject::single_file("top.v", source);
+                    proj.top_module = clean_top;
+                    proj.strict_synthesis = strict_synthesis.unwrap_or(true);
+                    match ep_logic::elaborate_sv_project(&proj) {
+                        Ok(elab) => LiveResponse::ok(
+                            req,
+                            backend,
+                            ProvenanceBadge::SimulatedPhysicsModel,
+                            "ieee1800-sv-rtl-compiler",
+                            None,
+                            serde_json::to_value(&elab.compile_report)
+                                .unwrap_or(serde_json::Value::Null),
+                        ),
+                        Err(_) => LiveResponse::refused(
+                            req,
+                            backend,
+                            legacy_err.to_string(),
+                            ProvenanceBadge::SimulatedPhysicsModel,
+                        ),
+                    }
+                }
             }
         }
         LivePayload::TechMap {

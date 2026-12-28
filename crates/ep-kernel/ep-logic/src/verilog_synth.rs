@@ -1907,3 +1907,23 @@ pub fn synthesize_verilog(
         summary,
     })
 }
+
+/// Preprocess and validate a multi-file Verilog-2005 / SystemVerilog project before
+/// running gate-level `synthesize_verilog` into an `ep_logic::LogicDiagram`.
+pub fn synthesize_systemverilog_project(
+    project: &crate::sv_frontend::SvProject,
+    opts: &VerilogSynthOptions,
+) -> Result<SynthesizedRtl, VerilogSynthError> {
+    let pre =
+        crate::sv_frontend::preprocess_sv_project(project).map_err(|e| VerilogSynthError {
+            line: e.loc.line,
+            message: e.to_string(),
+        })?;
+    let flat_source: String = pre
+        .lines
+        .iter()
+        .map(|l| l.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    synthesize_verilog(&flat_source, opts.clone())
+}

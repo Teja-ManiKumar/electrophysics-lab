@@ -937,6 +937,10 @@ export type LivePayload =
       preset?: string;
       verilog?: string;
       verilogSource?: string;
+      files?: Record<string, string>;
+      rootFiles?: string[];
+      defines?: Record<string, string>;
+      strictSynthesis?: boolean;
       topModule?: string;
       clockPeriodPs?: number;
     }
