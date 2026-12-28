@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 
 pub mod eigenmode;
+pub mod fdtd_3d;
 pub mod fem_maxwell;
 pub mod mesh;
 pub mod solver_2d;
