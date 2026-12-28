@@ -37,6 +37,9 @@ pub enum FailureDomain {
     ChipSocDvfsThermalViolation,
     PcbSiPiDrcViolation,
     QuantumQecLogicalThreshold,
+    ElectromigrationWearout,
+    GateOxideTddbWearout,
+    BtiHciAgingWearout,
 }
 
 impl FailureDomain {
@@ -53,6 +56,9 @@ impl FailureDomain {
             Self::ChipSocDvfsThermalViolation => "Processor / SoC Power & DVFS Envelope Exceeded",
             Self::PcbSiPiDrcViolation => "PCB Clearance / SI-PI Impedance Violation",
             Self::QuantumQecLogicalThreshold => "Quantum QEC Physical Error Above Threshold",
+            Self::ElectromigrationWearout => "Interconnect Electromigration Wear-Out (Black/Blech)",
+            Self::GateOxideTddbWearout => "Gate-Oxide TDDB Weibull Breakdown Wear-Out",
+            Self::BtiHciAgingWearout => "MOSFET NBTI/PBTI/HCI End-of-Life Drift",
         }
     }
 
@@ -69,6 +75,9 @@ impl FailureDomain {
             Self::ChipSocDvfsThermalViolation => "ep-chip SoC thermal-DVFS and power budget envelope",
             Self::PcbSiPiDrcViolation => "ep-pcb copper clearance, differential impedance, and PDN SI-PI rules",
             Self::QuantumQecLogicalThreshold => "ep-quantum DEM QEC threshold (p_phys < p_th required for suppression)",
+            Self::ElectromigrationWearout => "JEDEC JEP122 Black's law + Blech critical (J*L) interconnect wear-out (MODEL_PREDICTED_PRE_HARDWARE unless HTOL/EM-calibrated)",
+            Self::GateOxideTddbWearout => "JEDEC JEP122 field-driven area-scaled Weibull gate-oxide TDDB wear-out (MODEL_PREDICTED_PRE_HARDWARE unless TDDB-calibrated)",
+            Self::BtiHciAgingWearout => "JEDEC JEP122 mission-profile NBTI/PBTI/HCI Delta Vth timing & analog-offset wear-out (MODEL_PREDICTED_PRE_HARDWARE unless HTOL-calibrated)",
         }
     }
 }
@@ -155,6 +164,27 @@ pub enum ValidationTier {
     PhysicallyQualified,
 }
 
+/// End-of-life silicon & interconnect wear-out reliability summary propagated into
+/// `PhysicsBuildSuccessReport` (TODO V3-031).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EndOfLifeReliabilitySummary {
+    pub mission_hours: f64,
+    /// Explicitly `MODEL_PREDICTED_PRE_HARDWARE` unless backed by authenticated foundry HTOL/EM/TDDB qualification data.
+    pub parameter_provenance: ValidationTier,
+    pub uncalibrated_models: Vec<String>,
+    pub em_survival_prob: f64,
+    pub tddb_survival_prob: f64,
+    pub bti_hci_survival_prob: f64,
+    pub combined_wearout_survival_prob: f64,
+    pub max_delta_vth_mv: f64,
+    pub sta_delay_degradation_pct: f64,
+    pub analog_offset_drift_mv: f64,
+    pub eol_predicted_build_success_pct: f64,
+    pub eol_wilson_95_lower_pct: f64,
+    pub eol_wilson_95_upper_pct: f64,
+}
+
 /// Unified 5-lab physics-calculated real-world build success report (MASTER_PLAN Section 1).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -170,6 +200,75 @@ pub struct PhysicsBuildSuccessReport {
     pub total_trials: usize,
     pub dominant_failure_modes: Vec<RankedFailureAttribution>,
     pub unmodeled_risk_disclosures: Vec<String>,
+    /// Optional end-of-life wear-out reliability degradation attached by TODO V3-031.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_of_life_reliability: Option<EndOfLifeReliabilitySummary>,
+}
+
+impl PhysicsBuildSuccessReport {
+    /// Propagate silicon & interconnect end-of-life wear-out survival, timing degradation, and
+    /// analog offset drift into this `PhysicsBuildSuccessReport` (TODO V3-031).
+    ///
+    /// Guarantees:
+    /// - End-of-life survival never exceeds `t = 0` predicted build success (`eol <= t0`).
+    /// - Any uncalibrated wear-out constant enforces `ValidationTier::ModelPredictedPreHardware`
+    ///   and appends an explicit `MODEL_PREDICTED_PRE_HARDWARE` disclosure.
+    pub fn apply_end_of_life_reliability(
+        &mut self,
+        mut summary: EndOfLifeReliabilitySummary,
+    ) -> Result<(), String> {
+        for (name, val) in [
+            ("mission_hours", summary.mission_hours),
+            ("em_survival_prob", summary.em_survival_prob),
+            ("tddb_survival_prob", summary.tddb_survival_prob),
+            ("bti_hci_survival_prob", summary.bti_hci_survival_prob),
+            ("max_delta_vth_mv", summary.max_delta_vth_mv),
+            (
+                "sta_delay_degradation_pct",
+                summary.sta_delay_degradation_pct,
+            ),
+            ("analog_offset_drift_mv", summary.analog_offset_drift_mv),
+        ] {
+            if !val.is_finite() || val < 0.0 {
+                return Err(format!(
+                    "invalid negative or non-finite reliability field '{name}': {val}"
+                ));
+            }
+        }
+        if summary.em_survival_prob > 1.0
+            || summary.tddb_survival_prob > 1.0
+            || summary.bti_hci_survival_prob > 1.0
+        {
+            return Err("wear-out survival probabilities must lie in [0, 1]".into());
+        }
+
+        let combined =
+            (summary.em_survival_prob * summary.tddb_survival_prob * summary.bti_hci_survival_prob)
+                .clamp(0.0, 1.0);
+        summary.combined_wearout_survival_prob = combined;
+
+        // End-of-life yield cannot exceed t=0 survival
+        summary.eol_predicted_build_success_pct = (self.predicted_build_success_pct * combined)
+            .clamp(0.0, self.predicted_build_success_pct);
+        summary.eol_wilson_95_lower_pct =
+            (self.wilson_95_lower_pct * combined).clamp(0.0, self.wilson_95_lower_pct);
+        summary.eol_wilson_95_upper_pct =
+            (self.wilson_95_upper_pct * combined).clamp(0.0, self.wilson_95_upper_pct);
+
+        if !summary.uncalibrated_models.is_empty() {
+            summary.parameter_provenance = ValidationTier::ModelPredictedPreHardware;
+            self.validation_tier = ValidationTier::ModelPredictedPreHardware;
+            let disclosure = format!(
+                "MODEL_PREDICTED_PRE_HARDWARE wear-out constants ({}) are uncalibrated generic JEDEC JEP122 estimates pending foundry HTOL/EM/TDDB qualification",
+                summary.uncalibrated_models.join(", ")
+            );
+            if !self.unmodeled_risk_disclosures.contains(&disclosure) {
+                self.unmodeled_risk_disclosures.insert(0, disclosure);
+            }
+        }
+        self.end_of_life_reliability = Some(summary);
+        Ok(())
+    }
 }
 
 /// One failure flag emitted during a single Monte Carlo trial.
@@ -327,6 +426,17 @@ pub struct YieldReport {
     pub ranked_failures: Vec<RankedFailureAttribution>,
     pub domain_failure_counts: BTreeMap<FailureDomain, usize>,
     pub physical_hardware_qualification: PhysicalHardwareQualification,
+}
+
+impl YieldReport {
+    /// Propagate end-of-life wear-out reliability degradation into `self.physics_build_success`.
+    pub fn apply_end_of_life_reliability(
+        &mut self,
+        summary: EndOfLifeReliabilitySummary,
+    ) -> Result<(), String> {
+        self.physics_build_success
+            .apply_end_of_life_reliability(summary)
+    }
 }
 
 /// Aggregate per-trial multi-domain failure records into a versioned WP-9.3
@@ -543,6 +653,7 @@ pub fn aggregate_yield_report_for_lab(
         total_trials,
         dominant_failure_modes: ranked.clone(),
         unmodeled_risk_disclosures: disclosures,
+        end_of_life_reliability: None,
     };
 
     if !uncalibrated_components.is_empty() {
@@ -738,6 +849,7 @@ pub fn unknown_insufficient_data_report(
             total_trials: 0,
             dominant_failure_modes: Vec::new(),
             unmodeled_risk_disclosures: disclosures,
+            end_of_life_reliability: None,
         },
         ranked_failures: Vec::new(),
         domain_failure_counts: BTreeMap::new(),

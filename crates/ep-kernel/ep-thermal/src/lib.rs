@@ -52,9 +52,14 @@ pub fn admission() -> &'static AdmissionController {
 }
 
 pub use aging::{
-    black_em_mttf_hours, simulate_progressive_aging, tddb_mttf_hours, AgingComponentSpec,
-    AgingMechanism, FaultCascadeEvent, FaultCoupling, FaultEdgeSpec, ProgressiveAgingReport,
-    ProgressiveAgingRequest,
+    arrhenius_acceleration_factor, black_em_mttf_hours, bti_recovery_factor,
+    evaluate_bti_mission_profile, evaluate_em_mission_profile, evaluate_eol_circuit_impact,
+    evaluate_hci_mission_profile, evaluate_silicon_interconnect_reliability,
+    evaluate_tddb_weibull_mission, simulate_progressive_aging, tddb_mttf_hours, AgingComponentSpec,
+    AgingMechanism, BtiFlavor, BtiWearoutModel, EmInterconnectModel, EmMissionResult,
+    EolCircuitImpact, EolCircuitSensitivity, FaultCascadeEvent, FaultCoupling, FaultEdgeSpec,
+    HciWearoutModel, MissionProfileSegment, MissionReliabilityAssessment, ProgressiveAgingReport,
+    ProgressiveAgingRequest, TddbWeibullModel, TddbWeibullResult,
 };
 pub use blackbody::{blackbody_rgb, BlackbodyRamp};
 pub use fem_3d::{

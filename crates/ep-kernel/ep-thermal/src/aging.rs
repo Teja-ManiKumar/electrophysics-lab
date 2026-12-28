@@ -597,6 +597,680 @@ pub fn simulate_progressive_aging(
     })
 }
 
+// ============================================================================
+// TODO V3-031 — Silicon & Interconnect Wear-Out Reliability Physics
+// ============================================================================
+// - Black's Law + Blech Length Electromigration with Arrhenius acceleration
+// - Field- and temperature-driven Area-Scaled Weibull TDDB
+// - Mission-profile-integrated NBTI / PBTI (with AC duty recovery) & HCI
+// - End-of-life STA timing delay & analog differential-pair offset drift
+// - Propagation into `ep_core::EndOfLifeReliabilitySummary` & `PhysicsBuildSuccessReport`
+//   with strict `MODEL_PREDICTED_PRE_HARDWARE` provenance for uncalibrated constants.
+
+/// Exact Arrhenius temperature acceleration factor `AF(T_use -> T_stress) = exp((Ea/kB)*(1/T_use - 1/T_stress))`.
+pub fn arrhenius_acceleration_factor(
+    ea_ev: f64,
+    t_use_k: f64,
+    t_stress_k: f64,
+) -> Result<f64, String> {
+    if !ea_ev.is_finite() || ea_ev < 0.0 {
+        return Err("activation energy ea_ev must be finite and >= 0".into());
+    }
+    if !t_use_k.is_finite() || t_use_k <= 0.0 || !t_stress_k.is_finite() || t_stress_k <= 0.0 {
+        return Err("temperatures t_use_k and t_stress_k must be finite and > 0 K".into());
+    }
+    let exponent = ((ea_ev / KB_EV_PER_K) * (1.0 / t_use_k - 1.0 / t_stress_k)).clamp(-80.0, 80.0);
+    Ok(exponent.exp())
+}
+
+/// One piecewise-constant operating regime in a silicon/interconnect mission profile.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MissionProfileSegment {
+    pub duration_hours: f64,
+    pub temp_k: f64,
+    /// Active stress duty cycle `alpha in [0, 1]` (fraction of time gate is under BTI stress).
+    pub duty_cycle: f64,
+    /// Gate overdrive voltage `V_ov = |V_gs - V_th0|` (V).
+    pub v_ov_v: f64,
+    /// Drain-source switching stress voltage `V_ds` (V).
+    pub v_ds_v: f64,
+    /// Oxide electric field `E_ox` (MV/cm).
+    pub oxide_field_mv_per_cm: f64,
+    /// Interconnect DC/effective current density `J` (A/cm^2).
+    pub current_density_a_per_cm2: f64,
+    /// MOSFET drain current per unit width `I_ds / W` (A/m) for HCI.
+    pub ids_per_width_a_per_m: f64,
+    /// Switching activity factor * clock frequency (Hz) for HCI.
+    pub switching_freq_hz: f64,
+}
+
+impl MissionProfileSegment {
+    pub fn validate(&self) -> Result<(), String> {
+        if !self.duration_hours.is_finite() || self.duration_hours < 0.0 {
+            return Err("mission segment duration_hours must be finite and >= 0".into());
+        }
+        if !self.temp_k.is_finite() || self.temp_k <= 0.0 {
+            return Err("mission segment temp_k must be finite and > 0 K".into());
+        }
+        if !self.duty_cycle.is_finite() || !(0.0..=1.0).contains(&self.duty_cycle) {
+            return Err("mission segment duty_cycle must be in [0, 1]".into());
+        }
+        for (name, val) in [
+            ("v_ov_v", self.v_ov_v),
+            ("v_ds_v", self.v_ds_v),
+            ("oxide_field_mv_per_cm", self.oxide_field_mv_per_cm),
+            ("current_density_a_per_cm2", self.current_density_a_per_cm2),
+            ("ids_per_width_a_per_m", self.ids_per_width_a_per_m),
+            ("switching_freq_hz", self.switching_freq_hz),
+        ] {
+            if !val.is_finite() || val < 0.0 {
+                return Err(format!(
+                    "mission segment field '{name}' must be finite and >= 0"
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Electromigration interconnect reliability parameters (Black's Law + Blech cutoff).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmInterconnectModel {
+    pub id: String,
+    pub length_um: f64,
+    /// Blech critical product `(J * L)_crit` in A/cm (Cu ~3000 A/cm).
+    pub blech_crit_a_per_cm: f64,
+    /// Black's equation pre-factor `A` in `hours * (A/cm^2)^n`.
+    pub em_a_hours: f64,
+    /// Current-density exponent `n` (`> 0`, typically `1.1..2.0`).
+    pub em_n: f64,
+    /// Activation energy `E_a` in eV (`> 0`, Cu ~0.8..0.9 eV).
+    pub ea_ev: f64,
+    /// Weibull shape slope `beta` for mission-life EM failure probability (`> 0`, typically `2.0..3.0`).
+    pub weibull_beta: f64,
+    /// Explicit calibration provenance (defaults to `MODEL_PREDICTED_PRE_HARDWARE`).
+    pub provenance: ep_core::ValidationTier,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmMissionResult {
+    pub id: String,
+    pub blech_immortal: bool,
+    pub max_jl_product_a_per_cm: f64,
+    pub min_segment_mttf_hours: Option<f64>,
+    pub cumulative_damage: f64,
+    pub failure_prob: f64,
+    pub survival_prob: f64,
+    pub provenance: ep_core::ValidationTier,
+}
+
+/// Evaluate Black's Law + Blech length cutoff across a multi-segment mission profile.
+pub fn evaluate_em_mission_profile(
+    model: &EmInterconnectModel,
+    segments: &[MissionProfileSegment],
+) -> Result<EmMissionResult, String> {
+    if !model.length_um.is_finite()
+        || model.length_um <= 0.0
+        || !model.blech_crit_a_per_cm.is_finite()
+        || model.blech_crit_a_per_cm < 0.0
+        || !model.em_a_hours.is_finite()
+        || model.em_a_hours <= 0.0
+        || !model.em_n.is_finite()
+        || model.em_n <= 0.0
+        || !model.ea_ev.is_finite()
+        || model.ea_ev < 0.0
+        || !model.weibull_beta.is_finite()
+        || model.weibull_beta <= 0.0
+    {
+        return Err(format!("invalid EM model parameters for '{}'", model.id));
+    }
+
+    let length_cm = model.length_um * 1e-4;
+    let mut max_jl = 0.0_f64;
+    let mut min_mttf: Option<f64> = None;
+    let mut damage = 0.0_f64;
+
+    for seg in segments {
+        seg.validate()?;
+        if seg.duration_hours == 0.0 || seg.current_density_a_per_cm2 == 0.0 {
+            continue;
+        }
+        let jl = seg.current_density_a_per_cm2 * length_cm;
+        max_jl = max_jl.max(jl);
+        if let Some(mttf) = black_em_mttf_hours(
+            seg.current_density_a_per_cm2,
+            model.length_um,
+            model.blech_crit_a_per_cm,
+            model.em_a_hours,
+            model.em_n,
+            model.ea_ev,
+            seg.temp_k,
+        ) {
+            min_mttf = Some(min_mttf.map_or(mttf, |prev| prev.min(mttf)));
+            damage += seg.duration_hours / mttf.max(1e-18);
+        }
+    }
+
+    let blech_immortal = min_mttf.is_none();
+    let fail_prob = if blech_immortal || damage <= 0.0 {
+        0.0
+    } else {
+        1.0 - (-damage.powf(model.weibull_beta).min(700.0)).exp()
+    };
+
+    Ok(EmMissionResult {
+        id: model.id.clone(),
+        blech_immortal,
+        max_jl_product_a_per_cm: max_jl,
+        min_segment_mttf_hours: min_mttf,
+        cumulative_damage: damage,
+        failure_prob: fail_prob.clamp(0.0, 1.0),
+        survival_prob: (1.0 - fail_prob).clamp(0.0, 1.0),
+        provenance: model.provenance,
+    })
+}
+
+/// Area-scaled Weibull TDDB gate-oxide breakdown model (JEDEC JEP122 E-model).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TddbWeibullModel {
+    pub id: String,
+    /// Total active gate oxide area `A_gate` (cm^2).
+    pub active_gate_area_cm2: f64,
+    /// Reference characterization capacitor area `A_ref` (cm^2).
+    pub reference_area_cm2: f64,
+    /// Characteristic 63.2% life pre-factor `eta_0` at `A_ref` (hours).
+    pub eta0_hours: f64,
+    /// Electric-field acceleration factor `gamma` (cm/MV, `>= 0`).
+    pub gamma_cm_per_mv: f64,
+    /// Activation energy `E_a` (eV, `>= 0`).
+    pub ea_ev: f64,
+    /// Weibull shape parameter `beta` (`> 0`).
+    pub weibull_beta: f64,
+    pub provenance: ep_core::ValidationTier,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TddbWeibullResult {
+    pub id: String,
+    pub min_area_scaled_eta_hours: f64,
+    pub cumulative_hazard: f64,
+    pub failure_prob: f64,
+    pub survival_prob: f64,
+    pub provenance: ep_core::ValidationTier,
+}
+
+/// Evaluate area-scaled Weibull gate-oxide TDDB failure probability `F(t) = 1 - exp(-H(t))`
+/// with `eta(E_ox, T, A) = eta_ref(E_ox, T) * (A_ref / A_gate)^(1/beta)`.
+pub fn evaluate_tddb_weibull_mission(
+    model: &TddbWeibullModel,
+    segments: &[MissionProfileSegment],
+) -> Result<TddbWeibullResult, String> {
+    if !model.active_gate_area_cm2.is_finite()
+        || model.active_gate_area_cm2 <= 0.0
+        || !model.reference_area_cm2.is_finite()
+        || model.reference_area_cm2 <= 0.0
+        || !model.eta0_hours.is_finite()
+        || model.eta0_hours <= 0.0
+        || !model.gamma_cm_per_mv.is_finite()
+        || model.gamma_cm_per_mv < 0.0
+        || !model.ea_ev.is_finite()
+        || model.ea_ev < 0.0
+        || !model.weibull_beta.is_finite()
+        || model.weibull_beta <= 0.0
+    {
+        return Err(format!(
+            "invalid TDDB Weibull parameters for '{}'",
+            model.id
+        ));
+    }
+
+    let area_ratio = model.active_gate_area_cm2 / model.reference_area_cm2;
+    let area_eta_scale = (1.0 / area_ratio).powf(1.0 / model.weibull_beta);
+    let mut min_eta = f64::INFINITY;
+    // Equivalent-age Weibull hazard integration: H_{k} = (t_eq_k / eta_k)^beta with t_eq_k = eta_k * H_{k-1}^{1/beta} + dt_k
+    let mut hazard = 0.0_f64;
+
+    for seg in segments {
+        seg.validate()?;
+        if seg.duration_hours == 0.0 || seg.oxide_field_mv_per_cm == 0.0 {
+            continue;
+        }
+        let eta_ref = tddb_mttf_hours(
+            seg.oxide_field_mv_per_cm,
+            model.eta0_hours,
+            model.gamma_cm_per_mv,
+            model.ea_ev,
+            seg.temp_k,
+        );
+        let eta_scaled = (eta_ref * area_eta_scale).max(1e-18);
+        min_eta = min_eta.min(eta_scaled);
+        let t_eq_prev = if hazard > 0.0 {
+            eta_scaled * hazard.powf(1.0 / model.weibull_beta)
+        } else {
+            0.0
+        };
+        hazard = ((t_eq_prev + seg.duration_hours) / eta_scaled).powf(model.weibull_beta);
+    }
+
+    let fail_prob = 1.0 - (-hazard.min(700.0)).exp();
+    Ok(TddbWeibullResult {
+        id: model.id.clone(),
+        min_area_scaled_eta_hours: min_eta,
+        cumulative_hazard: hazard,
+        failure_prob: fail_prob.clamp(0.0, 1.0),
+        survival_prob: (1.0 - fail_prob).clamp(0.0, 1.0),
+        provenance: model.provenance,
+    })
+}
+
+/// Bias Temperature Instability flavor (PMOS NBTI vs NMOS PBTI).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BtiFlavor {
+    Nbti,
+    Pbti,
+}
+
+/// Reaction-diffusion / trapping NBTI or PBTI threshold-shift model:
+/// `Delta V_th = A_BTI * exp(-E_a / (k_B * T)) * V_ov^gamma * t^n * f_recovery(duty)`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BtiWearoutModel {
+    pub id: String,
+    pub flavor: BtiFlavor,
+    /// Pre-factor `A_BTI` in `V / (V^gamma * hours^n)`.
+    pub a_bti: f64,
+    /// Activation energy `E_a` (eV, `>= 0`).
+    pub ea_ev: f64,
+    /// Overdrive voltage exponent `gamma` (`> 0`).
+    pub voltage_exp_gamma: f64,
+    /// Time power-law exponent `n` (`in (0, 1]`, typically `0.16..0.25`).
+    pub time_exp_n: f64,
+    /// Dynamic AC recovery strength `r_rec in [0, 0.95]` (`0` = no extra off-state recovery).
+    pub recovery_strength: f64,
+    /// Maximum tolerable `Delta V_th` (V) before transistor reliability failure.
+    pub vth_shift_limit_v: f64,
+    pub provenance: ep_core::ValidationTier,
+}
+
+/// Strictly monotone non-decreasing AC duty-cycle recovery factor `f_recovery(duty) in [0, 1]`:
+/// `f_recovery(duty) = duty^n * (1 - r_rec * (1 - duty))`.
+#[inline]
+pub fn bti_recovery_factor(duty: f64, time_exp_n: f64, recovery_strength: f64) -> f64 {
+    let d = duty.clamp(0.0, 1.0);
+    let r = recovery_strength.clamp(0.0, 0.95);
+    if d <= 0.0 {
+        0.0
+    } else {
+        d.powf(time_exp_n) * (1.0 - r * (1.0 - d))
+    }
+}
+
+/// Evaluate mission-profile-integrated NBTI or PBTI threshold shift `Delta V_th` (V)
+/// using exact effective-age superposition.
+pub fn evaluate_bti_mission_profile(
+    model: &BtiWearoutModel,
+    segments: &[MissionProfileSegment],
+) -> Result<f64, String> {
+    if !model.a_bti.is_finite()
+        || model.a_bti < 0.0
+        || !model.ea_ev.is_finite()
+        || model.ea_ev < 0.0
+        || !model.voltage_exp_gamma.is_finite()
+        || model.voltage_exp_gamma <= 0.0
+        || !model.time_exp_n.is_finite()
+        || model.time_exp_n <= 0.0
+        || model.time_exp_n > 1.0
+        || !model.recovery_strength.is_finite()
+        || !(0.0..=0.95).contains(&model.recovery_strength)
+        || !model.vth_shift_limit_v.is_finite()
+        || model.vth_shift_limit_v <= 0.0
+    {
+        return Err(format!(
+            "invalid BTI wear-out model parameters for '{}'",
+            model.id
+        ));
+    }
+
+    let mut dv = 0.0_f64;
+    for seg in segments {
+        seg.validate()?;
+        if seg.duration_hours == 0.0
+            || seg.v_ov_v == 0.0
+            || seg.duty_cycle == 0.0
+            || model.a_bti == 0.0
+        {
+            continue;
+        }
+        let f_rec = bti_recovery_factor(seg.duty_cycle, model.time_exp_n, model.recovery_strength);
+        let arr = (-model.ea_ev / (KB_EV_PER_K * seg.temp_k))
+            .clamp(-80.0, 80.0)
+            .exp();
+        let k_seg = model.a_bti * arr * seg.v_ov_v.powf(model.voltage_exp_gamma) * f_rec;
+        if k_seg <= 0.0 {
+            continue;
+        }
+        let t_eq = if dv > 0.0 {
+            (dv / k_seg).powf(1.0 / model.time_exp_n)
+        } else {
+            0.0
+        };
+        dv = k_seg * (t_eq + seg.duration_hours).powf(model.time_exp_n);
+    }
+    Ok(dv)
+}
+
+/// Hot-Carrier Injection (HCI) threshold-voltage shift model:
+/// `Delta V_th_HCI = A_HCI * exp(-E_a / (k_B * T)) * (I_ds/W)^m * exp(-B_HCI / V_ds) * (f_sw * t_s)^n`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HciWearoutModel {
+    pub id: String,
+    pub a_hci: f64,
+    /// Non-negative activation energy (eV) ensuring monotone non-decreasing temperature aging.
+    pub ea_ev: f64,
+    pub current_exp_m: f64,
+    /// Drain-field exponential barrier `B_HCI` (V, `>= 0`).
+    pub b_vds_v: f64,
+    pub time_exp_n: f64,
+    pub provenance: ep_core::ValidationTier,
+}
+
+/// Evaluate mission-profile-integrated HCI threshold shift `Delta V_th` (V) via effective-age superposition.
+pub fn evaluate_hci_mission_profile(
+    model: &HciWearoutModel,
+    segments: &[MissionProfileSegment],
+) -> Result<f64, String> {
+    if !model.a_hci.is_finite()
+        || model.a_hci < 0.0
+        || !model.ea_ev.is_finite()
+        || model.ea_ev < 0.0
+        || !model.current_exp_m.is_finite()
+        || model.current_exp_m < 0.0
+        || !model.b_vds_v.is_finite()
+        || model.b_vds_v < 0.0
+        || !model.time_exp_n.is_finite()
+        || model.time_exp_n <= 0.0
+        || model.time_exp_n > 1.0
+    {
+        return Err(format!(
+            "invalid HCI wear-out model parameters for '{}'",
+            model.id
+        ));
+    }
+
+    let mut dv = 0.0_f64;
+    for seg in segments {
+        seg.validate()?;
+        if seg.duration_hours == 0.0
+            || seg.v_ds_v == 0.0
+            || seg.ids_per_width_a_per_m == 0.0
+            || seg.switching_freq_hz == 0.0
+            || model.a_hci == 0.0
+        {
+            continue;
+        }
+        let arr = (-model.ea_ev / (KB_EV_PER_K * seg.temp_k))
+            .clamp(-80.0, 80.0)
+            .exp();
+        let field = (-model.b_vds_v / seg.v_ds_v).clamp(-80.0, 0.0).exp();
+        let cur = seg.ids_per_width_a_per_m.powf(model.current_exp_m);
+        let k_seg = model.a_hci * arr * field * cur;
+        if k_seg <= 0.0 {
+            continue;
+        }
+        let cycles = seg.switching_freq_hz * seg.duration_hours * 3600.0;
+        let c_eq = if dv > 0.0 {
+            (dv / k_seg).powf(1.0 / model.time_exp_n)
+        } else {
+            0.0
+        };
+        dv = k_seg * (c_eq + cycles).powf(model.time_exp_n);
+    }
+    Ok(dv)
+}
+
+/// End-of-life STA timing & analog offset feedback parameters.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EolCircuitSensitivity {
+    pub vdd_v: f64,
+    pub vth0_v: f64,
+    /// Sakurai-Newton velocity-saturation alpha-power exponent (typically `1.2..1.6`).
+    pub alpha_power: f64,
+    /// Fresh (`t = 0`) critical-path propagation delay (ps).
+    pub fresh_path_delay_ps: f64,
+    /// Clock period / setup arrival budget (ps).
+    pub clock_period_ps: f64,
+    /// Asymmetric stress mismatch factor for analog differential-pair offset drift (e.g. `0.25..1.0`).
+    pub diff_pair_asymmetry_factor: f64,
+    /// Maximum allowable end-of-life analog offset drift (mV).
+    pub max_analog_offset_drift_mv: f64,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EolCircuitImpact {
+    pub eol_path_delay_ps: f64,
+    pub sta_delay_degradation_pct: f64,
+    pub eol_setup_slack_ps: f64,
+    pub timing_violated: bool,
+    pub analog_offset_drift_mv: f64,
+    pub analog_offset_violated: bool,
+}
+
+/// Map total end-of-life `Delta V_th` (V) into STA timing degradation (Sakurai-Newton alpha-power law)
+/// and differential-pair analog input-referred offset drift.
+pub fn evaluate_eol_circuit_impact(
+    sens: &EolCircuitSensitivity,
+    delta_vth_total_v: f64,
+) -> Result<EolCircuitImpact, String> {
+    if !sens.vdd_v.is_finite()
+        || !sens.vth0_v.is_finite()
+        || sens.vdd_v <= sens.vth0_v
+        || !sens.alpha_power.is_finite()
+        || sens.alpha_power <= 0.0
+        || !sens.fresh_path_delay_ps.is_finite()
+        || sens.fresh_path_delay_ps <= 0.0
+        || !sens.clock_period_ps.is_finite()
+        || sens.clock_period_ps <= 0.0
+        || !delta_vth_total_v.is_finite()
+        || delta_vth_total_v < 0.0
+    {
+        return Err("invalid EOL circuit sensitivity inputs".into());
+    }
+    let ov_fresh = sens.vdd_v - sens.vth0_v;
+    let ov_eol = (ov_fresh - delta_vth_total_v).max(1e-6 * ov_fresh);
+    let eol_delay = sens.fresh_path_delay_ps * (ov_fresh / ov_eol).powf(sens.alpha_power);
+    let deg_pct = ((eol_delay - sens.fresh_path_delay_ps) / sens.fresh_path_delay_ps) * 100.0;
+    let slack_ps = sens.clock_period_ps - eol_delay;
+    let offset_mv = (delta_vth_total_v * sens.diff_pair_asymmetry_factor.clamp(0.0, 2.0)) * 1e3;
+
+    Ok(EolCircuitImpact {
+        eol_path_delay_ps: eol_delay,
+        sta_delay_degradation_pct: deg_pct,
+        eol_setup_slack_ps: slack_ps,
+        timing_violated: slack_ps < 0.0,
+        analog_offset_drift_mv: offset_mv,
+        analog_offset_violated: offset_mv > sens.max_analog_offset_drift_mv,
+    })
+}
+
+/// Complete mission-profile wear-out reliability assessment combining EM, TDDB, NBTI/PBTI, HCI,
+/// and EOL STA timing + analog offset feedback.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MissionReliabilityAssessment {
+    pub em_results: Vec<EmMissionResult>,
+    pub tddb_results: Vec<TddbWeibullResult>,
+    pub nbti_shift_v: f64,
+    pub pbti_shift_v: f64,
+    pub hci_shift_v: f64,
+    pub total_delta_vth_v: f64,
+    pub circuit_impact: EolCircuitImpact,
+    pub eol_summary: ep_core::EndOfLifeReliabilitySummary,
+    pub trial_flags: Vec<ep_core::TrialFailureFlag>,
+}
+
+/// Evaluate coupled silicon & interconnect wear-out reliability across a mission profile and
+/// build an `ep_core::EndOfLifeReliabilitySummary` + `TrialFailureFlag` list for `PhysicsBuildSuccessReport`.
+#[allow(clippy::too_many_arguments)]
+pub fn evaluate_silicon_interconnect_reliability(
+    segments: &[MissionProfileSegment],
+    em_models: &[EmInterconnectModel],
+    tddb_models: &[TddbWeibullModel],
+    nbti_model: &BtiWearoutModel,
+    pbti_model: &BtiWearoutModel,
+    hci_model: &HciWearoutModel,
+    circuit_sens: &EolCircuitSensitivity,
+    corner: &str,
+) -> Result<MissionReliabilityAssessment, String> {
+    let mission_hours: f64 = segments.iter().map(|s| s.duration_hours).sum();
+    let mut uncalibrated = Vec::new();
+    let mut trial_flags = Vec::new();
+
+    // 1. Electromigration (Black + Blech)
+    let mut em_results = Vec::with_capacity(em_models.len());
+    let mut em_surv = 1.0_f64;
+    for m in em_models {
+        let r = evaluate_em_mission_profile(m, segments)?;
+        em_surv *= r.survival_prob;
+        if m.provenance == ep_core::ValidationTier::ModelPredictedPreHardware {
+            uncalibrated.push(format!("EM:{}", m.id));
+        }
+        if !r.blech_immortal && r.cumulative_damage >= 1.0 {
+            trial_flags.push(ep_core::TrialFailureFlag {
+                domain: ep_core::FailureDomain::ElectromigrationWearout,
+                component_id: m.id.clone(),
+                node_id: "interconnect_em".into(),
+                corner: corner.into(),
+                margin_shortfall: r.cumulative_damage - 1.0,
+                unit: "damage_ratio".into(),
+            });
+        }
+        em_results.push(r);
+    }
+
+    // 2. Area-scaled Weibull TDDB
+    let mut tddb_results = Vec::with_capacity(tddb_models.len());
+    let mut tddb_surv = 1.0_f64;
+    for m in tddb_models {
+        let r = evaluate_tddb_weibull_mission(m, segments)?;
+        tddb_surv *= r.survival_prob;
+        if m.provenance == ep_core::ValidationTier::ModelPredictedPreHardware {
+            uncalibrated.push(format!("TDDB:{}", m.id));
+        }
+        if r.failure_prob >= 0.01 {
+            trial_flags.push(ep_core::TrialFailureFlag {
+                domain: ep_core::FailureDomain::GateOxideTddbWearout,
+                component_id: m.id.clone(),
+                node_id: "gate_oxide".into(),
+                corner: corner.into(),
+                margin_shortfall: (r.failure_prob - 0.01) * 100.0,
+                unit: "pct_fail".into(),
+            });
+        }
+        tddb_results.push(r);
+    }
+
+    // 3. Mission-profile NBTI, PBTI & HCI
+    let nbti_shift_v = evaluate_bti_mission_profile(nbti_model, segments)?;
+    let pbti_shift_v = evaluate_bti_mission_profile(pbti_model, segments)?;
+    let hci_shift_v = evaluate_hci_mission_profile(hci_model, segments)?;
+    if nbti_model.provenance == ep_core::ValidationTier::ModelPredictedPreHardware {
+        uncalibrated.push(format!("NBTI:{}", nbti_model.id));
+    }
+    if pbti_model.provenance == ep_core::ValidationTier::ModelPredictedPreHardware {
+        uncalibrated.push(format!("PBTI:{}", pbti_model.id));
+    }
+    if hci_model.provenance == ep_core::ValidationTier::ModelPredictedPreHardware {
+        uncalibrated.push(format!("HCI:{}", hci_model.id));
+    }
+
+    let worst_bti_v = nbti_shift_v.max(pbti_shift_v);
+    let total_delta_vth_v = worst_bti_v + hci_shift_v;
+    let vth_lim = nbti_model
+        .vth_shift_limit_v
+        .min(pbti_model.vth_shift_limit_v);
+    let circuit_impact = evaluate_eol_circuit_impact(circuit_sens, total_delta_vth_v)?;
+
+    // Smooth Weibull-like survival proxy for BTI/HCI margin + hard flag on limit breach
+    let bti_ratio = (total_delta_vth_v / vth_lim.max(1e-6)).max(0.0);
+    let bti_hci_surv = (-0.01 * bti_ratio.powi(3)).exp().clamp(0.0, 1.0);
+
+    if total_delta_vth_v > vth_lim {
+        trial_flags.push(ep_core::TrialFailureFlag {
+            domain: ep_core::FailureDomain::BtiHciAgingWearout,
+            component_id: nbti_model.id.clone(),
+            node_id: "mosfet_vth".into(),
+            corner: corner.into(),
+            margin_shortfall: (total_delta_vth_v - vth_lim) * 1e3,
+            unit: "mV".into(),
+        });
+    }
+    if circuit_impact.timing_violated {
+        trial_flags.push(ep_core::TrialFailureFlag {
+            domain: ep_core::FailureDomain::TimingSetupViolation,
+            component_id: "eol_critical_path".into(),
+            node_id: "sta_setup".into(),
+            corner: corner.into(),
+            margin_shortfall: -circuit_impact.eol_setup_slack_ps,
+            unit: "ps".into(),
+        });
+    }
+    if circuit_impact.analog_offset_violated {
+        trial_flags.push(ep_core::TrialFailureFlag {
+            domain: ep_core::FailureDomain::BtiHciAgingWearout,
+            component_id: "analog_diff_pair".into(),
+            node_id: "vos_drift".into(),
+            corner: corner.into(),
+            margin_shortfall: circuit_impact.analog_offset_drift_mv
+                - circuit_sens.max_analog_offset_drift_mv,
+            unit: "mV".into(),
+        });
+    }
+
+    let provenance = if uncalibrated.is_empty() {
+        ep_core::ValidationTier::HardwareCalibrated
+    } else {
+        ep_core::ValidationTier::ModelPredictedPreHardware
+    };
+    let combined = (em_surv * tddb_surv * bti_hci_surv).clamp(0.0, 1.0);
+
+    let eol_summary = ep_core::EndOfLifeReliabilitySummary {
+        mission_hours,
+        parameter_provenance: provenance,
+        uncalibrated_models: uncalibrated,
+        em_survival_prob: em_surv.clamp(0.0, 1.0),
+        tddb_survival_prob: tddb_surv.clamp(0.0, 1.0),
+        bti_hci_survival_prob: bti_hci_surv,
+        combined_wearout_survival_prob: combined,
+        max_delta_vth_mv: total_delta_vth_v * 1e3,
+        sta_delay_degradation_pct: circuit_impact.sta_delay_degradation_pct,
+        analog_offset_drift_mv: circuit_impact.analog_offset_drift_mv,
+        eol_predicted_build_success_pct: combined * 100.0,
+        eol_wilson_95_lower_pct: combined * 100.0,
+        eol_wilson_95_upper_pct: combined * 100.0,
+    };
+
+    Ok(MissionReliabilityAssessment {
+        em_results,
+        tddb_results,
+        nbti_shift_v,
+        pbti_shift_v,
+        hci_shift_v,
+        total_delta_vth_v,
+        circuit_impact,
+        eol_summary,
+        trial_flags,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

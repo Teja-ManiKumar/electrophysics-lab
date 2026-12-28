@@ -277,6 +277,42 @@ fn build_step_for_failure(
             120.0,
             "Measured 2Q gate + readout error rates fall strictly below QEC suppression threshold".into(),
         ),
+        FailureDomain::ElectromigrationWearout => (
+            BenchInstrumentKind::FoundryShuttleTestStructure,
+            format!("JEDEC JEP122 Accelerated Electromigration Kelvin-Sense Stress ({})", f.component_id),
+            vec![
+                format!("Apply accelerated DC current density on interconnect '{}' at elevated chuck temperatures", f.component_id),
+                "Log 4-wire Kelvin resistance drift Delta R / R0 continuously until 10% failure criterion".into(),
+                "Extract Black's law (A, n, Ea) and verify short-length Blech (J*L)_crit threshold".into(),
+            ],
+            420.0,
+            75.0,
+            "Extrapolated mission-life EM failure probability meets target FIT and resistance shift <= 10%".into(),
+        ),
+        FailureDomain::GateOxideTddbWearout => (
+            BenchInstrumentKind::FoundryShuttleTestStructure,
+            format!("Constant-Voltage Stress (CVS) Weibull Gate-Oxide TDDB Test ({})", f.component_id),
+            vec![
+                format!("Run multi-field CVS gate-leakage stress on capacitor test structures for '{}'", f.component_id),
+                "Fit Weibull slope beta and characteristic life eta(Eox, T) with Poisson area scaling".into(),
+                "Extrapolate active-gate-area F(t_mission) to nominal operating Vdd and Tj".into(),
+            ],
+            460.0,
+            80.0,
+            "Area-scaled Weibull TDDB breakdown probability at end-of-life stays below target budget".into(),
+        ),
+        FailureDomain::BtiHciAgingWearout => (
+            BenchInstrumentKind::FoundryShuttleTestStructure,
+            format!("Measure-Stress-Measure (MSM) NBTI/PBTI & HCI Drift Characterization ({})", f.component_id),
+            vec![
+                format!("Apply HTOL/MSM gate and drain stress cycles on '{}' with microsecond recovery readout", f.component_id),
+                "Extract Delta Vth(t, T, Vov, duty) power-law exponent n, activation energy Ea, and recovery factor".into(),
+                "Verify end-of-life ring-oscillator timing slack and differential-pair offset drift".into(),
+            ],
+            440.0,
+            70.0,
+            "End-of-life Delta Vth preserves positive STA setup slack and analog offset within spec".into(),
+        ),
     };
 
     let unc_red = round4((effective_unc * 0.45 * impact_weight).max(0.25));
