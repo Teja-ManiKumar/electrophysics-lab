@@ -67,9 +67,12 @@ pub use calibration_ft::{
     XebBenchmarkReport, XebDepthResult, XebDepthSample,
 };
 pub use cryo_stack::{
-    analyze_cryo_drive_line, bose_einstein_photons, evaluate_dispersive_decoherence,
-    CryoDriveLineConfig, CryoDriveLineReport, CryoStageConfig, CryoStageTelemetry,
-    DispersiveDecoherenceReport, DispersiveReadoutParams, IqMixerImbalance,
+    analyze_cryo_drive_line, analyze_full_cryo_stack, bose_einstein_photons,
+    evaluate_dispersive_decoherence, kinetic_inductance_per_square_h,
+    resonator_kinetic_inductance_shift, CryoDriveLineConfig, CryoDriveLineReport,
+    CryoFullStackConfig, CryoFullStackReport, CryoFullStageTelemetry, CryoStageConfig,
+    CryoStageTelemetry, DispersiveDecoherenceReport, DispersiveReadoutParams, IqMixerImbalance,
+    KineticInductanceResult, SuperconductorFilm, BCS_GAP_RATIO,
 };
 pub use dag_transpiler::{
     decompose_1q_zyz, euler_zyz_to_mat2, kak_decompose_2q, pass_consolidate_1q_euler,

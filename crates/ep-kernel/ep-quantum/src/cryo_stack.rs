@@ -288,3 +288,330 @@ pub fn evaluate_dispersive_decoherence(
         t2_effective_us,
     })
 }
+
+// ============================================================================
+// TODO V3-032 — Full 6-Stage Coupled Thermal/Photon Cryo Stack &
+// Mattis-Bardeen / London Superconducting Kinetic Inductance Engine
+// ============================================================================
+
+pub const HBAR_JS: f64 = PLANCK_H_JS / (2.0 * PI);
+pub const MU0_H_PER_M: f64 = 4.0e-7 * PI;
+/// Weak-coupling BCS zero-temperature energy gap ratio `Delta_0 / (k_B * T_c) = 1.76388`.
+pub const BCS_GAP_RATIO: f64 = 1.763_877_212;
+
+/// Coupled 6-stage dilution-refrigerator thermal + coaxial attenuation + Bose-Einstein noise stack.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CryoFullStackConfig {
+    pub freq_hz: f64,
+    /// Room-temperature input RF drive power per drive line (dBm).
+    pub input_power_dbm: f64,
+    pub n_drive_lines: usize,
+    pub n_readout_lines: usize,
+    /// Active electrical power dissipated by each 4 K cryogenic HEMT LNA (W).
+    pub hemt_power_w_per_line: f64,
+    /// Discrete microwave attenuators installed at `[300K, 50K, 4K, 1K, 100mK, 15mK]` (dB).
+    pub stage_attenuation_db: [f64; 6],
+    /// Distributed coaxial + IR/LPF microwave insertion loss at `[300K, 50K, 4K, 1K, 100mK, 15mK]` (dB).
+    pub coax_insertion_loss_db: [f64; 6],
+    /// Underlying 6-stage nonlinear thermal cryostat model (coax materials, areas, cooling curves).
+    pub thermal_config: ep_thermal::MultiStageCryoConfig,
+}
+
+impl CryoFullStackConfig {
+    /// Standard 60 dB superconducting transmon drive-line stack on a Bluefors XLD400
+    /// (`10 dB @ 4 K + 20 dB @ 100 mK + 30 dB @ 15 mK` discrete attenuators + UT-085 SS304/NbTi
+    /// coax insertion loss and MXC Eccosorb filter), achieving `n_th < 1e-3` at 5 GHz / 15 mK.
+    pub fn standard_60db_xld400(n_drive_lines: usize, n_readout_lines: usize) -> Self {
+        let hemt_w = 4.0e-3; // Low-noise 4 K HEMT (~4 mW per readout chain)
+        Self {
+            freq_hz: 5.0e9,
+            input_power_dbm: -10.0,
+            n_drive_lines,
+            n_readout_lines,
+            hemt_power_w_per_line: hemt_w,
+            // 60 dB total discrete attenuation distributed for < 1e-3 photon floor at 5 GHz, 15 mK
+            stage_attenuation_db: [0.0, 0.0, 10.0, 0.0, 20.0, 30.0],
+            // Realistic UT-085 coax insertion loss (~1.0 dB @ 50K, 1.0 dB @ 4K, 0.5 dB @ 1K, 0.5 dB @ 100mK, 1.0 dB MXC filter)
+            coax_insertion_loss_db: [0.0, 1.0, 1.0, 0.5, 0.5, 1.0],
+            thermal_config: ep_thermal::MultiStageCryoConfig::standard_xld400(
+                n_drive_lines,
+                n_readout_lines,
+                hemt_w,
+            ),
+        }
+    }
+}
+
+/// Per-stage coupled thermal + photon occupation telemetry across the 6-stage cryostat.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CryoFullStageTelemetry {
+    pub label: String,
+    pub equilibrium_temp_k: f64,
+    pub discrete_attenuation_db: f64,
+    pub coax_loss_db: f64,
+    pub n_bose_einstein_stage: f64,
+    pub n_photons_out: f64,
+    pub rf_dissipated_w: f64,
+    pub passive_coax_inflow_w: f64,
+    pub total_stage_load_w: f64,
+    pub quenched: bool,
+}
+
+/// Complete coupled 6-stage thermal balance + microwave photon occupation report.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CryoFullStackReport {
+    pub thermal_report: ep_thermal::MultiStageCryoReport,
+    pub stages: [CryoFullStageTelemetry; 6],
+    pub n_photons_300k: f64,
+    pub n_photons_mxc: f64,
+    pub effective_noise_temp_k: f64,
+    pub total_discrete_attenuation_db: f64,
+    pub total_insertion_loss_db: f64,
+    pub mxc_quenched: bool,
+    pub any_stage_quenched: bool,
+}
+
+/// Solve coupled 6-stage thermal balance (coax conduction + HEMT + RF attenuator heat) and
+/// propagate exact cascaded Bose-Einstein thermal photon occupation down to the 15 mK MXC.
+pub fn analyze_full_cryo_stack(cfg: &CryoFullStackConfig) -> Result<CryoFullStackReport, String> {
+    if !cfg.freq_hz.is_finite() || cfg.freq_hz <= 0.0 {
+        return Err("freq_hz must be finite and > 0".into());
+    }
+    if !cfg.input_power_dbm.is_finite() {
+        return Err("input_power_dbm must be finite".into());
+    }
+    for i in 0..6 {
+        if !cfg.stage_attenuation_db[i].is_finite()
+            || cfg.stage_attenuation_db[i] < 0.0
+            || !cfg.coax_insertion_loss_db[i].is_finite()
+            || cfg.coax_insertion_loss_db[i] < 0.0
+        {
+            return Err(format!(
+                "negative or non-finite attenuation at stage index {i}"
+            ));
+        }
+    }
+
+    // 1. Compute per-stage RF heat dissipated in attenuators + coax across all active drive lines
+    let mut p_line_w = 1e-3 * 10.0_f64.powf(cfg.input_power_dbm / 10.0);
+    let mut rf_stage_w = [0.0_f64; 6];
+    for i in 0..6 {
+        let total_att_db = cfg.stage_attenuation_db[i] + cfg.coax_insertion_loss_db[i];
+        let a_lin = 10.0_f64.powf(total_att_db / 10.0);
+        let p_diss_single = p_line_w * (1.0 - 1.0 / a_lin);
+        rf_stage_w[i] = p_diss_single * (cfg.n_drive_lines as f64);
+        p_line_w /= a_lin;
+    }
+
+    // 2. Inject RF attenuator dissipation into the nonlinear 6-stage thermal balance config
+    let mut th_cfg = cfg.thermal_config.clone();
+    for i in 0..6 {
+        th_cfg.plates[i].active_load_w += rf_stage_w[i];
+    }
+    let thermal_report = ep_thermal::solve_multistage_cryo_balance(&th_cfg)?;
+
+    // 3. Propagate cascaded Bose-Einstein thermal photon occupation using solved equilibrium T_stage
+    let n_300k = bose_einstein_photons(cfg.freq_hz, thermal_report.plates[0].equilibrium_temp_k);
+    let mut n_curr = n_300k;
+    let mut stages_vec = Vec::with_capacity(6);
+    for i in 0..6 {
+        let p_rep = &thermal_report.plates[i];
+        let t_stage = p_rep.equilibrium_temp_k;
+        let n_be_stage = bose_einstein_photons(cfg.freq_hz, t_stage);
+        let total_att_db = cfg.stage_attenuation_db[i] + cfg.coax_insertion_loss_db[i];
+        let a_lin = 10.0_f64.powf(total_att_db / 10.0);
+        let n_next = (n_curr / a_lin) + (1.0 - 1.0 / a_lin) * n_be_stage;
+        stages_vec.push(CryoFullStageTelemetry {
+            label: p_rep.label.clone(),
+            equilibrium_temp_k: t_stage,
+            discrete_attenuation_db: cfg.stage_attenuation_db[i],
+            coax_loss_db: cfg.coax_insertion_loss_db[i],
+            n_bose_einstein_stage: n_be_stage,
+            n_photons_out: n_next,
+            rf_dissipated_w: rf_stage_w[i],
+            passive_coax_inflow_w: p_rep.passive_coax_inflow_w,
+            total_stage_load_w: p_rep.total_net_heat_load_w,
+            quenched: p_rep.quenched,
+        });
+        n_curr = n_next;
+    }
+    let stages: [CryoFullStageTelemetry; 6] = stages_vec
+        .try_into()
+        .map_err(|_| "internal 6-stage telemetry size mismatch".to_string())?;
+
+    // Effective microwave noise temperature T_eff from Bose-Einstein inversion
+    let t_eff = if n_curr > 1e-30 {
+        (PLANCK_H_JS * cfg.freq_hz) / (BOLTZMANN_KB_JK * (1.0 + 1.0 / n_curr).ln())
+    } else {
+        0.0
+    };
+
+    Ok(CryoFullStackReport {
+        mxc_quenched: thermal_report.mxc_quenched,
+        any_stage_quenched: thermal_report.any_stage_quenched,
+        thermal_report,
+        stages,
+        n_photons_300k: n_300k,
+        n_photons_mxc: n_curr,
+        effective_noise_temp_k: t_eff,
+        total_discrete_attenuation_db: cfg.stage_attenuation_db.iter().sum(),
+        total_insertion_loss_db: cfg.coax_insertion_loss_db.iter().sum(),
+    })
+}
+
+/// Superconducting thin-film material parameters for Mattis-Bardeen / London kinetic inductance.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SuperconductorFilm {
+    /// Critical temperature `T_c` (K).
+    pub tc_k: f64,
+    /// Low-temperature normal-state resistivity `rho_n` just above `T_c` (`Ohm * m`).
+    pub rho_n_ohm_m: f64,
+    /// Film thickness `d` (m).
+    pub thickness_m: f64,
+    /// BCS energy gap ratio `Delta_0 / (k_B * T_c)` (weak-coupling BCS = `1.76388`).
+    pub bcs_gap_ratio: f64,
+}
+
+impl SuperconductorFilm {
+    /// Sputtered Niobium (Nb) thin film (`T_c = 9.2 K`, `rho_n = 5.0e-8 Ohm*m`).
+    pub fn niobium(thickness_nm: f64) -> Self {
+        Self {
+            tc_k: 9.2,
+            rho_n_ohm_m: 5.0e-8,
+            thickness_m: thickness_nm * 1e-9,
+            bcs_gap_ratio: BCS_GAP_RATIO,
+        }
+    }
+
+    /// Evaporated Aluminum (Al) thin film (`T_c = 1.2 K`, `rho_n = 2.5e-8 Ohm*m`).
+    pub fn aluminum(thickness_nm: f64) -> Self {
+        Self {
+            tc_k: 1.2,
+            rho_n_ohm_m: 2.5e-8,
+            thickness_m: thickness_nm * 1e-9,
+            bcs_gap_ratio: BCS_GAP_RATIO,
+        }
+    }
+
+    /// High-kinetic-inductance Titanium Nitride (TiN) thin film (`T_c = 4.5 K`, `rho_n = 1.0e-6 Ohm*m`).
+    pub fn titanium_nitride(thickness_nm: f64) -> Self {
+        Self {
+            tc_k: 4.5,
+            rho_n_ohm_m: 1.0e-6,
+            thickness_m: thickness_nm * 1e-9,
+            bcs_gap_ratio: BCS_GAP_RATIO,
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if !self.tc_k.is_finite() || self.tc_k <= 0.0 {
+            return Err("superconductor tc_k must be finite and > 0 K".into());
+        }
+        if !self.rho_n_ohm_m.is_finite() || self.rho_n_ohm_m <= 0.0 {
+            return Err("normal-state resistivity rho_n_ohm_m must be finite and > 0".into());
+        }
+        if !self.thickness_m.is_finite() || self.thickness_m <= 0.0 {
+            return Err("film thickness_m must be finite and > 0".into());
+        }
+        if !self.bcs_gap_ratio.is_finite() || self.bcs_gap_ratio <= 0.0 {
+            return Err("bcs_gap_ratio must be finite and > 0".into());
+        }
+        Ok(())
+    }
+
+    /// Normal-state sheet resistance `R_sq = rho_n / d` (`Ohm / sq`).
+    #[must_use]
+    pub fn sheet_resistance_ohm_per_sq(&self) -> f64 {
+        self.rho_n_ohm_m / self.thickness_m
+    }
+}
+
+/// Mattis-Bardeen & London kinetic inductance evaluation result for a superconducting thin film.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KineticInductanceResult {
+    pub temp_k: f64,
+    pub sheet_resistance_ohm_per_sq: f64,
+    pub bcs_gap_j: f64,
+    /// Dirty-limit Mattis-Bardeen kinetic inductance per square:
+    /// `L_k_sq = hbar * R_sq / (pi * Delta(T) * tanh(Delta(T) / (2 * k_B * T)))` (H/sq).
+    pub lk_mattis_bardeen_h_per_sq: f64,
+    /// Finite-thickness London kinetic inductance per square:
+    /// `L_k_London = mu_0 * lambda_eff(T) * coth(d / lambda_eff(T))` (H/sq).
+    pub lk_london_finite_h_per_sq: f64,
+    /// Effective dirty-limit penetration depth `lambda_eff(T)` (m).
+    pub london_penetration_depth_m: f64,
+}
+
+/// Compute superconducting kinetic inductance per square via both dirty-limit Mattis-Bardeen
+/// and finite-thickness London penetration-depth theory.
+///
+/// Fails closed if `temp_k >= film.tc_k` (film has transitioned to normal state).
+pub fn kinetic_inductance_per_square_h(
+    film: &SuperconductorFilm,
+    temp_k: f64,
+) -> Result<KineticInductanceResult, String> {
+    film.validate()?;
+    if !temp_k.is_finite() || temp_k <= 0.0 {
+        return Err("temperature temp_k must be finite and > 0 K".into());
+    }
+    if temp_k >= film.tc_k {
+        return Err(format!(
+            "superconducting state collapsed: T = {temp_k:.4} K >= Tc = {:.4} K",
+            film.tc_k
+        ));
+    }
+
+    let delta_0 = film.bcs_gap_ratio * BOLTZMANN_KB_JK * film.tc_k;
+    // Muhlschlegel / Tinkham BCS gap interpolation accurate to < 1% across 0 <= T < Tc
+    let delta_t = delta_0 * (1.74 * (film.tc_k / temp_k - 1.0).sqrt()).tanh();
+    let r_sq = film.sheet_resistance_ohm_per_sq();
+    let arg = (delta_t / (2.0 * BOLTZMANN_KB_JK * temp_k)).min(350.0);
+    let tanh_arg = arg.tanh();
+
+    let lk_mb = (HBAR_JS * r_sq) / (PI * delta_t * tanh_arg);
+    let lambda_eff =
+        ((HBAR_JS * film.rho_n_ohm_m) / (PI * MU0_H_PER_M * delta_t * tanh_arg)).sqrt();
+    let x = film.thickness_m / lambda_eff;
+    let coth_x = if x > 30.0 { 1.0 } else { 1.0 / x.tanh() };
+    let lk_london = MU0_H_PER_M * lambda_eff * coth_x;
+
+    Ok(KineticInductanceResult {
+        temp_k,
+        sheet_resistance_ohm_per_sq: r_sq,
+        bcs_gap_j: delta_t,
+        lk_mattis_bardeen_h_per_sq: lk_mb,
+        lk_london_finite_h_per_sq: lk_london,
+        london_penetration_depth_m: lambda_eff,
+    })
+}
+
+/// Resonator kinetic inductance fraction `alpha_k = L_k / (L_g + L_k)` and shifted frequency
+/// `f_r = f_0 / sqrt(1 + L_k / L_g)` for a CPW resonator of geometric inductance per unit length `lg_h_per_m`
+/// and center-conductor width `center_width_m`.
+pub fn resonator_kinetic_inductance_shift(
+    f0_geometric_hz: f64,
+    lg_h_per_m: f64,
+    center_width_m: f64,
+    lk_h_per_sq: f64,
+) -> Result<(f64, f64), String> {
+    if !f0_geometric_hz.is_finite()
+        || f0_geometric_hz <= 0.0
+        || !lg_h_per_m.is_finite()
+        || lg_h_per_m <= 0.0
+        || !center_width_m.is_finite()
+        || center_width_m <= 0.0
+        || !lk_h_per_sq.is_finite()
+        || lk_h_per_sq < 0.0
+    {
+        return Err("invalid resonator kinetic inductance parameters".into());
+    }
+    let lk_per_m = lk_h_per_sq / center_width_m;
+    let alpha_k = lk_per_m / (lg_h_per_m + lk_per_m);
+    let f_shifted = f0_geometric_hz / (1.0 + lk_per_m / lg_h_per_m).sqrt();
+    Ok((alpha_k, f_shifted))
+}

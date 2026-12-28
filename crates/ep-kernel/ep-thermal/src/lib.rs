@@ -62,6 +62,10 @@ pub use aging::{
     ProgressiveAgingRequest, TddbWeibullModel, TddbWeibullResult,
 };
 pub use blackbody::{blackbody_rgb, BlackbodyRamp};
+pub use cryo::{
+    solve_multistage_cryo_balance, CoaxLinkSpec, CoaxMaterial, CryoStageId, MultiStageCryoConfig,
+    MultiStageCryoReport, MultiStagePlateConfig, MultiStagePlateReport,
+};
 pub use fem_3d::{
     BoxFace, ThermalFaceBc, ThermalFem3D, ThermalFemResult, ThermalMaterial3D, VolumetricJouleHeat,
 };

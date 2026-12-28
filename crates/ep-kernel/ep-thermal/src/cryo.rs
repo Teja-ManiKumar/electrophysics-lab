@@ -747,6 +747,571 @@ pub struct CoupledStep {
     pub collapsed: bool,
 }
 
+// ---------------------------------------------------------------------------
+// TODO V3-032 — Nonlinear 6-Stage Dilution Refrigerator Thermal Balance &
+// Integrated Cryogenic Coax Thermal Conductivity (300K/50K/4K/1K/100mK/15mK)
+// ---------------------------------------------------------------------------
+
+/// Cryogenic coaxial cable conductor material for passive thermal-conduction modeling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CoaxMaterial {
+    StainlessSteel304,
+    CuNi7030,
+    NbTi,
+    BeCu,
+}
+
+impl CoaxMaterial {
+    /// Piecewise log-log cryogenic thermal conductivity anchors `(T_K, kappa_W_per_m_K)`
+    /// calibrated to NIST Cryogenic Technologies Group & Krinner et al. (2019).
+    fn conductivity_table(&self) -> &'static [(f64, f64)] {
+        match self {
+            Self::StainlessSteel304 => &[
+                (0.01, 2.0e-4),
+                (0.1, 2.5e-3),
+                (1.0, 0.055),
+                (4.0, 0.27),
+                (10.0, 0.80),
+                (50.0, 5.8),
+                (100.0, 9.4),
+                (300.0, 15.0),
+            ],
+            Self::CuNi7030 => &[
+                (0.01, 4.0e-4),
+                (0.1, 5.0e-3),
+                (1.0, 0.095),
+                (4.0, 0.50),
+                (10.0, 1.6),
+                (50.0, 12.0),
+                (100.0, 19.0),
+                (300.0, 29.0),
+            ],
+            Self::NbTi => &[
+                // Superconducting below Tc ~ 9.2 K -> electronic conductivity frozen out, phonon T^3 tail
+                (0.01, 2.0e-6),
+                (0.1, 1.2e-4),
+                (1.0, 0.015),
+                (4.0, 0.11),
+                (9.2, 0.42),
+                (50.0, 3.5),
+                (100.0, 6.0),
+                (300.0, 9.5),
+            ],
+            Self::BeCu => &[
+                (0.01, 2.0e-3),
+                (0.1, 0.025),
+                (1.0, 0.45),
+                (4.0, 2.0),
+                (10.0, 6.0),
+                (50.0, 35.0),
+                (100.0, 65.0),
+                (300.0, 115.0),
+            ],
+        }
+    }
+
+    /// Evaluate thermal conductivity `kappa(T)` in `W / (m * K)` via continuous log-log interpolation.
+    #[must_use]
+    pub fn thermal_conductivity_w_per_m_k(&self, temp_k: f64) -> f64 {
+        let t = temp_k.max(1e-4);
+        let pts = self.conductivity_table();
+        if t <= pts[0].0 {
+            let (t0, k0) = pts[0];
+            let (t1, k1) = pts[1];
+            let p = (k1 / k0).ln() / (t1 / t0).ln();
+            return k0 * (t / t0).powf(p);
+        }
+        if t >= pts[pts.len() - 1].0 {
+            return pts[pts.len() - 1].1;
+        }
+        for win in pts.windows(2) {
+            let (t0, k0) = win[0];
+            let (t1, k1) = win[1];
+            if t >= t0 && t <= t1 {
+                let u = (t / t0).ln() / (t1 / t0).ln();
+                return k0 * (k1 / k0).powf(u);
+            }
+        }
+        pts[pts.len() - 1].1
+    }
+
+    /// Exact closed-form integral `int_{t_lo}^{t_hi} kappa(T) dT` in `W / m` over the piecewise
+    /// log-log thermal conductivity curve.
+    pub fn integrated_thermal_conductivity_w_per_m(
+        &self,
+        t_lo_k: f64,
+        t_hi_k: f64,
+    ) -> Result<f64, String> {
+        if !t_lo_k.is_finite() || !t_hi_k.is_finite() || t_lo_k <= 0.0 || t_hi_k <= 0.0 {
+            return Err("integration temperatures must be finite and > 0 K".into());
+        }
+        if t_hi_k <= t_lo_k {
+            return Ok(0.0);
+        }
+        let pts = self.conductivity_table();
+        let mut knots = Vec::with_capacity(pts.len() + 2);
+        knots.push(t_lo_k);
+        for &(tk, _) in pts {
+            if tk > t_lo_k && tk < t_hi_k {
+                knots.push(tk);
+            }
+        }
+        knots.push(t_hi_k);
+
+        let mut total = 0.0_f64;
+        for win in knots.windows(2) {
+            let (a, b) = (win[0], win[1]);
+            if b <= a {
+                continue;
+            }
+            let ka = self.thermal_conductivity_w_per_m_k(a);
+            let kb = self.thermal_conductivity_w_per_m_k(b);
+            let p = (kb / ka).ln() / (b / a).ln();
+            if (p + 1.0).abs() < 1e-8 {
+                total += ka * a * (b / a).ln();
+            } else {
+                total += (kb * b - ka * a) / (p + 1.0);
+            }
+        }
+        Ok(total)
+    }
+}
+
+/// Canonical 6-stage dilution refrigerator temperature ladder indices.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CryoStageId {
+    Room300K = 0,
+    Pt1_50K = 1,
+    Pt2_4K = 2,
+    Still1K = 3,
+    ColdPlate100mK = 4,
+    MixingChamber15mK = 5,
+}
+
+impl CryoStageId {
+    pub const ALL: [CryoStageId; 6] = [
+        Self::Room300K,
+        Self::Pt1_50K,
+        Self::Pt2_4K,
+        Self::Still1K,
+        Self::ColdPlate100mK,
+        Self::MixingChamber15mK,
+    ];
+
+    #[must_use]
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Room300K => "300K",
+            Self::Pt1_50K => "50K",
+            Self::Pt2_4K => "4K",
+            Self::Still1K => "1K_Still",
+            Self::ColdPlate100mK => "100mK_CP",
+            Self::MixingChamber15mK => "15mK_MXC",
+        }
+    }
+}
+
+/// Coaxial harness bundle spanning between two adjacent (or non-adjacent) cryostat stages.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoaxLinkSpec {
+    pub upper_stage: CryoStageId,
+    pub lower_stage: CryoStageId,
+    pub material: CoaxMaterial,
+    /// Metallic cross-sectional area of outer shield + center conductor per coax line `(m^2)`.
+    /// Standard UT-085 semi-rigid coax is `~1.72e-6 m^2`.
+    pub conductor_area_m2: f64,
+    /// Thermalized coax length between the two stages `(m)`.
+    pub length_m: f64,
+    /// Number of parallel coax lines in this harness link.
+    pub line_count: usize,
+}
+
+/// Stage cooling-curve & active heat-dissipation parameters for one cryostat plate.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MultiStagePlateConfig {
+    pub stage: CryoStageId,
+    /// Nominal unloaded base temperature `T_base` (K).
+    pub base_temp_k: f64,
+    /// Cooling capacity `Q_cap` (W) at nominal operating temperature (strict quench ceiling).
+    pub cooling_capacity_w: f64,
+    /// Effective cooling slope `dQ_cool/dT` (W/K) around base temperature (for non-MXC stages).
+    pub cooling_slope_w_per_k: f64,
+    /// Active electrical/optical dissipation on this plate (e.g., 4 K HEMT LNA bias, cryogenic CMOS, RF attenuator heat).
+    pub active_load_w: f64,
+}
+
+/// Configuration for the nonlinear 6-stage dilution refrigerator steady-state thermal solver.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MultiStageCryoConfig {
+    pub plates: [MultiStagePlateConfig; 6],
+    pub coax_links: Vec<CoaxLinkSpec>,
+    /// Verified mixing-chamber cooling curve (Bluefors XLD400 15 mK -> 100 mK -> 4 K ladder).
+    pub mxc_stage_15mk_w: f64,
+    pub mxc_stage_100mk_w: f64,
+    pub mxc_stage_4k_w: f64,
+}
+
+impl MultiStageCryoConfig {
+    /// Standard 6-stage Bluefors XLD400 dilution refrigerator with 12 mW MXC budget,
+    /// 4 K HEMT LNA dissipation, SS304 upper coax harness, and NbTi sub-4 K readout lines.
+    pub fn standard_xld400(
+        n_drive_lines: usize,
+        n_readout_lines: usize,
+        hemt_power_w_per_line: f64,
+    ) -> Self {
+        let total_lines = n_drive_lines + n_readout_lines;
+        let ut085_area = 1.72e-6;
+        let mut links = vec![
+            CoaxLinkSpec {
+                upper_stage: CryoStageId::Room300K,
+                lower_stage: CryoStageId::Pt1_50K,
+                material: CoaxMaterial::StainlessSteel304,
+                conductor_area_m2: ut085_area,
+                length_m: 0.25,
+                line_count: total_lines,
+            },
+            CoaxLinkSpec {
+                upper_stage: CryoStageId::Pt1_50K,
+                lower_stage: CryoStageId::Pt2_4K,
+                material: CoaxMaterial::StainlessSteel304,
+                conductor_area_m2: ut085_area,
+                length_m: 0.25,
+                line_count: total_lines,
+            },
+            CoaxLinkSpec {
+                upper_stage: CryoStageId::Pt2_4K,
+                lower_stage: CryoStageId::Still1K,
+                material: CoaxMaterial::StainlessSteel304,
+                conductor_area_m2: ut085_area,
+                length_m: 0.22,
+                line_count: n_drive_lines,
+            },
+            CoaxLinkSpec {
+                upper_stage: CryoStageId::Still1K,
+                lower_stage: CryoStageId::ColdPlate100mK,
+                material: CoaxMaterial::StainlessSteel304,
+                conductor_area_m2: ut085_area,
+                length_m: 0.20,
+                line_count: n_drive_lines,
+            },
+            CoaxLinkSpec {
+                upper_stage: CryoStageId::ColdPlate100mK,
+                lower_stage: CryoStageId::MixingChamber15mK,
+                material: CoaxMaterial::StainlessSteel304,
+                conductor_area_m2: ut085_area,
+                length_m: 0.20,
+                line_count: n_drive_lines,
+            },
+        ];
+        if n_readout_lines > 0 {
+            links.push(CoaxLinkSpec {
+                upper_stage: CryoStageId::Pt2_4K,
+                lower_stage: CryoStageId::Still1K,
+                material: CoaxMaterial::NbTi,
+                conductor_area_m2: ut085_area,
+                length_m: 0.22,
+                line_count: n_readout_lines,
+            });
+            links.push(CoaxLinkSpec {
+                upper_stage: CryoStageId::Still1K,
+                lower_stage: CryoStageId::ColdPlate100mK,
+                material: CoaxMaterial::NbTi,
+                conductor_area_m2: ut085_area,
+                length_m: 0.20,
+                line_count: n_readout_lines,
+            });
+            links.push(CoaxLinkSpec {
+                upper_stage: CryoStageId::ColdPlate100mK,
+                lower_stage: CryoStageId::MixingChamber15mK,
+                material: CoaxMaterial::NbTi,
+                conductor_area_m2: ut085_area,
+                length_m: 0.20,
+                line_count: n_readout_lines,
+            });
+        }
+
+        Self {
+            plates: [
+                MultiStagePlateConfig {
+                    stage: CryoStageId::Room300K,
+                    base_temp_k: 300.0,
+                    cooling_capacity_w: 1.0e6,
+                    cooling_slope_w_per_k: 1.0e6,
+                    active_load_w: 0.0,
+                },
+                MultiStagePlateConfig {
+                    stage: CryoStageId::Pt1_50K,
+                    base_temp_k: 50.0,
+                    cooling_capacity_w: 40.0,
+                    cooling_slope_w_per_k: 2.0,
+                    active_load_w: 0.0,
+                },
+                MultiStagePlateConfig {
+                    stage: CryoStageId::Pt2_4K,
+                    base_temp_k: 4.0,
+                    cooling_capacity_w: 1.5,
+                    cooling_slope_w_per_k: 1.5,
+                    active_load_w: (n_readout_lines as f64) * hemt_power_w_per_line,
+                },
+                MultiStagePlateConfig {
+                    stage: CryoStageId::Still1K,
+                    base_temp_k: 1.0,
+                    cooling_capacity_w: 40.0e-3,
+                    cooling_slope_w_per_k: 0.10,
+                    active_load_w: 0.0,
+                },
+                MultiStagePlateConfig {
+                    stage: CryoStageId::ColdPlate100mK,
+                    base_temp_k: 0.100,
+                    cooling_capacity_w: 2.0e-4,
+                    cooling_slope_w_per_k: 4.0e-3,
+                    active_load_w: 0.0,
+                },
+                MultiStagePlateConfig {
+                    stage: CryoStageId::MixingChamber15mK,
+                    base_temp_k: 0.015,
+                    cooling_capacity_w: 12.0e-3,
+                    cooling_slope_w_per_k: 0.30,
+                    active_load_w: 0.0,
+                },
+            ],
+            coax_links: links,
+            mxc_stage_15mk_w: 0.012,
+            mxc_stage_100mk_w: 0.100,
+            mxc_stage_4k_w: 1.5,
+        }
+    }
+
+    /// Evaluate the nonlinear mixing-chamber cooling curve `Q_cool(T_MXC)` matching the WP-5.6 06-JSON ladder.
+    #[must_use]
+    pub fn mxc_cooling_power_w(&self, t_k: f64) -> f64 {
+        if t_k <= 0.1 {
+            let f = t_k.max(1e-6) / 0.1;
+            self.mxc_stage_15mk_w.max(self.mxc_stage_100mk_w * f * f)
+        } else if t_k <= 4.0 {
+            self.mxc_stage_100mk_w
+                + ((self.mxc_stage_4k_w - self.mxc_stage_100mk_w) * (t_k - 0.1)) / 3.9
+        } else {
+            self.mxc_stage_4k_w
+        }
+    }
+}
+
+/// Solved thermal balance telemetry for one cryostat stage.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MultiStagePlateReport {
+    pub stage: CryoStageId,
+    pub label: String,
+    pub equilibrium_temp_k: f64,
+    pub passive_coax_inflow_w: f64,
+    pub passive_coax_outflow_w: f64,
+    pub active_load_w: f64,
+    pub total_net_heat_load_w: f64,
+    pub cooling_capacity_at_base_w: f64,
+    pub cooling_power_at_eq_w: f64,
+    pub quenched: bool,
+}
+
+/// Full 6-stage nonlinear cryostat thermal balance report.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MultiStageCryoReport {
+    pub plates: [MultiStagePlateReport; 6],
+    pub mxc_quenched: bool,
+    pub any_stage_quenched: bool,
+    pub max_balance_residual_w: f64,
+    pub iterations: usize,
+}
+
+/// Solve the nonlinear coupled 6-stage dilution cryostat thermal balance across
+/// 300 K / 50 K / 4 K / 1 K / 100 mK / 15 mK using integrated material thermal conductivities.
+///
+/// Fails closed (`mxc_quenched = true`) whenever total 15 mK heat load strictly exceeds
+/// `Q_cool(T_base_MXC)` (`mxc_stage_15mk_w`).
+pub fn solve_multistage_cryo_balance(
+    cfg: &MultiStageCryoConfig,
+) -> Result<MultiStageCryoReport, String> {
+    for (idx, p) in cfg.plates.iter().enumerate() {
+        if p.stage.index() != idx {
+            return Err(format!("plates[{idx}] has mismatched stage {:?}", p.stage));
+        }
+        if !p.base_temp_k.is_finite()
+            || p.base_temp_k <= 0.0
+            || !p.cooling_capacity_w.is_finite()
+            || p.cooling_capacity_w <= 0.0
+            || !p.cooling_slope_w_per_k.is_finite()
+            || p.cooling_slope_w_per_k <= 0.0
+            || !p.active_load_w.is_finite()
+            || p.active_load_w < 0.0
+        {
+            return Err(format!("invalid plate parameters on stage {:?}", p.stage));
+        }
+    }
+    for link in &cfg.coax_links {
+        if !link.conductor_area_m2.is_finite()
+            || link.conductor_area_m2 <= 0.0
+            || !link.length_m.is_finite()
+            || link.length_m <= 0.0
+        {
+            return Err("coax link area and length must be finite and > 0".into());
+        }
+        if link.upper_stage.index() >= link.lower_stage.index() {
+            return Err("coax link upper_stage must be warmer than lower_stage".into());
+        }
+    }
+
+    let mut temps: [f64; 6] = std::array::from_fn(|i| cfg.plates[i].base_temp_k);
+    let mut iters = 0usize;
+
+    // Fixed-point Picard / exact per-stage inverse cooling curve solver (converges rapidly because
+    // coax thermal coupling is weak relative to pulse-tube / still cooling slopes).
+    for it in 1..=60 {
+        iters = it;
+        let mut inflow = [0.0_f64; 6];
+        let mut outflow = [0.0_f64; 6];
+
+        for link in &cfg.coax_links {
+            if link.line_count == 0 {
+                continue;
+            }
+            let u = link.upper_stage.index();
+            let l = link.lower_stage.index();
+            let t_hi = temps[u].max(temps[l]);
+            let t_lo = temps[u].min(temps[l]);
+            let k_int = link
+                .material
+                .integrated_thermal_conductivity_w_per_m(t_lo, t_hi)?;
+            let sign = if temps[u] >= temps[l] { 1.0 } else { -1.0 };
+            let q_w =
+                sign * (link.line_count as f64) * (link.conductor_area_m2 / link.length_m) * k_int;
+            if q_w >= 0.0 {
+                outflow[u] += q_w;
+                inflow[l] += q_w;
+            } else {
+                inflow[u] += -q_w;
+                outflow[l] += -q_w;
+            }
+        }
+
+        let mut max_dt = 0.0_f64;
+        // Stage 0 (300 K) is fixed room-temperature boundary bath
+        for i in 1..6 {
+            let p = &cfg.plates[i];
+            let q_net = (inflow[i] - outflow[i] + p.active_load_w).max(0.0);
+            let t_new = if i == 5 {
+                // Invert the nonlinear MXC cooling curve Q_cool(T) = q_net:
+                // Below base capacity -> stays regulated at base_temp_k (15 mK).
+                if q_net <= cfg.mxc_stage_15mk_w {
+                    p.base_temp_k
+                } else if q_net <= cfg.mxc_stage_100mk_w {
+                    (0.1 * (q_net / cfg.mxc_stage_100mk_w).sqrt()).max(p.base_temp_k)
+                } else if q_net <= cfg.mxc_stage_4k_w {
+                    0.1 + 3.9 * (q_net - cfg.mxc_stage_100mk_w)
+                        / (cfg.mxc_stage_4k_w - cfg.mxc_stage_100mk_w).max(1e-12)
+                } else {
+                    // Unbounded thermal runaway above 4 K cap -> clamp to 300 K bath
+                    300.0
+                }
+            } else {
+                // Linearized stage cooling curve around unloaded base temperature; capped at 300 K
+                let t_lin = p.base_temp_k + q_net / p.cooling_slope_w_per_k;
+                t_lin.min(300.0)
+            };
+            max_dt = max_dt.max((t_new - temps[i]).abs());
+            temps[i] = 0.5 * temps[i] + 0.5 * t_new;
+        }
+        if max_dt < 1e-10 {
+            break;
+        }
+    }
+
+    // Final exact flux pass at converged equilibrium temperatures
+    let mut inflow = [0.0_f64; 6];
+    let mut outflow = [0.0_f64; 6];
+    for link in &cfg.coax_links {
+        if link.line_count == 0 {
+            continue;
+        }
+        let u = link.upper_stage.index();
+        let l = link.lower_stage.index();
+        let t_hi = temps[u].max(temps[l]);
+        let t_lo = temps[u].min(temps[l]);
+        let k_int = link
+            .material
+            .integrated_thermal_conductivity_w_per_m(t_lo, t_hi)?;
+        let sign = if temps[u] >= temps[l] { 1.0 } else { -1.0 };
+        let q_w =
+            sign * (link.line_count as f64) * (link.conductor_area_m2 / link.length_m) * k_int;
+        if q_w >= 0.0 {
+            outflow[u] += q_w;
+            inflow[l] += q_w;
+        } else {
+            inflow[u] += -q_w;
+            outflow[l] += -q_w;
+        }
+    }
+
+    let mut max_res_w = 0.0_f64;
+    let mut reports_vec = Vec::with_capacity(6);
+    for i in 0..6 {
+        let p = &cfg.plates[i];
+        let q_net = (inflow[i] - outflow[i] + p.active_load_w).max(0.0);
+        let q_cap_base = if i == 5 {
+            cfg.mxc_cooling_power_w(p.base_temp_k)
+        } else {
+            p.cooling_capacity_w
+        };
+        let q_cool_eq = if i == 0 {
+            q_net
+        } else if i == 5 {
+            cfg.mxc_cooling_power_w(temps[i])
+        } else {
+            (temps[i] - p.base_temp_k) * p.cooling_slope_w_per_k
+        };
+        let quenched = if i == 0 { false } else { q_net > q_cap_base };
+        if i > 0 && !quenched && temps[i] > p.base_temp_k + 1e-12 {
+            max_res_w = max_res_w.max((q_net - q_cool_eq).abs());
+        }
+        reports_vec.push(MultiStagePlateReport {
+            stage: p.stage,
+            label: p.stage.label().to_string(),
+            equilibrium_temp_k: temps[i],
+            passive_coax_inflow_w: inflow[i],
+            passive_coax_outflow_w: outflow[i],
+            active_load_w: p.active_load_w,
+            total_net_heat_load_w: q_net,
+            cooling_capacity_at_base_w: q_cap_base,
+            cooling_power_at_eq_w: q_cool_eq,
+            quenched,
+        });
+    }
+
+    let plates: [MultiStagePlateReport; 6] = reports_vec
+        .try_into()
+        .map_err(|_| "internal 6-stage report size mismatch".to_string())?;
+    let mxc_quenched = plates[5].quenched;
+    let any_stage_quenched = plates.iter().any(|p| p.quenched);
+
+    Ok(MultiStageCryoReport {
+        plates,
+        mxc_quenched,
+        any_stage_quenched,
+        max_balance_residual_w: max_res_w,
+        iterations: iters,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
