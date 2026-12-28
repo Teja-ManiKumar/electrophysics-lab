@@ -941,6 +941,7 @@ export type LivePayload =
       rootFiles?: string[];
       defines?: Record<string, string>;
       strictSynthesis?: boolean;
+      fsmEncoding?: 'binary' | 'one_hot' | 'gray';
       topModule?: string;
       clockPeriodPs?: number;
     }

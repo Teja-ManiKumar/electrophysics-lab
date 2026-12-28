@@ -2907,24 +2907,44 @@ pub struct RtlCompileReport {
     pub warnings: Vec<String>,
 }
 
-/// Full word-level RTL compilation pipeline: parse -> lower `always` -> optimize -> extract FSMs & memories.
-pub fn compile_verilog_to_rtl_ir(
+/// Full word-level RTL compilation pipeline with V3-034 optimization passes, fail-closed
+/// structural checks (combinational loops & async set/reset conflicts), FSM & memory inference.
+pub fn compile_verilog_to_rtl_ir_with_opt(
     source: &str,
-) -> Result<(RtlModule, RtlCompileReport), RtlIrError> {
+    opt_cfg: &crate::rtl_opt::RtlOptPipelineConfig,
+) -> Result<
+    (
+        RtlModule,
+        RtlCompileReport,
+        crate::rtl_opt::RtlOptPipelineReport,
+    ),
+    RtlIrError,
+> {
     let mut module = parse_verilog_to_rtl_ir(source)?;
-    lower_processes(&mut module)?;
-    let opt_stats = optimize_rtl_module(&mut module);
+    let opt_report = crate::rtl_opt::run_rtl_opt_pipeline(&mut module, opt_cfg)
+        .map_err(|e| err(e.to_string()))?;
     let extracted_fsms = extract_fsms(&module);
     let (inferred_registers, inferred_memories) = infer_registers_and_memories(&module);
     let report = RtlCompileReport {
         module_name: module.name.clone(),
         wire_count: module.wires.len(),
-        opt_stats,
+        opt_stats: opt_report.legacy_stats.clone(),
         extracted_fsms,
         inferred_registers,
         inferred_memories,
         warnings: module.warnings.clone(),
     };
+    Ok((module, report, opt_report))
+}
+
+/// Full word-level RTL compilation pipeline: parse -> lower `always` -> V3-034 optimize -> extract FSMs & memories.
+pub fn compile_verilog_to_rtl_ir(
+    source: &str,
+) -> Result<(RtlModule, RtlCompileReport), RtlIrError> {
+    let (module, report, _) = compile_verilog_to_rtl_ir_with_opt(
+        source,
+        &crate::rtl_opt::RtlOptPipelineConfig::default(),
+    )?;
     Ok((module, report))
 }
 

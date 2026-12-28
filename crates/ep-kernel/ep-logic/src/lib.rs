@@ -42,6 +42,7 @@ pub mod queue;
 pub mod radix;
 pub mod radix_synth;
 pub mod rtl_ir;
+pub mod rtl_opt;
 pub mod sv_frontend;
 pub mod timing;
 pub mod truth_table;
@@ -108,16 +109,26 @@ pub use radix_synth::{
     NRadixSynthRequest, PostImplicantCube, SynthesizedNRadixGate, VerificationCoverageMode,
 };
 pub use rtl_ir::{
-    compile_verilog_to_rtl_ir, extract_fsms, infer_registers_and_memories, lower_processes,
-    optimize_rtl_module, parse_verilog_to_rtl_ir, rtl_ir_preset_verilog, simulate_rtl_ir, BinaryOp,
-    ExtractedFsm, FsmArc, InferredMemory, InferredRegister, PortDir, RtlCell, RtlCellKind,
-    RtlCompileReport, RtlExpr, RtlIrError, RtlModule, RtlOptStats, RtlProcess, RtlStmt, RtlWire,
-    Sensitivity, SignalRef, UnaryOp,
+    compile_verilog_to_rtl_ir, compile_verilog_to_rtl_ir_with_opt, extract_fsms,
+    infer_registers_and_memories, lower_processes, optimize_rtl_module, parse_verilog_to_rtl_ir,
+    rtl_ir_preset_verilog, simulate_rtl_ir, BinaryOp, ExtractedFsm, FsmArc, InferredMemory,
+    InferredRegister, PortDir, RtlCell, RtlCellKind, RtlCompileReport, RtlExpr, RtlIrError,
+    RtlModule, RtlOptStats, RtlProcess, RtlStmt, RtlWire, Sensitivity, SignalRef, UnaryOp,
+};
+pub use rtl_opt::{
+    detect_async_set_reset_conflicts, detect_combinational_loops, estimate_rtl_gate_area,
+    extract_advanced_fsms, infer_advanced_memories, pass_opt_expr, pass_opt_merge,
+    pass_opt_muxtree, pass_opt_share, pass_proc_dffe_and_classify, recode_fsm_in_module,
+    run_rtl_opt_pipeline, topological_sort_comb_cells, validate_rtl_netlist, AdvancedFsmInfo,
+    AdvancedMemoryReport, ClassifiedFlipFlop, FlipFlopKind, FsmEncoding, FsmRecodeReport,
+    MemoryMappingKind, MemoryPortTopology, RtlOptError, RtlOptPipelineConfig, RtlOptPipelineReport,
+    SigChunk, SigSpec,
 };
 pub use sv_frontend::{
-    compile_sv_to_rtl_ir, elaborate_sv_project, parse_sv_design, parse_sv_project,
-    preprocess_sv_project, tokenize_sv, ExprType, SourceLoc, SvConstVal, SvDesignAst,
-    SvDiagSeverity, SvDiagnostic, SvElaboratedDesign, SvFrontendError, SvProject, TimescaleSpec,
+    compile_sv_to_rtl_ir, elaborate_sv_project, elaborate_sv_project_with_opt, parse_sv_design,
+    parse_sv_project, preprocess_sv_project, tokenize_sv, ExprType, SourceLoc, SvConstVal,
+    SvDesignAst, SvDiagSeverity, SvDiagnostic, SvElaboratedDesign, SvFrontendError, SvProject,
+    TimescaleSpec,
 };
 pub use timing::{
     analyze_static_timing, check_dynamic_timing, DynamicTimingReport, StaticTimingReport,

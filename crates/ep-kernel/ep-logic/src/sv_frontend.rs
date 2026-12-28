@@ -4285,20 +4285,20 @@ pub fn parse_sv_project(project: &SvProject) -> Result<SvDesignAst, SvFrontendEr
 // ============================================================================
 
 use crate::rtl_ir::{
-    extract_fsms, infer_registers_and_memories, lower_processes, optimize_rtl_module, BinaryOp,
-    PortDir, RtlCompileReport, RtlExpr, RtlModule, RtlProcess, RtlStmt, RtlWire, Sensitivity,
-    UnaryOp,
+    extract_fsms, infer_registers_and_memories, BinaryOp, PortDir, RtlCompileReport, RtlExpr,
+    RtlModule, RtlProcess, RtlStmt, RtlWire, Sensitivity, UnaryOp,
 };
 
 const MAX_GENERATE_ITERS: usize = 1024;
 const MAX_INST_DEPTH: usize = 32;
 
 /// Elaborated SystemVerilog design lowered to `RtlModule` with full diagnostics & provenance.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SvElaboratedDesign {
     pub top_module: String,
     pub rtl_module: RtlModule,
     pub compile_report: RtlCompileReport,
+    pub opt_report: crate::rtl_opt::RtlOptPipelineReport,
     pub timescale: Option<TimescaleSpec>,
     pub diagnostics: Vec<SvDiagnostic>,
     pub elaborated_instances: Vec<String>,
@@ -6258,7 +6258,11 @@ impl<'a> Elaborator<'a> {
         }
 
         self.rtl.processes.push(RtlProcess {
-            name: pname,
+            name: if proc_blk.kind == SvProcessKind::AlwaysLatch {
+                format!("always_latch_{pname}")
+            } else {
+                pname
+            },
             sensitivity,
             body,
         });
@@ -7055,6 +7059,15 @@ fn compute_must_assigned(stmts: &[SvStmt]) -> BTreeSet<String> {
 /// Preprocess, parse, elaborate, check latches & multi-drivers, and lower a multi-file
 /// IEEE 1364-2005 / IEEE 1800 SystemVerilog project into a verified, optimized `RtlModule`.
 pub fn elaborate_sv_project(project: &SvProject) -> Result<SvElaboratedDesign, SvFrontendError> {
+    elaborate_sv_project_with_opt(project, &crate::rtl_opt::RtlOptPipelineConfig::default())
+}
+
+/// Preprocess, parse, elaborate, check latches & multi-drivers, run the V3-034 word-level RTL
+/// optimization pipeline with custom options, and return the verified `SvElaboratedDesign`.
+pub fn elaborate_sv_project_with_opt(
+    project: &SvProject,
+    opt_cfg: &crate::rtl_opt::RtlOptPipelineConfig,
+) -> Result<SvElaboratedDesign, SvFrontendError> {
     let ast = parse_sv_project(project)?;
     let top_name = if let Some(top) = &project.top_module {
         if !ast.modules.contains_key(top) {
@@ -7066,13 +7079,11 @@ pub fn elaborate_sv_project(project: &SvProject) -> Result<SvElaboratedDesign, S
         }
         top.clone()
     } else {
-        // Deterministically pick the module that is not instantiated by any other module (or first in BTreeMap)
         let mut instantiated = BTreeSet::new();
         for m in ast.modules.values() {
             collect_instantiated_modules(&m.items, &mut instantiated);
         }
-        let candidate = ast
-            .modules
+        ast.modules
             .keys()
             .find(|name| !instantiated.contains(*name))
             .or_else(|| ast.modules.keys().next())
@@ -7083,8 +7094,7 @@ pub fn elaborate_sv_project(project: &SvProject) -> Result<SvElaboratedDesign, S
                     SourceLoc::new("<project>", 1, 1),
                     "HDL project contains no module declarations",
                 )
-            })?;
-        candidate
+            })?
     };
 
     let top_loc = ast.modules[&top_name].loc.clone();
@@ -7099,15 +7109,14 @@ pub fn elaborate_sv_project(project: &SvProject) -> Result<SvElaboratedDesign, S
     }
 
     let mut module = elab.rtl;
-    lower_processes(&mut module)
-        .map_err(|e| SvFrontendError::new("SV_LOWER_ERROR", top_loc.clone(), e.to_string()))?;
-    let opt_stats = optimize_rtl_module(&mut module);
+    let opt_report = crate::rtl_opt::run_rtl_opt_pipeline(&mut module, opt_cfg)
+        .map_err(|e| SvFrontendError::new(e.code, top_loc.clone(), e.message))?;
     let extracted_fsms = extract_fsms(&module);
     let (inferred_registers, inferred_memories) = infer_registers_and_memories(&module);
     let compile_report = RtlCompileReport {
         module_name: module.name.clone(),
         wire_count: module.wires.len(),
-        opt_stats,
+        opt_stats: opt_report.legacy_stats.clone(),
         extracted_fsms,
         inferred_registers,
         inferred_memories,
@@ -7118,12 +7127,12 @@ pub fn elaborate_sv_project(project: &SvProject) -> Result<SvElaboratedDesign, S
         top_module: top_name,
         rtl_module: module,
         compile_report,
+        opt_report,
         timescale: ast.timescale.clone(),
         diagnostics: elab.diagnostics,
         elaborated_instances: elab.elaborated_instances,
     })
 }
-
 fn collect_instantiated_modules(items: &[SvModuleItem], out: &mut BTreeSet<String>) {
     for it in items {
         match it {

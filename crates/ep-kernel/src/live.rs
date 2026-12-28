@@ -846,6 +846,8 @@ pub enum LivePayload {
         defines: Option<std::collections::BTreeMap<String, String>>,
         #[serde(default, rename = "strictSynthesis")]
         strict_synthesis: Option<bool>,
+        #[serde(default, rename = "fsmEncoding")]
+        fsm_encoding: Option<String>,
         #[serde(default, rename = "topModule")]
         top_module: Option<String>,
         #[serde(default, rename = "clockPeriodPs")]
@@ -2298,6 +2300,7 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             root_files,
             defines,
             strict_synthesis,
+            fsm_encoding,
             top_module,
             clock_period_ps,
         } => {
@@ -2311,6 +2314,30 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     );
                 }
             }
+            let recode_fsms = match fsm_encoding
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                None => None,
+                Some("binary") => Some(ep_logic::FsmEncoding::Binary),
+                Some("one_hot" | "onehot") => Some(ep_logic::FsmEncoding::OneHot),
+                Some("gray") => Some(ep_logic::FsmEncoding::Gray),
+                Some(other) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        format!(
+                            "unsupported rtlCompile fsmEncoding '{other}' (expected binary, one_hot, or gray)"
+                        ),
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+            let opt_cfg = ep_logic::RtlOptPipelineConfig {
+                recode_fsms,
+                ..ep_logic::RtlOptPipelineConfig::default()
+            };
             let clean_top = top_module
                 .as_deref()
                 .map(str::trim)
@@ -2335,7 +2362,7 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     top_module: clean_top,
                     strict_synthesis: strict_synthesis.unwrap_or(true),
                 };
-                return match ep_logic::elaborate_sv_project(&proj) {
+                return match ep_logic::elaborate_sv_project_with_opt(&proj, &opt_cfg) {
                     Ok(elab) => {
                         let mut payload = serde_json::to_value(&elab.compile_report)
                             .unwrap_or(serde_json::Value::Null);
@@ -2347,6 +2374,11 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                             obj.insert(
                                 "diagnostics".into(),
                                 serde_json::to_value(&elab.diagnostics)
+                                    .unwrap_or(serde_json::Value::Null),
+                            );
+                            obj.insert(
+                                "optPipeline".into(),
+                                serde_json::to_value(&elab.opt_report)
                                     .unwrap_or(serde_json::Value::Null),
                             );
                             obj.insert(
@@ -2418,7 +2450,7 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                 proj.top_module = clean_top;
                 proj.defines = defines.clone().unwrap_or_default();
                 proj.strict_synthesis = strict_synthesis.unwrap_or(true);
-                return match ep_logic::elaborate_sv_project(&proj) {
+                return match ep_logic::elaborate_sv_project_with_opt(&proj, &opt_cfg) {
                     Ok(elab) => {
                         let mut payload = serde_json::to_value(&elab.compile_report)
                             .unwrap_or(serde_json::Value::Null);
@@ -2430,6 +2462,11 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                             obj.insert(
                                 "diagnostics".into(),
                                 serde_json::to_value(&elab.diagnostics)
+                                    .unwrap_or(serde_json::Value::Null),
+                            );
+                            obj.insert(
+                                "optPipeline".into(),
+                                serde_json::to_value(&elab.opt_report)
                                     .unwrap_or(serde_json::Value::Null),
                             );
                             obj.insert(
@@ -2456,8 +2493,8 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                 };
             }
 
-            match ep_logic::compile_verilog_to_rtl_ir(source) {
-                Ok((_, report)) => {
+            match ep_logic::compile_verilog_to_rtl_ir_with_opt(source, &opt_cfg) {
+                Ok((_, report, opt_report)) => {
                     if let Some(expected_top) = &clean_top {
                         if report.module_name != *expected_top {
                             return LiveResponse::refused(
@@ -2471,13 +2508,21 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                             );
                         }
                     }
+                    let mut payload =
+                        serde_json::to_value(report).unwrap_or(serde_json::Value::Null);
+                    if let Some(obj) = payload.as_object_mut() {
+                        obj.insert(
+                            "optPipeline".into(),
+                            serde_json::to_value(&opt_report).unwrap_or(serde_json::Value::Null),
+                        );
+                    }
                     LiveResponse::ok(
                         req,
                         backend,
                         ProvenanceBadge::SimulatedPhysicsModel,
                         "word-level-rtl-compiler",
                         None,
-                        serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
+                        payload,
                     )
                 }
                 Err(legacy_err) => {
@@ -2485,7 +2530,7 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     let mut proj = ep_logic::SvProject::single_file("top.v", source);
                     proj.top_module = clean_top;
                     proj.strict_synthesis = strict_synthesis.unwrap_or(true);
-                    match ep_logic::elaborate_sv_project(&proj) {
+                    match ep_logic::elaborate_sv_project_with_opt(&proj, &opt_cfg) {
                         Ok(elab) => LiveResponse::ok(
                             req,
                             backend,
