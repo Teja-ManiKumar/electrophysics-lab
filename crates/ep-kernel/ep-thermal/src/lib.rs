@@ -34,6 +34,7 @@
 pub mod aging;
 pub mod blackbody;
 pub mod cryo;
+pub mod fem_3d;
 pub mod forensics;
 pub mod pde;
 pub mod reference;
@@ -56,6 +57,9 @@ pub use aging::{
     ProgressiveAgingRequest,
 };
 pub use blackbody::{blackbody_rgb, BlackbodyRamp};
+pub use fem_3d::{
+    BoxFace, ThermalFaceBc, ThermalFem3D, ThermalFemResult, ThermalMaterial3D, VolumetricJouleHeat,
+};
 pub use forensics::{
     build_autopsy, ForensicMeta, ForensicReport, ForensicRingBuffer, SampleRecord,
 };

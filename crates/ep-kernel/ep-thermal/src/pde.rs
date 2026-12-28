@@ -39,6 +39,9 @@ use ep_core::admission::{
 /// Total-cell ceiling derived from the ep-core 2D budget (128×128 = 16384).
 pub const MAX_THERMAL_CELLS: usize = THERMAL_MAX_COLS * THERMAL_MAX_ROWS;
 
+/// CODATA 2018 exact Stefan-Boltzmann constant (W / (m^2 * K^4)).
+pub const STEFAN_BOLTZMANN_W_M2_K4: f64 = 5.670_374_419e-8;
+
 /// Edge boundary treatment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BoundaryMode {
@@ -1088,6 +1091,112 @@ impl ThermalGrid3D {
                 BandedLu::from_entries(n, p, &e)
             }
         }
+    }
+
+    /// Implicit Backward-Euler step augmented with linearized Stefan-Boltzmann radiative loss
+    /// `q_rad = emissivity * sigma_SB * (T^4 - T_amb^4)` on every outer surface face (TODO V3-030).
+    pub fn step_be_radiative(&mut self, dt: f64, emissivity: f64) -> f64 {
+        if !dt.is_finite() || dt <= 0.0 {
+            return self.max_temp();
+        }
+        let eps = emissivity.clamp(0.0, 1.0);
+        let t_amb4 = self.ambient_k.powi(4);
+        let vol = self.cell_volume();
+        let face_area = self.dx_m * self.dx_m;
+        let (nx, ny, nz) = (self.nx, self.ny, self.nz);
+
+        // Apply implicit radiation damping on exposed boundary cells before the linear BE diffusion step
+        if eps > 0.0 {
+            for z in 0..nz {
+                for y in 0..ny {
+                    for x in 0..nx {
+                        let mut exposed = 0usize;
+                        if x == 0 {
+                            exposed += 1;
+                        }
+                        if x + 1 == nx {
+                            exposed += 1;
+                        }
+                        if y == 0 {
+                            exposed += 1;
+                        }
+                        if y + 1 == ny {
+                            exposed += 1;
+                        }
+                        if z == 0 {
+                            exposed += 1;
+                        }
+                        if z + 1 == nz {
+                            exposed += 1;
+                        }
+                        if exposed == 0 {
+                            continue;
+                        }
+                        let idx = (z * ny + y) * nx + x;
+                        let mut t = self.temp[idx].max(1.0);
+                        let t_old = t;
+                        let rad_coeff =
+                            (exposed as f64) * face_area * eps * STEFAN_BOLTZMANN_W_M2_K4
+                                / (self.rho_c * vol);
+                        // 4 scalar Newton iterations for `t + dt * rad_coeff * (t^4 - t_amb^4) = t_old`
+                        for _ in 0..4 {
+                            let f = t - t_old + dt * rad_coeff * (t.powi(4) - t_amb4);
+                            let df = 1.0 + 4.0 * dt * rad_coeff * t.powi(3);
+                            t = (t - f / df).max(1.0);
+                        }
+                        self.temp[idx] = t;
+                    }
+                }
+            }
+        }
+        self.step_be(dt)
+    }
+
+    /// Audit total internal volumetric power generation (W) vs total convective + radiative outflow (W).
+    pub fn boundary_outflow_and_generation_w(&self, emissivity: f64) -> (f64, f64) {
+        let eps = emissivity.clamp(0.0, 1.0);
+        let t_amb4 = self.ambient_k.powi(4);
+        let face_area = self.dx_m * self.dx_m;
+        let (nx, ny, nz) = (self.nx, self.ny, self.nz);
+        let mut q_gen = 0.0_f64;
+        let mut q_out = 0.0_f64;
+        for z in 0..nz {
+            for y in 0..ny {
+                for x in 0..nx {
+                    let idx = (z * ny + y) * nx + x;
+                    let t = self.temp[idx];
+                    q_gen += self.cell_power(idx, t);
+                    q_out += self.h_conv * face_area * (t - self.ambient_k);
+                    let mut exposed = 0usize;
+                    if x == 0 {
+                        exposed += 1;
+                    }
+                    if x + 1 == nx {
+                        exposed += 1;
+                    }
+                    if y == 0 {
+                        exposed += 1;
+                    }
+                    if y + 1 == ny {
+                        exposed += 1;
+                    }
+                    if z == 0 {
+                        exposed += 1;
+                    }
+                    if z + 1 == nz {
+                        exposed += 1;
+                    }
+                    if exposed > 0 && eps > 0.0 {
+                        q_out += (exposed as f64)
+                            * face_area
+                            * eps
+                            * STEFAN_BOLTZMANN_W_M2_K4
+                            * (t.powi(4) - t_amb4);
+                    }
+                }
+            }
+        }
+        (q_out, q_gen)
     }
 
     fn pin_dirichlet_edges(&mut self) {

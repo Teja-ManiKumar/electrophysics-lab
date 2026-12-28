@@ -8,6 +8,7 @@ pub mod alu_signoff;
 pub mod epic;
 pub mod ibis;
 pub mod nldm;
+pub mod thermomech;
 
 pub use alu_signoff::{
     audit_six_alu_campaign, AluCampaignSummary, AluPhysicalReceipt, AluSignoffStatus,
@@ -21,4 +22,9 @@ pub use ibis::{
 pub use nldm::{
     characterize_cmos_corner, corner_effective_r_on, simulate_stage_point, CornerName, NldmSample,
     NldmTable, DEFAULT_LOADS_F, DEFAULT_SLEWS_PS,
+};
+pub use thermomech::{
+    coffin_manson_fatigue_cycles, engelmaier_solder_fatigue_cycles,
+    timoshenko_bimaterial_curvature, DispAxis, ElementStress, EngelmaierInputs, EngelmaierReport,
+    ThermoElasticMaterial, ThermoMechFem3D, ThermoMechResult,
 };
