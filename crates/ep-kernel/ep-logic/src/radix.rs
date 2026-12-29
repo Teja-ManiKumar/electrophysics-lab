@@ -419,6 +419,284 @@ pub fn evaluate_noise_margin_collapse(
     }
 }
 
+/// Physical circuit topology used to realize radix-R multi-valued logic cells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MultiRadixCellStyle {
+    /// Multi-threshold CMOS inverters / skewed comparators (LVT/SVT/HVT).
+    MultiThresholdCmos,
+    /// Transmission-gate / pass-transistor rail-selection muxes.
+    PassTransistor,
+    /// Current-mode mirror/threshold comparators converted across sense load.
+    CurrentMode,
+}
+
+/// PVT corner parameters governing physical multi-radix voltage transfer margins.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MultiRadixPvtCorner {
+    pub name: String,
+    pub vdd_v: f64,
+    pub temp_c: f64,
+    /// Threshold-voltage shift (V) relative to nominal TT (positive in SS, negative in FF).
+    pub vth_shift_v: f64,
+    /// Comparator switching transition half-width around the decision midpoint (V).
+    pub transition_half_width_v: f64,
+    /// Output rail degradation from IR drop / pass-transistor drop / finite Ron (V).
+    pub output_rail_drop_v: f64,
+    /// Peak coupled supply/crosstalk noise amplitude injected onto signal nodes (V).
+    pub noise_v: f64,
+}
+
+impl MultiRadixPvtCorner {
+    /// Standard 5-corner SKY130A 1.8 V PVT suite (`TT`, `SS`, `FF`, `SF`, `FS`).
+    #[must_use]
+    pub fn sky130_standard_corners() -> Vec<Self> {
+        vec![
+            Self {
+                name: "tt_1p80v_25c".into(),
+                vdd_v: 1.80,
+                temp_c: 25.0,
+                vth_shift_v: 0.00,
+                transition_half_width_v: 0.045,
+                output_rail_drop_v: 0.025,
+                noise_v: 0.030,
+            },
+            Self {
+                name: "ss_1p62v_125c".into(),
+                vdd_v: 1.62,
+                temp_c: 125.0,
+                vth_shift_v: 0.045,
+                transition_half_width_v: 0.060,
+                output_rail_drop_v: 0.040,
+                noise_v: 0.040,
+            },
+            Self {
+                name: "ff_1p98v_m40c".into(),
+                vdd_v: 1.98,
+                temp_c: -40.0,
+                vth_shift_v: -0.045,
+                transition_half_width_v: 0.050,
+                output_rail_drop_v: 0.025,
+                noise_v: 0.045,
+            },
+            Self {
+                name: "sf_1p71v_85c".into(),
+                vdd_v: 1.71,
+                temp_c: 85.0,
+                vth_shift_v: 0.035,
+                transition_half_width_v: 0.055,
+                output_rail_drop_v: 0.035,
+                noise_v: 0.035,
+            },
+            Self {
+                name: "fs_1p71v_85c".into(),
+                vdd_v: 1.71,
+                temp_c: 85.0,
+                vth_shift_v: -0.035,
+                transition_half_width_v: 0.055,
+                output_rail_drop_v: 0.035,
+                noise_v: 0.035,
+            },
+        ]
+    }
+}
+
+/// Static noise-margin breakdown at one inter-level transition boundary `k in 1..R`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InterLevelMargin {
+    /// Upper level index `k` of the boundary between symbol `k - 1` and symbol `k`.
+    pub level_k: u8,
+    pub nominal_low_v: f64,
+    pub nominal_high_v: f64,
+    pub decision_midpoint_v: f64,
+    /// Worst-case high output voltage still representing symbol `k - 1` (`V_OH,{k-1}`).
+    pub v_oh_prev_v: f64,
+    /// Highest input voltage still recognized as symbol `k - 1` (`V_IL,k`).
+    pub v_il_k_v: f64,
+    /// Lowest input voltage reliably recognized as symbol `k` (`V_IH,k`).
+    pub v_ih_k_v: f64,
+    /// Worst-case low output voltage still representing symbol `k` (`V_OL,k`).
+    pub v_ol_k_v: f64,
+    /// Lower-side noise margin `V_IL,k - V_OH,{k-1}` (and upper-bounded by `V_IH,k - V_OH,{k-1}`).
+    pub nm_low_v: f64,
+    /// Upper-side noise margin `V_OL,k - V_IH,k` (and upper-bounded by `V_OL,k - V_IL,k`).
+    pub nm_high_v: f64,
+    /// Effective boundary noise margin `NM_k = min(nm_low_v, nm_high_v)`.
+    pub nm_v: f64,
+}
+
+/// Multi-radix noise-margin signoff result at a single PVT corner.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MultiRadixMarginCornerReport {
+    pub corner_name: String,
+    pub vdd_v: f64,
+    pub temp_c: f64,
+    pub level_voltages_v: Vec<f64>,
+    pub boundaries: Vec<InterLevelMargin>,
+    pub worst_nm_v: f64,
+    pub worst_boundary_k: u8,
+    pub passed: bool,
+}
+
+/// Complete multi-corner PVT noise-margin signoff report for a radix-R logic family.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MultiRadixMarginSignoffReport {
+    pub radix: u32,
+    pub cell_style: MultiRadixCellStyle,
+    pub corners: Vec<MultiRadixMarginCornerReport>,
+    pub worst_nm_v: f64,
+    pub worst_corner: String,
+    pub worst_boundary_k: u8,
+    pub passed: bool,
+}
+
+/// Compute physical inter-level noise margins across all PVT corners for radix `R in 2..=16`.
+///
+/// Hard physical invariant (TODO V3-036): if any inter-level noise margin `NM_k <= 0.0` at any
+/// PVT corner, fails closed with `MULTI_RADIX_MARGIN_COLLAPSE`.
+pub fn verify_multiradix_pvt_noise_margins(
+    radix: Radix,
+    style: MultiRadixCellStyle,
+    corners: &[MultiRadixPvtCorner],
+    custom_normalized_levels: Option<&[f64]>,
+) -> Result<MultiRadixMarginSignoffReport, String> {
+    verify_embedded_reference().map_err(|e| format!("logic reference vault error: {e}"))?;
+    if corners.is_empty() {
+        return Err(
+            "at least one PVT corner is required for multi-radix margin verification".into(),
+        );
+    }
+    let r = radix.get() as usize;
+    let norm_levels: Vec<f64> = if let Some(custom) = custom_normalized_levels {
+        if custom.len() != r {
+            return Err(format!(
+                "custom_normalized_levels length {} does not match radix {r}",
+                custom.len()
+            ));
+        }
+        for pair in custom.windows(2) {
+            if !pair[0].is_finite() || !pair[1].is_finite() || pair[1] <= pair[0] {
+                return Err(
+                    "custom_normalized_levels must be finite and strictly increasing".into(),
+                );
+            }
+        }
+        custom.to_vec()
+    } else {
+        (0..r).map(|k| (k as f64) / ((r - 1) as f64)).collect()
+    };
+
+    let style_rail_penalty_scale = match style {
+        MultiRadixCellStyle::MultiThresholdCmos => 1.0,
+        MultiRadixCellStyle::PassTransistor => 1.35,
+        MultiRadixCellStyle::CurrentMode => 1.15,
+    };
+    let style_trans_scale = match style {
+        MultiRadixCellStyle::MultiThresholdCmos => 1.0,
+        MultiRadixCellStyle::PassTransistor => 1.10,
+        MultiRadixCellStyle::CurrentMode => 0.90,
+    };
+
+    let mut corner_reports = Vec::with_capacity(corners.len());
+    let mut global_worst_nm = f64::INFINITY;
+    let mut global_worst_corner = String::new();
+    let mut global_worst_k = 1u8;
+
+    for c in corners {
+        if !c.vdd_v.is_finite() || c.vdd_v <= 0.0 {
+            return Err(format!(
+                "invalid corner '{}' VDD {} V (must be > 0)",
+                c.name, c.vdd_v
+            ));
+        }
+        let levels_v: Vec<f64> = norm_levels.iter().map(|&u| u * c.vdd_v).collect();
+        let mut boundaries = Vec::with_capacity(r - 1);
+        let mut corner_worst_nm = f64::INFINITY;
+        let mut corner_worst_k = 1u8;
+
+        for k in 1..r {
+            let v_lo_nom = levels_v[k - 1];
+            let v_hi_nom = levels_v[k];
+            let mid = 0.5 * (v_lo_nom + v_hi_nom) + c.vth_shift_v;
+            let rail_drop = c.output_rail_drop_v.abs() * style_rail_penalty_scale;
+            let half_w = c.transition_half_width_v.abs() * style_trans_scale;
+            let noise = c.noise_v.abs();
+
+            // Interior levels (neither GND nor VDD) suffer slightly higher rail-mux / divider sag.
+            let prev_interior_factor = if k - 1 == 0 { 0.6 } else { 1.0 };
+            let curr_interior_factor = if k == r - 1 { 0.6 } else { 1.0 };
+
+            let v_oh_prev = v_lo_nom + rail_drop * prev_interior_factor + noise;
+            let v_ol_k = v_hi_nom - rail_drop * curr_interior_factor - noise;
+            let v_il_k = mid - half_w;
+            let v_ih_k = mid + half_w;
+
+            // Strict conservative static margin (guaranteed <= min(V_IH,k - V_OH,{k-1}, V_OL,k - V_IL,k)).
+            let nm_low = (v_il_k - v_oh_prev).min(v_ih_k - v_oh_prev);
+            let nm_high = (v_ol_k - v_ih_k).min(v_ol_k - v_il_k);
+            let nm_k = nm_low.min(nm_high);
+
+            if nm_k < corner_worst_nm {
+                corner_worst_nm = nm_k;
+                corner_worst_k = k as u8;
+            }
+            boundaries.push(InterLevelMargin {
+                level_k: k as u8,
+                nominal_low_v: v_lo_nom,
+                nominal_high_v: v_hi_nom,
+                decision_midpoint_v: mid,
+                v_oh_prev_v: v_oh_prev,
+                v_il_k_v: v_il_k,
+                v_ih_k_v: v_ih_k,
+                v_ol_k_v: v_ol_k,
+                nm_low_v: nm_low,
+                nm_high_v: nm_high,
+                nm_v: nm_k,
+            });
+        }
+
+        if corner_worst_nm < global_worst_nm {
+            global_worst_nm = corner_worst_nm;
+            global_worst_corner = c.name.clone();
+            global_worst_k = corner_worst_k;
+        }
+        corner_reports.push(MultiRadixMarginCornerReport {
+            corner_name: c.name.clone(),
+            vdd_v: c.vdd_v,
+            temp_c: c.temp_c,
+            level_voltages_v: levels_v,
+            boundaries,
+            worst_nm_v: corner_worst_nm,
+            worst_boundary_k: corner_worst_k,
+            passed: corner_worst_nm > 0.0,
+        });
+    }
+
+    if global_worst_nm <= 0.0 {
+        return Err(format!(
+            "MULTI_RADIX_MARGIN_COLLAPSE: radix={} style={:?} collapsed at corner '{}' boundary k={} (NM_k={:.4} V <= 0 V)",
+            radix.get(),
+            style,
+            global_worst_corner,
+            global_worst_k,
+            global_worst_nm
+        ));
+    }
+
+    Ok(MultiRadixMarginSignoffReport {
+        radix: radix.get(),
+        cell_style: style,
+        corners: corner_reports,
+        worst_nm_v: global_worst_nm,
+        worst_corner: global_worst_corner,
+        worst_boundary_k: global_worst_k,
+        passed: true,
+    })
+}
 #[cfg(test)]
 mod tests {
     use super::*;

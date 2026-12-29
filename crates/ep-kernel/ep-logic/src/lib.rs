@@ -67,8 +67,10 @@ pub use aig_synth::{
     MigLit, MigNode, SatResult, SatSolver,
 };
 pub use algebra7::{
-    eval_gate7, resolve_bus, resolve_multiradix_bus, simulate_7state_network, BusResolution,
-    DriveStrength, Gate7Spec, Logic7, MultiRadixState, Network7Result,
+    eval_gate7, resolve_bus, resolve_multiradix_bus, resolve_multiradix_strength_bus,
+    simulate_7state_network, voltage_to_multiradix_state_with_margins, BusResolution,
+    DriveStrength, Gate7Spec, Logic7, MultiRadixBusReport, MultiRadixDriver, MultiRadixState,
+    Network7Result,
 };
 pub use asic_signoff::{
     analyze_combinational_hazards, asic_signoff_preset_verilog, check_and_repair_antennas,
@@ -112,11 +114,20 @@ pub use liberty::{
     NldmLut2d,
 };
 pub use queue::{EventPayload, EventQueue};
-pub use radix::{radix_economy, radix_economy_log2, Radix, RadixConstants};
+pub use radix::{
+    radix_economy, radix_economy_log2, verify_multiradix_pvt_noise_margins, InterLevelMargin,
+    MultiRadixCellStyle, MultiRadixMarginCornerReport, MultiRadixMarginSignoffReport,
+    MultiRadixPvtCorner, Radix, RadixConstants,
+};
 pub use radix_synth::{
-    find_nradix_counterexamples, generate_nradix_boundary_vectors, synthesize_nradix_truth_table,
-    CounterexampleSearchConfig, CounterexampleSearchReport, NRadixCounterexample, NRadixFunction,
-    NRadixSynthRequest, PostImplicantCube, SynthesizedNRadixGate, VerificationCoverageMode,
+    find_nradix_counterexamples, generate_nradix_boundary_vectors, map_mvl_gate_to_cells,
+    synthesize_multidigit_radix_alu, synthesize_mvl_qm_cover, synthesize_nradix_truth_table,
+    synthesize_ternary_full_adder, verify_gate_romdd_equivalence, verify_mvl_mna_voltage_margins,
+    CounterexampleSearchConfig, CounterexampleSearchReport, MappedMvlCell, MvlMinimizeStrategy,
+    MvlMnaBoundaryCheck, MvlMnaMarginReport, MvlPhysicalMapReport, NRadixCounterexample,
+    NRadixFunction, NRadixSynthRequest, PostImplicantCube, RomddEquivReport,
+    SynthesizedMultiDigitAlu, SynthesizedNRadixGate, SynthesizedTernaryFullAdder, TernaryEncoding,
+    VerificationCoverageMode,
 };
 pub use rtl_ir::{
     compile_verilog_to_rtl_ir, compile_verilog_to_rtl_ir_with_opt, extract_fsms,

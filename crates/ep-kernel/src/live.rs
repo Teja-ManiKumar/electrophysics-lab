@@ -867,6 +867,20 @@ pub enum LivePayload {
         #[serde(default)]
         synthesize_and_verify: bool,
     },
+    MultiRadixSynth {
+        #[serde(default)]
+        preset: Option<String>,
+        #[serde(default)]
+        request: Option<ep_logic::NRadixSynthRequest>,
+        #[serde(default)]
+        style: Option<ep_logic::MultiRadixCellStyle>,
+        #[serde(default)]
+        strategy: ep_logic::MvlMinimizeStrategy,
+        #[serde(default)]
+        corners: Option<Vec<ep_logic::MultiRadixPvtCorner>>,
+        #[serde(default)]
+        verify_mna: bool,
+    },
     AsicSignoff {
         #[serde(default = "default_asic_signoff_preset")]
         preset: String,
@@ -2644,6 +2658,23 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                 }
             }
         }
+        LivePayload::MultiRadixSynth {
+            preset,
+            request,
+            style,
+            strategy,
+            corners,
+            verify_mna,
+        } => live_logic_wave5::dispatch_multiradix_synth(
+            req,
+            backend,
+            preset.as_deref(),
+            request.as_ref(),
+            *style,
+            *strategy,
+            corners.as_deref(),
+            *verify_mna,
+        ),
         LivePayload::AsicSignoff {
             preset,
             verilog,

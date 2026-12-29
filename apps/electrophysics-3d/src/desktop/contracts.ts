@@ -528,6 +528,28 @@ export type LivePayload =
       inputs?: Record<string, number>;
     }
   | {
+      kind: 'multiRadixSynth';
+      preset?: 'ternary_fa_unbalanced' | 'ternary_fa_balanced' | 'ternary_4trit_alu' | 'q4_4quat_alu';
+      request?: {
+        name: string;
+        radix: number;
+        inputNames: string[];
+        symbols?: string[];
+        outputs: Array<number | null>;
+      };
+      style?: 'multi_threshold_cmos' | 'pass_transistor' | 'current_mode';
+      strategy?: 'exact_quine_mc_cluskey' | 'heuristic_cover' | 'auto';
+      corners?: Array<{
+        name: string;
+        vddV: number;
+        tempC: number;
+        vthShiftV: number;
+        transitionHalfWidthV: number;
+        outputRailDropV: number;
+        noiseV: number;
+      }>;
+      verifyMna?: boolean;
+    }  | {
       kind: 'logicEquivalence';
       radix: number;
       lhs: {

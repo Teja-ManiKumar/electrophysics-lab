@@ -525,3 +525,94 @@ pub fn simulate_7state_network(
         iterations,
     })
 }
+/// One strength-tagged multi-radix driver connected to a shared radix-R bus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MultiRadixDriver {
+    /// Driven radix digit `0..radix`, or `None` for unknown (`X`) when active.
+    pub digit: Option<u8>,
+    pub strength: DriveStrength,
+}
+
+impl MultiRadixDriver {
+    /// Convert this `(digit, strength)` driver into its canonical `MultiRadixState`.
+    #[must_use]
+    pub fn to_state(self) -> MultiRadixState {
+        match (self.strength, self.digit) {
+            (DriveStrength::HighZ, _) => MultiRadixState::HighZ,
+            (DriveStrength::Strong, Some(digit)) => MultiRadixState::Strong { digit },
+            (DriveStrength::Strong, None) => MultiRadixState::StrongUnknown,
+            (DriveStrength::Weak, Some(digit)) => MultiRadixState::Weak { digit },
+            (DriveStrength::Weak, None) => MultiRadixState::WeakUnknown,
+        }
+    }
+}
+
+/// Resolution result for a strength-tagged multi-radix bus.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MultiRadixBusReport {
+    pub resolved: MultiRadixState,
+    pub contention: bool,
+    pub active_drivers: usize,
+    pub winning_strength: DriveStrength,
+}
+
+/// Resolve a shared radix-R bus with explicit `DriveStrength` dominance (`Strong > Weak > HighZ`).
+/// Strong drivers override weak pull-ups/pull-downs cleanly; equal-strength conflicting digits
+/// resolve to `StrongUnknown` / `WeakUnknown` with `contention = true`.
+pub fn resolve_multiradix_strength_bus(
+    radix: u8,
+    drivers: &[MultiRadixDriver],
+) -> Result<MultiRadixBusReport, String> {
+    let states: Vec<MultiRadixState> = drivers.iter().map(|d| d.to_state()).collect();
+    let active_drivers = states
+        .iter()
+        .filter(|&&s| s != MultiRadixState::HighZ)
+        .count();
+    let (resolved, contention) = resolve_multiradix_bus(radix, &states)?;
+    let winning_strength = match resolved {
+        MultiRadixState::Strong { .. } | MultiRadixState::StrongUnknown => DriveStrength::Strong,
+        MultiRadixState::Weak { .. } | MultiRadixState::WeakUnknown => DriveStrength::Weak,
+        MultiRadixState::HighZ => DriveStrength::HighZ,
+    };
+    Ok(MultiRadixBusReport {
+        resolved,
+        contention,
+        active_drivers,
+        winning_strength,
+    })
+}
+
+/// Decode a physical node voltage `v_node` against verified inter-level `[V_IL,k, V_IH,k]`
+/// transition windows: voltages inside an indeterminate transition window decode to
+/// `StrongUnknown` / `WeakUnknown` rather than silently snapping to an invalid symbol.
+#[must_use]
+pub fn voltage_to_multiradix_state_with_margins(
+    v_node: f64,
+    boundaries: &[crate::radix::InterLevelMargin],
+    strength: DriveStrength,
+) -> MultiRadixState {
+    let unknown = match strength {
+        DriveStrength::Strong => MultiRadixState::StrongUnknown,
+        DriveStrength::Weak => MultiRadixState::WeakUnknown,
+        DriveStrength::HighZ => return MultiRadixState::HighZ,
+    };
+    if !v_node.is_finite() {
+        return unknown;
+    }
+    let make_digit = |digit: u8| match strength {
+        DriveStrength::Strong => MultiRadixState::Strong { digit },
+        DriveStrength::Weak => MultiRadixState::Weak { digit },
+        DriveStrength::HighZ => MultiRadixState::HighZ,
+    };
+    for b in boundaries {
+        if v_node <= b.v_il_k_v {
+            return make_digit(b.level_k - 1);
+        }
+        if v_node < b.v_ih_k_v {
+            return unknown;
+        }
+    }
+    make_digit(boundaries.len() as u8)
+}

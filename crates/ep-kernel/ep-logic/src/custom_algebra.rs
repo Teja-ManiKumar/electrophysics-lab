@@ -622,7 +622,148 @@ pub fn builtin_algebra_preset(
                 },
             ],
         )),
-        "gf4" => Ok((
+        "balanced_ternary" => Ok((
+            CustomAlphabet {
+                name: "Balanced Ternary (-1, 0, +1)".into(),
+                symbols: vec!["-1".into(), "0".into(), "+1".into()],
+                voltages_v: Some(vec![0.0, 0.9, 1.8]),
+                order: Some(vec![0, 1, 2]),
+            },
+            vec![
+                CustomOperatorSpec {
+                    name: "BT_NEG".into(),
+                    arity: 1,
+                    definition: OperatorDef::Expr {
+                        source: "2 - a".into(),
+                    },
+                },
+                CustomOperatorSpec {
+                    name: "BT_MIN".into(),
+                    arity: 2,
+                    definition: OperatorDef::Expr {
+                        source: "min(a, b)".into(),
+                    },
+                },
+                CustomOperatorSpec {
+                    name: "BT_MAX".into(),
+                    arity: 2,
+                    definition: OperatorDef::Expr {
+                        source: "max(a, b)".into(),
+                    },
+                },
+                CustomOperatorSpec {
+                    name: "BT_SUM".into(),
+                    arity: 2,
+                    definition: OperatorDef::Table {
+                        outputs: vec![2, 0, 1, 0, 1, 2, 1, 2, 0],
+                    },
+                },
+                CustomOperatorSpec {
+                    name: "BT_CARRY".into(),
+                    arity: 2,
+                    definition: OperatorDef::Table {
+                        outputs: vec![0, 1, 1, 1, 1, 1, 1, 1, 2],
+                    },
+                },
+                CustomOperatorSpec {
+                    name: "BT_MUL".into(),
+                    arity: 2,
+                    definition: OperatorDef::Table {
+                        outputs: vec![2, 1, 0, 1, 1, 1, 0, 1, 2],
+                    },
+                },
+            ],
+        )),
+        "unbalanced_ternary" => Ok((
+            CustomAlphabet {
+                name: "Unbalanced Ternary (0, 1, 2)".into(),
+                symbols: vec!["0".into(), "1".into(), "2".into()],
+                voltages_v: Some(vec![0.0, 0.9, 1.8]),
+                order: Some(vec![0, 1, 2]),
+            },
+            vec![
+                CustomOperatorSpec {
+                    name: "T_NOT".into(),
+                    arity: 1,
+                    definition: OperatorDef::Expr {
+                        source: "2 - a".into(),
+                    },
+                },
+                CustomOperatorSpec {
+                    name: "T_MIN".into(),
+                    arity: 2,
+                    definition: OperatorDef::Expr {
+                        source: "min(a, b)".into(),
+                    },
+                },
+                CustomOperatorSpec {
+                    name: "T_MAX".into(),
+                    arity: 2,
+                    definition: OperatorDef::Expr {
+                        source: "max(a, b)".into(),
+                    },
+                },
+                CustomOperatorSpec {
+                    name: "T_SUM".into(),
+                    arity: 2,
+                    definition: OperatorDef::Table {
+                        outputs: vec![0, 1, 2, 1, 2, 0, 2, 0, 1],
+                    },
+                },
+                CustomOperatorSpec {
+                    name: "T_CARRY".into(),
+                    arity: 2,
+                    definition: OperatorDef::Table {
+                        outputs: vec![0, 0, 0, 0, 0, 1, 0, 1, 1],
+                    },
+                },
+            ],
+        )),
+        "quaternary_q4" => Ok((
+            CustomAlphabet {
+                name: "Quaternary Q4 (0, 1, 2, 3)".into(),
+                symbols: vec!["0".into(), "1".into(), "2".into(), "3".into()],
+                voltages_v: Some(vec![0.0, 0.6, 1.2, 1.8]),
+                order: Some(vec![0, 1, 2, 3]),
+            },
+            vec![
+                CustomOperatorSpec {
+                    name: "Q4_NOT".into(),
+                    arity: 1,
+                    definition: OperatorDef::Expr {
+                        source: "3 - a".into(),
+                    },
+                },
+                CustomOperatorSpec {
+                    name: "Q4_MIN".into(),
+                    arity: 2,
+                    definition: OperatorDef::Expr {
+                        source: "min(a, b)".into(),
+                    },
+                },
+                CustomOperatorSpec {
+                    name: "Q4_MAX".into(),
+                    arity: 2,
+                    definition: OperatorDef::Expr {
+                        source: "max(a, b)".into(),
+                    },
+                },
+                CustomOperatorSpec {
+                    name: "Q4_SUM".into(),
+                    arity: 2,
+                    definition: OperatorDef::Table {
+                        outputs: vec![0, 1, 2, 3, 1, 2, 3, 0, 2, 3, 0, 1, 3, 0, 1, 2],
+                    },
+                },
+                CustomOperatorSpec {
+                    name: "Q4_CARRY".into(),
+                    arity: 2,
+                    definition: OperatorDef::Table {
+                        outputs: vec![0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 1],
+                    },
+                },
+            ],
+        )),        "gf4" => Ok((
             CustomAlphabet {
                 name: "Galois Field GF(4)".into(),
                 symbols: vec!["0".into(), "1".into(), "a".into(), "a2".into()],
@@ -647,7 +788,7 @@ pub fn builtin_algebra_preset(
             ],
         )),
         other => Err(format!(
-            "unknown algebra preset '{other}' (expected kleene_k3|lukasiewicz_l3|belnap_fde|gf4)"
+            "unknown algebra preset '{other}' (expected kleene_k3|lukasiewicz_l3|belnap_fde|balanced_ternary|unbalanced_ternary|quaternary_q4|gf4)"
         )),
     }
 }
