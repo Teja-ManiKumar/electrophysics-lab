@@ -881,6 +881,24 @@ pub enum LivePayload {
         #[serde(default)]
         verify_mna: bool,
     },
+    CompiledSim {
+        #[serde(default)]
+        preset: Option<String>,
+        #[serde(default)]
+        mode: Option<String>,
+        #[serde(default)]
+        netlist: Option<ep_logic::SimNetlist>,
+        #[serde(default)]
+        sdf_source: Option<String>,
+        #[serde(default)]
+        sdf_corner: ep_logic::SdfCorner,
+        #[serde(default)]
+        stimulus: Vec<live_logic_wave5::CompiledSimStimulus>,
+        #[serde(default)]
+        assertions: Vec<ep_logic::SimAssertionSpec>,
+        #[serde(default)]
+        max_time_ps: Option<u64>,
+    },
     AsicSignoff {
         #[serde(default = "default_asic_signoff_preset")]
         preset: String,
@@ -2674,6 +2692,27 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             *strategy,
             corners.as_deref(),
             *verify_mna,
+        ),
+        LivePayload::CompiledSim {
+            preset,
+            mode,
+            netlist,
+            sdf_source,
+            sdf_corner,
+            stimulus,
+            assertions,
+            max_time_ps,
+        } => live_logic_wave5::dispatch_compiled_sim(
+            req,
+            backend,
+            preset.as_deref(),
+            mode.as_deref(),
+            netlist.as_ref(),
+            sdf_source.as_deref(),
+            *sdf_corner,
+            stimulus,
+            assertions,
+            *max_time_ps,
         ),
         LivePayload::AsicSignoff {
             preset,

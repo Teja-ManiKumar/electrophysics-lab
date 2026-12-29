@@ -32,6 +32,7 @@ pub mod algebra7;
 pub mod alu;
 pub mod asic_signoff;
 pub mod characterize;
+pub mod compiled_sim;
 pub mod components;
 pub mod custom_algebra;
 pub mod engine;
@@ -86,6 +87,12 @@ pub use characterize::{
     OperatingCorner, OutDir, TimingLibrary, TransNetlist, TransientConfig, INV_W_N_UM, INV_W_P_UM,
     L_UM,
 };
+pub use compiled_sim::{
+    decode_fst, encode_fst, parse_sdf, AssertionFailure, BusContentionWarning, CompiledCycleSim,
+    DelayPairPs, EventGateSim, EventSimSummary, FstWaveform, SdfCorner, SdfDatabase,
+    SdfInterconnect, SdfIoPath, SdfTimingCheck, SdfTriplet, SimAssertionSpec, SimGate, SimGateKind,
+    SimNetDecl, SimNetlist, TimingCheckKind, TimingCheckViolation, VcdStreamWriter,
+};
 pub use components::FsmTransition;
 pub use custom_algebra::{
     analyze_operator_laws, builtin_algebra_preset, compile_custom_operator, eval_custom_dag,
@@ -113,7 +120,10 @@ pub use liberty::{
     LibPinDir, LibTimingArc, LibertyCompletenessReport, LibertyError, LibertyLibrary, LutTemplate,
     NldmLut2d,
 };
-pub use queue::{EventPayload, EventQueue};
+pub use queue::{
+    EventPayload, EventQueue, EventRegion, StratifiedTimingWheel, WheelEvent,
+    DEFAULT_MAX_DELTAS_PER_TICK,
+};
 pub use radix::{
     radix_economy, radix_economy_log2, verify_multiradix_pvt_noise_margins, InterLevelMargin,
     MultiRadixCellStyle, MultiRadixMarginCornerReport, MultiRadixMarginSignoffReport,
@@ -156,7 +166,9 @@ pub use timing::{
     TimingPath, TimingViolation, TimingViolationKind,
 };
 pub use truth_table::{truth_table, TruthRow, TruthTable};
-pub use value::LogicValue;
+pub use value::{
+    resolve_strength7_bus, Bit4, Logic4Vec, LogicValue, Strength7, Strength7Resolution,
+};
 pub use verilog_io::{export_rtl_module_systemverilog, export_vcd, export_verilog, VerilogError};
 pub use verilog_synth::{
     synthesize_systemverilog_project, synthesize_verilog, SynthSummary, SynthesizedRtl,

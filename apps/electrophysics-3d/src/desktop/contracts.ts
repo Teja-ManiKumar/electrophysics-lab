@@ -550,6 +550,16 @@ export type LivePayload =
       }>;
       verifyMna?: boolean;
     }  | {
+      kind: 'compiledSim';
+      preset?: 'sdf_pipeline';
+      mode?: 'cycle' | 'event';
+      netlist?: Record<string, unknown>;
+      sdfSource?: string;
+      sdfCorner?: 'min' | 'typ' | 'max';
+      stimulus?: Array<{ net: string; timePs: number; value: string }>;
+      assertions?: Array<Record<string, unknown>>;
+      maxTimePs?: number;
+    }  | {
       kind: 'logicEquivalence';
       radix: number;
       lhs: {

@@ -374,3 +374,373 @@ pub fn dispatch_multiradix_synth(
         ),
     }
 }
+/// Stimulus event submitted over IPC for `LivePayload::CompiledSim`.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompiledSimStimulus {
+    pub net: String,
+    pub time_ps: u64,
+    /// 4-state MSB-first string (e.g. `"0"`, `"1"`, `"01xz"`).
+    pub value: String,
+}
+
+fn builtin_sdf_pipeline_preset() -> (ep_logic::SimNetlist, String, Vec<CompiledSimStimulus>) {
+    let netlist = ep_logic::SimNetlist {
+        module_name: "sdf_pipe_demo".into(),
+        nets: vec![
+            ep_logic::SimNetDecl {
+                name: "clk".into(),
+                width: 1,
+                is_input: true,
+                is_output: false,
+            },
+            ep_logic::SimNetDecl {
+                name: "rst_n".into(),
+                width: 1,
+                is_input: true,
+                is_output: false,
+            },
+            ep_logic::SimNetDecl {
+                name: "d_in".into(),
+                width: 1,
+                is_input: true,
+                is_output: false,
+            },
+            ep_logic::SimNetDecl {
+                name: "n_inv".into(),
+                width: 1,
+                is_input: false,
+                is_output: false,
+            },
+            ep_logic::SimNetDecl {
+                name: "q_out".into(),
+                width: 1,
+                is_input: false,
+                is_output: true,
+            },
+        ],
+        gates: vec![
+            ep_logic::SimGate {
+                instance_name: "u_inv".into(),
+                kind: ep_logic::SimGateKind::Not,
+                inputs: vec!["d_in".into()],
+                input_pins: vec!["A".into()],
+                output_net: "n_inv".into(),
+                output_pin: "Y".into(),
+                nominal_delay_ps: 40,
+            },
+            ep_logic::SimGate {
+                instance_name: "u_reg".into(),
+                kind: ep_logic::SimGateKind::Dff {
+                    posedge: true,
+                    async_reset: true,
+                    rst_active_high: false,
+                    rst_val: ep_logic::Logic4Vec::zero(1),
+                },
+                inputs: vec!["clk".into(), "n_inv".into(), "rst_n".into()],
+                input_pins: vec!["CLK".into(), "D".into(), "RESET_B".into()],
+                output_net: "q_out".into(),
+                output_pin: "Q".into(),
+                nominal_delay_ps: 100,
+            },
+        ],
+    };
+    let sdf = r#"
+(DELAYFILE
+  (SDFVERSION "3.0")
+  (DESIGN "sdf_pipe_demo")
+  (DIVIDER /)
+  (TIMESCALE 1ns)
+  (CELL
+    (CELLTYPE "sky130_fd_sc_hd__inv_1")
+    (INSTANCE u_inv)
+    (DELAY (ABSOLUTE (IOPATH A Y (0.045:0.055:0.075) (0.040:0.050:0.070))))
+  )
+  (CELL
+    (CELLTYPE "sdf_pipe_demo")
+    (INSTANCE)
+    (DELAY (ABSOLUTE (INTERCONNECT u_inv/Y u_reg/D (0.010:0.015:0.025) (0.010:0.015:0.025))))
+  )
+  (CELL
+    (CELLTYPE "sky130_fd_sc_hd__dfrtp_1")
+    (INSTANCE u_reg)
+    (DELAY (ABSOLUTE (IOPATH CLK Q (0.110:0.140:0.180) (0.105:0.135:0.175))))
+    (TIMINGCHECK
+      (SETUP D (posedge CLK) (0.040:0.050:0.060))
+      (HOLD D (posedge CLK) (0.015:0.020:0.025))
+      (RECOVERY RESET_B (posedge CLK) (0.030:0.035:0.045))
+      (REMOVAL RESET_B (posedge CLK) (0.010:0.015:0.020))
+    )
+  )
+)
+"#
+    .to_string();
+    let stim = vec![
+        CompiledSimStimulus {
+            net: "clk".into(),
+            time_ps: 0,
+            value: "0".into(),
+        },
+        CompiledSimStimulus {
+            net: "rst_n".into(),
+            time_ps: 0,
+            value: "0".into(),
+        },
+        CompiledSimStimulus {
+            net: "d_in".into(),
+            time_ps: 0,
+            value: "0".into(),
+        },
+        CompiledSimStimulus {
+            net: "rst_n".into(),
+            time_ps: 300,
+            value: "1".into(),
+        },
+        CompiledSimStimulus {
+            net: "clk".into(),
+            time_ps: 1000,
+            value: "1".into(),
+        },
+        CompiledSimStimulus {
+            net: "clk".into(),
+            time_ps: 1500,
+            value: "0".into(),
+        },
+        CompiledSimStimulus {
+            net: "d_in".into(),
+            time_ps: 1600,
+            value: "1".into(),
+        },
+        CompiledSimStimulus {
+            net: "clk".into(),
+            time_ps: 2000,
+            value: "1".into(),
+        },
+    ];
+    (netlist, sdf, stim)
+}
+
+/// V3-037 live/WASM dispatch for compiled 4-state/7-state cycle & SDF discrete-event simulation.
+#[allow(clippy::too_many_arguments)]
+pub fn dispatch_compiled_sim(
+    req: &LiveRequest,
+    backend: &str,
+    preset: Option<&str>,
+    mode: Option<&str>,
+    netlist: Option<&ep_logic::SimNetlist>,
+    sdf_source: Option<&str>,
+    sdf_corner: ep_logic::SdfCorner,
+    stimulus: &[CompiledSimStimulus],
+    assertions: &[ep_logic::SimAssertionSpec],
+    max_time_ps: Option<u64>,
+) -> LiveResponse {
+    let (eff_netlist, eff_sdf_src, eff_stim) = if let Some(nl) = netlist {
+        (
+            nl.clone(),
+            sdf_source.map(str::to_string),
+            stimulus.to_vec(),
+        )
+    } else {
+        match preset
+            .unwrap_or("sdf_pipeline")
+            .trim()
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "sdf_pipeline" => {
+                let (nl, sdf, st) = builtin_sdf_pipeline_preset();
+                (
+                    nl,
+                    sdf_source.map(str::to_string).or(Some(sdf)),
+                    if stimulus.is_empty() {
+                        st
+                    } else {
+                        stimulus.to_vec()
+                    },
+                )
+            }
+            other => {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    format!("unsupported compiledSim preset '{other}' (expected sdf_pipeline or custom netlist)"),
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                );
+            }
+        }
+    };
+
+    let eff_mode = mode.unwrap_or("event").trim().to_ascii_lowercase();
+    if eff_mode == "cycle" {
+        let mut sim = match ep_logic::CompiledCycleSim::compile(&eff_netlist) {
+            Ok(s) => s,
+            Err(reason) => {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                );
+            }
+        };
+        for a in assertions {
+            if let Err(reason) = sim.add_assertion(a.clone()) {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                );
+            }
+        }
+        let mut by_time: BTreeMap<u64, Vec<&CompiledSimStimulus>> = BTreeMap::new();
+        for ev in &eff_stim {
+            by_time.entry(ev.time_ps).or_default().push(ev);
+        }
+        let limit = max_time_ps.unwrap_or(u64::MAX);
+        let mut end_t = 0u64;
+        for (t, evs) in by_time {
+            if t > limit {
+                break;
+            }
+            for ev in evs {
+                let v = match ep_logic::Logic4Vec::from_vcd_string(&ev.value) {
+                    Ok(v) => v,
+                    Err(reason) => {
+                        return LiveResponse::refused(
+                            req,
+                            backend,
+                            reason,
+                            ProvenanceBadge::SimulatedPhysicsModel,
+                        );
+                    }
+                };
+                if let Err(reason) = sim.set_input(&ev.net, v) {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            }
+            sim.step_at(t, true);
+            end_t = t;
+        }
+        let vcd = sim.vcd.finish_vcd();
+        let fst = sim.vcd.finish_fst();
+        let ratio = if fst.is_empty() {
+            1.0
+        } else {
+            (vcd.len() as f64) / (fst.len() as f64)
+        };
+        return LiveResponse::ok(
+            req,
+            backend,
+            ProvenanceBadge::SimulatedPhysicsModel,
+            "compiled-4state-cycle-sim",
+            None,
+            serde_json::json!({
+                "mode": "cycle",
+                "endTimePs": end_t,
+                "totalGateEvals": sim.total_gate_evals,
+                "contentions": sim.contentions,
+                "assertionFailures": sim.assertion_failures,
+                "vcd": vcd,
+                "fstByteLen": fst.len(),
+                "fstCompressionRatio": ratio,
+            }),
+        );
+    }
+
+    let sdf_db = match eff_sdf_src {
+        Some(ref s) => match ep_logic::parse_sdf(s) {
+            Ok(db) => Some(db),
+            Err(reason) => {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    format!("SDF parse error: {reason}"),
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                );
+            }
+        },
+        None => None,
+    };
+
+    let mut sim =
+        match ep_logic::EventGateSim::with_defaults(&eff_netlist, sdf_db.as_ref(), sdf_corner) {
+            Ok(s) => s,
+            Err(reason) => {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                );
+            }
+        };
+    for a in assertions {
+        if let Err(reason) = sim.add_assertion(a.clone()) {
+            return LiveResponse::refused(
+                req,
+                backend,
+                reason,
+                ProvenanceBadge::SimulatedPhysicsModel,
+            );
+        }
+    }
+    for ev in &eff_stim {
+        let v = match ep_logic::Logic4Vec::from_vcd_string(&ev.value) {
+            Ok(v) => v,
+            Err(reason) => {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                );
+            }
+        };
+        if let Err(reason) = sim.schedule_input(&ev.net, ev.time_ps, v) {
+            return LiveResponse::refused(
+                req,
+                backend,
+                reason,
+                ProvenanceBadge::SimulatedPhysicsModel,
+            );
+        }
+    }
+    let summary = match sim.run_until(max_time_ps.unwrap_or(100_000)) {
+        Ok(s) => s,
+        Err(reason) => {
+            return LiveResponse::refused(
+                req,
+                backend,
+                reason,
+                ProvenanceBadge::SimulatedPhysicsModel,
+            );
+        }
+    };
+    let vcd = sim.vcd.finish_vcd();
+    let fst = sim.vcd.finish_fst();
+    let ratio = if fst.is_empty() {
+        1.0
+    } else {
+        (vcd.len() as f64) / (fst.len() as f64)
+    };
+    LiveResponse::ok(
+        req,
+        backend,
+        ProvenanceBadge::SimulatedPhysicsModel,
+        "stratified-timing-wheel-sdf-sim",
+        None,
+        serde_json::json!({
+            "mode": "event",
+            "summary": summary,
+            "vcd": vcd,
+            "fstByteLen": fst.len(),
+            "fstCompressionRatio": ratio,
+        }),
+    )
+}
