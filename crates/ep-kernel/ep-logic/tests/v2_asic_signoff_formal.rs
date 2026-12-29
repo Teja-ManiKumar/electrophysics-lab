@@ -162,6 +162,7 @@ fn v2_2_3_combinational_hazard_detector_catches_static1_glitch_and_clears_with_c
                 inputs: BTreeMap::from([("A".into(), "b[0]".into())]),
                 output_pin: "Y".into(),
                 output_net: "nb".into(),
+                extra_outputs: std::collections::BTreeMap::new(),
             },
             MappedCell {
                 instance_name: "U_AND1".into(),
@@ -170,6 +171,7 @@ fn v2_2_3_combinational_hazard_detector_catches_static1_glitch_and_clears_with_c
                 inputs: BTreeMap::from([("A".into(), "a[0]".into()), ("B".into(), "b[0]".into())]),
                 output_pin: "X".into(),
                 output_net: "ab".into(),
+                extra_outputs: std::collections::BTreeMap::new(),
             },
             MappedCell {
                 instance_name: "U_AND2".into(),
@@ -178,6 +180,7 @@ fn v2_2_3_combinational_hazard_detector_catches_static1_glitch_and_clears_with_c
                 inputs: BTreeMap::from([("A".into(), "nb".into()), ("B".into(), "c[0]".into())]),
                 output_pin: "X".into(),
                 output_net: "nbc".into(),
+                extra_outputs: std::collections::BTreeMap::new(),
             },
             MappedCell {
                 instance_name: "U_OR".into(),
@@ -186,6 +189,7 @@ fn v2_2_3_combinational_hazard_detector_catches_static1_glitch_and_clears_with_c
                 inputs: BTreeMap::from([("A".into(), "ab".into()), ("B".into(), "nbc".into())]),
                 output_pin: "X".into(),
                 output_net: "y_net".into(),
+                extra_outputs: std::collections::BTreeMap::new(),
             },
         ],
         aig_and_nodes: 4,
@@ -215,6 +219,7 @@ fn v2_2_3_combinational_hazard_detector_catches_static1_glitch_and_clears_with_c
                 inputs: BTreeMap::from([("A".into(), "b[0]".into())]),
                 output_pin: "Y".into(),
                 output_net: "nb".into(),
+                extra_outputs: std::collections::BTreeMap::new(),
             },
             MappedCell {
                 instance_name: "U_AND1".into(),
@@ -223,6 +228,7 @@ fn v2_2_3_combinational_hazard_detector_catches_static1_glitch_and_clears_with_c
                 inputs: BTreeMap::from([("A".into(), "a[0]".into()), ("B".into(), "b[0]".into())]),
                 output_pin: "X".into(),
                 output_net: "ab".into(),
+                extra_outputs: std::collections::BTreeMap::new(),
             },
             MappedCell {
                 instance_name: "U_AND2".into(),
@@ -231,6 +237,7 @@ fn v2_2_3_combinational_hazard_detector_catches_static1_glitch_and_clears_with_c
                 inputs: BTreeMap::from([("A".into(), "nb".into()), ("B".into(), "c[0]".into())]),
                 output_pin: "X".into(),
                 output_net: "nbc".into(),
+                extra_outputs: std::collections::BTreeMap::new(),
             },
             MappedCell {
                 instance_name: "U_CONS".into(),
@@ -239,6 +246,7 @@ fn v2_2_3_combinational_hazard_detector_catches_static1_glitch_and_clears_with_c
                 inputs: BTreeMap::from([("A".into(), "a[0]".into()), ("B".into(), "c[0]".into())]),
                 output_pin: "X".into(),
                 output_net: "ac".into(),
+                extra_outputs: std::collections::BTreeMap::new(),
             },
             MappedCell {
                 instance_name: "U_OR3".into(),
@@ -251,6 +259,7 @@ fn v2_2_3_combinational_hazard_detector_catches_static1_glitch_and_clears_with_c
                 ]),
                 output_pin: "X".into(),
                 output_net: "y_net".into(),
+                extra_outputs: std::collections::BTreeMap::new(),
             },
         ],
         total_cells: 5,

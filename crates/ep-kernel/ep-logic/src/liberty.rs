@@ -205,6 +205,73 @@ impl LibCell {
             .find(|p| p.direction == LibPinDir::Output)
     }
 
+    pub fn output_pins(&self) -> Vec<&LibPin> {
+        self.pins
+            .values()
+            .filter(|p| p.direction == LibPinDir::Output)
+            .collect()
+    }
+
+    /// Evaluate worst-case `(delay_ns, out_slew_ns, internal_power_pj)` for a specific output pin.
+    pub fn eval_arc_for_output(
+        &self,
+        out_pin_name: &str,
+        related_pin: &str,
+        in_slew_ns: f64,
+        load_pf: f64,
+    ) -> Option<(f64, f64, f64)> {
+        let out = self
+            .pins
+            .get(out_pin_name)
+            .filter(|p| p.direction == LibPinDir::Output)
+            .or_else(|| self.output_pin())?;
+        let arc = out
+            .timings
+            .iter()
+            .find(|t| t.related_pin == related_pin)
+            .or_else(|| out.timings.first())?;
+        let dr = arc
+            .cell_rise
+            .as_ref()
+            .map(|l| l.eval(in_slew_ns, load_pf))
+            .unwrap_or(0.0);
+        let df = arc
+            .cell_fall
+            .as_ref()
+            .map(|l| l.eval(in_slew_ns, load_pf))
+            .unwrap_or(0.0);
+        let tr = arc
+            .rise_transition
+            .as_ref()
+            .map(|l| l.eval(in_slew_ns, load_pf))
+            .unwrap_or(in_slew_ns);
+        let tf = arc
+            .fall_transition
+            .as_ref()
+            .map(|l| l.eval(in_slew_ns, load_pf))
+            .unwrap_or(in_slew_ns);
+        let pwr = out
+            .internal_powers
+            .iter()
+            .find(|p| p.related_pin.as_deref() == Some(related_pin))
+            .or_else(|| out.internal_powers.first())
+            .map(|ip| {
+                let pr = ip
+                    .rise_power
+                    .as_ref()
+                    .map(|l| l.eval(in_slew_ns, load_pf))
+                    .unwrap_or(0.0);
+                let pf = ip
+                    .fall_power
+                    .as_ref()
+                    .map(|l| l.eval(in_slew_ns, load_pf))
+                    .unwrap_or(0.0);
+                0.5 * (pr + pf)
+            })
+            .unwrap_or(0.0);
+        Some((dr.max(df), tr.max(tf), pwr))
+    }
+
     /// Evaluate worst-case `(delay_ns, out_slew_ns, internal_power_pj)` across a timing arc.
     pub fn eval_arc(
         &self,
@@ -468,6 +535,218 @@ fn parse_bool_unary(toks: &[BoolTok], pos: &mut usize, pins: &[&str]) -> Result<
         val = !val;
     }
     Ok(val)
+}
+
+/// Evaluate a Liberty boolean `function` over up to 6 ordered pin names (`pin_order[0..k]`),
+/// returning the 64-bit truth table where bit `m` corresponds to input assignment `m`.
+pub fn eval_liberty_function_tt6(expr: &str, pin_order: &[&str]) -> Result<u64, LibertyError> {
+    if pin_order.len() > 6 {
+        return Err(lerr(format!(
+            "eval_liberty_function_tt6 supports at most 6 inputs, got {}",
+            pin_order.len()
+        )));
+    }
+    let toks = lex_bool_expr(expr)?;
+    let mut pos = 0usize;
+    let tt = parse_bool_or6(&toks, &mut pos, pin_order)?;
+    if pos != toks.len() {
+        return Err(lerr(format!(
+            "trailing tokens in Liberty function '{expr}'"
+        )));
+    }
+    Ok(tt)
+}
+
+fn parse_bool_or6(toks: &[BoolTok], pos: &mut usize, pins: &[&str]) -> Result<u64, LibertyError> {
+    let mut lhs = parse_bool_xor6(toks, pos, pins)?;
+    while matches!(toks.get(*pos), Some(BoolTok::Or)) {
+        *pos += 1;
+        let rhs = parse_bool_xor6(toks, pos, pins)?;
+        lhs |= rhs;
+    }
+    Ok(lhs)
+}
+
+fn parse_bool_xor6(toks: &[BoolTok], pos: &mut usize, pins: &[&str]) -> Result<u64, LibertyError> {
+    let mut lhs = parse_bool_and6(toks, pos, pins)?;
+    while matches!(toks.get(*pos), Some(BoolTok::Xor)) {
+        *pos += 1;
+        let rhs = parse_bool_and6(toks, pos, pins)?;
+        lhs ^= rhs;
+    }
+    Ok(lhs)
+}
+
+fn parse_bool_and6(toks: &[BoolTok], pos: &mut usize, pins: &[&str]) -> Result<u64, LibertyError> {
+    let mut lhs = parse_bool_unary6(toks, pos, pins)?;
+    loop {
+        if matches!(toks.get(*pos), Some(BoolTok::And)) {
+            *pos += 1;
+            let rhs = parse_bool_unary6(toks, pos, pins)?;
+            lhs &= rhs;
+        } else if matches!(
+            toks.get(*pos),
+            Some(
+                BoolTok::Ident(_)
+                    | BoolTok::LParen
+                    | BoolTok::Not
+                    | BoolTok::Const0
+                    | BoolTok::Const1
+            )
+        ) {
+            let rhs = parse_bool_unary6(toks, pos, pins)?;
+            lhs &= rhs;
+        } else {
+            break;
+        }
+    }
+    Ok(lhs)
+}
+
+fn parse_bool_unary6(
+    toks: &[BoolTok],
+    pos: &mut usize,
+    pins: &[&str],
+) -> Result<u64, LibertyError> {
+    if matches!(toks.get(*pos), Some(BoolTok::Not)) {
+        *pos += 1;
+        return Ok(!parse_bool_unary6(toks, pos, pins)?);
+    }
+    let mut val = match toks.get(*pos) {
+        Some(BoolTok::Const0) => {
+            *pos += 1;
+            0u64
+        }
+        Some(BoolTok::Const1) => {
+            *pos += 1;
+            u64::MAX
+        }
+        Some(BoolTok::Ident(name)) => {
+            *pos += 1;
+            let idx = pins
+                .iter()
+                .position(|&p| p == name)
+                .ok_or_else(|| lerr(format!("unknown pin '{name}' in Liberty function")))?;
+            const VAR_TT6: [u64; 6] = [
+                0xAAAA_AAAA_AAAA_AAAA,
+                0xCCCC_CCCC_CCCC_CCCC,
+                0xF0F0_F0F0_F0F0_F0F0,
+                0xFF00_FF00_FF00_FF00,
+                0xFFFF_0000_FFFF_0000,
+                0xFFFF_FFFF_0000_0000,
+            ];
+            VAR_TT6[idx]
+        }
+        Some(BoolTok::LParen) => {
+            *pos += 1;
+            let inner = parse_bool_or6(toks, pos, pins)?;
+            if !matches!(toks.get(*pos), Some(BoolTok::RParen)) {
+                return Err(lerr("unclosed '(' in Liberty function"));
+            }
+            *pos += 1;
+            inner
+        }
+        other => {
+            return Err(lerr(format!(
+                "unexpected token {other:?} in Liberty function"
+            )));
+        }
+    };
+    while matches!(toks.get(*pos), Some(BoolTok::PostNot)) {
+        *pos += 1;
+        val = !val;
+    }
+    Ok(val)
+}
+
+/// Summary of functionally complete Boolean basis cells verified inside a parsed `LibertyLibrary`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibertyCompletenessReport {
+    pub library_name: String,
+    pub inverter_cells: Vec<String>,
+    pub nand2_cells: Vec<String>,
+    pub nor2_cells: Vec<String>,
+    pub and2_cells: Vec<String>,
+    pub or2_cells: Vec<String>,
+    pub multi_output_cells: Vec<String>,
+}
+
+/// Fail-closed check verifying that a Liberty `.lib` contains a functionally complete
+/// standard-cell basis (an inverter `!A` plus at least one 2-input NAND/NOR/AND/OR cell).
+pub fn validate_liberty_functional_completeness(
+    lib: &LibertyLibrary,
+) -> Result<LibertyCompletenessReport, LibertyError> {
+    let mut inverter_cells = Vec::new();
+    let mut nand2_cells = Vec::new();
+    let mut nor2_cells = Vec::new();
+    let mut and2_cells = Vec::new();
+    let mut or2_cells = Vec::new();
+    let mut multi_output_cells = Vec::new();
+
+    for cell in lib.cells.values() {
+        if cell.is_sequential() {
+            continue;
+        }
+        let outs = cell.output_pins();
+        if outs.len() >= 2 {
+            multi_output_cells.push(cell.name.clone());
+        }
+        let in_pins: Vec<&str> = cell
+            .input_pins()
+            .into_iter()
+            .map(|p| p.name.as_str())
+            .collect();
+        if in_pins.is_empty() || in_pins.len() > 2 {
+            continue;
+        }
+        for out_pin in outs {
+            let Some(func) = out_pin.function.as_deref() else {
+                continue;
+            };
+            let Ok(tt) = eval_liberty_function_tt6(func, &in_pins) else {
+                continue;
+            };
+            if in_pins.len() == 1 && tt == 0x5555_5555_5555_5555 {
+                inverter_cells.push(cell.name.clone());
+            } else if in_pins.len() == 2 {
+                match tt {
+                    0x7777_7777_7777_7777 => nand2_cells.push(cell.name.clone()),
+                    0x1111_1111_1111_1111 => nor2_cells.push(cell.name.clone()),
+                    0x8888_8888_8888_8888 => and2_cells.push(cell.name.clone()),
+                    0xEEEE_EEEE_EEEE_EEEE => or2_cells.push(cell.name.clone()),
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    if inverter_cells.is_empty() {
+        return Err(lerr(format!(
+            "LIB_INCOMPLETE_BASIS: Liberty library '{}' is missing a 1-input inverter cell (!A)",
+            lib.name
+        )));
+    }
+    let has_nonlinear = !nand2_cells.is_empty()
+        || !nor2_cells.is_empty()
+        || !and2_cells.is_empty()
+        || !or2_cells.is_empty();
+    if !has_nonlinear {
+        return Err(lerr(format!(
+            "LIB_INCOMPLETE_BASIS: Liberty library '{}' is missing a functionally complete 2-input basis (NAND2/NOR2/AND2/OR2)",
+            lib.name
+        )));
+    }
+
+    Ok(LibertyCompletenessReport {
+        library_name: lib.name.clone(),
+        inverter_cells,
+        nand2_cells,
+        nor2_cells,
+        and2_cells,
+        or2_cells,
+        multi_output_cells,
+    })
 }
 
 /// Evaluate a Liberty boolean `function` for concrete pin boolean assignments.
@@ -1550,6 +1829,114 @@ pub fn sky130a_hd_builtin_liberty_source() -> String {
         ));
     }
 
+    // Drive-strength `_2` and `_4` variants for fanout/slew-aware gate sizing (TODO V3-035)
+    let sized_bases = [
+        "sky130_fd_sc_hd__inv_1",
+        "sky130_fd_sc_hd__buf_1",
+        "sky130_fd_sc_hd__nand2_1",
+        "sky130_fd_sc_hd__nor2_1",
+        "sky130_fd_sc_hd__and2_1",
+        "sky130_fd_sc_hd__or2_1",
+        "sky130_fd_sc_hd__xor2_1",
+        "sky130_fd_sc_hd__mux2_1",
+        "sky130_fd_sc_hd__a21oi_1",
+        "sky130_fd_sc_hd__o21ai_1",
+    ];
+    for &(cname, area, leak, out_pin, func, inputs, d0, ks, kl, p0) in comb_cells {
+        if !sized_bases.contains(&cname) {
+            continue;
+        }
+        let stem = cname.trim_end_matches("_1");
+        for &(drv, area_m, cap_m, d0_m, kl_m, p_m) in &[
+            ("2", 1.38_f64, 1.80_f64, 0.96_f64, 0.56_f64, 1.45_f64),
+            ("4", 2.05_f64, 3.20_f64, 0.93_f64, 0.30_f64, 2.25_f64),
+        ] {
+            let sname = format!("{stem}_{drv}");
+            s.push_str(&format!(
+                "  cell ({sname}) {{\n    area : {:.4};\n    cell_leakage_power : {:.4};\n",
+                area * area_m,
+                leak * area_m
+            ));
+            for &(pin, cap) in inputs {
+                s.push_str(&format!(
+                    "    pin ({pin}) {{ direction : input; capacitance : {:.4}; }}\n",
+                    cap * cap_m
+                ));
+            }
+            s.push_str(&format!(
+                "    pin ({out_pin}) {{\n      direction : output;\n      function : \"{func}\";\n"
+            ));
+            let rise_vals = fmt_table(&|sl, ld| d0 * d0_m + ks * sl + (kl * kl_m) * ld);
+            let fall_vals =
+                fmt_table(&|sl, ld| 0.94 * d0 * d0_m + 0.96 * ks * sl + (0.92 * kl * kl_m) * ld);
+            let tr_vals = fmt_table(&|sl, ld| 0.013 + 0.33 * sl + (2.4 * kl_m) * ld);
+            let tf_vals = fmt_table(&|sl, ld| 0.012 + 0.30 * sl + (2.1 * kl_m) * ld);
+            let pwr_vals = fmt_table(&|sl, ld| p0 * p_m + 0.014 * sl + 0.52 * ld);
+            for &(pin, _) in inputs {
+                s.push_str(&format!(
+                    "      timing () {{\n        related_pin : \"{pin}\";\n        cell_rise (delay_3x3) {{ values ({rise_vals}); }}\n        cell_fall (delay_3x3) {{ values ({fall_vals}); }}\n        rise_transition (delay_3x3) {{ values ({tr_vals}); }}\n        fall_transition (delay_3x3) {{ values ({tf_vals}); }}\n      }}\n"
+                ));
+                s.push_str(&format!(
+                    "      internal_power () {{\n        related_pin : \"{pin}\";\n        rise_power (power_3x3) {{ values ({pwr_vals}); }}\n        fall_power (power_3x3) {{ values ({pwr_vals}); }}\n      }}\n"
+                ));
+            }
+            s.push_str("    }\n  }\n");
+        }
+    }
+
+    // 3-input majority gate for MIG technology mapping
+    {
+        let maj_r = fmt_table(&|sl, ld| 0.092 + 0.23 * sl + 1.60 * ld);
+        let maj_f = fmt_table(&|sl, ld| 0.088 + 0.22 * sl + 1.52 * ld);
+        let maj_t = fmt_table(&|sl, ld| 0.016 + 0.34 * sl + 2.3 * ld);
+        let maj_p = fmt_table(&|sl, ld| 0.025 + 0.012 * sl + 0.48 * ld);
+        s.push_str("  cell (sky130_fd_sc_hd__maj3_1) {\n    area : 10.0096;\n    cell_leakage_power : 0.0420;\n    pin (A) { direction : input; capacitance : 0.0040; }\n    pin (B) { direction : input; capacitance : 0.0040; }\n    pin (C) { direction : input; capacitance : 0.0040; }\n    pin (X) {\n      direction : output;\n      function : \"((A & B) | (A & C) | (B & C))\";\n");
+        for pin in ["A", "B", "C"] {
+            s.push_str(&format!(
+                "      timing () {{\n        related_pin : \"{pin}\";\n        cell_rise (delay_3x3) {{ values ({maj_r}); }}\n        cell_fall (delay_3x3) {{ values ({maj_f}); }}\n        rise_transition (delay_3x3) {{ values ({maj_t}); }}\n        fall_transition (delay_3x3) {{ values ({maj_t}); }}\n      }}\n      internal_power () {{\n        related_pin : \"{pin}\";\n        rise_power (power_3x3) {{ values ({maj_p}); }}\n        fall_power (power_3x3) {{ values ({maj_p}); }}\n      }}\n"
+            ));
+        }
+        s.push_str("    }\n  }\n");
+    }
+
+    // Multi-output arithmetic standard cells: Half Adder (`ha_1`) and Full Adder (`fa_1`)
+    let ha_r = fmt_table(&|sl, ld| 0.115 + 0.24 * sl + 1.65 * ld);
+    let ha_f = fmt_table(&|sl, ld| 0.108 + 0.23 * sl + 1.55 * ld);
+    let ha_t = fmt_table(&|sl, ld| 0.018 + 0.34 * sl + 2.3 * ld);
+    let ha_p = fmt_table(&|sl, ld| 0.032 + 0.014 * sl + 0.50 * ld);
+    s.push_str("  cell (sky130_fd_sc_hd__ha_1) {\n    area : 13.7632;\n    cell_leakage_power : 0.0560;\n    pin (A) { direction : input; capacitance : 0.0044; }\n    pin (B) { direction : input; capacitance : 0.0044; }\n");
+    for (opin, func) in [("SUM", "(A ^ B)"), ("COUT", "(A & B)")] {
+        s.push_str(&format!(
+            "    pin ({opin}) {{\n      direction : output;\n      function : \"{func}\";\n"
+        ));
+        for pin in ["A", "B"] {
+            s.push_str(&format!(
+                "      timing () {{\n        related_pin : \"{pin}\";\n        cell_rise (delay_3x3) {{ values ({ha_r}); }}\n        cell_fall (delay_3x3) {{ values ({ha_f}); }}\n        rise_transition (delay_3x3) {{ values ({ha_t}); }}\n        fall_transition (delay_3x3) {{ values ({ha_t}); }}\n      }}\n      internal_power () {{\n        related_pin : \"{pin}\";\n        rise_power (power_3x3) {{ values ({ha_p}); }}\n        fall_power (power_3x3) {{ values ({ha_p}); }}\n      }}\n"
+            ));
+        }
+        s.push_str("    }\n");
+    }
+    s.push_str("  }\n");
+
+    let fa_r = fmt_table(&|sl, ld| 0.155 + 0.25 * sl + 1.70 * ld);
+    let fa_f = fmt_table(&|sl, ld| 0.148 + 0.24 * sl + 1.60 * ld);
+    s.push_str("  cell (sky130_fd_sc_hd__fa_1) {\n    area : 22.5216;\n    cell_leakage_power : 0.0940;\n    pin (A) { direction : input; capacitance : 0.0046; }\n    pin (B) { direction : input; capacitance : 0.0046; }\n    pin (CIN) { direction : input; capacitance : 0.0046; }\n");
+    for (opin, func) in [
+        ("SUM", "(A ^ B ^ CIN)"),
+        ("COUT", "((A & B) | (A & CIN) | (B & CIN))"),
+    ] {
+        s.push_str(&format!(
+            "    pin ({opin}) {{\n      direction : output;\n      function : \"{func}\";\n"
+        ));
+        for pin in ["A", "B", "CIN"] {
+            s.push_str(&format!(
+                "      timing () {{\n        related_pin : \"{pin}\";\n        cell_rise (delay_3x3) {{ values ({fa_r}); }}\n        cell_fall (delay_3x3) {{ values ({fa_f}); }}\n        rise_transition (delay_3x3) {{ values ({ha_t}); }}\n        fall_transition (delay_3x3) {{ values ({ha_t}); }}\n      }}\n      internal_power () {{\n        related_pin : \"{pin}\";\n        rise_power (power_3x3) {{ values ({ha_p}); }}\n        fall_power (power_3x3) {{ values ({ha_p}); }}\n      }}\n"
+            ));
+        }
+        s.push_str("    }\n");
+    }
+    s.push_str("  }\n");
+
     s.push_str("}\n");
     s
 }
@@ -1558,4 +1945,37 @@ pub fn sky130a_hd_builtin_liberty_source() -> String {
 pub fn sky130a_hd_builtin_liberty() -> LibertyLibrary {
     parse_liberty(&sky130a_hd_builtin_liberty_source())
         .expect("built-in SKY130A HD Liberty library must parse cleanly")
+}
+
+/// Built-in GF180MCU 7T 5V (`gf180mcu_fd_sc_mcu7t5v0`) standard-cell Liberty source with
+/// `_1`/`_2`/`_4` drive strengths, AOI/OAI/MUX2, multi-output `addh_1`/`addf_1`, and DFF cells.
+pub fn gf180mcu_fd_sc_mcu7t5v0_builtin_liberty_source() -> String {
+    sky130a_hd_builtin_liberty_source()
+        .replace(
+            "library (sky130_fd_sc_hd__tt_025C_1v80)",
+            "library (gf180mcu_fd_sc_mcu7t5v0__tt_025C_5v00)",
+        )
+        .replace("nom_voltage : 1.8;", "nom_voltage : 5.0;")
+        .replace("sky130_fd_sc_hd__a21oi_", "gf180mcu_fd_sc_mcu7t5v0__aoi21_")
+        .replace("sky130_fd_sc_hd__o21ai_", "gf180mcu_fd_sc_mcu7t5v0__oai21_")
+        .replace("sky130_fd_sc_hd__a22oi_", "gf180mcu_fd_sc_mcu7t5v0__aoi22_")
+        .replace("sky130_fd_sc_hd__o22ai_", "gf180mcu_fd_sc_mcu7t5v0__oai22_")
+        .replace("sky130_fd_sc_hd__ha_", "gf180mcu_fd_sc_mcu7t5v0__addh_")
+        .replace("sky130_fd_sc_hd__fa_", "gf180mcu_fd_sc_mcu7t5v0__addf_")
+        .replace("sky130_fd_sc_hd__dfxtp_", "gf180mcu_fd_sc_mcu7t5v0__dffq_")
+        .replace(
+            "sky130_fd_sc_hd__dfrtp_",
+            "gf180mcu_fd_sc_mcu7t5v0__dffrnq_",
+        )
+        .replace(
+            "sky130_fd_sc_hd__dfstp_",
+            "gf180mcu_fd_sc_mcu7t5v0__dffsnq_",
+        )
+        .replace("sky130_fd_sc_hd__", "gf180mcu_fd_sc_mcu7t5v0__")
+}
+
+/// Parse and return the built-in GF180MCU 7T 5V standard-cell Liberty library.
+pub fn gf180mcu_fd_sc_mcu7t5v0_builtin_liberty() -> LibertyLibrary {
+    parse_liberty(&gf180mcu_fd_sc_mcu7t5v0_builtin_liberty_source())
+        .expect("built-in GF180MCU 7T 5V Liberty library must parse cleanly")
 }

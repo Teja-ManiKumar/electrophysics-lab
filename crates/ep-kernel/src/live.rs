@@ -860,8 +860,12 @@ pub enum LivePayload {
         verilog: Option<String>,
         #[serde(default)]
         liberty: Option<String>,
+        #[serde(default)]
+        library_preset: Option<String>,
         #[serde(default = "default_techmap_objective")]
         objective: ep_logic::MapObjective,
+        #[serde(default)]
+        synthesize_and_verify: bool,
     },
     AsicSignoff {
         #[serde(default = "default_asic_signoff_preset")]
@@ -2554,7 +2558,9 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             preset,
             verilog,
             liberty,
+            library_preset,
             objective,
+            synthesize_and_verify,
         } => {
             let source = match verilog {
                 Some(src) => src.as_str(),
@@ -2582,26 +2588,60 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                         );
                     }
                 },
-                None => None,
+                None => match library_preset.as_deref() {
+                    Some("gf180mcu") => Some(ep_logic::gf180mcu_fd_sc_mcu7t5v0_builtin_liberty()),
+                    Some("sky130a") | None => None,
+                    Some(other) => {
+                        return LiveResponse::refused(
+                            req,
+                            backend,
+                            format!("unsupported techMap library_preset '{other}'"),
+                            ProvenanceBadge::SimulatedPhysicsModel,
+                        );
+                    }
+                },
             };
-            match ep_logic::techmap_verilog(source, parsed_lib.as_ref(), *objective) {
-                Ok(mapped) => {
-                    let summary = ep_logic::TechMapSummary::from(&mapped);
-                    LiveResponse::ok(
+            if *synthesize_and_verify {
+                match ep_logic::synthesize_and_techmap_verilog(
+                    source,
+                    parsed_lib.as_ref(),
+                    *objective,
+                ) {
+                    Ok(res) => LiveResponse::ok(
                         req,
                         backend,
                         ProvenanceBadge::SimulatedPhysicsModel,
-                        "aig-liberty-techmapper",
+                        "aig-mig-synth-techmapper-cec",
                         None,
-                        serde_json::to_value(summary).unwrap_or(serde_json::Value::Null),
-                    )
+                        serde_json::to_value(res).unwrap_or(serde_json::Value::Null),
+                    ),
+                    Err(reason) => LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    ),
                 }
-                Err(reason) => LiveResponse::refused(
-                    req,
-                    backend,
-                    reason,
-                    ProvenanceBadge::SimulatedPhysicsModel,
-                ),
+            } else {
+                match ep_logic::techmap_verilog(source, parsed_lib.as_ref(), *objective) {
+                    Ok(mapped) => {
+                        let summary = ep_logic::TechMapSummary::from(&mapped);
+                        LiveResponse::ok(
+                            req,
+                            backend,
+                            ProvenanceBadge::SimulatedPhysicsModel,
+                            "aig-liberty-techmapper",
+                            None,
+                            serde_json::to_value(summary).unwrap_or(serde_json::Value::Null),
+                        )
+                    }
+                    Err(reason) => LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    ),
+                }
             }
         }
         LivePayload::AsicSignoff {

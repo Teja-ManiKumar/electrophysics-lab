@@ -2,9 +2,12 @@
 //! Liberty Technology Mapper targeting the full SKY130A standard-cell library
 //! (with no 96-cell limit).
 
+use crate::aig_synth::{
+    aig_refcounts, cec_verify_aig_vs_mapped, optimize_aig_mig, AigSynthReport, CecReport,
+};
 use crate::liberty::{
-    eval_liberty_function_scalar, eval_liberty_function_tt4, sky130a_hd_builtin_liberty,
-    LibertyLibrary,
+    eval_liberty_function_scalar, eval_liberty_function_tt6, sky130a_hd_builtin_liberty,
+    validate_liberty_functional_completeness, LibertyCompletenessReport, LibertyLibrary,
 };
 use crate::rtl_ir::{
     compile_verilog_to_rtl_ir, width_mask, BinaryOp, PortDir, RtlCell, RtlCellKind, RtlModule,
@@ -554,41 +557,55 @@ pub fn bitblast_rtl_module(module: &RtlModule) -> Result<AigGraph, String> {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct AigCut {
-    /// Sorted AIG node IDs (<= 4).
+struct PriorityCut {
     leaves: Vec<u32>,
-    /// 16-bit truth table over `leaves[0..k]` for the positive polarity of the root node.
-    tt: u16,
+    tt: u64,
+    depth: u32,
 }
 
-fn eval_cut_tt(aig: &AigGraph, node: u32, leaves: &[u32], memo: &mut BTreeMap<u32, u16>) -> u16 {
-    if let Some(&v) = memo.get(&node) {
+fn eval_cut_tt6(
+    aig: &AigGraph,
+    node_id: u32,
+    leaves: &[u32],
+    memo: &mut BTreeMap<u32, u64>,
+) -> u64 {
+    const VAR6: [u64; 6] = [
+        0xAAAA_AAAA_AAAA_AAAA,
+        0xCCCC_CCCC_CCCC_CCCC,
+        0xF0F0_F0F0_F0F0_F0F0,
+        0xFF00_FF00_FF00_FF00,
+        0xFFFF_0000_FFFF_0000,
+        0xFFFF_FFFF_0000_0000,
+    ];
+    if let Some(&v) = memo.get(&node_id) {
         return v;
     }
-    if let Some(pos) = leaves.iter().position(|&l| l == node) {
-        const VAR_TT: [u16; 4] = [0xAAAA, 0xCCCC, 0xF0F0, 0xFF00];
-        let v = VAR_TT[pos];
-        memo.insert(node, v);
+    if let Some(pos) = leaves.iter().position(|&l| l == node_id) {
+        let v = VAR6[pos];
+        memo.insert(node_id, v);
         return v;
     }
-    let val = match &aig.nodes[node as usize] {
-        AigNode::Const0 => 0x0000,
+    let val = match aig.nodes[node_id as usize] {
+        AigNode::Const0 | AigNode::Pi { .. } | AigNode::DffOut { .. } => 0u64,
         AigNode::And { a, b } => {
-            let ta = eval_cut_tt(aig, a.node(), leaves, memo);
-            let tb = eval_cut_tt(aig, b.node(), leaves, memo);
-            let la = if a.is_inv() { !ta } else { ta };
-            let lb = if b.is_inv() { !tb } else { tb };
-            la & lb
+            let mut ta = eval_cut_tt6(aig, a.node(), leaves, memo);
+            if a.is_inv() {
+                ta = !ta;
+            }
+            let mut tb = eval_cut_tt6(aig, b.node(), leaves, memo);
+            if b.is_inv() {
+                tb = !tb;
+            }
+            ta & tb
         }
-        _ => 0x0000,
     };
-    memo.insert(node, val);
+    memo.insert(node_id, val);
     val
 }
 
 fn merge_sorted_leaves(a: &[u32], b: &[u32], k_max: usize) -> Option<Vec<u32>> {
     let mut out = Vec::with_capacity(k_max);
-    let (mut i, mut j) = (0, 0);
+    let (mut i, mut j) = (0usize, 0usize);
     while i < a.len() && j < b.len() {
         let next = if a[i] < b[j] {
             let v = a[i];
@@ -641,48 +658,95 @@ fn is_subset_sorted(sub: &[u32], sup: &[u32]) -> bool {
     true
 }
 
-fn enumerate_k4_cuts(aig: &AigGraph, max_cuts: usize) -> Vec<Vec<AigCut>> {
+/// Enumerate up to `max_cuts` priority-ordered `k <= k_max` (up to 6) feasible cuts per AIG node.
+fn enumerate_k6_priority_cuts(
+    aig: &AigGraph,
+    k_max: usize,
+    max_cuts: usize,
+    objective: MapObjective,
+) -> Vec<Vec<PriorityCut>> {
+    let k_lim = k_max.clamp(2, 6);
     let n = aig.nodes.len();
-    let mut all_cuts: Vec<Vec<AigCut>> = vec![Vec::new(); n];
+    let mut all_cuts: Vec<Vec<PriorityCut>> = vec![Vec::new(); n];
+    let mut node_depth = vec![0u32; n];
 
     for id in 0..n {
         match &aig.nodes[id] {
             AigNode::Const0 => {}
             AigNode::Pi { .. } | AigNode::DffOut { .. } => {
-                all_cuts[id].push(AigCut {
+                all_cuts[id].push(PriorityCut {
                     leaves: vec![id as u32],
-                    tt: 0xAAAA,
+                    tt: 0xAAAA_AAAA_AAAA_AAAA,
+                    depth: 0,
                 });
             }
             AigNode::And { a, b } => {
+                node_depth[id] =
+                    1 + node_depth[a.node() as usize].max(node_depth[b.node() as usize]);
                 let mut cands: Vec<Vec<u32>> = Vec::new();
                 for ca in &all_cuts[a.node() as usize] {
                     for cb in &all_cuts[b.node() as usize] {
-                        if let Some(merged) = merge_sorted_leaves(&ca.leaves, &cb.leaves, 4) {
+                        if let Some(merged) = merge_sorted_leaves(&ca.leaves, &cb.leaves, k_lim) {
                             cands.push(merged);
                         }
                     }
                 }
-                cands.sort_by(|x, y| x.len().cmp(&y.len()).then_with(|| x.cmp(y)));
+                cands.sort();
                 cands.dedup();
-                // Remove dominated cuts
-                let mut pruned: Vec<Vec<u32>> = Vec::new();
+                // Sort by size first for fast subset dominance pruning
+                cands.sort_by(|x, y| x.len().cmp(&y.len()).then_with(|| x.cmp(y)));
+                let mut pruned: Vec<(Vec<u32>, u32)> = Vec::new();
                 for c in cands {
-                    if !pruned.iter().any(|p| is_subset_sorted(p, &c)) {
-                        pruned.push(c);
+                    if !pruned.iter().any(|(p, _)| is_subset_sorted(p, &c)) {
+                        let cdepth = c
+                            .iter()
+                            .map(|&lf| node_depth[lf as usize])
+                            .max()
+                            .unwrap_or(0)
+                            + 1;
+                        pruned.push((c, cdepth));
                     }
                 }
-                pruned.truncate(max_cuts.saturating_sub(1));
+                // Priority ranking: delay-driven prefers minimum cut depth, area-driven prefers
+                // compact supports with high reuse potential
+                pruned.sort_by(|(la, da), (lb, db)| match objective {
+                    MapObjective::MinDelay => da
+                        .cmp(db)
+                        .then_with(|| la.len().cmp(&lb.len()))
+                        .then_with(|| la.cmp(lb)),
+                    MapObjective::MinArea => la
+                        .len()
+                        .cmp(&lb.len())
+                        .then_with(|| da.cmp(db))
+                        .then_with(|| la.cmp(lb)),
+                });
+                // Always retain the direct 2-input fanin cut `{a.node(), b.node()}` so every
+                // AIG node is guaranteed coverable by any functionally complete 2-input `.lib` basis.
+                let direct_cut = if a.node() != 0 && b.node() != 0 && a.node() != b.node() {
+                    let mut dc = vec![a.node(), b.node()];
+                    dc.sort_unstable();
+                    Some(dc)
+                } else {
+                    None
+                };
+
+                pruned.truncate(max_cuts.saturating_sub(2));
+                if let Some(dc) = direct_cut {
+                    if !pruned.iter().any(|(l, _)| l == &dc) {
+                        pruned.push((dc, node_depth[id]));
+                    }
+                }
 
                 let mut node_cuts = Vec::with_capacity(pruned.len() + 1);
-                node_cuts.push(AigCut {
+                node_cuts.push(PriorityCut {
                     leaves: vec![id as u32],
-                    tt: 0xAAAA,
+                    tt: 0xAAAA_AAAA_AAAA_AAAA,
+                    depth: node_depth[id],
                 });
-                for leaves in pruned {
+                for (leaves, depth) in pruned {
                     let mut memo = BTreeMap::new();
-                    let tt = eval_cut_tt(aig, id as u32, &leaves, &mut memo);
-                    node_cuts.push(AigCut { leaves, tt });
+                    let tt = eval_cut_tt6(aig, id as u32, &leaves, &mut memo);
+                    node_cuts.push(PriorityCut { leaves, tt, depth });
                 }
                 all_cuts[id] = node_cuts;
             }
@@ -694,12 +758,29 @@ fn enumerate_k4_cuts(aig: &AigGraph, max_cuts: usize) -> Vec<Vec<AigCut>> {
 #[derive(Debug, Clone)]
 struct LibCandidate {
     cell_name: String,
-    /// Pin name assigned to cut leaf `i`.
     pin_order: Vec<String>,
-    /// Polarity mask: bit `i` = 1 if leaf `i` needs inversion before feeding this cell pin.
     in_inv_mask: u8,
     area_um2: f64,
     nom_delay_ns: f64,
+}
+
+#[derive(Debug, Clone)]
+struct DffCellSpec {
+    cell_name: String,
+    clk_pin: String,
+    d_pin: String,
+    q_pin: String,
+    ctrl_pin: Option<String>,
+    ctrl_active_low: bool,
+}
+
+#[derive(Debug, Clone)]
+struct MultiOutSpec {
+    cell_name: String,
+    in_pins: Vec<String>,
+    sum_pin: String,
+    carry_pin: String,
+    area_um2: f64,
 }
 
 fn permutations(n: usize) -> Vec<Vec<usize>> {
@@ -728,9 +809,9 @@ fn permutations(n: usize) -> Vec<Vec<usize>> {
     res
 }
 
-fn apply_input_negation_tt4(tt: u16, inv_mask: u8, k: usize) -> u16 {
-    let mut out = 0u16;
-    for idx in 0..16u16 {
+fn apply_input_negation_tt6(tt: u64, inv_mask: u8, k: usize) -> u64 {
+    let mut out = 0u64;
+    for idx in 0..64u32 {
         let mut mapped = idx;
         for b in 0..k {
             if ((inv_mask >> b) & 1) != 0 {
@@ -738,71 +819,234 @@ fn apply_input_negation_tt4(tt: u16, inv_mask: u8, k: usize) -> u16 {
             }
         }
         if ((tt >> mapped) & 1) != 0 {
-            out |= 1 << idx;
+            out |= 1u64 << idx;
         }
     }
     out
 }
 
-/// Index all <=4-input combinational Liberty cells across pin permutations & input polarities.
+/// Index all `k <= 6` combinational cells, drive-strength families, multi-output `HA`/`FA` cells,
+/// and sequential DFF templates from any parsed `LibertyLibrary`.
+type SizeVariant = (String, Vec<String>, f64);
+type SizeFamilyMap = BTreeMap<(usize, u64), Vec<SizeVariant>>;
+
 struct TechLibMatcher {
-    /// `(num_inputs, tt4)` -> candidate matches (direct output matches).
-    table: BTreeMap<(usize, u16), Vec<LibCandidate>>,
+    table: BTreeMap<(usize, u64), Vec<LibCandidate>>,
+    /// Maps `(num_inputs, tt6_in_sorted_pin_order)` -> size variants sorted by ascending area.
+    size_families: SizeFamilyMap,
+    /// Maps `cell_name` -> `(num_inputs, tt6_in_sorted_pin_order)` for O(1) family lookup.
+    cell_family_key: BTreeMap<String, (usize, u64)>,
     inv_cell: String,
+    inv_in_pin: String,
+    inv_out_pin: String,
     inv_area: f64,
     inv_delay: f64,
     buf_cell: String,
+    dff_plain: Option<DffCellSpec>,
+    dff_reset: Option<DffCellSpec>,
+    dff_set: Option<DffCellSpec>,
+    ha_cell: Option<MultiOutSpec>,
+    fa_cell: Option<MultiOutSpec>,
 }
 
 impl TechLibMatcher {
     fn from_liberty(lib: &LibertyLibrary) -> Result<Self, String> {
-        let mut table: BTreeMap<(usize, u16), Vec<LibCandidate>> = BTreeMap::new();
-        let mut inv_info: Option<(String, f64, f64)> = None;
-        let mut buf_cell = None;
+        // Fail-closed check: refuse any incomplete `.lib` lacking inverter or 2-input nonlinear basis
+        let _completeness =
+            validate_liberty_functional_completeness(lib).map_err(|e| e.to_string())?;
+
+        let mut table: BTreeMap<(usize, u64), Vec<LibCandidate>> = BTreeMap::new();
+        let mut size_families: SizeFamilyMap = BTreeMap::new();
+        let mut cell_family_key: BTreeMap<String, (usize, u64)> = BTreeMap::new();
+        let mut inv_info: Option<(String, String, String, f64, f64)> = None;
+        let mut buf_cell: Option<String> = None;
+        let mut dff_plain: Option<DffCellSpec> = None;
+        let mut dff_reset: Option<DffCellSpec> = None;
+        let mut dff_set: Option<DffCellSpec> = None;
+        let mut ha_cell: Option<MultiOutSpec> = None;
+        let mut fa_cell: Option<MultiOutSpec> = None;
 
         for cell in lib.cells.values() {
             if cell.is_sequential() {
+                if let Some(ff) = &cell.ff {
+                    let clk_pin = cell
+                        .pins
+                        .values()
+                        .find(|p| p.clock)
+                        .map(|p| p.name.clone())
+                        .unwrap_or_else(|| ff.clocked_on.trim().trim_matches('!').to_string());
+                    let d_pin = ff.next_state.trim().trim_matches('!').to_string();
+                    let q_pin = cell
+                        .output_pin()
+                        .map(|p| p.name.clone())
+                        .unwrap_or_else(|| "Q".into());
+                    let parse_ctrl = |expr: &str| -> (String, bool) {
+                        let t = expr.trim();
+                        let active_low = t.starts_with('!') || t.ends_with('\'');
+                        let pname = t
+                            .trim_matches(|c| c == '!' || c == '\'' || c == ' ')
+                            .to_string();
+                        (pname, active_low)
+                    };
+                    if let (None, None) = (&ff.clear, &ff.preset) {
+                        let replace = dff_plain
+                            .as_ref()
+                            .is_none_or(|cur| lib.cells[&cur.cell_name].area_um2 > cell.area_um2);
+                        if replace {
+                            dff_plain = Some(DffCellSpec {
+                                cell_name: cell.name.clone(),
+                                clk_pin,
+                                d_pin,
+                                q_pin,
+                                ctrl_pin: None,
+                                ctrl_active_low: false,
+                            });
+                        }
+                    } else if let (Some(clr), None) = (&ff.clear, &ff.preset) {
+                        let (cp, alow) = parse_ctrl(clr);
+                        let replace = dff_reset
+                            .as_ref()
+                            .is_none_or(|cur| lib.cells[&cur.cell_name].area_um2 > cell.area_um2);
+                        if replace {
+                            dff_reset = Some(DffCellSpec {
+                                cell_name: cell.name.clone(),
+                                clk_pin,
+                                d_pin,
+                                q_pin,
+                                ctrl_pin: Some(cp),
+                                ctrl_active_low: alow,
+                            });
+                        }
+                    } else if let (None, Some(pre)) = (&ff.clear, &ff.preset) {
+                        let (sp, alow) = parse_ctrl(pre);
+                        let replace = dff_set
+                            .as_ref()
+                            .is_none_or(|cur| lib.cells[&cur.cell_name].area_um2 > cell.area_um2);
+                        if replace {
+                            dff_set = Some(DffCellSpec {
+                                cell_name: cell.name.clone(),
+                                clk_pin,
+                                d_pin,
+                                q_pin,
+                                ctrl_pin: Some(sp),
+                                ctrl_active_low: alow,
+                            });
+                        }
+                    }
+                }
                 continue;
             }
-            let Some(out_pin) = cell.output_pin() else {
-                continue;
-            };
-            let Some(func) = out_pin.function.as_deref() else {
-                continue;
-            };
+
             let in_pins: Vec<&str> = cell
                 .input_pins()
                 .into_iter()
                 .map(|p| p.name.as_str())
                 .collect();
             let k = in_pins.len();
-            if k == 0 || k > 4 {
+            if k == 0 || k > 6 {
                 continue;
             }
+
+            let out_pins = cell.output_pins();
+            // Detect multi-output HA (k=2: XOR + AND) and FA (k=3: XOR3 + MAJ3) cells
+            if out_pins.len() >= 2 && (k == 2 || k == 3) {
+                let mut sum_p = None;
+                let mut carry_p = None;
+                for op in &out_pins {
+                    let Some(f) = op.function.as_deref() else {
+                        continue;
+                    };
+                    let Ok(tt) = eval_liberty_function_tt6(f, &in_pins) else {
+                        continue;
+                    };
+                    if k == 2 {
+                        if tt == 0x6666_6666_6666_6666 {
+                            sum_p = Some(op.name.clone());
+                        } else if tt == 0x8888_8888_8888_8888 {
+                            carry_p = Some(op.name.clone());
+                        }
+                    } else if k == 3 {
+                        if tt == 0x9696_9696_9696_9696 {
+                            sum_p = Some(op.name.clone());
+                        } else if tt == 0xE8E8_E8E8_E8E8_E8E8 {
+                            carry_p = Some(op.name.clone());
+                        }
+                    }
+                }
+                if let (Some(sp), Some(cp)) = (sum_p, carry_p) {
+                    let spec = MultiOutSpec {
+                        cell_name: cell.name.clone(),
+                        in_pins: in_pins.iter().map(|s| (*s).to_string()).collect(),
+                        sum_pin: sp,
+                        carry_pin: cp,
+                        area_um2: cell.area_um2,
+                    };
+                    if k == 2 && ha_cell.as_ref().is_none_or(|c| spec.area_um2 < c.area_um2) {
+                        ha_cell = Some(spec);
+                    } else if k == 3 && fa_cell.as_ref().is_none_or(|c| spec.area_um2 < c.area_um2)
+                    {
+                        fa_cell = Some(spec);
+                    }
+                }
+                continue;
+            }
+
+            let Some(out_pin) = out_pins.first().copied() else {
+                continue;
+            };
+            let Some(func) = out_pin.function.as_deref() else {
+                continue;
+            };
             let nom_delay = in_pins
                 .iter()
                 .filter_map(|p| cell.eval_arc(p, 0.08, 0.012).map(|(d, _, _)| d))
                 .fold(0.0_f64, f64::max);
 
-            let base_tt = eval_liberty_function_tt4(func, &in_pins).map_err(|e| e.to_string())?;
-            if k == 1 && base_tt == 0x5555 && inv_info.is_none() {
-                inv_info = Some((cell.name.clone(), cell.area_um2, nom_delay));
+            let base_tt = eval_liberty_function_tt6(func, &in_pins).map_err(|e| e.to_string())?;
+            size_families.entry((k, base_tt)).or_default().push((
+                cell.name.clone(),
+                in_pins.iter().map(|s| (*s).to_string()).collect(),
+                cell.area_um2,
+            ));
+            cell_family_key.insert(cell.name.clone(), (k, base_tt));
+
+            if k == 1 && base_tt == 0x5555_5555_5555_5555 {
+                let replace = inv_info.as_ref().is_none_or(|cur| cell.area_um2 < cur.3);
+                if replace {
+                    inv_info = Some((
+                        cell.name.clone(),
+                        in_pins[0].to_string(),
+                        out_pin.name.clone(),
+                        cell.area_um2,
+                        nom_delay,
+                    ));
+                }
             }
-            if k == 1 && base_tt == 0xAAAA && buf_cell.is_none() {
+            if k == 1 && base_tt == 0xAAAA_AAAA_AAAA_AAAA && buf_cell.is_none() {
                 buf_cell = Some(cell.name.clone());
             }
 
-            // Index all pin permutations x input-inversion polarities (for 2-input cells and direct 3/4-input cells)
-            let max_inv_mask = if k <= 2 { 1u8 << k } else { 1u8 };
-            for perm in permutations(k) {
+            // Index pin permutations & input polarities (full NPN for k<=3, permutations for k=4,
+            // canonical orderings for k=5..6)
+            let perms: Vec<Vec<usize>> = if k <= 4 {
+                permutations(k)
+            } else {
+                let mut p = vec![(0..k).collect::<Vec<_>>()];
+                let mut rev = (0..k).collect::<Vec<_>>();
+                rev.reverse();
+                p.push(rev);
+                p
+            };
+            let max_inv_mask: u8 = if k <= 3 { 1u8 << k } else { 1u8 };
+            for perm in perms {
                 let ordered_pins: Vec<&str> = perm.iter().map(|&i| in_pins[i]).collect();
                 let p_tt =
-                    eval_liberty_function_tt4(func, &ordered_pins).map_err(|e| e.to_string())?;
+                    eval_liberty_function_tt6(func, &ordered_pins).map_err(|e| e.to_string())?;
                 for inv_mask in 0..max_inv_mask {
                     let eff_tt = if inv_mask == 0 {
                         p_tt
                     } else {
-                        apply_input_negation_tt4(p_tt, inv_mask, k)
+                        apply_input_negation_tt6(p_tt, inv_mask, k)
                     };
                     let entry = table.entry((k, eff_tt)).or_default();
                     if !entry
@@ -821,16 +1065,31 @@ impl TechLibMatcher {
             }
         }
 
-        let (inv_cell, inv_area, inv_delay) = inv_info.ok_or_else(|| {
-            "Liberty library must provide a 1-input inverter cell (!A)".to_string()
-        })?;
+        for fam in size_families.values_mut() {
+            fam.sort_by(|a, b| a.2.total_cmp(&b.2).then_with(|| a.0.cmp(&b.0)));
+        }
+
+        let (inv_cell, inv_in_pin, inv_out_pin, inv_area, inv_delay) =
+            inv_info.ok_or_else(|| {
+                "LIB_INCOMPLETE_BASIS: Liberty library must provide a 1-input inverter cell (!A)"
+                    .to_string()
+            })?;
         let buf_cell = buf_cell.unwrap_or_else(|| inv_cell.clone());
         Ok(Self {
             table,
+            size_families,
+            cell_family_key,
             inv_cell,
+            inv_in_pin,
+            inv_out_pin,
             inv_area,
             inv_delay,
             buf_cell,
+            dff_plain,
+            dff_reset,
+            dff_set,
+            ha_cell,
+            fa_cell,
         })
     }
 }
@@ -851,6 +1110,8 @@ pub struct MappedCell {
     pub inputs: BTreeMap<String, String>,
     pub output_pin: String,
     pub output_net: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra_outputs: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -884,15 +1145,428 @@ struct MatchChoice {
     area_flow: f64,
 }
 
-/// Technology-map an `AigGraph` onto any parsed `LibertyLibrary` (default: SKY130A HD)
-/// using 4-feasible cut enumeration and dynamic-programming delay/area selection.
+/// Fuse matched single-output `(XOR2, AND2)` and `(XOR3, MAJ3)` cell pairs sharing identical
+/// input nets into single multi-output `HA` (`ha_1`/`addh_1`) and `FA` (`fa_1`/`addf_1`) cells.
+fn fuse_multi_output_cells(
+    cells: &mut Vec<MappedCell>,
+    matcher: &TechLibMatcher,
+    lib: &LibertyLibrary,
+) -> usize {
+    let mut fused = 0usize;
+    let Some(ha_spec) = &matcher.ha_cell else {
+        return 0;
+    };
+
+    // Build lookup of 2-input XOR and AND cells keyed by sorted input net pair
+    let mut xor2_by_pair: BTreeMap<(String, String), usize> = BTreeMap::new();
+    let mut and2_by_pair: BTreeMap<(String, String), usize> = BTreeMap::new();
+    for (idx, mc) in cells.iter().enumerate() {
+        if mc.is_sequential || !mc.extra_outputs.is_empty() || mc.inputs.len() != 2 {
+            continue;
+        }
+        let Some(&(2, tt)) = matcher.cell_family_key.get(&mc.cell_type) else {
+            continue;
+        };
+        let mut nets: Vec<String> = mc.inputs.values().cloned().collect();
+        nets.sort();
+        let key = (nets[0].clone(), nets[1].clone());
+        if tt == 0x6666_6666_6666_6666 {
+            xor2_by_pair.entry(key).or_insert(idx);
+        } else if tt == 0x8888_8888_8888_8888 {
+            and2_by_pair.entry(key).or_insert(idx);
+        }
+    }
+
+    let mut remove_indices = BTreeSet::new();
+    for (key, x_idx) in &xor2_by_pair {
+        if let Some(&a_idx) = and2_by_pair.get(key) {
+            if *x_idx == a_idx || remove_indices.contains(x_idx) || remove_indices.contains(&a_idx)
+            {
+                continue;
+            }
+            let x_area = lib
+                .cells
+                .get(&cells[*x_idx].cell_type)
+                .map(|c| c.area_um2)
+                .unwrap_or(10.0);
+            let a_area = lib
+                .cells
+                .get(&cells[a_idx].cell_type)
+                .map(|c| c.area_um2)
+                .unwrap_or(6.0);
+            if ha_spec.area_um2 <= x_area + a_area + 1e-6 {
+                let keep = (*x_idx).min(a_idx);
+                let drop = (*x_idx).max(a_idx);
+                let sum_net = cells[*x_idx].output_net.clone();
+                let carry_net = cells[a_idx].output_net.clone();
+                let mut inputs = BTreeMap::new();
+                inputs.insert(ha_spec.in_pins[0].clone(), key.0.clone());
+                inputs.insert(ha_spec.in_pins[1].clone(), key.1.clone());
+                let mut extra = BTreeMap::new();
+                extra.insert(ha_spec.carry_pin.clone(), carry_net);
+                cells[keep] = MappedCell {
+                    instance_name: format!("HA_{}", cells[keep].instance_name),
+                    cell_type: ha_spec.cell_name.clone(),
+                    is_sequential: false,
+                    inputs,
+                    output_pin: ha_spec.sum_pin.clone(),
+                    output_net: sum_net,
+                    extra_outputs: extra,
+                };
+                remove_indices.insert(drop);
+                fused += 1;
+            }
+        }
+    }
+
+    if !remove_indices.is_empty() {
+        let mut idx = 0usize;
+        cells.retain(|_| {
+            let keep = !remove_indices.contains(&idx);
+            idx += 1;
+            keep
+        });
+    }
+
+    // Also fuse 3-input `(XOR3, MAJ3)` pairs into multi-output `FA` (`fa_1`/`addf_1`) when available
+    if let Some(fa_spec) = &matcher.fa_cell {
+        let mut xor3_by_tri: BTreeMap<(String, String, String), usize> = BTreeMap::new();
+        let mut maj3_by_tri: BTreeMap<(String, String, String), usize> = BTreeMap::new();
+        for (idx, mc) in cells.iter().enumerate() {
+            if mc.is_sequential || !mc.extra_outputs.is_empty() || mc.inputs.len() != 3 {
+                continue;
+            }
+            let Some(&(3, tt)) = matcher.cell_family_key.get(&mc.cell_type) else {
+                continue;
+            };
+            let mut nets: Vec<String> = mc.inputs.values().cloned().collect();
+            nets.sort();
+            let key = (nets[0].clone(), nets[1].clone(), nets[2].clone());
+            if tt == 0x9696_9696_9696_9696 {
+                xor3_by_tri.entry(key).or_insert(idx);
+            } else if tt == 0xE8E8_E8E8_E8E8_E8E8 {
+                maj3_by_tri.entry(key).or_insert(idx);
+            }
+        }
+        let mut fa_rm = BTreeSet::new();
+        for (key, x_idx) in &xor3_by_tri {
+            if let Some(&m_idx) = maj3_by_tri.get(key) {
+                if *x_idx == m_idx || fa_rm.contains(x_idx) || fa_rm.contains(&m_idx) {
+                    continue;
+                }
+                let keep = (*x_idx).min(m_idx);
+                let drop = (*x_idx).max(m_idx);
+                let sum_net = cells[*x_idx].output_net.clone();
+                let carry_net = cells[m_idx].output_net.clone();
+                let mut inputs = BTreeMap::new();
+                inputs.insert(fa_spec.in_pins[0].clone(), key.0.clone());
+                inputs.insert(fa_spec.in_pins[1].clone(), key.1.clone());
+                inputs.insert(fa_spec.in_pins[2].clone(), key.2.clone());
+                let mut extra = BTreeMap::new();
+                extra.insert(fa_spec.carry_pin.clone(), carry_net);
+                cells[keep] = MappedCell {
+                    instance_name: format!("FA_{}", cells[keep].instance_name),
+                    cell_type: fa_spec.cell_name.clone(),
+                    is_sequential: false,
+                    inputs,
+                    output_pin: fa_spec.sum_pin.clone(),
+                    output_net: sum_net,
+                    extra_outputs: extra,
+                };
+                fa_rm.insert(drop);
+                fused += 1;
+            }
+        }
+        if !fa_rm.is_empty() {
+            let mut idx = 0usize;
+            cells.retain(|_| {
+                let keep = !fa_rm.contains(&idx);
+                idx += 1;
+                keep
+            });
+        }
+    }
+    fused
+}
+
+/// Evaluate exact fanout capacitive loads, NLDM arrival times, output slews, and backward
+/// required-time slacks across a mapped netlist.
+#[allow(clippy::type_complexity)]
+fn evaluate_mapped_sta(
+    mapped_cells: &[MappedCell],
+    pi_names: &BTreeMap<u32, String>,
+    output_drivers: &BTreeMap<String, String>,
+    lib: &LibertyLibrary,
+) -> (
+    BTreeMap<String, f64>,
+    BTreeMap<String, f64>,
+    BTreeMap<String, f64>,
+    BTreeMap<String, f64>,
+    f64,
+    f64,
+    f64,
+    f64,
+) {
+    let mut net_load_pf: BTreeMap<String, f64> = BTreeMap::new();
+    for mc in mapped_cells {
+        if let Some(lcell) = lib.cells.get(&mc.cell_type) {
+            for (pin_name, net_name) in &mc.inputs {
+                let cap = lcell
+                    .pins
+                    .get(pin_name)
+                    .map(|p| p.capacitance_pf)
+                    .unwrap_or(0.0035);
+                *net_load_pf.entry(net_name.clone()).or_insert(0.002) += cap;
+            }
+        }
+    }
+    for drv in output_drivers.values() {
+        *net_load_pf.entry(drv.clone()).or_insert(0.002) += 0.015;
+    }
+
+    let mut net_arr: BTreeMap<String, f64> = BTreeMap::new();
+    let mut net_slew: BTreeMap<String, f64> = BTreeMap::new();
+    net_arr.insert("__CONST0__".into(), 0.0);
+    net_arr.insert("__CONST1__".into(), 0.0);
+    net_slew.insert("__CONST0__".into(), 0.02);
+    net_slew.insert("__CONST1__".into(), 0.02);
+    for net in pi_names.values() {
+        net_arr.insert(net.clone(), 0.0);
+        net_slew.insert(net.clone(), 0.05);
+    }
+
+    let mut total_area = 0.0_f64;
+    let mut total_leak = 0.0_f64;
+    let mut total_dyn_pj = 0.0_f64;
+
+    for mc in mapped_cells {
+        if let Some(lcell) = lib.cells.get(&mc.cell_type) {
+            total_area += lcell.area_um2;
+            total_leak += lcell.leakage_power_nw;
+            if mc.is_sequential {
+                let ld = net_load_pf.get(&mc.output_net).copied().unwrap_or(0.005);
+                let clk_pin = lcell
+                    .pins
+                    .values()
+                    .find(|p| p.clock)
+                    .map(|p| p.name.as_str())
+                    .unwrap_or("CLK");
+                let (d_cq, slew_q, pwr) = lcell
+                    .eval_arc_for_output(&mc.output_pin, clk_pin, 0.05, ld)
+                    .unwrap_or((0.20, 0.06, 0.04));
+                net_arr.insert(mc.output_net.clone(), d_cq);
+                net_slew.insert(mc.output_net.clone(), slew_q);
+                total_dyn_pj += pwr;
+            }
+        }
+    }
+
+    // Forward topological arrival/slew propagation
+    for mc in mapped_cells {
+        if mc.is_sequential {
+            continue;
+        }
+        let Some(lcell) = lib.cells.get(&mc.cell_type) else {
+            continue;
+        };
+        let mut cell_pwr = 0.0_f64;
+        let mut outs: Vec<(&str, &str)> = vec![(mc.output_pin.as_str(), mc.output_net.as_str())];
+        for (ep, en) in &mc.extra_outputs {
+            outs.push((ep.as_str(), en.as_str()));
+        }
+        for (opin, onet) in outs {
+            let ld = net_load_pf.get(onet).copied().unwrap_or(0.005);
+            let mut worst_arr = 0.0_f64;
+            let mut worst_slew = 0.05_f64;
+            for (pin_name, in_net) in &mc.inputs {
+                let in_arr = net_arr.get(in_net).copied().unwrap_or(0.0);
+                let in_sl = net_slew.get(in_net).copied().unwrap_or(0.05);
+                let (delay, out_sl, pwr) = lcell
+                    .eval_arc_for_output(opin, pin_name, in_sl, ld)
+                    .unwrap_or((0.05, 0.06, 0.01));
+                if in_arr + delay >= worst_arr {
+                    worst_arr = in_arr + delay;
+                    worst_slew = out_sl;
+                }
+                cell_pwr = cell_pwr.max(pwr);
+            }
+            net_arr.insert(onet.to_string(), worst_arr);
+            net_slew.insert(onet.to_string(), worst_slew);
+        }
+        total_dyn_pj += cell_pwr;
+    }
+
+    let mut crit_path = 0.0_f64;
+    for drv in output_drivers.values() {
+        crit_path = crit_path.max(net_arr.get(drv).copied().unwrap_or(0.0));
+    }
+    for mc in mapped_cells {
+        if mc.is_sequential {
+            if let Some(d_net) = mc.inputs.get("D") {
+                crit_path = crit_path.max(net_arr.get(d_net).copied().unwrap_or(0.0));
+            }
+        }
+    }
+
+    // Backward required-time & slack propagation
+    let mut net_req: BTreeMap<String, f64> = BTreeMap::new();
+    for drv in output_drivers.values() {
+        net_req.insert(drv.clone(), crit_path);
+    }
+    for mc in mapped_cells {
+        if mc.is_sequential {
+            if let Some(d_net) = mc.inputs.get("D") {
+                net_req.insert(d_net.clone(), crit_path);
+            }
+        }
+    }
+    for mc in mapped_cells.iter().rev() {
+        if mc.is_sequential {
+            continue;
+        }
+        let Some(lcell) = lib.cells.get(&mc.cell_type) else {
+            continue;
+        };
+        let mut outs: Vec<(&str, &str)> = vec![(mc.output_pin.as_str(), mc.output_net.as_str())];
+        for (ep, en) in &mc.extra_outputs {
+            outs.push((ep.as_str(), en.as_str()));
+        }
+        for (opin, onet) in outs {
+            let out_req = net_req.get(onet).copied().unwrap_or(crit_path);
+            let ld = net_load_pf.get(onet).copied().unwrap_or(0.005);
+            for (pin_name, in_net) in &mc.inputs {
+                let in_sl = net_slew.get(in_net).copied().unwrap_or(0.05);
+                let (delay, _, _) = lcell
+                    .eval_arc_for_output(opin, pin_name, in_sl, ld)
+                    .unwrap_or((0.05, 0.06, 0.01));
+                let req = out_req - delay;
+                net_req
+                    .entry(in_net.clone())
+                    .and_modify(|r| *r = r.min(req))
+                    .or_insert(req);
+            }
+        }
+    }
+
+    let mut net_slack: BTreeMap<String, f64> = BTreeMap::new();
+    for (net, &arr) in &net_arr {
+        let req = net_req.get(net).copied().unwrap_or(crit_path);
+        net_slack.insert(net.clone(), req - arr);
+    }
+
+    (
+        net_load_pf,
+        net_arr,
+        net_slew,
+        net_slack,
+        crit_path,
+        total_area,
+        total_leak,
+        total_dyn_pj,
+    )
+}
+
+/// Fanout/slew-aware gate sizing pass selecting optimal `_1`/`_2`/`_4` drive strengths.
+fn size_mapped_netlist_gates(
+    mapped_cells: &mut [MappedCell],
+    pi_names: &BTreeMap<u32, String>,
+    output_drivers: &BTreeMap<String, String>,
+    matcher: &TechLibMatcher,
+    lib: &LibertyLibrary,
+    objective: MapObjective,
+) -> usize {
+    let mut resized = 0usize;
+    for _iter in 0..3 {
+        let (net_load_pf, _net_arr, net_slew, net_slack, crit_path, _, _, _) =
+            evaluate_mapped_sta(mapped_cells, pi_names, output_drivers, lib);
+        let mut changed = false;
+
+        for mc in mapped_cells.iter_mut() {
+            if mc.is_sequential || !mc.extra_outputs.is_empty() {
+                continue;
+            }
+            let Some(fam_key) = matcher.cell_family_key.get(&mc.cell_type) else {
+                continue;
+            };
+            let Some(variants) = matcher.size_families.get(fam_key) else {
+                continue;
+            };
+            if variants.len() <= 1 {
+                continue;
+            }
+
+            let ld = net_load_pf.get(&mc.output_net).copied().unwrap_or(0.005);
+            let slack = net_slack.get(&mc.output_net).copied().unwrap_or(crit_path);
+            let worst_in_slew = mc
+                .inputs
+                .values()
+                .map(|n| net_slew.get(n).copied().unwrap_or(0.05))
+                .fold(0.05_f64, f64::max);
+
+            let want_speed = match objective {
+                MapObjective::MinDelay => slack <= (0.12 * crit_path).max(0.03) || ld >= 0.016,
+                MapObjective::MinArea => ld >= 0.028 && slack <= (0.04 * crit_path).max(0.015),
+            };
+
+            let eval_variant = |vname: &str| -> (f64, f64) {
+                let Some(lc) = lib.cells.get(vname) else {
+                    return (f64::INFINITY, f64::INFINITY);
+                };
+                let mut wd = 0.0_f64;
+                let mut ws = 0.0_f64;
+                for pin in mc.inputs.keys() {
+                    if let Some((d, sl, _)) = lc.eval_arc(pin, worst_in_slew, ld) {
+                        wd = wd.max(d);
+                        ws = ws.max(sl);
+                    }
+                }
+                (wd, ws)
+            };
+
+            let cur_name = mc.cell_type.clone();
+            let (cur_d, cur_s) = eval_variant(&cur_name);
+
+            let best_name = if want_speed {
+                // Pick smallest variant that beats current delay by >= 1.5 ps or fixes slow slew (> 0.16 ns)
+                let mut chosen = cur_name.clone();
+                let mut best_d = cur_d;
+                for (vname, _, _) in variants {
+                    let (vd, vs) = eval_variant(vname);
+                    if vd < best_d - 0.0015 || (cur_s > 0.16 && vs < cur_s - 0.01 && vd <= best_d) {
+                        best_d = vd;
+                        chosen = vname.clone();
+                    }
+                }
+                chosen
+            } else {
+                // Non-critical, light-load net: downsize to smallest area variant (`_1`)
+                variants[0].0.clone()
+            };
+
+            if best_name != mc.cell_type {
+                mc.cell_type = best_name;
+                resized += 1;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    resized
+}
+
+/// Technology-map an `AigGraph` onto any parsed `LibertyLibrary` (SKY130A HD, GF180MCU, or
+/// arbitrary user `.lib`) using `k <= 6` priority-cut enumeration, iterative required-time slack
+/// area recovery, multi-output `HA`/`FA` fusion, and fanout/slew-aware `_1`/`_2`/`_4` gate sizing.
 pub fn techmap_aig(
     aig: &AigGraph,
     lib: &LibertyLibrary,
     objective: MapObjective,
 ) -> Result<MappedNetlist, String> {
     let matcher = TechLibMatcher::from_liberty(lib)?;
-    let cuts = enumerate_k4_cuts(aig, 8);
+    let cuts = enumerate_k6_priority_cuts(aig, 6, 12, objective);
+    let refs = aig_refcounts(aig);
     let n = aig.nodes.len();
 
     // DP tables per (node_id, polarity: 0=pos, 1=neg)
@@ -903,6 +1577,39 @@ pub fn techmap_aig(
     best_arr[0] = [0.0, 0.0];
     best_area[0] = [0.0, 0.0];
 
+    let eval_cand_cost = |id: usize,
+                          cut: &PriorityCut,
+                          cand: &LibCandidate,
+                          arr_tbl: &[[f64; 2]],
+                          area_tbl: &[[f64; 2]]|
+     -> Option<(f64, f64)> {
+        let est_load = 0.002 + 0.0038 * (refs[id].max(1) as f64);
+        let stage_delay = lib
+            .cells
+            .get(&cand.cell_name)
+            .map(|lc| {
+                cand.pin_order
+                    .iter()
+                    .filter_map(|p| lc.eval_arc(p, 0.08, est_load).map(|(d, _, _)| d))
+                    .fold(0.0_f64, f64::max)
+            })
+            .unwrap_or(cand.nom_delay_ns);
+        let mut max_in_arr = 0.0_f64;
+        let mut sum_in_area = 0.0_f64;
+        for (i, &leaf) in cut.leaves.iter().enumerate() {
+            let lpol = usize::from(((cand.in_inv_mask >> i) & 1) != 0);
+            let la = arr_tbl[leaf as usize][lpol];
+            if !la.is_finite() {
+                return None;
+            }
+            max_in_arr = max_in_arr.max(la);
+            let lref = f64::from(refs[leaf as usize].max(1));
+            sum_in_area += area_tbl[leaf as usize][lpol] / lref;
+        }
+        Some((max_in_arr + stage_delay, cand.area_um2 + sum_in_area))
+    };
+
+    // Pass 1: Delay-optimal or area-flow priority-cut cover
     for id in 1..n {
         match &aig.nodes[id] {
             AigNode::Const0 => {}
@@ -915,7 +1622,7 @@ pub fn techmap_aig(
                     leaves: vec![id as u32],
                     cand: LibCandidate {
                         cell_name: matcher.inv_cell.clone(),
-                        pin_order: vec!["A".into()],
+                        pin_order: vec![matcher.inv_in_pin.clone()],
                         in_inv_mask: 0,
                         area_um2: matcher.inv_area,
                         nom_delay_ns: matcher.inv_delay,
@@ -925,7 +1632,6 @@ pub fn techmap_aig(
                 });
             }
             AigNode::And { .. } => {
-                // Evaluate direct cuts for polarity 0 (tt) and polarity 1 (!tt)
                 for cut in &cuts[id] {
                     if cut.leaves.len() == 1 && cut.leaves[0] == id as u32 {
                         continue;
@@ -935,24 +1641,11 @@ pub fn techmap_aig(
                         let target_tt = if pol == 0 { cut.tt } else { !cut.tt };
                         if let Some(cands) = matcher.table.get(&(k, target_tt)) {
                             for cand in cands {
-                                let mut max_in_arr = 0.0_f64;
-                                let mut sum_in_area = 0.0_f64;
-                                let mut valid = true;
-                                for (i, &leaf) in cut.leaves.iter().enumerate() {
-                                    let lpol = usize::from(((cand.in_inv_mask >> i) & 1) != 0);
-                                    let la = best_arr[leaf as usize][lpol];
-                                    if !la.is_finite() {
-                                        valid = false;
-                                        break;
-                                    }
-                                    max_in_arr = max_in_arr.max(la);
-                                    sum_in_area += best_area[leaf as usize][lpol];
-                                }
-                                if !valid {
+                                let Some((arr, af)) =
+                                    eval_cand_cost(id, cut, cand, &best_arr, &best_area)
+                                else {
                                     continue;
-                                }
-                                let arr = max_in_arr + cand.nom_delay_ns;
-                                let af = cand.area_um2 + sum_in_area / (k.max(1) as f64);
+                                };
                                 let better = match objective {
                                     MapObjective::MinDelay => {
                                         arr < best_arr[id][pol] - 1e-9
@@ -980,7 +1673,7 @@ pub fn techmap_aig(
                     }
                 }
 
-                // Allow deriving either polarity by inverting the opposite polarity via `inv_1`
+                // Allow deriving either polarity by inverting the opposite polarity
                 for pol in 0..2usize {
                     let opp = 1 - pol;
                     if best_arr[id][opp].is_finite() {
@@ -998,7 +1691,7 @@ pub fn techmap_aig(
                                 leaves: vec![id as u32],
                                 cand: LibCandidate {
                                     cell_name: matcher.inv_cell.clone(),
-                                    pin_order: vec!["A".into()],
+                                    pin_order: vec![matcher.inv_in_pin.clone()],
                                     in_inv_mask: u8::try_from(opp).unwrap_or(0),
                                     area_um2: matcher.inv_area,
                                     nom_delay_ns: matcher.inv_delay,
@@ -1013,7 +1706,93 @@ pub fn techmap_aig(
         }
     }
 
-    // Reconstruct mapped SKY130A standard-cell cover top-down with memoization
+    // Pass 2: Backward required-time slack propagation + iterative area recovery on slack > 0 nodes
+    let mut max_root_arr = 0.0_f64;
+    for &(_, _, lit) in &aig.primary_outputs {
+        let a = best_arr[lit.node() as usize][usize::from(lit.is_inv())];
+        if a.is_finite() {
+            max_root_arr = max_root_arr.max(a);
+        }
+    }
+    for dff in &aig.dffs {
+        let a = best_arr[dff.d_lit.node() as usize][usize::from(dff.d_lit.is_inv())];
+        if a.is_finite() {
+            max_root_arr = max_root_arr.max(a);
+        }
+    }
+    if max_root_arr > 0.0 {
+        let target_arr = match objective {
+            MapObjective::MinDelay => max_root_arr * 1.005,
+            MapObjective::MinArea => max_root_arr * 1.10,
+        };
+        let mut req = vec![[f64::INFINITY; 2]; n];
+        for &(_, _, lit) in &aig.primary_outputs {
+            let p = usize::from(lit.is_inv());
+            req[lit.node() as usize][p] = req[lit.node() as usize][p].min(target_arr);
+        }
+        for dff in &aig.dffs {
+            let p = usize::from(dff.d_lit.is_inv());
+            req[dff.d_lit.node() as usize][p] = req[dff.d_lit.node() as usize][p].min(target_arr);
+        }
+        for id in (1..n).rev() {
+            for pol in 0..2usize {
+                let r = req[id][pol];
+                if !r.is_finite() {
+                    continue;
+                }
+                if let Some(ch) = &best_choice[id][pol] {
+                    let stage_d = ch.cand.nom_delay_ns;
+                    for (i, &leaf) in ch.leaves.iter().enumerate() {
+                        if leaf as usize == id {
+                            continue;
+                        }
+                        let lpol = usize::from(((ch.cand.in_inv_mask >> i) & 1) != 0);
+                        req[leaf as usize][lpol] = req[leaf as usize][lpol].min(r - stage_d);
+                    }
+                }
+            }
+        }
+        // Re-select minimum area-flow cover within required-time budget
+        for id in 1..n {
+            if !matches!(aig.nodes[id], AigNode::And { .. }) {
+                continue;
+            }
+            for cut in &cuts[id] {
+                if cut.leaves.len() == 1 && cut.leaves[0] == id as u32 {
+                    continue;
+                }
+                let k = cut.leaves.len();
+                for pol in 0..2usize {
+                    let budget = req[id][pol];
+                    if !budget.is_finite() {
+                        continue;
+                    }
+                    let target_tt = if pol == 0 { cut.tt } else { !cut.tt };
+                    if let Some(cands) = matcher.table.get(&(k, target_tt)) {
+                        for cand in cands {
+                            let Some((arr, af)) =
+                                eval_cand_cost(id, cut, cand, &best_arr, &best_area)
+                            else {
+                                continue;
+                            };
+                            if arr <= budget + 1e-9 && af < best_area[id][pol] - 1e-9 {
+                                best_arr[id][pol] = arr;
+                                best_area[id][pol] = af;
+                                best_choice[id][pol] = Some(MatchChoice {
+                                    leaves: cut.leaves.clone(),
+                                    cand: cand.clone(),
+                                    arrival_ns: arr,
+                                    area_flow: af,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Reconstruct mapped standard-cell cover top-down with memoization
     let mut mapped_cells: Vec<MappedCell> = Vec::new();
     let mut net_memo: BTreeMap<(u32, usize), String> = BTreeMap::new();
     let mut inst_counter = 0usize;
@@ -1084,12 +1863,180 @@ pub fn techmap_aig(
             inputs: input_map,
             output_pin: out_pin,
             output_net: out_net.clone(),
+            extra_outputs: BTreeMap::new(),
         });
         net_memo.insert((node, pol), out_net.clone());
         Ok(out_net)
     }
 
-    // Emit sequential SKY130A DFFs
+    // Direct AIG-cut-level multi-output Half Adder (`HA` / `addh`) matching on live sibling
+    // `(XOR, AND)` pairs sharing identical 2-leaf supports (handles all 4 input polarities).
+    if let Some(ha_spec) = &matcher.ha_cell {
+        let mut live_lits: BTreeSet<(u32, usize)> = BTreeSet::new();
+        let mut consumers: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
+        let mut stack: Vec<(u32, usize)> = Vec::new();
+        for &(_, _, lit) in &aig.primary_outputs {
+            stack.push((lit.node(), usize::from(lit.is_inv())));
+            consumers.entry(lit.node()).or_default().insert(u32::MAX);
+        }
+        for dff in &aig.dffs {
+            stack.push((dff.d_lit.node(), usize::from(dff.d_lit.is_inv())));
+            consumers
+                .entry(dff.d_lit.node())
+                .or_default()
+                .insert(u32::MAX - 1);
+        }
+        while let Some((nid, pol)) = stack.pop() {
+            if nid == 0 || !live_lits.insert((nid, pol)) {
+                continue;
+            }
+            if let Some(ch) = &best_choice[nid as usize][pol] {
+                for (i, &leaf) in ch.leaves.iter().enumerate() {
+                    let lpol = usize::from(((ch.cand.in_inv_mask >> i) & 1) != 0);
+                    if leaf != nid {
+                        consumers.entry(leaf).or_default().insert(nid);
+                    }
+                    stack.push((leaf, lpol));
+                }
+            }
+        }
+
+        let live_nodes: BTreeSet<u32> = live_lits.iter().map(|&(nid, _)| nid).collect();
+        // Map `(u, v, inv_u, inv_v)` -> `(node_id, out_pol)` for XOR and AND cuts
+        let mut xor_cuts: BTreeMap<(u32, u32, usize, usize), (u32, usize)> = BTreeMap::new();
+        let mut and_cuts: BTreeMap<(u32, u32, usize, usize), (u32, usize)> = BTreeMap::new();
+
+        for &nid in &live_nodes {
+            for cut in &cuts[nid as usize] {
+                if cut.leaves.len() != 2 {
+                    continue;
+                }
+                let (u, v) = (cut.leaves[0], cut.leaves[1]);
+                match cut.tt {
+                    0x6666_6666_6666_6666 => {
+                        xor_cuts.entry((u, v, 0, 0)).or_insert((nid, 0));
+                        xor_cuts.entry((u, v, 1, 1)).or_insert((nid, 0));
+                        xor_cuts.entry((u, v, 1, 0)).or_insert((nid, 1));
+                        xor_cuts.entry((u, v, 0, 1)).or_insert((nid, 1));
+                    }
+                    0x9999_9999_9999_9999 => {
+                        xor_cuts.entry((u, v, 0, 0)).or_insert((nid, 1));
+                        xor_cuts.entry((u, v, 1, 1)).or_insert((nid, 1));
+                        xor_cuts.entry((u, v, 1, 0)).or_insert((nid, 0));
+                        xor_cuts.entry((u, v, 0, 1)).or_insert((nid, 0));
+                    }
+                    0x8888_8888_8888_8888 => {
+                        and_cuts.entry((u, v, 0, 0)).or_insert((nid, 0));
+                    }
+                    0x7777_7777_7777_7777 => {
+                        and_cuts.entry((u, v, 0, 0)).or_insert((nid, 1));
+                    }
+                    0x4444_4444_4444_4444 => {
+                        and_cuts.entry((u, v, 1, 0)).or_insert((nid, 0));
+                    }
+                    0xBBBB_BBBB_BBBB_BBBB => {
+                        and_cuts.entry((u, v, 1, 0)).or_insert((nid, 1));
+                    }
+                    0x2222_2222_2222_2222 => {
+                        and_cuts.entry((u, v, 0, 1)).or_insert((nid, 0));
+                    }
+                    0xDDDD_DDDD_DDDD_DDDD => {
+                        and_cuts.entry((u, v, 0, 1)).or_insert((nid, 1));
+                    }
+                    0x1111_1111_1111_1111 => {
+                        and_cuts.entry((u, v, 1, 1)).or_insert((nid, 0));
+                    }
+                    0xEEEE_EEEE_EEEE_EEEE => {
+                        and_cuts.entry((u, v, 1, 1)).or_insert((nid, 1));
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        let mut ha_pairs = Vec::new();
+        for (&(u, v, iu, iv), &(id_and, p_and)) in &and_cuts {
+            if let Some(&(id_xor, p_xor)) = xor_cuts.get(&(u, v, iu, iv)) {
+                if id_xor == id_and {
+                    continue;
+                }
+                let and_independent = consumers
+                    .get(&id_and)
+                    .is_some_and(|cs| cs.iter().any(|&c| c != id_xor));
+                if and_independent {
+                    ha_pairs.push((u, v, iu, iv, id_xor, p_xor, id_and, p_and));
+                }
+            }
+        }
+        ha_pairs.sort_by_key(|&(_, _, _, _, ix, _, ia, _)| (ix.max(ia), ix, ia));
+
+        for (u, v, iu, iv, id_xor, p_xor, id_and, p_and) in ha_pairs {
+            if net_memo.contains_key(&(id_xor, p_xor)) || net_memo.contains_key(&(id_and, p_and)) {
+                continue;
+            }
+            let net_u = emit_lit(
+                u,
+                iu,
+                aig,
+                lib,
+                &best_choice,
+                &mut net_memo,
+                &mut mapped_cells,
+                &mut inst_counter,
+            )?;
+            let net_v = emit_lit(
+                v,
+                iv,
+                aig,
+                lib,
+                &best_choice,
+                &mut net_memo,
+                &mut mapped_cells,
+                &mut inst_counter,
+            )?;
+            inst_counter += 1;
+            let sum_net = format!("n_ha_s_{id_xor}_{inst_counter}");
+            let cout_net = format!("n_ha_c_{id_and}_{inst_counter}");
+            let mut inputs = BTreeMap::new();
+            inputs.insert(ha_spec.in_pins[0].clone(), net_u);
+            inputs.insert(ha_spec.in_pins[1].clone(), net_v);
+            let mut extra = BTreeMap::new();
+            extra.insert(ha_spec.carry_pin.clone(), cout_net.clone());
+            mapped_cells.push(MappedCell {
+                instance_name: format!("HA_{inst_counter}"),
+                cell_type: ha_spec.cell_name.clone(),
+                is_sequential: false,
+                inputs,
+                output_pin: ha_spec.sum_pin.clone(),
+                output_net: sum_net.clone(),
+                extra_outputs: extra,
+            });
+            net_memo.insert((id_xor, p_xor), sum_net.clone());
+            net_memo.insert((id_and, p_and), cout_net.clone());
+
+            for &(nid, opp_pol, ref src_net) in
+                &[(id_xor, 1 - p_xor, sum_net), (id_and, 1 - p_and, cout_net)]
+            {
+                if live_lits.contains(&(nid, opp_pol)) && !net_memo.contains_key(&(nid, opp_pol)) {
+                    inst_counter += 1;
+                    let inv_net = format!("n_ha_inv_{nid}_{opp_pol}_{inst_counter}");
+                    let mut inv_in = BTreeMap::new();
+                    inv_in.insert(matcher.inv_in_pin.clone(), src_net.clone());
+                    mapped_cells.push(MappedCell {
+                        instance_name: format!("U_{inst_counter}"),
+                        cell_type: matcher.inv_cell.clone(),
+                        is_sequential: false,
+                        inputs: inv_in,
+                        output_pin: matcher.inv_out_pin.clone(),
+                        output_net: inv_net.clone(),
+                        extra_outputs: BTreeMap::new(),
+                    });
+                    net_memo.insert((nid, opp_pol), inv_net);
+                }
+            }
+        }
+    }
+    // Emit sequential DFFs using dynamically discovered library DFF cells (SKY130A / GF180MCU / custom)
     for dff in &aig.dffs {
         let d_net = emit_lit(
             dff.d_lit.node(),
@@ -1101,49 +2048,65 @@ pub fn techmap_aig(
             &mut mapped_cells,
             &mut inst_counter,
         )?;
-        let mut inputs = BTreeMap::new();
-        inputs.insert("CLK".into(), format!("{}[0]", dff.clk));
-        inputs.insert("D".into(), d_net);
 
-        let cell_type = if let Some(rst_name) = &dff.rst {
-            // SKY130A dfrtp_1 / dfstp_1 have active-low RESET_B / SET_B
-            let rst_net = if dff.rst_active_high {
-                // Invert active-high reset using inv_1
+        let spec = if dff.rst.is_some() {
+            if dff.rst_bit {
+                matcher
+                    .dff_set
+                    .as_ref()
+                    .or(matcher.dff_plain.as_ref())
+                    .ok_or_else(|| "Liberty library has no sequential DFF cell".to_string())?
+            } else {
+                matcher
+                    .dff_reset
+                    .as_ref()
+                    .or(matcher.dff_plain.as_ref())
+                    .ok_or_else(|| "Liberty library has no sequential DFF cell".to_string())?
+            }
+        } else {
+            matcher
+                .dff_plain
+                .as_ref()
+                .or(matcher.dff_reset.as_ref())
+                .ok_or_else(|| "Liberty library has no sequential DFF cell".to_string())?
+        };
+
+        let mut inputs = BTreeMap::new();
+        inputs.insert(spec.clk_pin.clone(), format!("{}[0]", dff.clk));
+        inputs.insert(spec.d_pin.clone(), d_net);
+
+        if let (Some(rst_name), Some(ctrl_pin)) = (&dff.rst, &spec.ctrl_pin) {
+            let need_inv = dff.rst_active_high == spec.ctrl_active_low;
+            let rst_net = if need_inv {
                 inst_counter += 1;
                 let inv_net = format!("n_rstb_{}", inst_counter);
                 let mut inv_in = BTreeMap::new();
-                inv_in.insert("A".into(), format!("{rst_name}[0]"));
+                inv_in.insert(matcher.inv_in_pin.clone(), format!("{rst_name}[0]"));
                 mapped_cells.push(MappedCell {
                     instance_name: format!("U_{}", inst_counter),
                     cell_type: matcher.inv_cell.clone(),
                     is_sequential: false,
                     inputs: inv_in,
-                    output_pin: "Y".into(),
+                    output_pin: matcher.inv_out_pin.clone(),
                     output_net: inv_net.clone(),
+                    extra_outputs: BTreeMap::new(),
                 });
                 inv_net
             } else {
                 format!("{rst_name}[0]")
             };
-            if dff.rst_bit {
-                inputs.insert("SET_B".into(), rst_net);
-                "sky130_fd_sc_hd__dfstp_1".to_string()
-            } else {
-                inputs.insert("RESET_B".into(), rst_net);
-                "sky130_fd_sc_hd__dfrtp_1".to_string()
-            }
-        } else {
-            "sky130_fd_sc_hd__dfxtp_1".to_string()
-        };
+            inputs.insert(ctrl_pin.clone(), rst_net);
+        }
 
         inst_counter += 1;
         mapped_cells.push(MappedCell {
             instance_name: format!("FF_{}_{}", dff.name, dff.bit),
-            cell_type,
+            cell_type: spec.cell_name.clone(),
             is_sequential: true,
             inputs,
-            output_pin: "Q".into(),
+            output_pin: spec.q_pin.clone(),
             output_net: format!("{}[{}]", dff.name, dff.bit),
+            extra_outputs: BTreeMap::new(),
         });
     }
 
@@ -1163,104 +2126,42 @@ pub fn techmap_aig(
         output_drivers.insert(format!("{name}[{bit}]"), drv);
     }
 
-    // Ensure unused buf_cell field stays referenced cleanly
     let _ = &matcher.buf_cell;
 
-    // Post-mapping fanout-load NLDM STA & Power/Area rollup
-    let mut net_load_pf: BTreeMap<String, f64> = BTreeMap::new();
-    for mc in &mapped_cells {
-        if let Some(lcell) = lib.cells.get(&mc.cell_type) {
-            for (pin_name, net_name) in &mc.inputs {
-                let cap = lcell
-                    .pins
-                    .get(pin_name)
-                    .map(|p| p.capacitance_pf)
-                    .unwrap_or(0.0035);
-                *net_load_pf.entry(net_name.clone()).or_insert(0.002) += cap;
-            }
-        }
-    }
-    for drv in output_drivers.values() {
-        *net_load_pf.entry(drv.clone()).or_insert(0.002) += 0.015; // primary output load 15 fF
-    }
+    // Multi-output arithmetic fusion (`HA`/`FA` / `addh`/`addf`)
+    let _fused_multi = fuse_multi_output_cells(&mut mapped_cells, &matcher, lib);
 
-    let mut net_arr: BTreeMap<String, f64> = BTreeMap::new();
-    let mut net_slew: BTreeMap<String, f64> = BTreeMap::new();
-    net_arr.insert("__CONST0__".into(), 0.0);
-    net_arr.insert("__CONST1__".into(), 0.0);
-    net_slew.insert("__CONST0__".into(), 0.02);
-    net_slew.insert("__CONST1__".into(), 0.02);
-    for net in pi_names.values() {
-        net_arr.insert(net.clone(), 0.0);
-        net_slew.insert(net.clone(), 0.05);
-    }
+    // Fanout/slew-aware `_1`/`_2`/`_4` drive-strength gate sizing
+    let _sized = size_mapped_netlist_gates(
+        &mut mapped_cells,
+        &pi_names,
+        &output_drivers,
+        &matcher,
+        lib,
+        objective,
+    );
+
+    // Final exact NLDM STA & Area/Power rollup
+    let (
+        _net_load,
+        _net_arr,
+        _net_slew,
+        _net_slack,
+        crit_path,
+        total_area,
+        total_leak,
+        total_dyn_pj,
+    ) = evaluate_mapped_sta(&mapped_cells, &pi_names, &output_drivers, lib);
 
     let mut histogram: BTreeMap<String, usize> = BTreeMap::new();
-    let mut total_area = 0.0_f64;
-    let mut total_leak = 0.0_f64;
-    let mut total_dyn_pj = 0.0_f64;
     let mut seq_count = 0usize;
-
-    // Seed sequential Q arrival times (clk->Q)
     for mc in &mapped_cells {
         *histogram.entry(mc.cell_type.clone()).or_insert(0) += 1;
-        if let Some(lcell) = lib.cells.get(&mc.cell_type) {
-            total_area += lcell.area_um2;
-            total_leak += lcell.leakage_power_nw;
-            if mc.is_sequential {
-                seq_count += 1;
-                let ld = net_load_pf.get(&mc.output_net).copied().unwrap_or(0.005);
-                let (d_cq, slew_q, pwr) = lcell
-                    .eval_arc("CLK", 0.05, ld)
-                    .unwrap_or((0.20, 0.06, 0.04));
-                net_arr.insert(mc.output_net.clone(), d_cq);
-                net_slew.insert(mc.output_net.clone(), slew_q);
-                total_dyn_pj += pwr;
-            }
-        }
-    }
-
-    // Propagate combinational NLDM arrival times & slews in topological order
-    for mc in &mapped_cells {
         if mc.is_sequential {
-            continue;
-        }
-        if let Some(lcell) = lib.cells.get(&mc.cell_type) {
-            let ld = net_load_pf.get(&mc.output_net).copied().unwrap_or(0.005);
-            let mut worst_arr = 0.0_f64;
-            let mut worst_slew = 0.05_f64;
-            let mut cell_pwr = 0.0_f64;
-            for (pin_name, in_net) in &mc.inputs {
-                let in_arr = net_arr.get(in_net).copied().unwrap_or(0.0);
-                let in_sl = net_slew.get(in_net).copied().unwrap_or(0.05);
-                let (delay, out_sl, pwr) = lcell
-                    .eval_arc(pin_name, in_sl, ld)
-                    .unwrap_or((0.05, 0.06, 0.01));
-                if in_arr + delay >= worst_arr {
-                    worst_arr = in_arr + delay;
-                    worst_slew = out_sl;
-                }
-                cell_pwr = cell_pwr.max(pwr);
-            }
-            net_arr.insert(mc.output_net.clone(), worst_arr);
-            net_slew.insert(mc.output_net.clone(), worst_slew);
-            total_dyn_pj += cell_pwr;
+            seq_count += 1;
         }
     }
 
-    let mut crit_path = 0.0_f64;
-    for drv in output_drivers.values() {
-        crit_path = crit_path.max(net_arr.get(drv).copied().unwrap_or(0.0));
-    }
-    for mc in &mapped_cells {
-        if mc.is_sequential {
-            if let Some(d_net) = mc.inputs.get("D") {
-                crit_path = crit_path.max(net_arr.get(d_net).copied().unwrap_or(0.0));
-            }
-        }
-    }
-
-    // Collect distinct port widths
     let mut pi_widths: BTreeMap<String, u16> = BTreeMap::new();
     for (n, b, _) in &aig.primary_inputs {
         let e = pi_widths.entry(n.clone()).or_insert(0);
@@ -1293,8 +2194,8 @@ pub fn techmap_aig(
     })
 }
 
-/// Gate-level cycle-accurate simulator for a mapped SKY130A `MappedNetlist`, evaluating every
-/// combinational cell directly via its parsed Liberty boolean `function` for independent equivalence checks.
+/// Gate-level cycle-accurate simulator for a mapped standard-cell `MappedNetlist`, evaluating every
+/// single- and multi-output combinational cell directly via its parsed Liberty boolean `function`.
 pub fn simulate_mapped_netlist(
     netlist: &MappedNetlist,
     lib: &LibertyLibrary,
@@ -1303,7 +2204,13 @@ pub fn simulate_mapped_netlist(
     let mut reg_bits: BTreeMap<String, bool> = BTreeMap::new();
     for mc in &netlist.cells {
         if mc.is_sequential {
-            let init_val = mc.cell_type.contains("dfstp");
+            let init_val = lib
+                .cells
+                .get(&mc.cell_type)
+                .and_then(|c| c.ff.as_ref())
+                .is_some_and(|ff| ff.preset.is_some())
+                || mc.cell_type.contains("dfstp")
+                || mc.cell_type.contains("dffsnq");
             reg_bits.insert(mc.output_net.clone(), init_val);
         }
     }
@@ -1323,7 +2230,7 @@ pub fn simulate_mapped_netlist(
             nets.insert(qnet.clone(), qval);
         }
 
-        // Fixed-point evaluation of combinational cells using parsed Liberty functions
+        // Fixed-point evaluation of combinational cells (including multi-output HA/FA cells)
         let comb_cnt = netlist.combinational_cells.max(1);
         for _ in 0..=(comb_cnt + 2) {
             let mut changed = false;
@@ -1335,19 +2242,39 @@ pub fn simulate_mapped_netlist(
                     .cells
                     .get(&mc.cell_type)
                     .ok_or_else(|| format!("missing cell '{}' in Liberty library", mc.cell_type))?;
-                let func = lcell
-                    .output_pin()
-                    .and_then(|p| p.function.as_deref())
-                    .ok_or_else(|| format!("missing function for '{}'", mc.cell_type))?;
                 let mut pin_vals = BTreeMap::new();
                 for (pin, net) in &mc.inputs {
                     pin_vals.insert(pin.clone(), nets.get(net).copied().unwrap_or(false));
                 }
-                let val =
-                    eval_liberty_function_scalar(func, &pin_vals).map_err(|e| e.to_string())?;
+                let main_func = lcell
+                    .pins
+                    .get(&mc.output_pin)
+                    .or_else(|| lcell.output_pin())
+                    .and_then(|p| p.function.as_deref())
+                    .ok_or_else(|| format!("missing function for '{}'", mc.cell_type))?;
+                let val = eval_liberty_function_scalar(main_func, &pin_vals)
+                    .map_err(|e| e.to_string())?;
                 if nets.get(&mc.output_net).copied() != Some(val) {
                     nets.insert(mc.output_net.clone(), val);
                     changed = true;
+                }
+                for (epin, enet) in &mc.extra_outputs {
+                    let ef = lcell
+                        .pins
+                        .get(epin)
+                        .and_then(|p| p.function.as_deref())
+                        .ok_or_else(|| {
+                            format!(
+                                "missing function for extra pin '{epin}' on '{}'",
+                                mc.cell_type
+                            )
+                        })?;
+                    let ev =
+                        eval_liberty_function_scalar(ef, &pin_vals).map_err(|e| e.to_string())?;
+                    if nets.get(enet).copied() != Some(ev) {
+                        nets.insert(enet.clone(), ev);
+                        changed = true;
+                    }
                 }
             }
             if !changed {
@@ -1355,7 +2282,6 @@ pub fn simulate_mapped_netlist(
             }
         }
 
-        // Sample primary outputs
         let mut snap = BTreeMap::new();
         for (pname, width) in &netlist.primary_outputs {
             let mut word = 0u64;
@@ -1374,27 +2300,37 @@ pub fn simulate_mapped_netlist(
         }
         out_hist.push(snap);
 
-        // Next-cycle DFF update (respecting active-low RESET_B / SET_B)
+        // Next-cycle DFF update (dynamic clear/preset polarity from parsed Liberty FF spec)
         let mut next_regs = reg_bits.clone();
         for mc in &netlist.cells {
             if !mc.is_sequential {
                 continue;
             }
-            let rst_asserted = mc
-                .inputs
-                .get("RESET_B")
-                .is_some_and(|n| !nets.get(n).copied().unwrap_or(true));
-            let set_asserted = mc
-                .inputs
-                .get("SET_B")
-                .is_some_and(|n| !nets.get(n).copied().unwrap_or(true));
+            let ff = lib.cells.get(&mc.cell_type).and_then(|c| c.ff.as_ref());
+            let check_ctrl = |expr: Option<&str>, fallback_pin: &str| -> bool {
+                if let Some(ex) = expr {
+                    let t = ex.trim();
+                    let active_low = t.starts_with('!') || t.ends_with('\'');
+                    let pname = t.trim_matches(|c| c == '!' || c == '\'' || c == ' ');
+                    if let Some(net) = mc.inputs.get(pname) {
+                        let v = nets.get(net).copied().unwrap_or(active_low);
+                        return if active_low { !v } else { v };
+                    }
+                }
+                mc.inputs
+                    .get(fallback_pin)
+                    .is_some_and(|n| !nets.get(n).copied().unwrap_or(true))
+            };
+            let rst_asserted = check_ctrl(ff.and_then(|f| f.clear.as_deref()), "RESET_B");
+            let set_asserted = check_ctrl(ff.and_then(|f| f.preset.as_deref()), "SET_B");
+            let d_pin = ff.map(|f| f.next_state.trim()).unwrap_or("D");
             let next_q = if rst_asserted {
                 false
             } else if set_asserted {
                 true
             } else {
                 mc.inputs
-                    .get("D")
+                    .get(d_pin)
                     .and_then(|n| nets.get(n).copied())
                     .unwrap_or(false)
             };
@@ -1406,6 +2342,86 @@ pub fn simulate_mapped_netlist(
     Ok(out_hist)
 }
 
+/// Complete industrial AIG/MIG synthesis + `k <= 6` priority-cut technology mapping +
+/// formal SAT CEC verification output (TODO V3-035).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SynthesisTechMapResult {
+    pub netlist: MappedNetlist,
+    pub synth_report: AigSynthReport,
+    pub cec_report: CecReport,
+    pub library_completeness: LibertyCompletenessReport,
+    pub multi_output_cells_used: usize,
+    pub drive_strength_histogram: BTreeMap<String, usize>,
+}
+
+/// Industrial synthesis & technology-mapping pipeline on an `RtlModule`:
+/// fail-closed `.lib` check -> AIG bitblast -> `optimize_aig_mig` -> `techmap_aig` -> SAT CEC proof.
+pub fn synthesize_and_techmap_rtl(
+    rtl: &RtlModule,
+    lib: &LibertyLibrary,
+    objective: MapObjective,
+) -> Result<SynthesisTechMapResult, String> {
+    let library_completeness =
+        validate_liberty_functional_completeness(lib).map_err(|e| e.to_string())?;
+    let pre_aig = bitblast_rtl_module(rtl)?;
+    let (opt_aig, synth_report) = optimize_aig_mig(&pre_aig);
+    let netlist = techmap_aig(&opt_aig, lib, objective)?;
+    let cec_report = cec_verify_aig_vs_mapped(&pre_aig, &netlist, lib)?;
+    if !cec_report.equivalent {
+        return Err(format!(
+            "CEC_FAILED: mapped netlist for '{}' diverged from pre-mapped RTL IR on {:?} (cex={:?})",
+            rtl.name, cec_report.mismatch_signal, cec_report.counterexample
+        ));
+    }
+
+    let multi_output_cells_used = netlist
+        .cells
+        .iter()
+        .filter(|c| !c.extra_outputs.is_empty())
+        .count();
+    let mut drive_strength_histogram: BTreeMap<String, usize> = BTreeMap::new();
+    for mc in &netlist.cells {
+        if mc.is_sequential {
+            continue;
+        }
+        let drv = mc
+            .cell_type
+            .rsplit('_')
+            .next()
+            .filter(|s| s.chars().all(|c| c.is_ascii_digit()))
+            .map(|s| format!("_{s}"))
+            .unwrap_or_else(|| "_other".into());
+        *drive_strength_histogram.entry(drv).or_insert(0) += 1;
+    }
+
+    Ok(SynthesisTechMapResult {
+        netlist,
+        synth_report,
+        cec_report,
+        library_completeness,
+        multi_output_cells_used,
+        drive_strength_histogram,
+    })
+}
+
+/// End-to-end Verilog -> Word-Level RTL IR -> AIG/MIG Synthesis -> `k <= 6` Techmap -> SAT CEC.
+pub fn synthesize_and_techmap_verilog(
+    verilog_src: &str,
+    lib: Option<&LibertyLibrary>,
+    objective: MapObjective,
+) -> Result<SynthesisTechMapResult, String> {
+    let (rtl, _) = compile_verilog_to_rtl_ir(verilog_src).map_err(|e| e.to_string())?;
+    let builtin;
+    let target_lib = match lib {
+        Some(l) => l,
+        None => {
+            builtin = sky130a_hd_builtin_liberty();
+            &builtin
+        }
+    };
+    synthesize_and_techmap_rtl(&rtl, target_lib, objective)
+}
 /// End-to-end Verilog -> Word-Level RTL IR -> Optimized -> AIG -> SKY130A Mapped Netlist.
 pub fn techmap_verilog(
     verilog_src: &str,

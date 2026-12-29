@@ -1878,3 +1878,155 @@ fn fc_eval(pts: &[f64], m: &[f64], axis: &[f64], x: f64) -> Result<f64, CharErro
     let h = axis[n - 1] - axis[n - 2];
     Ok(hermite_cell(pts[n - 2], pts[n - 1], m[n - 2], m[n - 1], 1.0, h).0)
 }
+
+impl TimingLibrary {
+    /// Export characterized binary standard cells from this `TimingLibrary` into a standard
+    /// Liberty `.lib` NLDM source string (`ns`, `pF`, `pJ`, `nW`) consumable by `parse_liberty`
+    /// and `techmap_aig`.
+    pub fn to_liberty_source(&self, lib_name: &str) -> String {
+        let mut s = String::new();
+        s.push_str(&format!(
+            "library ({lib_name}) {{\n  time_unit : \"1ns\";\n  capacitive_load_unit (1, pf);\n  leakage_power_unit : \"1nW\";\n"
+        ));
+
+        let infer_func = |cell_name: &str, in_pins: &[&str]| -> Option<String> {
+            let lower = cell_name.to_ascii_lowercase();
+            match in_pins.len() {
+                1 => {
+                    let a = in_pins[0];
+                    if lower.contains("inv") || lower.contains("not") {
+                        Some(format!("!{a}"))
+                    } else if lower.contains("buf") {
+                        Some(a.to_string())
+                    } else {
+                        None
+                    }
+                }
+                2 => {
+                    let (a, b) = (in_pins[0], in_pins[1]);
+                    if lower.contains("nand") {
+                        Some(format!("!({a} & {b})"))
+                    } else if lower.contains("nor") {
+                        Some(format!("!({a} | {b})"))
+                    } else if lower.contains("xnor") {
+                        Some(format!("!({a} ^ {b})"))
+                    } else if lower.contains("xor") {
+                        Some(format!("({a} ^ {b})"))
+                    } else if lower.contains("and") {
+                        Some(format!("({a} & {b})"))
+                    } else if lower.contains("or") {
+                        Some(format!("({a} | {b})"))
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            }
+        };
+
+        let mut tmpl_idx = 0usize;
+        for (cname, ct) in &self.cells {
+            if ct.arcs.is_empty() {
+                continue;
+            }
+            let out_pin = ct.arcs[0].to;
+            let mut in_pins: Vec<&str> = Vec::new();
+            for arc in &ct.arcs {
+                if !in_pins.contains(&arc.from) {
+                    in_pins.push(arc.from);
+                }
+            }
+            let Some(func) = infer_func(cname, &in_pins) else {
+                continue;
+            };
+            let area = 3.7536 + 1.2512 * (in_pins.len() as f64);
+            let leak_nw = ct.leakage_w.unwrap_or(1.5e-11) * 1e9;
+
+            // Emit per-cell LUT template from first arc's characterized (slew, load) axes
+            let first_arc = &ct.arcs[0];
+            if first_arc.slews_ps.len() < 2 || first_arc.loads_ff.len() < 2 {
+                continue;
+            }
+            tmpl_idx += 1;
+            let tname = format!("char_lut_{tmpl_idx}");
+            let idx1: Vec<String> = first_arc
+                .slews_ps
+                .iter()
+                .map(|&v| format!("{:.5}", v * 1e-3))
+                .collect();
+            let idx2: Vec<String> = first_arc
+                .loads_ff
+                .iter()
+                .map(|&v| format!("{:.5}", v * 1e-3))
+                .collect();
+            s.push_str(&format!(
+                "  lu_table_template ({tname}) {{\n    variable_1 : input_net_transition;\n    variable_2 : total_output_net_capacitance;\n    index_1 (\"{}\");\n    index_2 (\"{}\");\n  }}\n",
+                idx1.join(", "),
+                idx2.join(", ")
+            ));
+
+            s.push_str(&format!(
+                "  cell ({cname}) {{\n    area : {area:.4};\n    cell_leakage_power : {leak_nw:.5};\n"
+            ));
+            for &pin in &in_pins {
+                s.push_str(&format!(
+                    "    pin ({pin}) {{ direction : input; capacitance : 0.0035; }}\n"
+                ));
+            }
+            s.push_str(&format!(
+                "    pin ({out_pin}) {{\n      direction : output;\n      function : \"{func}\";\n"
+            ));
+
+            for arc in &ct.arcs {
+                let fmt_grid = |dir: OutDir, pick: &dyn Fn(&ArcRow) -> f64| -> String {
+                    arc.slews_ps
+                        .iter()
+                        .map(|&sl| {
+                            let row: Vec<String> = arc
+                                .loads_ff
+                                .iter()
+                                .map(|&ld| {
+                                    let val = arc
+                                        .rows
+                                        .iter()
+                                        .find(|r| {
+                                            r.dir == dir
+                                                && (r.slew_ps - sl).abs() < 1e-9
+                                                && (r.load_ff - ld).abs() < 1e-9
+                                        })
+                                        .map(pick)
+                                        .unwrap_or(0.05);
+                                    format!("{val:.5}")
+                                })
+                                .collect();
+                            format!("\"{}\"", row.join(", "))
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                };
+                let cr = fmt_grid(OutDir::Lh, &|r| r.tpd_ps * 1e-3);
+                let cf = fmt_grid(OutDir::Hl, &|r| r.tpd_ps * 1e-3);
+                let tr = fmt_grid(OutDir::Lh, &|r| r.slew_out_ps * 1e-3);
+                let tf = fmt_grid(OutDir::Hl, &|r| r.slew_out_ps * 1e-3);
+                let pr = fmt_grid(OutDir::Lh, &|r| r.e_dyn_j * 1e12);
+                let pf = fmt_grid(OutDir::Hl, &|r| r.e_dyn_j * 1e12);
+                s.push_str(&format!(
+                    "      timing () {{\n        related_pin : \"{}\";\n        cell_rise ({tname}) {{ values ({cr}); }}\n        cell_fall ({tname}) {{ values ({cf}); }}\n        rise_transition ({tname}) {{ values ({tr}); }}\n        fall_transition ({tname}) {{ values ({tf}); }}\n      }}\n      internal_power () {{\n        related_pin : \"{}\";\n        rise_power ({tname}) {{ values ({pr}); }}\n        fall_power ({tname}) {{ values ({pf}); }}\n      }}\n",
+                    arc.from, arc.from
+                ));
+            }
+            s.push_str("    }\n  }\n");
+        }
+
+        s.push_str("}\n");
+        s
+    }
+
+    /// Export and parse this `TimingLibrary` directly into a `LibertyLibrary`.
+    pub fn to_liberty(
+        &self,
+        lib_name: &str,
+    ) -> Result<crate::liberty::LibertyLibrary, crate::liberty::LibertyError> {
+        crate::liberty::parse_liberty(&self.to_liberty_source(lib_name))
+    }
+}

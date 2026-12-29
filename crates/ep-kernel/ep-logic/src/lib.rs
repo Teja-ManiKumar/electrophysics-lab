@@ -27,6 +27,7 @@
 //! oscillation aborts with the oracle's explicit event-storm error.
 
 pub mod aig_mapper;
+pub mod aig_synth;
 pub mod algebra7;
 pub mod alu;
 pub mod asic_signoff;
@@ -54,9 +55,16 @@ pub mod verilog_synth;
 mod tests;
 
 pub use aig_mapper::{
-    bitblast_rtl_module, liberty_comb_cell_names, simulate_mapped_netlist, techmap_aig,
+    bitblast_rtl_module, liberty_comb_cell_names, simulate_mapped_netlist,
+    synthesize_and_techmap_rtl, synthesize_and_techmap_verilog, techmap_aig,
     techmap_preset_verilog, techmap_verilog, AigDff, AigGraph, AigLit, AigNode, MapObjective,
-    MappedCell, MappedNetlist, TechMapSummary,
+    MappedCell, MappedNetlist, SynthesisTechMapResult, TechMapSummary,
+};
+pub use aig_synth::{
+    aig_balance, aig_fraig, aig_levels, aig_refactor, aig_rewrite, aig_strash, aig_to_mig,
+    cec_verify_aig_vs_mapped, cec_verify_aigs, mapped_netlist_to_aig, mig_optimize, mig_to_aig,
+    npn4_canonical, optimize_aig_mig, AigSynthReport, CecReport, FraigStats, MigDff, MigGraph,
+    MigLit, MigNode, SatResult, SatSolver,
 };
 pub use algebra7::{
     eval_gate7, resolve_bus, resolve_multiradix_bus, simulate_7state_network, BusResolution,
@@ -96,9 +104,11 @@ pub use hazard_synth::{
     QmMinimizeResult, SignalTransition, TimingGateSpec, WaveformPoint,
 };
 pub use liberty::{
-    eval_liberty_function_scalar, eval_liberty_function_tt4, parse_liberty,
-    sky130a_hd_builtin_liberty, sky130a_hd_builtin_liberty_source, LibCell, LibFfSpec,
-    LibInternalPower, LibPin, LibPinDir, LibTimingArc, LibertyError, LibertyLibrary, LutTemplate,
+    eval_liberty_function_scalar, eval_liberty_function_tt4, eval_liberty_function_tt6,
+    gf180mcu_fd_sc_mcu7t5v0_builtin_liberty, gf180mcu_fd_sc_mcu7t5v0_builtin_liberty_source,
+    parse_liberty, sky130a_hd_builtin_liberty, sky130a_hd_builtin_liberty_source,
+    validate_liberty_functional_completeness, LibCell, LibFfSpec, LibInternalPower, LibPin,
+    LibPinDir, LibTimingArc, LibertyCompletenessReport, LibertyError, LibertyLibrary, LutTemplate,
     NldmLut2d,
 };
 pub use queue::{EventPayload, EventQueue};

@@ -1004,15 +1004,33 @@ fn build_equivalence_miter(
                 .cells
                 .get(&mc.cell_type)
                 .ok_or_else(|| format!("missing cell '{}' in Liberty library", mc.cell_type))?;
-            let func = lc
-                .output_pin()
-                .and_then(|p| p.function.as_deref())
-                .ok_or_else(|| format!("missing function for '{}'", mc.cell_type))?;
             let pin_names: Vec<&str> = mc.inputs.keys().map(|s| s.as_str()).collect();
             let in_lits: Vec<AigLit> = mc.inputs.values().map(|n| net_lits[n]).collect();
+            let func = lc
+                .pins
+                .get(&mc.output_pin)
+                .or_else(|| lc.output_pin())
+                .and_then(|p| p.function.as_deref())
+                .ok_or_else(|| format!("missing function for '{}'", mc.cell_type))?;
             let tt = eval_liberty_function_tt4(func, &pin_names).map_err(|e| e.to_string())?;
             let out_lit = aig_from_tt4(&mut miter, tt, &in_lits);
             net_lits.insert(mc.output_net.clone(), out_lit);
+            for (epin, enet) in &mc.extra_outputs {
+                let efunc = lc
+                    .pins
+                    .get(epin)
+                    .and_then(|p| p.function.as_deref())
+                    .ok_or_else(|| {
+                        format!(
+                            "missing function for extra pin '{epin}' on '{}'",
+                            mc.cell_type
+                        )
+                    })?;
+                let ett =
+                    eval_liberty_function_tt4(efunc, &pin_names).map_err(|e| e.to_string())?;
+                let eout_lit = aig_from_tt4(&mut miter, ett, &in_lits);
+                net_lits.insert(enet.clone(), eout_lit);
+            }
             done[idx] = true;
             progressed = true;
         }
