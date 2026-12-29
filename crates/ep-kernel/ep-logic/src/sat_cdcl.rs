@@ -1306,93 +1306,6 @@ pub fn solve_cnf(
     Ok(res)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cdcl_pigeonhole_php43_unsat_with_verified_drat_proof() {
-        // Pigeonhole principle PHP(4, 3): 4 pigeons into 3 holes -> UNSAT
-        let pigeons = 4usize;
-        let holes = 3usize;
-        let var = |p: usize, h: usize| -> u32 { (p * holes + h) as u32 };
-        let mut clauses: Vec<Vec<Lit>> = Vec::new();
-        for p in 0..pigeons {
-            clauses.push((0..holes).map(|h| Lit::pos(var(p, h))).collect());
-        }
-        for h in 0..holes {
-            for p1 in 0..pigeons {
-                for p2 in (p1 + 1)..pigeons {
-                    clauses.push(vec![Lit::neg(var(p1, h)), Lit::neg(var(p2, h))]);
-                }
-            }
-        }
-        let cfg = CdclConfig {
-            record_drat: true,
-            ..CdclConfig::default()
-        };
-        let res = solve_cnf(pigeons * holes, &clauses, cfg).expect("solve + DRAT verify must pass");
-        match res {
-            CdclSatResult::Unsat {
-                drat_proof: Some(proof),
-                stats,
-            } => {
-                assert!(!proof.steps.is_empty());
-                assert!(stats.conflicts > 0);
-                assert!(verify_drat_proof(&clauses, &proof).is_ok());
-            }
-            other => panic!("expected UNSAT with DRAT proof, got {:?}", other),
-        }
-    }
-
-    #[test]
-    fn cdcl_incremental_assumptions_and_budget_exhaustion() {
-        let mut enc = TseitinEncoder::new(CdclConfig::default());
-        let a = enc.new_lit();
-        let b = enc.new_lit();
-        let c = enc.encode_xor(a, b);
-
-        // Under a=1, b=1 -> c must be 0 (so assuming c=1 is UNSAT, c=0 is SAT)
-        assert!(matches!(
-            enc.solver.solve_with_assumptions(&[a, b, c]),
-            CdclSatResult::Unsat { .. }
-        ));
-        match enc.solver.solve_with_assumptions(&[a, b, c.invert()]) {
-            CdclSatResult::Sat { model, .. } => {
-                assert!(model[a.var()]);
-                assert!(model[b.var()]);
-                assert!(!model[c.var()]);
-            }
-            other => panic!("expected SAT under consistent assumptions, got {:?}", other),
-        }
-
-        // Fail-closed budget exhaustion on PHP(6, 5) with max_conflicts = 2
-        let mut php_clauses = Vec::new();
-        for p in 0..6usize {
-            php_clauses.push((0..5usize).map(|h| Lit::pos((p * 5 + h) as u32)).collect());
-        }
-        for h in 0..5usize {
-            for p1 in 0..6usize {
-                for p2 in (p1 + 1)..6usize {
-                    php_clauses.push(vec![
-                        Lit::neg((p1 * 5 + h) as u32),
-                        Lit::neg((p2 * 5 + h) as u32),
-                    ]);
-                }
-            }
-        }
-        let tight = CdclConfig {
-            max_conflicts: 2,
-            ..CdclConfig::default()
-        };
-        let res = solve_cnf(30, &php_clauses, tight).unwrap();
-        assert!(
-            matches!(res, CdclSatResult::UnknownBudgetExhausted { .. }),
-            "tight conflict budget must fail closed with UnknownBudgetExhausted: {:?}",
-            res
-        );
-    }
-}
 // ============================================================================
 // TODO V3-039 — CDCL AIG Miter Combinational Equivalence Checking (CEC)
 // ============================================================================
@@ -1762,5 +1675,93 @@ pub fn cdcl_cec_aigs(
             verdict: CdclCecVerdict::UnknownBudgetExhausted { reason },
             stats,
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cdcl_pigeonhole_php43_unsat_with_verified_drat_proof() {
+        // Pigeonhole principle PHP(4, 3): 4 pigeons into 3 holes -> UNSAT
+        let pigeons = 4usize;
+        let holes = 3usize;
+        let var = |p: usize, h: usize| -> u32 { (p * holes + h) as u32 };
+        let mut clauses: Vec<Vec<Lit>> = Vec::new();
+        for p in 0..pigeons {
+            clauses.push((0..holes).map(|h| Lit::pos(var(p, h))).collect());
+        }
+        for h in 0..holes {
+            for p1 in 0..pigeons {
+                for p2 in (p1 + 1)..pigeons {
+                    clauses.push(vec![Lit::neg(var(p1, h)), Lit::neg(var(p2, h))]);
+                }
+            }
+        }
+        let cfg = CdclConfig {
+            record_drat: true,
+            ..CdclConfig::default()
+        };
+        let res = solve_cnf(pigeons * holes, &clauses, cfg).expect("solve + DRAT verify must pass");
+        match res {
+            CdclSatResult::Unsat {
+                drat_proof: Some(proof),
+                stats,
+            } => {
+                assert!(!proof.steps.is_empty());
+                assert!(stats.conflicts > 0);
+                assert!(verify_drat_proof(&clauses, &proof).is_ok());
+            }
+            other => panic!("expected UNSAT with DRAT proof, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn cdcl_incremental_assumptions_and_budget_exhaustion() {
+        let mut enc = TseitinEncoder::new(CdclConfig::default());
+        let a = enc.new_lit();
+        let b = enc.new_lit();
+        let c = enc.encode_xor(a, b);
+
+        // Under a=1, b=1 -> c must be 0 (so assuming c=1 is UNSAT, c=0 is SAT)
+        assert!(matches!(
+            enc.solver.solve_with_assumptions(&[a, b, c]),
+            CdclSatResult::Unsat { .. }
+        ));
+        match enc.solver.solve_with_assumptions(&[a, b, c.invert()]) {
+            CdclSatResult::Sat { model, .. } => {
+                assert!(model[a.var()]);
+                assert!(model[b.var()]);
+                assert!(!model[c.var()]);
+            }
+            other => panic!("expected SAT under consistent assumptions, got {:?}", other),
+        }
+
+        // Fail-closed budget exhaustion on PHP(6, 5) with max_conflicts = 2
+        let mut php_clauses = Vec::new();
+        for p in 0..6usize {
+            php_clauses.push((0..5usize).map(|h| Lit::pos((p * 5 + h) as u32)).collect());
+        }
+        for h in 0..5usize {
+            for p1 in 0..6usize {
+                for p2 in (p1 + 1)..6usize {
+                    php_clauses.push(vec![
+                        Lit::neg((p1 * 5 + h) as u32),
+                        Lit::neg((p2 * 5 + h) as u32),
+                    ]);
+                }
+            }
+        }
+        let tight = CdclConfig {
+            max_conflicts: 2,
+            ..CdclConfig::default()
+        };
+        let res = solve_cnf(30, &php_clauses, tight).unwrap();
+        assert!(
+            matches!(res, CdclSatResult::UnknownBudgetExhausted { .. }),
+            "tight conflict budget must fail closed with UnknownBudgetExhausted: {:?}",
+            res
+        );
     }
 }
