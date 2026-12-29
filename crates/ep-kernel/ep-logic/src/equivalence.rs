@@ -653,3 +653,5 @@ pub fn check_symbolic_equivalence(
         counterexample,
     })
 }
+
+pub use crate::sat_cdcl::{cdcl_cec_aigs, CdclCecCounterexample, CdclCecReport, CdclCecVerdict};

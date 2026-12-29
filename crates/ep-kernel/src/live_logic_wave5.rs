@@ -894,3 +894,169 @@ pub fn dispatch_mcmm_sta(
         }
     }
 }
+/// V3-039 live/WASM dispatch for Native CDCL SAT, AIG Miter CEC, Sequential BMC/k-Induction,
+/// BTOR2, and SMT-LIB2 (`QF_BV`) formal verification.
+#[allow(clippy::too_many_arguments)]
+pub fn dispatch_formal_verify(
+    req: &LiveRequest,
+    backend: &str,
+    mode: &str,
+    spec_verilog: Option<&str>,
+    impl_verilog: Option<&str>,
+    btor2_source: Option<&str>,
+    smt2_source: Option<&str>,
+    max_k: Option<usize>,
+    max_conflicts: Option<u64>,
+    record_drat: Option<bool>,
+) -> LiveResponse {
+    let cfg = ep_logic::CdclConfig {
+        max_conflicts: max_conflicts.unwrap_or(100_000),
+        record_drat: record_drat.unwrap_or(false),
+        ..ep_logic::CdclConfig::default()
+    };
+
+    match mode {
+        "cec" => {
+            let (Some(sv), Some(iv)) = (spec_verilog, impl_verilog) else {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    "formalVerify mode='cec' requires both specVerilog and implVerilog".to_string(),
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                );
+            };
+            let spec_ir = match ep_logic::compile_verilog_to_rtl_ir(sv) {
+                Ok(m) => m,
+                Err(e) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        format!("specVerilog parse error: {e}"),
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+            let impl_ir = match ep_logic::compile_verilog_to_rtl_ir(iv) {
+                Ok(m) => m,
+                Err(e) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        format!("implVerilog parse error: {e}"),
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+            let spec_aig = match ep_logic::bitblast_rtl_module(&spec_ir.0) {
+                Ok(a) => a,
+                Err(e) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        format!("specVerilog AIG lowering error: {e}"),
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+            let impl_aig = match ep_logic::bitblast_rtl_module(&impl_ir.0) {
+                Ok(a) => a,
+                Err(e) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        format!("implVerilog AIG lowering error: {e}"),
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+            match ep_logic::cdcl_cec_aigs(&spec_aig, &impl_aig, cfg) {
+                Ok(rep) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "cdcl-sat-cec-miter",
+                    None,
+                    serde_json::json!(rep),
+                ),
+                Err(e) => {
+                    LiveResponse::refused(req, backend, e, ProvenanceBadge::SimulatedPhysicsModel)
+                }
+            }
+        }
+        "bmc" | "k_induction" => {
+            let Some(bsrc) = btor2_source else {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    "formalVerify mode='bmc'/'k_induction' requires btor2Source".to_string(),
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                );
+            };
+            let ts = match ep_logic::parse_btor2(bsrc) {
+                Ok(t) => t,
+                Err(e) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        format!("BTOR2 parse error: {e}"),
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+            let k = max_k.unwrap_or(10).min(64);
+            let res = if mode == "bmc" {
+                ep_logic::run_bmc(&ts, k, cfg)
+            } else {
+                ep_logic::run_k_induction(&ts, k, true, cfg)
+            };
+            match res {
+                Ok(rep) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    if mode == "bmc" {
+                        "cdcl-bmc-btor2"
+                    } else {
+                        "cdcl-kinduction-btor2"
+                    },
+                    None,
+                    serde_json::json!(rep),
+                ),
+                Err(e) => {
+                    LiveResponse::refused(req, backend, e, ProvenanceBadge::SimulatedPhysicsModel)
+                }
+            }
+        }
+        "smt2" => {
+            let Some(ssrc) = smt2_source else {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    "formalVerify mode='smt2' requires smt2Source".to_string(),
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                );
+            };
+            match ep_logic::solve_smt2_qfbv(ssrc, cfg) {
+                Ok(rep) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "cdcl-smt2-qfbv",
+                    None,
+                    serde_json::json!(rep),
+                ),
+                Err(e) => {
+                    LiveResponse::refused(req, backend, e, ProvenanceBadge::SimulatedPhysicsModel)
+                }
+            }
+        }
+        other => LiveResponse::refused(
+            req,
+            backend,
+            format!(
+                "unsupported formalVerify mode '{other}' (expected cec, bmc, k_induction, or smt2)"
+            ),
+            ProvenanceBadge::SimulatedPhysicsModel,
+        ),
+    }
+}

@@ -37,6 +37,7 @@ pub mod components;
 pub mod custom_algebra;
 pub mod engine;
 pub mod equivalence;
+pub mod formal_bmc;
 pub mod hazard_synth;
 pub mod liberty;
 pub mod packager;
@@ -45,6 +46,7 @@ pub mod radix;
 pub mod radix_synth;
 pub mod rtl_ir;
 pub mod rtl_opt;
+pub mod sat_cdcl;
 pub mod sv_frontend;
 pub mod timing;
 pub mod truth_table;
@@ -107,6 +109,12 @@ pub use equivalence::{
     check_symbolic_equivalence, CounterexampleWitness, EquivalenceReport, MddManager,
     OutputEquivalence, SymbolicCircuit, SymbolicGate,
 };
+pub use formal_bmc::{
+    export_btor2, export_smt2_bmc, independently_verify_trace, parse_btor2, run_bmc,
+    run_k_induction, solve_smt2_qfbv, BvNode, BvOp, CounterexampleTrace, ExprId, FormalBmcReport,
+    FormalVerdict, InputDecl, SafetyProperty, Smt2SolveResult, StateDecl, TraceCycle,
+    TransitionSystem,
+};
 pub use hazard_synth::{
     minimize_boolean_qm, simulate_hazards_and_oscillation, synthesize_fsm, DelayModel,
     FsmMachineKind, FsmStateDef, FsmSynthRequest, FsmSynthResult, FsmTraceStep, FsmTransitionDef,
@@ -155,6 +163,11 @@ pub use rtl_opt::{
     AdvancedMemoryReport, ClassifiedFlipFlop, FlipFlopKind, FsmEncoding, FsmRecodeReport,
     MemoryMappingKind, MemoryPortTopology, RtlOptError, RtlOptPipelineConfig, RtlOptPipelineReport,
     SigChunk, SigSpec,
+};
+pub use sat_cdcl::{
+    cdcl_cec_aigs, luby, solve_cnf, verify_cnf_model, verify_drat_proof, CdclCecCounterexample,
+    CdclCecReport, CdclCecVerdict, CdclConfig, CdclSatResult, CdclSolver, CdclStats, DratProof,
+    DratStep, Lit, TseitinEncoder,
 };
 pub use sv_frontend::{
     compile_sv_to_rtl_ir, elaborate_sv_project, elaborate_sv_project_with_opt, parse_sv_design,

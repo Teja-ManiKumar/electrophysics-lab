@@ -917,6 +917,23 @@ pub enum LivePayload {
         #[serde(default)]
         mode_name: Option<String>,
     },
+    FormalVerify {
+        mode: String,
+        #[serde(default)]
+        spec_verilog: Option<String>,
+        #[serde(default)]
+        impl_verilog: Option<String>,
+        #[serde(default)]
+        btor2_source: Option<String>,
+        #[serde(default)]
+        smt2_source: Option<String>,
+        #[serde(default)]
+        max_k: Option<usize>,
+        #[serde(default)]
+        max_conflicts: Option<u64>,
+        #[serde(default)]
+        record_drat: Option<bool>,
+    },
     AsicSignoff {
         #[serde(default = "default_asic_signoff_preset")]
         preset: String,
@@ -2752,6 +2769,27 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             clock_tree.as_ref(),
             corners.as_deref(),
             mode_name.as_deref(),
+        ),
+        LivePayload::FormalVerify {
+            mode,
+            spec_verilog,
+            impl_verilog,
+            btor2_source,
+            smt2_source,
+            max_k,
+            max_conflicts,
+            record_drat,
+        } => live_logic_wave5::dispatch_formal_verify(
+            req,
+            backend,
+            mode,
+            spec_verilog.as_deref(),
+            impl_verilog.as_deref(),
+            btor2_source.as_deref(),
+            smt2_source.as_deref(),
+            *max_k,
+            *max_conflicts,
+            *record_drat,
         ),
         LivePayload::AsicSignoff {
             preset,

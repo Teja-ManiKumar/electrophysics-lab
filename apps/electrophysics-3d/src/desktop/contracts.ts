@@ -570,6 +570,16 @@ export type LivePayload =
       corners?: Array<Record<string, unknown>>;
       modeName?: string;
     }  | {
+      kind: 'formalVerify';
+      mode: 'cec' | 'bmc' | 'k_induction' | 'smt2';
+      specVerilog?: string;
+      implVerilog?: string;
+      btor2Source?: string;
+      smt2Source?: string;
+      maxK?: number;
+      maxConflicts?: number;
+      recordDrat?: boolean;
+    }  | {
       kind: 'logicEquivalence';
       radix: number;
       lhs: {
