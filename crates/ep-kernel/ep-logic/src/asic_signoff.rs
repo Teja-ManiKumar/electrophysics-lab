@@ -1704,3 +1704,53 @@ endmodule
         other => crate::aig_mapper::techmap_preset_verilog(other),
     }
 }
+// ============================================================================
+// TODO V3-038 — MCMM STA + SPEF + SDC + CDC/RDC Signoff Bundle
+// ============================================================================
+
+/// Combined MCMM Static Timing Analysis + Structural CDC/RDC signoff report (`TODO V3-038`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McmmSignoffBundle {
+    pub sta: crate::timing::McmmStaReport,
+    pub cdc_rdc: crate::timing::CdcRdcReport,
+    pub signoff_passed: bool,
+}
+
+/// Run integrated post-route MCMM STA (Liberty NLDM/CCS + SPEF RC moments/D2M/PRIMA + SDC +
+/// OCV/AOCV + CRPR) alongside structural CDC/RDC verification on an arbitrary mapped netlist.
+#[allow(clippy::too_many_arguments)]
+pub fn run_mcmm_sta_signoff(
+    netlist: &crate::aig_mapper::MappedNetlist,
+    lib: &crate::liberty::LibertyLibrary,
+    spef_source: Option<&str>,
+    sdc_source: &str,
+    clock_tree: Option<&crate::timing::ClockTreeSpec>,
+    corners: &[crate::timing::StaCornerConfig],
+    mode_name: &str,
+) -> Result<McmmSignoffBundle, String> {
+    let sdc = crate::timing::parse_sdc(sdc_source)?;
+    let spef_db = match spef_source {
+        Some(src) if !src.trim().is_empty() => Some(crate::timing::parse_spef(src)?),
+        _ => None,
+    };
+    let mode = crate::timing::StaModeConfig {
+        name: mode_name.to_string(),
+        sdc: sdc.clone(),
+    };
+    let sta = crate::timing::analyze_mcmm_sta(
+        netlist,
+        lib,
+        spef_db.as_ref(),
+        clock_tree,
+        corners,
+        &[mode],
+    )?;
+    let cdc_rdc = crate::timing::analyze_cdc_rdc(netlist, Some(&sdc));
+    let signoff_passed = sta.all_scenarios_met && cdc_rdc.clean;
+    Ok(McmmSignoffBundle {
+        sta,
+        cdc_rdc,
+        signoff_passed,
+    })
+}

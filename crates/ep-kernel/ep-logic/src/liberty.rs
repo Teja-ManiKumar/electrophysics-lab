@@ -96,6 +96,68 @@ impl NldmLut2d {
         let r1 = q10 + t2 * (q11 - q10);
         r0 + t1 * (r1 - r0)
     }
+
+    /// Bilinear interpolation + linear boundary extrapolation over `(x1 = slew_ns, x2 = load_pf)`.
+    /// Clamps output at `>= 0.0` so physical delays/slews/capacitances remain non-negative.
+    pub fn eval_extrapolated(&self, x1: f64, x2: f64) -> f64 {
+        let (i0, i1, t1) = locate_axis_extrap(&self.index_1, x1);
+        let (j0, j1, t2) = locate_axis_extrap(&self.index_2, x2);
+        let q00 = self.values[i0][j0];
+        let q01 = self.values[i0][j1];
+        let q10 = self.values[i1][j0];
+        let q11 = self.values[i1][j1];
+        let r0 = q00 + t2 * (q01 - q00);
+        let r1 = q10 + t2 * (q11 - q10);
+        (r0 + t1 * (r1 - r0)).max(0.0)
+    }
+
+    /// Return a scaled copy of this LUT (used for multi-corner SS/TT/FF timing derating).
+    #[must_use]
+    pub fn scaled(&self, factor: f64) -> Self {
+        let mut out = self.clone();
+        for row in &mut out.values {
+            for v in row {
+                *v *= factor;
+            }
+        }
+        out
+    }
+}
+fn locate_axis_extrap(axis: &[f64], x: f64) -> (usize, usize, f64) {
+    let n = axis.len();
+    if n <= 1 {
+        return (0, 0, 0.0);
+    }
+    if x <= axis[0] {
+        let span = axis[1] - axis[0];
+        let t = if span > 1e-18 {
+            (x - axis[0]) / span
+        } else {
+            0.0
+        };
+        return (0, 1, t);
+    }
+    if x >= axis[n - 1] {
+        let span = axis[n - 1] - axis[n - 2];
+        let t = if span > 1e-18 {
+            (x - axis[n - 2]) / span
+        } else {
+            1.0
+        };
+        return (n - 2, n - 1, t);
+    }
+    for i in 0..(n - 1) {
+        if x <= axis[i + 1] {
+            let span = axis[i + 1] - axis[i];
+            let t = if span > 1e-18 {
+                (x - axis[i]) / span
+            } else {
+                0.0
+            };
+            return (i, i + 1, t);
+        }
+    }
+    (n - 2, n - 1, 1.0)
 }
 
 fn locate_axis(axis: &[f64], x: f64) -> (usize, usize, f64) {
@@ -146,6 +208,18 @@ pub struct LibTimingArc {
     pub cell_fall: Option<NldmLut2d>,
     pub rise_transition: Option<NldmLut2d>,
     pub fall_transition: Option<NldmLut2d>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rise_constraint: Option<NldmLut2d>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fall_constraint: Option<NldmLut2d>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receiver_capacitance1_rise: Option<NldmLut2d>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receiver_capacitance1_fall: Option<NldmLut2d>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receiver_capacitance2_rise: Option<NldmLut2d>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receiver_capacitance2_fall: Option<NldmLut2d>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -166,6 +240,14 @@ pub struct LibPin {
     pub clock: bool,
     pub timings: Vec<LibTimingArc>,
     pub internal_powers: Vec<LibInternalPower>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receiver_capacitance1_rise: Option<NldmLut2d>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receiver_capacitance1_fall: Option<NldmLut2d>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receiver_capacitance2_rise: Option<NldmLut2d>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receiver_capacitance2_fall: Option<NldmLut2d>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1231,6 +1313,10 @@ pub fn parse_liberty(src: &str) -> Result<LibertyLibrary, LibertyError> {
                             let mut clock = false;
                             let mut timings = Vec::new();
                             let mut internal_powers = Vec::new();
+                            let mut pin_rc1_rise = None;
+                            let mut pin_rc1_fall = None;
+                            let mut pin_rc2_rise = None;
+                            let mut pin_rc2_fall = None;
 
                             for p_it in gitems {
                                 match p_it {
@@ -1275,6 +1361,12 @@ pub fn parse_liberty(src: &str) -> Result<LibertyLibrary, LibertyError> {
                                         let mut cell_fall = None;
                                         let mut rise_transition = None;
                                         let mut fall_transition = None;
+                                        let mut rise_constraint = None;
+                                        let mut fall_constraint = None;
+                                        let mut receiver_capacitance1_rise = None;
+                                        let mut receiver_capacitance1_fall = None;
+                                        let mut receiver_capacitance2_rise = None;
+                                        let mut receiver_capacitance2_fall = None;
 
                                         for t_it in titems {
                                             match t_it {
@@ -1315,6 +1407,40 @@ pub fn parse_liberty(src: &str) -> Result<LibertyLibrary, LibertyError> {
                                                             lk, largs, litems, &templates,
                                                         )?);
                                                     }
+                                                    "rise_constraint" => {
+                                                        rise_constraint = Some(parse_lut_group(
+                                                            lk, largs, litems, &templates,
+                                                        )?);
+                                                    }
+                                                    "fall_constraint" => {
+                                                        fall_constraint = Some(parse_lut_group(
+                                                            lk, largs, litems, &templates,
+                                                        )?);
+                                                    }
+                                                    "receiver_capacitance1_rise" => {
+                                                        receiver_capacitance1_rise =
+                                                            Some(parse_lut_group(
+                                                                lk, largs, litems, &templates,
+                                                            )?);
+                                                    }
+                                                    "receiver_capacitance1_fall" => {
+                                                        receiver_capacitance1_fall =
+                                                            Some(parse_lut_group(
+                                                                lk, largs, litems, &templates,
+                                                            )?);
+                                                    }
+                                                    "receiver_capacitance2_rise" => {
+                                                        receiver_capacitance2_rise =
+                                                            Some(parse_lut_group(
+                                                                lk, largs, litems, &templates,
+                                                            )?);
+                                                    }
+                                                    "receiver_capacitance2_fall" => {
+                                                        receiver_capacitance2_fall =
+                                                            Some(parse_lut_group(
+                                                                lk, largs, litems, &templates,
+                                                            )?);
+                                                    }
                                                     _ => {}
                                                 },
                                                 _ => {}
@@ -1333,6 +1459,12 @@ pub fn parse_liberty(src: &str) -> Result<LibertyLibrary, LibertyError> {
                                             cell_fall,
                                             rise_transition,
                                             fall_transition,
+                                            rise_constraint,
+                                            fall_constraint,
+                                            receiver_capacitance1_rise,
+                                            receiver_capacitance1_fall,
+                                            receiver_capacitance2_rise,
+                                            receiver_capacitance2_fall,
                                         });
                                     }
                                     LibItem::Group {
@@ -1377,6 +1509,38 @@ pub fn parse_liberty(src: &str) -> Result<LibertyLibrary, LibertyError> {
                                             fall_power,
                                         });
                                     }
+                                    LibItem::Group {
+                                        kind: rk,
+                                        args: rargs,
+                                        items: ritems,
+                                    } if rk == "receiver_capacitance1_rise" => {
+                                        pin_rc1_rise =
+                                            Some(parse_lut_group(rk, rargs, ritems, &templates)?);
+                                    }
+                                    LibItem::Group {
+                                        kind: rk,
+                                        args: rargs,
+                                        items: ritems,
+                                    } if rk == "receiver_capacitance1_fall" => {
+                                        pin_rc1_fall =
+                                            Some(parse_lut_group(rk, rargs, ritems, &templates)?);
+                                    }
+                                    LibItem::Group {
+                                        kind: rk,
+                                        args: rargs,
+                                        items: ritems,
+                                    } if rk == "receiver_capacitance2_rise" => {
+                                        pin_rc2_rise =
+                                            Some(parse_lut_group(rk, rargs, ritems, &templates)?);
+                                    }
+                                    LibItem::Group {
+                                        kind: rk,
+                                        args: rargs,
+                                        items: ritems,
+                                    } if rk == "receiver_capacitance2_fall" => {
+                                        pin_rc2_fall =
+                                            Some(parse_lut_group(rk, rargs, ritems, &templates)?);
+                                    }
                                     _ => {}
                                 }
                             }
@@ -1390,6 +1554,10 @@ pub fn parse_liberty(src: &str) -> Result<LibertyLibrary, LibertyError> {
                                     clock,
                                     timings,
                                     internal_powers,
+                                    receiver_capacitance1_rise: pin_rc1_rise,
+                                    receiver_capacitance1_fall: pin_rc1_fall,
+                                    receiver_capacitance2_rise: pin_rc2_rise,
+                                    receiver_capacitance2_fall: pin_rc2_fall,
                                 },
                             );
                         }
@@ -1978,4 +2146,301 @@ pub fn gf180mcu_fd_sc_mcu7t5v0_builtin_liberty_source() -> String {
 pub fn gf180mcu_fd_sc_mcu7t5v0_builtin_liberty() -> LibertyLibrary {
     parse_liberty(&gf180mcu_fd_sc_mcu7t5v0_builtin_liberty_source())
         .expect("built-in GF180MCU 7T 5V Liberty library must parse cleanly")
+}
+// ============================================================================
+// TODO V3-038 — CCS Receiver Capacitance (C1/C2) & Pi-Model Effective Capacitance
+// ============================================================================
+
+/// Driving-point O'Brien-Savarino pi-model `(C_near, R_wire, C_far)` in `(pF, kOhm, pF)`.
+/// Note: `1 kOhm * 1 pF = 1 ns`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PiLoadModel {
+    pub c_near_pf: f64,
+    pub r_wire_kohm: f64,
+    pub c_far_pf: f64,
+}
+
+impl PiLoadModel {
+    #[inline]
+    #[must_use]
+    pub fn c_total_pf(self) -> f64 {
+        (self.c_near_pf + self.c_far_pf).max(0.0)
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn lumped(c_total_pf: f64) -> Self {
+        Self {
+            c_near_pf: c_total_pf.max(0.0),
+            r_wire_kohm: 0.0,
+            c_far_pf: 0.0,
+        }
+    }
+}
+
+/// CCS two-stage receiver capacitance `(C1, C2)` evaluated at a given input slew & downstream load.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CcsReceiverCap {
+    /// Early-half waveform receiver capacitance (0% -> 50% threshold) in pF.
+    pub c1_pf: f64,
+    /// Late-half waveform receiver capacitance (50% -> 100% tail) in pF.
+    pub c2_pf: f64,
+}
+
+/// Result of Dartu-Menezes-Pileggi iterative pi-model + CCS effective-capacitance delay solve.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CeffDelayResult {
+    pub c_eff_pf: f64,
+    pub c_total_pf: f64,
+    pub delay_ns: f64,
+    pub out_slew_ns: f64,
+    pub shielding_ratio: f64,
+    pub iterations: usize,
+}
+
+impl LibPin {
+    /// Evaluate CCS two-stage receiver capacitance `(C1, C2)` in pF for a rising or falling input
+    /// transition (`slew_ns`) and downstream load (`load_pf`). Falls back to NLDM `capacitance_pf`
+    /// when CCS tables are absent.
+    #[must_use]
+    pub fn eval_ccs_receiver_cap(
+        &self,
+        is_rise: bool,
+        slew_ns: f64,
+        load_pf: f64,
+    ) -> CcsReceiverCap {
+        let (t1, t2) = if is_rise {
+            (
+                &self.receiver_capacitance1_rise,
+                &self.receiver_capacitance2_rise,
+            )
+        } else {
+            (
+                &self.receiver_capacitance1_fall,
+                &self.receiver_capacitance2_fall,
+            )
+        };
+        let c1 = t1
+            .as_ref()
+            .map(|lut| lut.eval_extrapolated(slew_ns, load_pf))
+            .unwrap_or(self.capacitance_pf);
+        let c2 = t2
+            .as_ref()
+            .map(|lut| lut.eval_extrapolated(slew_ns, load_pf))
+            .unwrap_or(self.capacitance_pf);
+        CcsReceiverCap {
+            c1_pf: c1.max(0.0),
+            c2_pf: c2.max(0.0),
+        }
+    }
+}
+
+impl LibCell {
+    /// Evaluate a single rise or fall timing arc `(delay_ns, out_slew_ns)` with bilinear
+    /// extrapolation on NLDM tables.
+    #[must_use]
+    pub fn eval_arc_directional(
+        &self,
+        out_pin_name: &str,
+        related_pin: &str,
+        is_rise: bool,
+        in_slew_ns: f64,
+        load_pf: f64,
+    ) -> Option<(f64, f64)> {
+        let out_pin = self.pins.get(out_pin_name)?;
+        let arc = out_pin
+            .timings
+            .iter()
+            .find(|t| t.related_pin == related_pin)
+            .or_else(|| out_pin.timings.first())?;
+        let d_lut = if is_rise {
+            arc.cell_rise.as_ref().or(arc.cell_fall.as_ref())
+        } else {
+            arc.cell_fall.as_ref().or(arc.cell_rise.as_ref())
+        };
+        let s_lut = if is_rise {
+            arc.rise_transition
+                .as_ref()
+                .or(arc.fall_transition.as_ref())
+        } else {
+            arc.fall_transition
+                .as_ref()
+                .or(arc.rise_transition.as_ref())
+        };
+        let delay_ns = d_lut
+            .map(|l| l.eval_extrapolated(in_slew_ns, load_pf))
+            .unwrap_or(0.0);
+        let out_slew_ns = s_lut
+            .map(|l| l.eval_extrapolated(in_slew_ns, load_pf))
+            .unwrap_or(in_slew_ns);
+        Some((delay_ns, out_slew_ns))
+    }
+
+    /// Evaluate CCS/NLDM effective capacitance `C_eff` over an O'Brien-Savarino pi-model load
+    /// using the Dartu-Menezes-Pileggi charge-matching fixed-point iteration, incorporating
+    /// CCS two-stage receiver capacitance `(C1, C2)` when present.
+    #[must_use]
+    pub fn eval_arc_ceff_pi(
+        &self,
+        out_pin_name: &str,
+        related_pin: &str,
+        is_rise: bool,
+        in_slew_ns: f64,
+        pi: PiLoadModel,
+        ccs_receiver: Option<CcsReceiverCap>,
+    ) -> CeffDelayResult {
+        let c_near = pi.c_near_pf.max(0.0);
+        let c_far_base = pi.c_far_pf.max(0.0);
+        let c_far = match ccs_receiver {
+            Some(rc) => {
+                let c_far_ccs = 0.65 * rc.c1_pf + 0.35 * rc.c2_pf;
+                if c_far_base > 0.0 {
+                    c_far_base.max(c_far_ccs)
+                } else {
+                    c_far_ccs
+                }
+            }
+            None => c_far_base,
+        };
+        let c_total = (c_near + c_far).max(1e-6);
+
+        if pi.r_wire_kohm <= 1e-12 || c_far <= 1e-12 {
+            let (delay_ns, out_slew_ns) = self
+                .eval_arc_directional(out_pin_name, related_pin, is_rise, in_slew_ns, c_total)
+                .unwrap_or((0.0, in_slew_ns));
+            return CeffDelayResult {
+                c_eff_pf: c_total,
+                c_total_pf: c_total,
+                delay_ns,
+                out_slew_ns,
+                shielding_ratio: 1.0,
+                iterations: 1,
+            };
+        }
+
+        let tau_ns = pi.r_wire_kohm * c_far;
+        let mut c_eff = c_total;
+        let mut delay_ns = 0.0;
+        let mut out_slew_ns = in_slew_ns;
+        let mut iters = 0usize;
+
+        for iter in 1..=16 {
+            iters = iter;
+            let (d, s) = self
+                .eval_arc_directional(out_pin_name, related_pin, is_rise, in_slew_ns, c_eff)
+                .unwrap_or((0.05, in_slew_ns.max(0.02)));
+            delay_ns = d;
+            out_slew_ns = s;
+
+            let t_win = (delay_ns + 0.5 * out_slew_ns).max(1e-4);
+            let x = t_win / tau_ns.max(1e-9);
+            let shield_factor = if x < 1e-4 {
+                0.5 * x
+            } else {
+                (1.0 - (1.0 - (-x).exp()) / x).clamp(0.0, 1.0)
+            };
+            let next_c_eff = (c_near + c_far * shield_factor).clamp(c_near.max(1e-6), c_total);
+            let rel_err = (next_c_eff - c_eff).abs() / c_eff.max(1e-9);
+            c_eff = 0.5 * c_eff + 0.5 * next_c_eff;
+            if rel_err < 1e-4 {
+                break;
+            }
+        }
+
+        let (final_delay, final_slew) = self
+            .eval_arc_directional(out_pin_name, related_pin, is_rise, in_slew_ns, c_eff)
+            .unwrap_or((delay_ns, out_slew_ns));
+
+        CeffDelayResult {
+            c_eff_pf: c_eff,
+            c_total_pf: c_total,
+            delay_ns: final_delay,
+            out_slew_ns: final_slew,
+            shielding_ratio: (c_eff / c_total).clamp(0.0, 1.0),
+            iterations: iters,
+        }
+    }
+
+    /// Look up setup / hold / recovery / removal constraint time in ns from a sequential cell's
+    /// pin timing arcs (or fall back to the provided default when the library lacks constraint LUTs).
+    #[must_use]
+    pub fn eval_constraint_ns(
+        &self,
+        pin_name: &str,
+        timing_type_prefix: &str,
+        data_slew_ns: f64,
+        clk_slew_ns: f64,
+        default_ns: f64,
+    ) -> f64 {
+        let Some(pin) = self.pins.get(pin_name) else {
+            return default_ns;
+        };
+        for arc in &pin.timings {
+            if let Some(ref tt) = arc.timing_type {
+                if tt.starts_with(timing_type_prefix) {
+                    let r = arc
+                        .rise_constraint
+                        .as_ref()
+                        .map(|l| l.eval_extrapolated(data_slew_ns, clk_slew_ns));
+                    let f = arc
+                        .fall_constraint
+                        .as_ref()
+                        .map(|l| l.eval_extrapolated(data_slew_ns, clk_slew_ns));
+                    match (r, f) {
+                        (Some(a), Some(b)) => return a.max(b),
+                        (Some(a), None) | (None, Some(a)) => return a,
+                        (None, None) => {}
+                    }
+                }
+            }
+        }
+        default_ns
+    }
+}
+
+impl LibertyLibrary {
+    /// Produce a corner-derated view of this library (`SS`, `TT`, `FF`) by scaling delay, slew,
+    /// and constraint LUTs by `delay_scale` and input capacitances by `cap_scale`.
+    #[must_use]
+    pub fn with_corner_derate(&self, corner_name: &str, delay_scale: f64, cap_scale: f64) -> Self {
+        let mut out = self.clone();
+        out.name = format!("{}_{}", self.name, corner_name);
+        for cell in out.cells.values_mut() {
+            for pin in cell.pins.values_mut() {
+                pin.capacitance_pf *= cap_scale;
+                pin.receiver_capacitance1_rise = pin
+                    .receiver_capacitance1_rise
+                    .as_ref()
+                    .map(|l| l.scaled(cap_scale));
+                pin.receiver_capacitance1_fall = pin
+                    .receiver_capacitance1_fall
+                    .as_ref()
+                    .map(|l| l.scaled(cap_scale));
+                pin.receiver_capacitance2_rise = pin
+                    .receiver_capacitance2_rise
+                    .as_ref()
+                    .map(|l| l.scaled(cap_scale));
+                pin.receiver_capacitance2_fall = pin
+                    .receiver_capacitance2_fall
+                    .as_ref()
+                    .map(|l| l.scaled(cap_scale));
+                for arc in &mut pin.timings {
+                    arc.cell_rise = arc.cell_rise.as_ref().map(|l| l.scaled(delay_scale));
+                    arc.cell_fall = arc.cell_fall.as_ref().map(|l| l.scaled(delay_scale));
+                    arc.rise_transition =
+                        arc.rise_transition.as_ref().map(|l| l.scaled(delay_scale));
+                    arc.fall_transition =
+                        arc.fall_transition.as_ref().map(|l| l.scaled(delay_scale));
+                    arc.rise_constraint =
+                        arc.rise_constraint.as_ref().map(|l| l.scaled(delay_scale));
+                    arc.fall_constraint =
+                        arc.fall_constraint.as_ref().map(|l| l.scaled(delay_scale));
+                }
+            }
+        }
+        out
+    }
 }

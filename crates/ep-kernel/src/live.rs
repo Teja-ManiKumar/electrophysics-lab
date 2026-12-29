@@ -893,11 +893,29 @@ pub enum LivePayload {
         #[serde(default)]
         sdf_corner: ep_logic::SdfCorner,
         #[serde(default)]
-        stimulus: Vec<live_logic_wave5::CompiledSimStimulus>,
+        stimulus: Vec<live_logic_wave5::CompiledSimVector>,
         #[serde(default)]
         assertions: Vec<ep_logic::SimAssertionSpec>,
         #[serde(default)]
         max_time_ps: Option<u64>,
+    },
+    McmmSta {
+        #[serde(default)]
+        verilog: Option<String>,
+        #[serde(default)]
+        netlist: Option<Box<ep_logic::MappedNetlist>>,
+        #[serde(default)]
+        liberty_source: Option<String>,
+        #[serde(default)]
+        spef_source: Option<String>,
+        #[serde(default)]
+        sdc_source: Option<String>,
+        #[serde(default)]
+        clock_tree: Option<ep_logic::ClockTreeSpec>,
+        #[serde(default)]
+        corners: Option<Vec<ep_logic::StaCornerConfig>>,
+        #[serde(default)]
+        mode_name: Option<String>,
     },
     AsicSignoff {
         #[serde(default = "default_asic_signoff_preset")]
@@ -2713,6 +2731,27 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             stimulus,
             assertions,
             *max_time_ps,
+        ),
+        LivePayload::McmmSta {
+            verilog,
+            netlist,
+            liberty_source,
+            spef_source,
+            sdc_source,
+            clock_tree,
+            corners,
+            mode_name,
+        } => live_logic_wave5::dispatch_mcmm_sta(
+            req,
+            backend,
+            verilog.as_deref(),
+            netlist.as_deref(),
+            liberty_source.as_deref(),
+            spef_source.as_deref(),
+            sdc_source.as_deref(),
+            clock_tree.as_ref(),
+            corners.as_deref(),
+            mode_name.as_deref(),
         ),
         LivePayload::AsicSignoff {
             preset,

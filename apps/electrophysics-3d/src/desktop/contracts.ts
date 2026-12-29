@@ -560,6 +560,16 @@ export type LivePayload =
       assertions?: Array<Record<string, unknown>>;
       maxTimePs?: number;
     }  | {
+      kind: 'mcmmSta';
+      verilog?: string;
+      netlist?: Record<string, unknown>;
+      libertySource?: string;
+      spefSource?: string;
+      sdcSource?: string;
+      clockTree?: Record<string, unknown>;
+      corners?: Array<Record<string, unknown>>;
+      modeName?: string;
+    }  | {
       kind: 'logicEquivalence';
       radix: number;
       lhs: {

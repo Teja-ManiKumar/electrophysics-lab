@@ -374,17 +374,17 @@ pub fn dispatch_multiradix_synth(
         ),
     }
 }
-/// Stimulus event submitted over IPC for `LivePayload::CompiledSim`.
+/// Input vector event submitted over IPC for `LivePayload::CompiledSim`.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CompiledSimStimulus {
+pub struct CompiledSimVector {
     pub net: String,
     pub time_ps: u64,
     /// 4-state MSB-first string (e.g. `"0"`, `"1"`, `"01xz"`).
     pub value: String,
 }
 
-fn builtin_sdf_pipeline_preset() -> (ep_logic::SimNetlist, String, Vec<CompiledSimStimulus>) {
+fn builtin_sdf_pipeline_preset() -> (ep_logic::SimNetlist, String, Vec<CompiledSimVector>) {
     let netlist = ep_logic::SimNetlist {
         module_name: "sdf_pipe_demo".into(),
         nets: vec![
@@ -475,49 +475,49 @@ fn builtin_sdf_pipeline_preset() -> (ep_logic::SimNetlist, String, Vec<CompiledS
 )
 "#
     .to_string();
-    let stim = vec![
-        CompiledSimStimulus {
+    let vectors = vec![
+        CompiledSimVector {
             net: "clk".into(),
             time_ps: 0,
             value: "0".into(),
         },
-        CompiledSimStimulus {
+        CompiledSimVector {
             net: "rst_n".into(),
             time_ps: 0,
             value: "0".into(),
         },
-        CompiledSimStimulus {
+        CompiledSimVector {
             net: "d_in".into(),
             time_ps: 0,
             value: "0".into(),
         },
-        CompiledSimStimulus {
+        CompiledSimVector {
             net: "rst_n".into(),
             time_ps: 300,
             value: "1".into(),
         },
-        CompiledSimStimulus {
+        CompiledSimVector {
             net: "clk".into(),
             time_ps: 1000,
             value: "1".into(),
         },
-        CompiledSimStimulus {
+        CompiledSimVector {
             net: "clk".into(),
             time_ps: 1500,
             value: "0".into(),
         },
-        CompiledSimStimulus {
+        CompiledSimVector {
             net: "d_in".into(),
             time_ps: 1600,
             value: "1".into(),
         },
-        CompiledSimStimulus {
+        CompiledSimVector {
             net: "clk".into(),
             time_ps: 2000,
             value: "1".into(),
         },
     ];
-    (netlist, sdf, stim)
+    (netlist, sdf, vectors)
 }
 
 /// V3-037 live/WASM dispatch for compiled 4-state/7-state cycle & SDF discrete-event simulation.
@@ -530,16 +530,12 @@ pub fn dispatch_compiled_sim(
     netlist: Option<&ep_logic::SimNetlist>,
     sdf_source: Option<&str>,
     sdf_corner: ep_logic::SdfCorner,
-    stimulus: &[CompiledSimStimulus],
+    vectors: &[CompiledSimVector],
     assertions: &[ep_logic::SimAssertionSpec],
     max_time_ps: Option<u64>,
 ) -> LiveResponse {
-    let (eff_netlist, eff_sdf_src, eff_stim) = if let Some(nl) = netlist {
-        (
-            nl.clone(),
-            sdf_source.map(str::to_string),
-            stimulus.to_vec(),
-        )
+    let (eff_netlist, eff_sdf_src, eff_vectors) = if let Some(nl) = netlist {
+        (nl.clone(), sdf_source.map(str::to_string), vectors.to_vec())
     } else {
         match preset
             .unwrap_or("sdf_pipeline")
@@ -552,10 +548,10 @@ pub fn dispatch_compiled_sim(
                 (
                     nl,
                     sdf_source.map(str::to_string).or(Some(sdf)),
-                    if stimulus.is_empty() {
+                    if vectors.is_empty() {
                         st
                     } else {
-                        stimulus.to_vec()
+                        vectors.to_vec()
                     },
                 )
             }
@@ -593,8 +589,8 @@ pub fn dispatch_compiled_sim(
                 );
             }
         }
-        let mut by_time: BTreeMap<u64, Vec<&CompiledSimStimulus>> = BTreeMap::new();
-        for ev in &eff_stim {
+        let mut by_time: BTreeMap<u64, Vec<&CompiledSimVector>> = BTreeMap::new();
+        for ev in &eff_vectors {
             by_time.entry(ev.time_ps).or_default().push(ev);
         }
         let limit = max_time_ps.unwrap_or(u64::MAX);
@@ -690,7 +686,7 @@ pub fn dispatch_compiled_sim(
             );
         }
     }
-    for ev in &eff_stim {
+    for ev in &eff_vectors {
         let v = match ep_logic::Logic4Vec::from_vcd_string(&ev.value) {
             Ok(v) => v,
             Err(reason) => {
@@ -743,4 +739,158 @@ pub fn dispatch_compiled_sim(
             "fstCompressionRatio": ratio,
         }),
     )
+}
+fn default_mcmm_sta_starter() -> (
+    ep_logic::MappedNetlist,
+    String,
+    String,
+    ep_logic::ClockTreeSpec,
+) {
+    let verilog = r#"
+module sta_pipe_demo(
+    input wire clk,
+    input wire rst_n,
+    input wire d_in,
+    output reg q_out
+);
+    reg stage1;
+    wire mid;
+    assign mid = ~(stage1 & d_in);
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            stage1 <= 1'b0;
+            q_out <= 1'b0;
+        end else begin
+            stage1 <= d_in;
+            q_out <= ~mid;
+        end
+    end
+endmodule
+"#;
+    let lib = ep_logic::sky130a_hd_builtin_liberty();
+    let mapped = ep_logic::techmap_verilog(verilog, Some(&lib), ep_logic::MapObjective::MinDelay)
+        .expect("starter sta_pipe_demo must techmap");
+    let sdc = r#"
+create_clock -name clk -period 4.0 [get_ports clk]
+set_input_delay -clock clk -max 0.35 [get_ports d_in]
+set_input_delay -clock clk -min 0.08 [get_ports d_in]
+set_output_delay -clock clk -max 0.30 [get_ports q_out]
+set_output_delay -clock clk -min 0.05 [get_ports q_out]
+set_clock_uncertainty -setup 0.06 [get_clocks clk]
+set_clock_uncertainty -hold 0.02 [get_clocks clk]
+"#
+    .to_string();
+    let mut tree = ep_logic::ClockTreeSpec::default();
+    for cell in &mapped.cells {
+        if cell.is_sequential {
+            tree.sink_paths.insert(
+                cell.instance_name.clone(),
+                vec![
+                    ep_logic::ClockTreeStage {
+                        id: "clk_root".into(),
+                        nominal_delay_ns: 0.12,
+                    },
+                    ep_logic::ClockTreeStage {
+                        id: "clk_trunk".into(),
+                        nominal_delay_ns: 0.15,
+                    },
+                    ep_logic::ClockTreeStage {
+                        id: format!("leaf_{}", cell.instance_name),
+                        nominal_delay_ns: 0.06,
+                    },
+                ],
+            );
+        }
+    }
+    (mapped, String::new(), sdc, tree)
+}
+
+/// V3-038 live/WASM dispatch for Multi-Corner Multi-Mode Static Timing Analysis (NLDM/CCS +
+/// IEEE 1481 SPEF + SDC + OCV/AOCV + CRPR) and structural CDC/RDC signoff.
+///
+/// Accepts arbitrary user Verilog or pre-mapped `MappedNetlist`, custom Liberty `.lib`,
+/// custom `.spef`, custom `.sdc`, custom clock tree, and arbitrary PVT/OCV corners.
+#[allow(clippy::too_many_arguments)]
+pub fn dispatch_mcmm_sta(
+    req: &LiveRequest,
+    backend: &str,
+    verilog: Option<&str>,
+    netlist: Option<&ep_logic::MappedNetlist>,
+    liberty_source: Option<&str>,
+    spef_source: Option<&str>,
+    sdc_source: Option<&str>,
+    clock_tree: Option<&ep_logic::ClockTreeSpec>,
+    corners: Option<&[ep_logic::StaCornerConfig]>,
+    mode_name: Option<&str>,
+) -> LiveResponse {
+    let lib = match liberty_source {
+        Some(src) if !src.trim().is_empty() => match ep_logic::parse_liberty(src) {
+            Ok(l) => l,
+            Err(e) => {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    format!("Liberty parse error: {e}"),
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                );
+            }
+        },
+        _ => ep_logic::sky130a_hd_builtin_liberty(),
+    };
+
+    let (eff_netlist, default_spef, default_sdc, default_tree) = if let Some(nl) = netlist {
+        (nl.clone(), String::new(), String::new(), None)
+    } else if let Some(vsrc) = verilog {
+        match ep_logic::techmap_verilog(vsrc, Some(&lib), ep_logic::MapObjective::MinDelay) {
+            Ok(mapped) => (mapped, String::new(), String::new(), None),
+            Err(e) => {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    format!("Verilog synthesis/techmap failed: {e}"),
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                );
+            }
+        }
+    } else {
+        let (nl, sp, sd, tr) = default_mcmm_sta_starter();
+        (nl, sp, sd, Some(tr))
+    };
+
+    let eff_sdc = match sdc_source {
+        Some(s) if !s.trim().is_empty() => s.to_string(),
+        _ if !default_sdc.is_empty() => default_sdc,
+        _ => "create_clock -name clk -period 5.0 [get_ports clk]\n".to_string(),
+    };
+    let eff_spef = spef_source
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| (!default_spef.is_empty()).then_some(default_spef.as_str()));
+    let eff_tree = clock_tree.or(default_tree.as_ref());
+    let default_corners = ep_logic::StaCornerConfig::standard_ss_tt_ff();
+    let eff_corners = corners
+        .filter(|c| !c.is_empty())
+        .unwrap_or(&default_corners);
+    let eff_mode = mode_name.unwrap_or("func");
+
+    match ep_logic::run_mcmm_sta_signoff(
+        &eff_netlist,
+        &lib,
+        eff_spef,
+        &eff_sdc,
+        eff_tree,
+        eff_corners,
+        eff_mode,
+    ) {
+        Ok(bundle) => LiveResponse::ok(
+            req,
+            backend,
+            ProvenanceBadge::SimulatedPhysicsModel,
+            "mcmm-sta-ccs-spef-sdc-crpr-cdc",
+            None,
+            serde_json::json!(bundle),
+        ),
+        Err(reason) => {
+            LiveResponse::refused(req, backend, reason, ProvenanceBadge::SimulatedPhysicsModel)
+        }
+    }
 }
