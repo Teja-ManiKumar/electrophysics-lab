@@ -1114,6 +1114,11 @@ pub enum LivePayload {
         #[serde(default, rename = "omegaRabi")]
         omega_rabi: Option<f64>,
     },
+    QuantumNonMarkovian {
+        preset: String,
+        #[serde(default)]
+        eta: Option<f64>,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -5848,6 +5853,145 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedNoisyQuantum,
                     "quantum-open-system-qrt-spectrum",
+                    None,
+                    val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedNoisyQuantum,
+                ),
+            }
+        }
+        LivePayload::QuantumNonMarkovian { preset, eta } => {
+            let res: Result<serde_json::Value, String> =
+                match preset.as_str() {
+                    "bosonic_heom" => {
+                        let h = ep_quantum::pauli_x().scale(ep_quantum::QComplex::from_re(0.5));
+                        let q = ep_quantum::pauli_z();
+                        let rho0 = ep_quantum::QObj::from_ket_dm(
+                            vec![2],
+                            &[ep_quantum::QComplex::ONE, ep_quantum::QComplex::ZERO],
+                        );
+                        rho0.and_then(|r0| {
+                            ep_quantum::heom_bosonic_evolve(
+                                &h,
+                                &q,
+                                &r0,
+                                &[0.0, 1.0, 2.0, 4.0],
+                                &ep_quantum::BosonicHeomConfig {
+                                    lambda: 0.2,
+                                    gamma: 0.8,
+                                    temp_k: 1.5,
+                                    n_matsubara: 1,
+                                    hierarchy_depth: 3,
+                                    rtol: 1e-7,
+                                    atol: 1e-9,
+                                },
+                            )
+                        })
+                        .map(|tr| {
+                            let z_final = tr
+                                .states
+                                .last()
+                                .unwrap()
+                                .mul(&ep_quantum::pauli_z())
+                                .unwrap()
+                                .tr()
+                                .re;
+                            serde_json::json!({
+                                "preset": "bosonic_heom",
+                                "maxTraceErr": tr.max_trace_err,
+                                "minEigenvalue": tr.min_eigenvalue,
+                                "finalSz": z_final,
+                            })
+                        })
+                    }
+                    "floquet_markov" => {
+                        let w_d = 1.5_f64;
+                        let period = std::f64::consts::TAU / w_d;
+                        let bath = ep_quantum::BathSpectralDensity::Ohmic {
+                            alpha: 0.05,
+                            omega_c: 10.0,
+                            temp_k: 0.0,
+                        };
+                        ep_quantum::floquet_markov_evolve(
+                            |t| {
+                                ep_quantum::pauli_z()
+                                    .scale(ep_quantum::QComplex::from_re(1.0))
+                                    .add(&ep_quantum::pauli_x().scale(
+                                        ep_quantum::QComplex::from_re(1.2 * (w_d * t).cos()),
+                                    ))
+                                    .unwrap()
+                            },
+                            &ep_quantum::pauli_x(),
+                            &bath,
+                            period,
+                            &[1.0, 0.0],
+                            &[0.0, 20.0],
+                        )
+                        .map(|fm| {
+                            serde_json::json!({
+                                "preset": "floquet_markov",
+                                "quasienergies": fm.quasienergies,
+                                "steadyStatePopulations": fm.steady_state_populations,
+                                "nonzeroSidebandRates": fm.nonzero_sideband_rates,
+                            })
+                        })
+                    }
+                    "rouchon_sme" => {
+                        let h = ep_quantum::pauli_x().scale(ep_quantum::QComplex::from_re(0.75));
+                        let sm = ep_quantum::QObj::dense(
+                            vec![2],
+                            vec![
+                                ep_quantum::QComplex::ZERO,
+                                ep_quantum::QComplex::ONE,
+                                ep_quantum::QComplex::ZERO,
+                                ep_quantum::QComplex::ZERO,
+                            ],
+                        );
+                        let rho0 = ep_quantum::QObj::from_ket_dm(
+                            vec![2],
+                            &[ep_quantum::QComplex::ONE, ep_quantum::QComplex::ZERO],
+                        );
+                        sm.and_then(|lop| {
+                            rho0.and_then(|r0| {
+                                ep_quantum::simulate_rouchon_sme(
+                                    &h,
+                                    &lop,
+                                    eta.unwrap_or(0.7),
+                                    &r0,
+                                    1.0,
+                                    40,
+                                    60,
+                                    ep_quantum::MeasurementKind::Homodyne,
+                                    2_026_068,
+                                )
+                            })
+                        })
+                        .and_then(|r| serde_json::to_value(r).map_err(|e| e.to_string()))
+                    }
+                    "one_over_f_echo" => ep_quantum::simulate_1f_ramsey_and_hahn_echo(
+                        24,
+                        1e-3,
+                        0.5,
+                        0.35,
+                        &[],
+                        4.0,
+                        32,
+                        200,
+                        4242,
+                    )
+                    .and_then(|r| serde_json::to_value(r).map_err(|e| e.to_string())),
+                    other => Err(format!("unknown quantumNonMarkovian preset '{other}'")),
+                };
+            match res {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedNoisyQuantum,
+                    "quantum-non-markovian-bath-sme",
                     None,
                     val,
                 ),

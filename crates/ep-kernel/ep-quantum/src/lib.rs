@@ -48,6 +48,7 @@ pub mod full_stack_physics;
 pub mod hybrid;
 pub mod lindblad;
 pub mod mps;
+pub mod non_markovian;
 pub mod open_system;
 pub mod openpulse;
 pub mod optimizer;
@@ -57,6 +58,7 @@ pub mod qec_dem;
 pub mod qobj;
 pub mod qpu_design;
 pub mod qudit_coupler;
+pub mod stochastic_me;
 pub mod trajectory_sim;
 
 pub use admission::{admit_offline, dense_working_set_bytes, offline_max_qubits};
@@ -122,6 +124,11 @@ pub use mps::{
     svd_truncate, Gate2, MpsSim, TruncationTelemetry, C64, MPS_MAX_QUBITS, MPS_PROVENANCE_EXACT,
     MPS_PROVENANCE_TRUNCATED,
 };
+pub use non_markovian::{
+    bloch_redfield_evolve, compute_floquet_modes, floquet_markov_evolve, heom_bosonic_evolve,
+    heom_fermionic_single_dot, BathSpectralDensity, BathTrajectory, BosonicHeomConfig,
+    FermionicHeomConfig, FermionicHeomReport, FloquetMarkovResult, FloquetModes,
+};
 pub use open_system::{
     build_liouvillian_csr, fft_radix2, integrate_ode_complex, jaynes_cummings_rabi_spectrum,
     krylov_evolve_csr_vec, krylov_evolve_state, mesolve_adaptive, mesolve_superop_adaptive,
@@ -163,6 +170,10 @@ pub use qudit_coupler::{
     FluxCouplerPoint, FluxTunableCouplerReport, FluxTunableCouplerRequest, QuditHardwareParams,
     QuditMicrowavePulse, QuditSynthesisReport, QuditSynthesisRequest, QuditTargetGate,
     TwoQuditEntanglementReport, TwoQuditGateKind, QUDIT_COUPLER_PROVENANCE,
+};
+pub use stochastic_me::{
+    simulate_1f_ramsey_and_hahn_echo, simulate_ito_taylor_sme, simulate_rouchon_sme,
+    MeasurementKind, OneOverFEchoReport, SmeReport, TlsDefect,
 };
 pub use trajectory_sim::{
     admit_statevector_trajectory, build_ghz_brickwork_dag, fuse_dag_gates,

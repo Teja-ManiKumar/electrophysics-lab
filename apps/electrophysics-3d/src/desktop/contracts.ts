@@ -377,6 +377,11 @@ export type LivePayload =
       nCav?: number;
       omegaRabi?: number;
     }
+  | {
+      kind: 'quantumNonMarkovian';
+      preset: 'bosonic_heom' | 'floquet_markov' | 'rouchon_sme' | 'one_over_f_echo';
+      eta?: number;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }
