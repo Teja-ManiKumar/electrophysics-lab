@@ -255,12 +255,36 @@ pub struct LayoutLabel {
     pub text: String,
 }
 
-/// Hierarchical cell placement (`GDSII SREF`).
+/// Hierarchical cell placement (`GDSII SREF`) with optional reflection/rotation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CellRef {
     pub cell_name: String,
     pub origin_x_nm: i32,
     pub origin_y_nm: i32,
+    /// GDSII `STRANS` flags (`0x8000` = reflection about X axis).
+    #[serde(default)]
+    pub strans: u16,
+    /// Exact integer rotation angle in millidegrees (e.g., `90_000` = `90.0°`).
+    #[serde(default)]
+    pub angle_mdeg: i32,
+}
+
+/// Hierarchical 2D array cell placement (`GDSII AREF`) in exact integer nm.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArrayRef {
+    pub cell_name: String,
+    pub origin_x_nm: i32,
+    pub origin_y_nm: i32,
+    pub cols: i16,
+    pub rows: i16,
+    pub col_step_x_nm: i32,
+    pub col_step_y_nm: i32,
+    pub row_step_x_nm: i32,
+    pub row_step_y_nm: i32,
+    #[serde(default)]
+    pub strans: u16,
+    #[serde(default)]
+    pub angle_mdeg: i32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -269,6 +293,8 @@ pub struct LayoutCell {
     pub rects: Vec<LayoutRect>,
     pub labels: Vec<LayoutLabel>,
     pub refs: Vec<CellRef>,
+    #[serde(default)]
+    pub arefs: Vec<ArrayRef>,
 }
 
 impl LayoutCell {
@@ -278,6 +304,7 @@ impl LayoutCell {
             rects: Vec::new(),
             labels: Vec::new(),
             refs: Vec::new(),
+            arefs: Vec::new(),
         }
     }
 
@@ -302,7 +329,30 @@ impl LayoutCell {
             cell_name: cell_name.into(),
             origin_x_nm,
             origin_y_nm,
+            strans: 0,
+            angle_mdeg: 0,
         });
+    }
+
+    pub fn add_ref_transformed(
+        &mut self,
+        cell_name: impl Into<String>,
+        origin_x_nm: i32,
+        origin_y_nm: i32,
+        strans: u16,
+        angle_mdeg: i32,
+    ) {
+        self.refs.push(CellRef {
+            cell_name: cell_name.into(),
+            origin_x_nm,
+            origin_y_nm,
+            strans,
+            angle_mdeg,
+        });
+    }
+
+    pub fn add_aref(&mut self, aref: ArrayRef) {
+        self.arefs.push(aref);
     }
 
     pub fn bounding_box(&self) -> Option<RectNm> {
@@ -350,15 +400,56 @@ impl LayoutLibrary {
         let mut out = LayoutCell::new(top_name);
         let mut stack: Vec<String> = Vec::new();
 
-        fn visit(
-            name: &str,
+        fn transform_pt(
+            x: i32,
+            y: i32,
+            strans: u16,
+            angle_mdeg: i32,
             dx: i32,
             dy: i32,
+        ) -> (i32, i32) {
+            let rx = x;
+            let ry = if (strans & 0x8000) != 0 { -y } else { y };
+            let ang = angle_mdeg.rem_euclid(360_000);
+            let (tx, ty) = match ang {
+                0 => (rx, ry),
+                90_000 => (-ry, rx),
+                180_000 => (-rx, -ry),
+                270_000 => (ry, -rx),
+                _ => {
+                    let rad = (ang as f64) * std::f64::consts::PI / 180_000.0;
+                    let (s, c) = rad.sin_cos();
+                    (
+                        (rx as f64 * c - ry as f64 * s).round() as i32,
+                        (rx as f64 * s + ry as f64 * c).round() as i32,
+                    )
+                }
+            };
+            (tx + dx, ty + dy)
+        }
+
+        #[derive(Clone, Copy)]
+        struct Xform {
+            dx: i32,
+            dy: i32,
+            strans: u16,
+            angle_mdeg: i32,
+        }
+
+        fn visit(
+            name: &str,
+            xf: Xform,
             depth: usize,
             map: &HashMap<&str, &LayoutCell>,
             stack: &mut Vec<String>,
             out: &mut LayoutCell,
         ) -> Result<(), String> {
+            let Xform {
+                dx,
+                dy,
+                strans,
+                angle_mdeg,
+            } = xf;
             if stack.iter().any(|s| s == name) {
                 return Err(format!("cyclic cell hierarchy detected at '{name}'"));
             }
@@ -367,38 +458,105 @@ impl LayoutLibrary {
             };
             stack.push(name.to_string());
             for r in &cell.rects {
+                let (x0, y0) = transform_pt(r.rect.x0, r.rect.y0, strans, angle_mdeg, dx, dy);
+                let (x1, y1) = transform_pt(r.rect.x1, r.rect.y1, strans, angle_mdeg, dx, dy);
                 out.rects.push(LayoutRect {
                     layer: r.layer,
-                    rect: r.rect.translate(dx, dy),
+                    rect: RectNm::new(x0, y0, x1, y1),
                 });
             }
             for lbl in &cell.labels {
                 let keep = depth == 0 || matches!(lbl.text.as_str(), "VDD" | "VSS" | "GND");
                 if keep {
+                    let (lx, ly) = transform_pt(lbl.x_nm, lbl.y_nm, strans, angle_mdeg, dx, dy);
                     out.labels.push(LayoutLabel {
                         layer: lbl.layer,
-                        x_nm: lbl.x_nm + dx,
-                        y_nm: lbl.y_nm + dy,
+                        x_nm: lx,
+                        y_nm: ly,
                         text: lbl.text.clone(),
                     });
                 }
             }
             for cref in &cell.refs {
+                let (ox, oy) = transform_pt(
+                    cref.origin_x_nm,
+                    cref.origin_y_nm,
+                    strans,
+                    angle_mdeg,
+                    dx,
+                    dy,
+                );
+                let eff_strans = strans ^ (cref.strans & 0x8000);
+                let eff_ang = if (strans & 0x8000) != 0 {
+                    (angle_mdeg - cref.angle_mdeg).rem_euclid(360_000)
+                } else {
+                    (angle_mdeg + cref.angle_mdeg).rem_euclid(360_000)
+                };
                 visit(
                     &cref.cell_name,
-                    dx + cref.origin_x_nm,
-                    dy + cref.origin_y_nm,
+                    Xform {
+                        dx: ox,
+                        dy: oy,
+                        strans: eff_strans,
+                        angle_mdeg: eff_ang,
+                    },
                     depth + 1,
                     map,
                     stack,
                     out,
                 )?;
             }
+            for aref in &cell.arefs {
+                if aref.cols <= 0 || aref.rows <= 0 {
+                    return Err(format!(
+                        "invalid AREF dimensions {}x{} in '{name}'",
+                        aref.cols, aref.rows
+                    ));
+                }
+                let eff_strans = strans ^ (aref.strans & 0x8000);
+                let eff_ang = if (strans & 0x8000) != 0 {
+                    (angle_mdeg - aref.angle_mdeg).rem_euclid(360_000)
+                } else {
+                    (angle_mdeg + aref.angle_mdeg).rem_euclid(360_000)
+                };
+                for r in 0..i32::from(aref.rows) {
+                    for c in 0..i32::from(aref.cols) {
+                        let lx = aref.origin_x_nm + c * aref.col_step_x_nm + r * aref.row_step_x_nm;
+                        let ly = aref.origin_y_nm + c * aref.col_step_y_nm + r * aref.row_step_y_nm;
+                        let (ox, oy) = transform_pt(lx, ly, strans, angle_mdeg, dx, dy);
+                        visit(
+                            &aref.cell_name,
+                            Xform {
+                                dx: ox,
+                                dy: oy,
+                                strans: eff_strans,
+                                angle_mdeg: eff_ang,
+                            },
+                            depth + 1,
+                            map,
+                            stack,
+                            out,
+                        )?;
+                    }
+                }
+            }
             stack.pop();
             Ok(())
         }
 
-        visit(top_name, 0, 0, 0, &map, &mut stack, &mut out)?;
+        visit(
+            top_name,
+            Xform {
+                dx: 0,
+                dy: 0,
+                strans: 0,
+                angle_mdeg: 0,
+            },
+            0,
+            &map,
+            &mut stack,
+            &mut out,
+        )?;
         Ok(out)
     }
 }

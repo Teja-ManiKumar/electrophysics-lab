@@ -170,8 +170,8 @@ pub use gpu_pipeline::{
 pub use layout::{
     build_sky130_and2_library, build_sky130_buf2_library, build_sky130_inv1,
     build_sky130_inv3_chain_library, build_sky130_nand2, build_sky130_nor2,
-    build_sky130_or2_library, run_drc, CellRef, DrcReport, DrcViolation, LayoutCell, LayoutLabel,
-    LayoutLibrary, LayoutRect, RectNm, Sky130Layer,
+    build_sky130_or2_library, run_drc, ArrayRef, CellRef, DrcReport, DrcViolation, LayoutCell,
+    LayoutLabel, LayoutLibrary, LayoutRect, RectNm, Sky130Layer,
 };
 pub use logic_capture::{
     CaptureReport, CaptureState, CapturedSample, OnChipTraceBuffer, SignalProbe, TriggerCondition,
@@ -211,8 +211,10 @@ pub use power::{
     DynamicPowerModel, Farad, Hertz, InstancePowerTap, InstructionMix, IrStaDerating, PowerError,
 };
 pub use rcx::{
-    export_extracted_spef, export_extracted_spice, extract_rcx, CouplingCap, NetParasitics,
-    RcxReport, SpefPinConn, SKY130_COX_FF_PER_UM2,
+    export_extracted_spef, export_extracted_spice, export_pex_spice_25d, export_spef_25d,
+    extract_rcx, extract_rcx_25d, extract_rcx_multicorner, CornerSegmentR, CouplingCap,
+    CouplingCap25D, ElectrostaticCrossingCalibration, MultiCornerRcxReport, NetParasitics,
+    NetRcx25D, Rcx25DReport, RcxCorner, RcxReport, SpefPinConn, SKY130_COX_FF_PER_UM2,
 };
 pub use rvfi_pmp::{
     run_lockstep_differential, run_rv32im_compliance_suite, verify_rvfi_invariants,

@@ -1,7 +1,7 @@
 //! v8.0 Phase 3 — Zero-Dependency Pure-Rust Calma GDSII v6.0 Binary Stream Writer,
 //! Round-Trip Parser, and SHA-256 Sealed Fabrication Tape-Out Bundle Generator.
 
-use crate::layout::{run_drc, DrcReport, LayoutCell, LayoutLibrary, RectNm, Sky130Layer};
+use crate::layout::{run_drc, ArrayRef, DrcReport, LayoutCell, LayoutLibrary, RectNm, Sky130Layer};
 use crate::lvs::{extract_layout_netlist, run_lvs, LvsOptions, LvsReport, LvsSchematic};
 use crate::rcx::{export_extracted_spice, extract_rcx, RcxReport};
 use serde::Serialize;
@@ -16,14 +16,18 @@ const REC_STRNAME: [u8; 2] = [0x06, 0x06];
 const REC_ENDSTR: [u8; 2] = [0x07, 0x00];
 const REC_BOUNDARY: [u8; 2] = [0x08, 0x00];
 const REC_SREF: [u8; 2] = [0x0A, 0x00];
+const REC_AREF: [u8; 2] = [0x0B, 0x00];
 const REC_TEXT: [u8; 2] = [0x0C, 0x00];
 const REC_LAYER: [u8; 2] = [0x0D, 0x02];
 const REC_DATATYPE: [u8; 2] = [0x0E, 0x02];
 const REC_XY: [u8; 2] = [0x10, 0x03];
 const REC_ENDEL: [u8; 2] = [0x11, 0x00];
 const REC_SNAME: [u8; 2] = [0x12, 0x06];
+const REC_COLROW: [u8; 2] = [0x13, 0x02];
 const REC_TEXTTYPE: [u8; 2] = [0x16, 0x02];
 const REC_STRING: [u8; 2] = [0x19, 0x06];
+const REC_STRANS: [u8; 2] = [0x1A, 0x01];
+const REC_ANGLE: [u8; 2] = [0x1C, 0x05];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GdsError {
@@ -156,7 +160,38 @@ pub fn write_gdsii(lib: &LayoutLibrary) -> Vec<u8> {
         for cref in &cell.refs {
             push_record(&mut out, REC_SREF, &[]);
             push_string_record(&mut out, REC_SNAME, &cref.cell_name);
+            if cref.strans != 0 || cref.angle_mdeg != 0 {
+                push_record(&mut out, REC_STRANS, &cref.strans.to_be_bytes());
+                if cref.angle_mdeg != 0 {
+                    let ang = f64_to_ibm_real8(cref.angle_mdeg as f64 / 1_000.0);
+                    push_record(&mut out, REC_ANGLE, &ang);
+                }
+            }
             push_xy_record(&mut out, &[(cref.origin_x_nm, cref.origin_y_nm)]);
+            push_record(&mut out, REC_ENDEL, &[]);
+        }
+
+        for aref in &cell.arefs {
+            push_record(&mut out, REC_AREF, &[]);
+            push_string_record(&mut out, REC_SNAME, &aref.cell_name);
+            if aref.strans != 0 || aref.angle_mdeg != 0 {
+                push_record(&mut out, REC_STRANS, &aref.strans.to_be_bytes());
+                if aref.angle_mdeg != 0 {
+                    let ang = f64_to_ibm_real8(aref.angle_mdeg as f64 / 1_000.0);
+                    push_record(&mut out, REC_ANGLE, &ang);
+                }
+            }
+            push_i16_record(&mut out, REC_COLROW, &[aref.cols, aref.rows]);
+            let p0 = (aref.origin_x_nm, aref.origin_y_nm);
+            let p1 = (
+                aref.origin_x_nm + i32::from(aref.cols) * aref.col_step_x_nm,
+                aref.origin_y_nm + i32::from(aref.cols) * aref.col_step_y_nm,
+            );
+            let p2 = (
+                aref.origin_x_nm + i32::from(aref.rows) * aref.row_step_x_nm,
+                aref.origin_y_nm + i32::from(aref.rows) * aref.row_step_y_nm,
+            );
+            push_xy_record(&mut out, &[p0, p1, p2]);
             push_record(&mut out, REC_ENDEL, &[]);
         }
 
@@ -188,6 +223,7 @@ pub fn read_gdsii(bytes: &[u8]) -> Result<LayoutLibrary, GdsError> {
         None,
         Boundary,
         Sref,
+        Aref,
         Text,
     }
     let mut elem = ElemKind::None;
@@ -196,6 +232,10 @@ pub fn read_gdsii(bytes: &[u8]) -> Result<LayoutLibrary, GdsError> {
     let mut cur_sname = String::new();
     let mut cur_text = String::new();
     let mut cur_xy: Vec<(i32, i32)> = Vec::new();
+    let mut cur_strans: u16 = 0;
+    let mut cur_angle_mdeg: i32 = 0;
+    let mut cur_cols: i16 = 0;
+    let mut cur_rows: i16 = 0;
     let mut saw_endlib = false;
 
     while pos < bytes.len() {
@@ -236,11 +276,40 @@ pub fn read_gdsii(bytes: &[u8]) -> Result<LayoutLibrary, GdsError> {
                 elem = ElemKind::Sref;
                 cur_sname.clear();
                 cur_xy.clear();
+                cur_strans = 0;
+                cur_angle_mdeg = 0;
+            }
+            REC_AREF => {
+                elem = ElemKind::Aref;
+                cur_sname.clear();
+                cur_xy.clear();
+                cur_strans = 0;
+                cur_angle_mdeg = 0;
+                cur_cols = 0;
+                cur_rows = 0;
             }
             REC_TEXT => {
                 elem = ElemKind::Text;
                 cur_text.clear();
                 cur_xy.clear();
+            }
+            REC_STRANS if payload.len() == 2 => {
+                cur_strans = u16::from_be_bytes([payload[0], payload[1]]);
+            }
+            REC_ANGLE if payload.len() == 8 => {
+                let mut b = [0u8; 8];
+                b.copy_from_slice(payload);
+                let deg = ibm_real8_to_f64(b);
+                if !deg.is_finite() {
+                    return Err(GdsError {
+                        message: "GDSII ANGLE record is non-finite".into(),
+                    });
+                }
+                cur_angle_mdeg = (deg * 1_000.0).round() as i32;
+            }
+            REC_COLROW if payload.len() == 4 => {
+                cur_cols = i16::from_be_bytes([payload[0], payload[1]]);
+                cur_rows = i16::from_be_bytes([payload[2], payload[3]]);
             }
             REC_LAYER if payload.len() == 2 => {
                 cur_layer = i16::from_be_bytes([payload[0], payload[1]]);
@@ -280,9 +349,64 @@ pub fn read_gdsii(bytes: &[u8]) -> Result<LayoutLibrary, GdsError> {
                             }
                         }
                         ElemKind::Sref => {
-                            if let Some(&(ox, oy)) = cur_xy.first() {
-                                c.add_ref(cur_sname.clone(), ox, oy);
+                            if cur_sname.is_empty() {
+                                return Err(GdsError {
+                                    message: "GDSII SREF missing SNAME".into(),
+                                });
                             }
+                            if let Some(&(ox, oy)) = cur_xy.first() {
+                                c.add_ref_transformed(
+                                    cur_sname.clone(),
+                                    ox,
+                                    oy,
+                                    cur_strans,
+                                    cur_angle_mdeg,
+                                );
+                            } else {
+                                return Err(GdsError {
+                                    message: "GDSII SREF missing XY origin".into(),
+                                });
+                            }
+                        }
+                        ElemKind::Aref => {
+                            if cur_sname.is_empty() {
+                                return Err(GdsError {
+                                    message: "GDSII AREF missing SNAME".into(),
+                                });
+                            }
+                            if cur_cols <= 0 || cur_rows <= 0 {
+                                return Err(GdsError {
+                                    message: format!(
+                                        "GDSII AREF invalid COLROW {cur_cols}x{cur_rows}"
+                                    ),
+                                });
+                            }
+                            if cur_xy.len() < 3 {
+                                return Err(GdsError {
+                                    message: format!(
+                                        "GDSII AREF requires 3 XY points, got {}",
+                                        cur_xy.len()
+                                    ),
+                                });
+                            }
+                            let (ox, oy) = cur_xy[0];
+                            let (cx_end, cy_end) = cur_xy[1];
+                            let (rx_end, ry_end) = cur_xy[2];
+                            let cols_i = i32::from(cur_cols);
+                            let rows_i = i32::from(cur_rows);
+                            c.add_aref(ArrayRef {
+                                cell_name: cur_sname.clone(),
+                                origin_x_nm: ox,
+                                origin_y_nm: oy,
+                                cols: cur_cols,
+                                rows: cur_rows,
+                                col_step_x_nm: (cx_end - ox) / cols_i,
+                                col_step_y_nm: (cy_end - oy) / cols_i,
+                                row_step_x_nm: (rx_end - ox) / rows_i,
+                                row_step_y_nm: (ry_end - oy) / rows_i,
+                                strans: cur_strans,
+                                angle_mdeg: cur_angle_mdeg,
+                            });
                         }
                         ElemKind::Text => {
                             if let (Some(&(tx, ty)), Some(layer)) = (

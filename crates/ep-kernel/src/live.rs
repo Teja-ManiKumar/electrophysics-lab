@@ -928,6 +928,14 @@ pub enum LivePayload {
         #[serde(default, rename = "reductionConfig")]
         reduction_config: Option<ep_chip::LvsReductionConfig>,
     },
+    RcxExtract {
+        #[serde(default = "default_rcx_extract_preset")]
+        preset: String,
+        #[serde(default = "default_rcx_extract_corner")]
+        corner: String,
+        #[serde(default = "default_true")]
+        include_coupling: bool,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -1258,6 +1266,14 @@ fn default_timing_closure_preset() -> String {
 
 fn default_hierarchical_lvs_preset() -> String {
     "alu8_hierarchical".to_string()
+}
+
+fn default_rcx_extract_preset() -> String {
+    "sky130a_5metal_coupon".to_string()
+}
+
+fn default_rcx_extract_corner() -> String {
+    "nom".to_string()
 }
 
 fn default_pdn_static_current_a() -> f64 {
@@ -2547,6 +2563,109 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     ProvenanceBadge::SimulatedPhysicsModel,
                 ),
             }
+        }
+        LivePayload::RcxExtract {
+            preset,
+            corner,
+            include_coupling,
+        } => {
+            let rcx_corner = match corner.to_ascii_lowercase().as_str() {
+                "min" => ep_chip::RcxCorner::Min,
+                "nom" | "nominal" | "tt" => ep_chip::RcxCorner::Nom,
+                "max" => ep_chip::RcxCorner::Max,
+                other => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        format!(
+                            "unsupported rcxExtract corner '{other}' (expected min, nom, or max)"
+                        ),
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+            let cell = match preset.as_str() {
+                "sky130a_5metal_coupon" => ep_chip::build_sky130_foundry_5metal_coupon(0, false),
+                other => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        format!("unsupported rcxExtract preset '{other}'"),
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+            let rules = match ep_chip::Sky130FoundryRulePack::load_verified_default() {
+                Ok(r) => r,
+                Err(reason) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+            let ext = ep_chip::extract_layout_netlist(&cell);
+            let report = match ep_chip::extract_rcx_25d(&ext, rcx_corner, &rules, None) {
+                Ok(r) => r,
+                Err(reason) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+            let ports: Vec<(String, char)> = report
+                .nets
+                .keys()
+                .filter(|n| !matches!(n.as_str(), "VDD" | "VSS" | "GND"))
+                .map(|n| (n.clone(), 'I'))
+                .collect();
+            let mut conns = std::collections::BTreeMap::new();
+            for (p, dir) in &ports {
+                conns.insert(
+                    p.clone(),
+                    vec![
+                        ep_chip::SpefPinConn {
+                            is_port: true,
+                            name: p.clone(),
+                            dir: *dir,
+                        },
+                        ep_chip::SpefPinConn {
+                            is_port: false,
+                            name: format!("U_{p}:A"),
+                            dir: 'I',
+                        },
+                    ],
+                );
+            }
+            let spef =
+                ep_chip::export_spef_25d(&cell.name, &ports, &conns, &report, *include_coupling);
+            let port_names: Vec<String> = ports.into_iter().map(|(p, _)| p).collect();
+            let pex_spice = ep_chip::export_pex_spice_25d(&ext, &report, &port_names);
+            LiveResponse::ok(
+                req,
+                backend,
+                ProvenanceBadge::SimulatedPhysicsModel,
+                "2.5d-3d-rcx-corner-corrected-ieee1481-spef-pex",
+                None,
+                serde_json::json!({
+                    "preset": preset,
+                    "corner": rcx_corner,
+                    "tempC": report.temp_c,
+                    "totalResistanceOhm": report.total_resistance_ohm,
+                    "totalGroundCapFf": report.total_ground_cap_ff,
+                    "totalCouplingCapFf": report.total_coupling_cap_ff,
+                    "totalCapacitanceFf": report.total_capacitance_ff,
+                    "worstElmoreDelayPs": report.worst_elmore_delay_ps,
+                    "foundryPackSha256": report.foundry_pack_sha256,
+                    "spef": spef,
+                    "pexSpice": pex_spice,
+                }),
+            )
         }
         LivePayload::HierarchicalLvs {
             preset,

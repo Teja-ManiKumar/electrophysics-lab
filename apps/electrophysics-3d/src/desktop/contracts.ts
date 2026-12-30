@@ -241,6 +241,12 @@ export type LivePayload =
       bitWidth?: number;
       reductionConfig?: Record<string, unknown>;
     }
+  | {
+      kind: 'rcxExtract';
+      preset?: 'sky130a_5metal_coupon' | string;
+      corner?: 'min' | 'nom' | 'max' | string;
+      includeCoupling?: boolean;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }
