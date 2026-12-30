@@ -63,6 +63,176 @@ pub fn ipc2221_min_clearance_mm(peak_voltage_v: f64) -> f64 {
     }
 }
 
+/// IPC-2221B Table 6-1 conductor layer & environmental coating classification (V3-060).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Ipc2221LayerClass {
+    /// B1 — Internal layers.
+    Internal,
+    /// B2 — External uncoated conductors, sea level up to 3,050 m.
+    ExternalUncoatedSeaLevel,
+    /// B3 — External uncoated conductors, above 3,050 m.
+    ExternalUncoatedHighAltitude,
+    /// B4 — External conductors with permanent polymer coating (soldermask).
+    ExternalPolymerCoated,
+    /// A6 — External conductors with conformal coating.
+    ExternalConformalCoated,
+}
+
+/// Full IPC-2221B Table 6-1 high-voltage creepage/clearance (mm) with altitude/Paschen derating.
+pub fn ipc2221b_min_clearance_mm(
+    peak_voltage_v: f64,
+    layer_class: Ipc2221LayerClass,
+    altitude_m: f64,
+) -> f64 {
+    let v = peak_voltage_v.abs();
+    let alt = altitude_m.max(0.0);
+    let eff_class =
+        if matches!(layer_class, Ipc2221LayerClass::ExternalUncoatedSeaLevel) && alt > 3050.0 {
+            Ipc2221LayerClass::ExternalUncoatedHighAltitude
+        } else {
+            layer_class
+        };
+
+    let base_mm = match eff_class {
+        Ipc2221LayerClass::Internal => {
+            if v <= 30.0 {
+                0.05
+            } else if v <= 100.0 {
+                0.10
+            } else if v <= 300.0 {
+                0.20
+            } else if v <= 500.0 {
+                0.25
+            } else {
+                0.25 + 0.0025 * (v - 500.0)
+            }
+        }
+        Ipc2221LayerClass::ExternalUncoatedSeaLevel => {
+            if v <= 30.0 {
+                0.10
+            } else if v <= 150.0 {
+                0.60
+            } else if v <= 300.0 {
+                1.25
+            } else if v <= 500.0 {
+                2.50
+            } else {
+                2.50 + 0.005 * (v - 500.0)
+            }
+        }
+        Ipc2221LayerClass::ExternalUncoatedHighAltitude => {
+            if v <= 30.0 {
+                0.10
+            } else if v <= 50.0 {
+                0.60
+            } else if v <= 100.0 {
+                1.50
+            } else if v <= 150.0 {
+                3.20
+            } else if v <= 500.0 {
+                12.50
+            } else {
+                12.50 + 0.025 * (v - 500.0)
+            }
+        }
+        Ipc2221LayerClass::ExternalPolymerCoated => {
+            if v <= 30.0 {
+                0.05
+            } else if v <= 100.0 {
+                0.13
+            } else if v <= 300.0 {
+                0.40
+            } else if v <= 500.0 {
+                0.80
+            } else {
+                0.80 + 0.003_05 * (v - 500.0)
+            }
+        }
+        Ipc2221LayerClass::ExternalConformalCoated => {
+            if v <= 100.0 {
+                0.13
+            } else if v <= 300.0 {
+                0.40
+            } else if v <= 500.0 {
+                0.80
+            } else {
+                0.80 + 0.003_05 * (v - 500.0)
+            }
+        }
+    };
+
+    // Apply Paschen / reduced-pressure altitude derating above 2,000 m for uncoated external air gaps.
+    let alt_factor = match eff_class {
+        Ipc2221LayerClass::ExternalUncoatedSeaLevel if alt > 2000.0 => {
+            1.0 / (1.0 - 0.000_12 * (alt - 2000.0)).max(0.50)
+        }
+        Ipc2221LayerClass::ExternalUncoatedHighAltitude if alt > 3050.0 => {
+            1.0 + 0.000_05 * (alt - 3050.0)
+        }
+        _ => 1.0,
+    };
+    base_mm * alt_factor
+}
+
+/// IPC-2152 steady-state temperature rise `delta_T` (°C) for copper cross-section `area_mm2`.
+/// External layers carry 2x the current of internal layers for equal temperature rise.
+pub fn ipc2152_delta_t_c(current_a: f64, area_mm2: f64, is_internal: bool) -> Result<f64, String> {
+    if !current_a.is_finite() || current_a < 0.0 || !area_mm2.is_finite() || area_mm2 <= 0.0 {
+        return Err("IPC-2152 requires finite current_a >= 0 and area_mm2 > 0".into());
+    }
+    if current_a == 0.0 {
+        return Ok(0.0);
+    }
+    let area_mils2 = area_mm2 / (0.0254 * 0.0254);
+    let k = if is_internal { 0.024 } else { 0.048 };
+    Ok(ep_core::det_powf(
+        current_a / (k * ep_core::det_powf(area_mils2, 0.725)),
+        1.0 / 0.44,
+    ))
+}
+
+/// IPC-2152 maximum DC/RMS current capacity (A) for allowable rise `delta_t_c` (°C).
+pub fn ipc2152_max_current_a(
+    delta_t_c: f64,
+    area_mm2: f64,
+    is_internal: bool,
+) -> Result<f64, String> {
+    if !delta_t_c.is_finite() || delta_t_c <= 0.0 || !area_mm2.is_finite() || area_mm2 <= 0.0 {
+        return Err("IPC-2152 requires finite delta_t_c > 0 and area_mm2 > 0".into());
+    }
+    let area_mils2 = area_mm2 / (0.0254 * 0.0254);
+    let k = if is_internal { 0.024 } else { 0.048 };
+    Ok(k * ep_core::det_powf(delta_t_c, 0.44) * ep_core::det_powf(area_mils2, 0.725))
+}
+
+/// Onderdonk copper fusing current `I_fuse` (A) for pulse duration `t_pulse_s` (s),
+/// cross-sectional area `area_mm2`, and ambient temperature `t_amb_c` (°C; `T_melt = 1085 °C`).
+pub fn onderdonk_fusing_current_a(
+    area_mm2: f64,
+    t_pulse_s: f64,
+    t_amb_c: f64,
+) -> Result<f64, String> {
+    if !area_mm2.is_finite()
+        || area_mm2 <= 0.0
+        || !t_pulse_s.is_finite()
+        || t_pulse_s <= 0.0
+        || !t_amb_c.is_finite()
+        || t_amb_c >= 1085.0
+        || t_amb_c <= -234.0
+    {
+        return Err(
+            "Onderdonk equation requires area_mm2 > 0, t_pulse_s > 0, and -234 < t_amb_c < 1085 C"
+                .into(),
+        );
+    }
+    // 1 circular mil = (pi / 4) * (0.0254 mm)^2 = 5.067074790974977e-4 mm^2
+    const MM2_PER_CMIL: f64 = std::f64::consts::FRAC_PI_4 * 0.0254 * 0.0254;
+    let area_cmil = area_mm2 / MM2_PER_CMIL;
+    let ratio = (1085.0 - t_amb_c) / (234.0 + t_amb_c) + 1.0;
+    Ok(area_cmil * (ratio.log10() / (33.0 * t_pulse_s)).sqrt())
+}
+
 pub fn run_drc(board: &PcbBoard, rules: &DrcRules) -> Vec<DrcViolation> {
     let mut violations = Vec::new();
 

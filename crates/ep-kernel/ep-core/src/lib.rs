@@ -43,10 +43,10 @@ pub use yield_report::{
     aggregate_yield_report_with_required_domains, ipc2221_copper_ampacity_a,
     resolve_validation_tier, unknown_insufficient_data_report, wilson_score_95, ActiveDesignDevice,
     ActiveDesignSpec, ActiveDesignTrace, ConditionalSimulatedYield, EndOfLifeReliabilitySummary,
-    FailureDomain, HardwareQualificationStatus, LabScope, PhysicalHardwareQualification,
-    PhysicsBuildSuccessReport, RankedFailureAttribution, TestedEnvelope, TrialDomainRecord,
-    TrialFailureFlag, ValidationTier, WilsonInterval, YieldReport, YieldStatus, WILSON_Z_95,
-    YIELD_REPORT_FORMAT,
+    FailureDomain, HardwareQualificationStatus, LabScope, PcbTraceAmpacitySummary,
+    PhysicalHardwareQualification, PhysicsBuildSuccessReport, RankedFailureAttribution,
+    TestedEnvelope, TrialDomainRecord, TrialFailureFlag, ValidationTier, WilsonInterval,
+    YieldReport, YieldStatus, WILSON_Z_95, YIELD_REPORT_FORMAT,
 };
 
 pub use elf_dwarf::{

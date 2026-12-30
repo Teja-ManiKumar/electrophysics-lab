@@ -205,7 +205,96 @@ pub struct PhysicsBuildSuccessReport {
     pub end_of_life_reliability: Option<EndOfLifeReliabilitySummary>,
 }
 
+/// Summary of IPC-2152 trace ampacity & Onderdonk fusing current signoff attached to
+/// `PhysicsBuildSuccessReport` (TODO V3-060).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PcbTraceAmpacitySummary {
+    pub trace_id: String,
+    pub net: String,
+    pub rms_current_a: f64,
+    pub delta_t_c: f64,
+    pub max_temp_rise_c: f64,
+    pub fusing_current_a: Option<f64>,
+    pub ampacity_pass: bool,
+    pub fusing_pass: bool,
+}
+
 impl PhysicsBuildSuccessReport {
+    /// Attribute IPC-2152 trace thermal rise and Onderdonk fusing violations directly into
+    /// `dominant_failure_modes` and honest predicted build success.
+    pub fn apply_pcb_trace_ampacity_check(
+        &mut self,
+        checks: &[PcbTraceAmpacitySummary],
+    ) -> Result<(), String> {
+        let mut any_fusing_fail = false;
+        let mut any_thermal_fail = false;
+        for c in checks {
+            if !c.rms_current_a.is_finite()
+                || !c.delta_t_c.is_finite()
+                || !c.max_temp_rise_c.is_finite()
+                || c.rms_current_a < 0.0
+                || c.max_temp_rise_c <= 0.0
+            {
+                return Err(format!(
+                    "invalid IPC-2152 ampacity check values on trace '{}'",
+                    c.trace_id
+                ));
+            }
+            if !c.fusing_pass {
+                any_fusing_fail = true;
+                let rank = self.dominant_failure_modes.len() + 1;
+                let shortfall = c
+                    .fusing_current_a
+                    .map(|ifuse| (c.rms_current_a - ifuse).max(0.0))
+                    .unwrap_or(0.0);
+                self.dominant_failure_modes.push(RankedFailureAttribution {
+                    rank,
+                    domain: FailureDomain::CopperFusing,
+                    label: FailureDomain::CopperFusing.label().into(),
+                    component_id: c.trace_id.clone(),
+                    node_id: c.net.clone(),
+                    failing_trials: self.total_trials.max(1),
+                    failure_rate: 1.0,
+                    worst_corner: "MAX_CURRENT".into(),
+                    max_margin_shortfall: shortfall,
+                    unit: "A".into(),
+                    citation: "Onderdonk fusing equation (Cu T_melt = 1085 C)".into(),
+                });
+            } else if !c.ampacity_pass {
+                any_thermal_fail = true;
+                let rank = self.dominant_failure_modes.len() + 1;
+                self.dominant_failure_modes.push(RankedFailureAttribution {
+                    rank,
+                    domain: FailureDomain::Fr4Delamination,
+                    label: FailureDomain::Fr4Delamination.label().into(),
+                    component_id: c.trace_id.clone(),
+                    node_id: c.net.clone(),
+                    failing_trials: self.total_trials.max(1),
+                    failure_rate: 1.0,
+                    worst_corner: "MAX_CURRENT".into(),
+                    max_margin_shortfall: (c.delta_t_c - c.max_temp_rise_c).max(0.0),
+                    unit: "C".into(),
+                    citation: "IPC-2152 trace current-capacity / temperature-rise limit".into(),
+                });
+            }
+        }
+        if any_fusing_fail || any_thermal_fail {
+            let reason = if any_fusing_fail {
+                "PCB trace exceeds Onderdonk copper fusing limit (deterministic failure)"
+            } else {
+                "PCB trace exceeds IPC-2152 allowable temperature rise (deterministic failure)"
+            };
+            self.predicted_build_success_pct = 0.0;
+            self.passed_trials = 0;
+            self.failed_trials = self.total_trials.max(1);
+            let msg = format!("MODEL_PREDICTED_PRE_HARDWARE: {reason}");
+            if !self.unmodeled_risk_disclosures.contains(&msg) {
+                self.unmodeled_risk_disclosures.insert(0, msg);
+            }
+        }
+        Ok(())
+    }
     /// Propagate silicon & interconnect end-of-life wear-out survival, timing degradation, and
     /// analog offset drift into this `PhysicsBuildSuccessReport` (TODO V3-031).
     ///

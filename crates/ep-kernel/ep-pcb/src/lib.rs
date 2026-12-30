@@ -28,11 +28,18 @@ pub mod step_io;
 pub mod zip_writer;
 
 pub use breadboard::{BreadboardNetParasitics, BreadboardProfile};
-pub use drc::{ipc2221_min_clearance_mm, run_drc, DrcRules, DrcViolation, DrcViolationKind};
+pub use drc::{
+    ipc2152_delta_t_c, ipc2152_max_current_a, ipc2221_min_clearance_mm, ipc2221b_min_clearance_mm,
+    onderdonk_fusing_current_a, run_drc, DrcRules, DrcViolation, DrcViolationKind,
+    Ipc2221LayerClass,
+};
 pub use drc_rules_engine::{
-    evaluate_declarative_drc, parse_declarative_drc_rules, parse_sexpr_document, ConstraintContext,
-    ConstraintMetric, DeclarativeDrcReport, DeclarativeDrcRule, DeclarativeDrcViolation,
-    DeclarativeRuleSet, RuleSeverity, SExpr,
+    build_5000_seg_8layer_benchmark_board, build_adversarial_dfm_board, evaluate_declarative_drc,
+    parse_declarative_drc_rules, parse_sexpr_document, run_signoff_drc_dfm, ConstraintContext,
+    ConstraintMetric, CopperSliverIsland, DeclarativeDrcReport, DeclarativeDrcRule,
+    DeclarativeDrcViolation, DeclarativeRuleSet, RuleSeverity, SExpr, SignoffBoardSpec,
+    SignoffDiffPairRule, SignoffDrcReport, SignoffDrcViolation, SignoffPad, SignoffRuleConfig,
+    SignoffSegment, SignoffSilkLine, SignoffVia, ThermalReliefPadCheck, UnplatedSlot,
 };
 pub use eda_exchange::{
     build_reference_eda_artifacts, export_footprint_module, export_symbol_library,

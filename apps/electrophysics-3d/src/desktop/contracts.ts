@@ -318,6 +318,12 @@ export type LivePayload =
       nets?: Record<string, unknown>[];
       keepouts?: Record<string, unknown>[];
     }
+  | {
+      kind: 'pcbDrcDfmSignoff';
+      preset?: string;
+      board?: Record<string, unknown>;
+      rules?: Record<string, unknown>;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }

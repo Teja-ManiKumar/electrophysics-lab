@@ -1030,6 +1030,14 @@ pub enum LivePayload {
         #[serde(default)]
         keepouts: Option<Vec<ep_pcb::KeepoutZoneNm>>,
     },
+    PcbDrcDfmSignoff {
+        #[serde(default)]
+        preset: Option<String>,
+        #[serde(default)]
+        board: Option<Box<ep_pcb::SignoffBoardSpec>>,
+        #[serde(default)]
+        rules: Option<Box<ep_pcb::SignoffRuleConfig>>,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -5242,6 +5250,42 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "pns-pathfinder-nm-autorouter",
+                    None,
+                    val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::PcbDrcDfmSignoff {
+            preset,
+            board,
+            rules,
+        } => {
+            let spec = if let Some(b) = board {
+                Ok(b.as_ref().clone())
+            } else {
+                match preset.as_deref().unwrap_or("adversarial_dfm") {
+                    "adversarial_dfm" => Ok(ep_pcb::build_adversarial_dfm_board()),
+                    "benchmark_5000_8l" => Ok(ep_pcb::build_5000_seg_8layer_benchmark_board()),
+                    other => Err(format!("unsupported pcbDrcDfmSignoff preset '{other}'")),
+                }
+            };
+            let cfg = rules.as_deref().cloned().unwrap_or_default();
+            let outcome = spec.and_then(|b| {
+                ep_pcb::run_signoff_drc_dfm(&b, &cfg)
+                    .map(|r| serde_json::to_value(r).unwrap_or(serde_json::Value::Null))
+            });
+            match outcome {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "pcb-drc-dfm-ipc2152-signoff",
                     None,
                     val,
                 ),
