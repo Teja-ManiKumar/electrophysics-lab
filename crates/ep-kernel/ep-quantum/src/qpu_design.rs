@@ -1134,6 +1134,930 @@ pub fn evaluate_qpu_build_success(
         physics_build_success,
     })
 }
+
+// ============================================================================
+// TODO V3-069 — 11-Element Parametric Multi-Qubit QPU Chip Layout,
+// GDSII v6.0 + Superconducting DRC, EPR & LOM 3D EM Quantization & Box Modes
+// ============================================================================
+
+/// All 11 supported parametric superconducting QPU chip physical element types.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QpuElementKind {
+    PocketTransmon,
+    Crossmon,
+    ConcentricTransmon,
+    Fluxonium,
+    TunableCoupler,
+    CpwReadoutResonator,
+    PurcellFilter,
+    Airbridge,
+    FluxBiasLine,
+    WirebondLaunchpad,
+    FlipChipBumpArray,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QpuElementSpec {
+    pub id: String,
+    pub kind: QpuElementKind,
+    pub x_um: f64,
+    pub y_um: f64,
+    pub width_um: f64,
+    pub height_um: f64,
+    pub gap_um: f64,
+    pub length_mm: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SuperconductingDrcRules {
+    pub min_gap_um: f64,
+    pub min_trace_width_um: f64,
+    pub min_jj_bridge_clearance_um: f64,
+    pub max_airbridge_span_um: f64,
+    pub min_launchpad_pitch_um: f64,
+}
+
+impl Default for SuperconductingDrcRules {
+    fn default() -> Self {
+        Self {
+            min_gap_um: 4.0,
+            min_trace_width_um: 2.0,
+            min_jj_bridge_clearance_um: 2.0,
+            max_airbridge_span_um: 120.0,
+            min_launchpad_pitch_um: 350.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MultiQubitChipSpec {
+    pub chip_name: String,
+    pub die_width_mm: f64,
+    pub die_height_mm: f64,
+    pub elements: Vec<QpuElementSpec>,
+    #[serde(default)]
+    pub drc_rules: SuperconductingDrcRules,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SuperconductingDrcReport {
+    pub clean: bool,
+    pub error_count: usize,
+    pub violations: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MultiQubitChipLayout {
+    pub chip_name: String,
+    pub element_count: usize,
+    pub element_kinds_present: Vec<QpuElementKind>,
+    pub drc: SuperconductingDrcReport,
+    pub gdsii_bytes: Vec<u8>,
+}
+
+/// Run superconducting-specific geometric DRC checks alongside `ep_chip::layout::run_drc`.
+pub fn run_superconducting_drc(
+    spec: &MultiQubitChipSpec,
+    top_cell: &ep_chip::layout::LayoutCell,
+) -> SuperconductingDrcReport {
+    let mut violations = Vec::new();
+    let rules = &spec.drc_rules;
+    let base_drc = ep_chip::layout::run_drc(top_cell);
+    for v in base_drc.violations {
+        violations.push(format!("base_drc:{}:{}", v.rule, v.detail));
+    }
+
+    let mut pads: Vec<(f64, f64, &str)> = Vec::new();
+    for el in &spec.elements {
+        if el.width_um < rules.min_trace_width_um || el.height_um < rules.min_trace_width_um {
+            violations.push(format!(
+                "{}: width/height ({:.1}, {:.1} um) < min_trace_width ({:.1} um)",
+                el.id, el.width_um, el.height_um, rules.min_trace_width_um
+            ));
+        }
+        if el.gap_um < rules.min_gap_um {
+            violations.push(format!(
+                "{}: gap ({:.1} um) < min_gap ({:.1} um)",
+                el.id, el.gap_um, rules.min_gap_um
+            ));
+        }
+        match el.kind {
+            QpuElementKind::PocketTransmon
+            | QpuElementKind::Crossmon
+            | QpuElementKind::ConcentricTransmon
+            | QpuElementKind::Fluxonium => {
+                if el.gap_um < rules.min_jj_bridge_clearance_um {
+                    violations.push(format!(
+                        "{}: JJ bridge clearance ({:.1} um) < min ({:.1} um)",
+                        el.id, el.gap_um, rules.min_jj_bridge_clearance_um
+                    ));
+                }
+            }
+            QpuElementKind::Airbridge => {
+                if el.width_um > rules.max_airbridge_span_um {
+                    violations.push(format!(
+                        "{}: airbridge span ({:.1} um) > max ({:.1} um)",
+                        el.id, el.width_um, rules.max_airbridge_span_um
+                    ));
+                }
+            }
+            QpuElementKind::WirebondLaunchpad => pads.push((el.x_um, el.y_um, &el.id)),
+            _ => {}
+        }
+    }
+    for i in 0..pads.len() {
+        for j in (i + 1)..pads.len() {
+            let dist = (pads[i].0 - pads[j].0).hypot(pads[i].1 - pads[j].1);
+            if dist < rules.min_launchpad_pitch_um {
+                violations.push(format!(
+                    "launchpad pitch ({}, {}): {:.1} um < {:.1} um",
+                    pads[i].2, pads[j].2, dist, rules.min_launchpad_pitch_um
+                ));
+            }
+        }
+    }
+    SuperconductingDrcReport {
+        clean: violations.is_empty(),
+        error_count: violations.len(),
+        violations,
+    }
+}
+
+/// Generate a hierarchical multi-qubit superconducting chip layout containing any combination
+/// of all 11 element kinds, exporting binary GDSII v6.0 (`SREF` + `AREF`) and DRC signoff.
+pub fn generate_multi_qubit_chip_layout(
+    spec: &MultiQubitChipSpec,
+) -> Result<MultiQubitChipLayout, String> {
+    use ep_chip::layout::{ArrayRef, CellRef, LayoutCell, LayoutLibrary, Sky130Layer};
+    if spec.die_width_mm <= 0.0 || spec.die_height_mm <= 0.0 || spec.elements.is_empty() {
+        return Err("MultiQubitChipSpec requires positive die size and >=1 element".into());
+    }
+
+    let mut lib = LayoutLibrary::new("EP_MULTI_QUBIT_QPU");
+    let mut top = LayoutCell::new(&spec.chip_name);
+
+    // Reusable hierarchical subcells for SREF airbridges and AREF flip-chip indium bump arrays.
+    let mut ab_cell = LayoutCell::new("AIRBRIDGE_CELL");
+    ab_cell.add_rect(Sky130Layer::Met3, -30_000, -12_000, 30_000, 12_000);
+    ab_cell.add_rect(Sky130Layer::Via2, -26_000, -10_000, -18_000, 10_000);
+    ab_cell.add_rect(Sky130Layer::Via2, 18_000, -10_000, 26_000, 10_000);
+    lib.add_cell(ab_cell);
+
+    let mut bump_cell = LayoutCell::new("INDIUM_BUMP");
+    bump_cell.add_rect(Sky130Layer::Met4, -12_500, -12_500, 12_500, 12_500);
+    lib.add_cell(bump_cell);
+
+    let mut kinds_present = Vec::new();
+    for el in &spec.elements {
+        if !kinds_present.contains(&el.kind) {
+            kinds_present.push(el.kind);
+        }
+        let cx = (el.x_um * 1000.0).round() as i32;
+        let cy = (el.y_um * 1000.0).round() as i32;
+        let w = (el.width_um * 1000.0).round().max(2_000.0) as i32;
+        let h = (el.height_um * 1000.0).round().max(2_000.0) as i32;
+        let g = (el.gap_um * 1000.0).round().max(2_000.0) as i32;
+
+        match el.kind {
+            QpuElementKind::PocketTransmon => {
+                top.add_rect(
+                    Sky130Layer::Nwell,
+                    cx - w / 2 - 80_000,
+                    cy - h - g / 2 - 80_000,
+                    cx + w / 2 + 80_000,
+                    cy + h + g / 2 + 80_000,
+                );
+                top.add_rect(
+                    Sky130Layer::Met1,
+                    cx - w / 2,
+                    cy - g / 2 - h,
+                    cx + w / 2,
+                    cy - g / 2,
+                );
+                top.add_rect(
+                    Sky130Layer::Met1,
+                    cx - w / 2,
+                    cy + g / 2,
+                    cx + w / 2,
+                    cy + g / 2 + h,
+                );
+                top.add_rect(
+                    Sky130Layer::Poly,
+                    cx - 1_000,
+                    cy - g / 2,
+                    cx + 1_000,
+                    cy + g / 2,
+                );
+            }
+            QpuElementKind::Crossmon => {
+                let arm = w / 2;
+                let bar = (h / 5).max(16_000);
+                top.add_rect(
+                    Sky130Layer::Met1,
+                    cx - arm,
+                    cy - bar / 2,
+                    cx + arm,
+                    cy + bar / 2,
+                );
+                top.add_rect(
+                    Sky130Layer::Met1,
+                    cx - bar / 2,
+                    cy - arm,
+                    cx + bar / 2,
+                    cy + arm,
+                );
+                top.add_rect(
+                    Sky130Layer::Poly,
+                    cx - 1_000,
+                    cy - arm - g,
+                    cx + 1_000,
+                    cy - arm,
+                );
+            }
+            QpuElementKind::ConcentricTransmon => {
+                let r_out = w / 2;
+                let r_in = r_out / 3;
+                // Concentric inner island + outer segmented ring strips (non-overlapping).
+                top.add_rect(
+                    Sky130Layer::Met1,
+                    cx - r_in,
+                    cy - r_in,
+                    cx + r_in,
+                    cy + r_in,
+                );
+                let ring_w = (r_out / 6).max(16_000);
+                top.add_rect(
+                    Sky130Layer::Met1,
+                    cx - r_out,
+                    cy + r_out - ring_w,
+                    cx + r_out,
+                    cy + r_out,
+                );
+                top.add_rect(
+                    Sky130Layer::Met1,
+                    cx - r_out,
+                    cy - r_out,
+                    cx + r_out,
+                    cy - r_out + ring_w,
+                );
+                top.add_rect(
+                    Sky130Layer::Poly,
+                    cx - 1_000,
+                    cy + r_in,
+                    cx + 1_000,
+                    cy + r_out - ring_w,
+                );
+            }
+            QpuElementKind::Fluxonium => {
+                top.add_rect(
+                    Sky130Layer::Met1,
+                    cx - w / 2,
+                    cy - h / 2,
+                    cx - g / 2,
+                    cy + h / 2,
+                );
+                top.add_rect(
+                    Sky130Layer::Met1,
+                    cx + g / 2,
+                    cy - h / 2,
+                    cx + w / 2,
+                    cy + h / 2,
+                );
+                // Superinductor JJ array meander spanning gap.
+                for idx in 0..6 {
+                    let yy = cy - h / 3 + idx * (h / 9).max(8_000);
+                    top.add_rect(Sky130Layer::Poly, cx - g / 2, yy, cx + g / 2, yy + 3_000);
+                }
+            }
+            QpuElementKind::TunableCoupler => {
+                top.add_rect(
+                    Sky130Layer::Met2,
+                    cx - w / 2,
+                    cy - h / 2,
+                    cx + w / 2,
+                    cy + h / 2,
+                );
+                top.add_rect(
+                    Sky130Layer::Poly,
+                    cx - 1_500,
+                    cy - h / 2 - g,
+                    cx + 1_500,
+                    cy - h / 2,
+                );
+            }
+            QpuElementKind::CpwReadoutResonator | QpuElementKind::PurcellFilter => {
+                let layer = if el.kind == QpuElementKind::CpwReadoutResonator {
+                    Sky130Layer::Met2
+                } else {
+                    Sky130Layer::Met3
+                };
+                let seg_len = 360_000_i32;
+                let pitch = h.max(48_000);
+                let n_legs =
+                    (((el.length_mm * 1_000_000.0) / seg_len as f64).round() as i32).clamp(2, 16);
+                for leg in 0..n_legs {
+                    let yy = cy + leg * pitch;
+                    top.add_rect(layer, cx, yy, cx + seg_len, yy + w);
+                    if leg + 1 < n_legs {
+                        let tx = if leg % 2 == 0 { cx + seg_len - w } else { cx };
+                        top.add_rect(layer, tx, yy, tx + w, yy + pitch + w);
+                    }
+                }
+            }
+            QpuElementKind::Airbridge => {
+                top.refs.push(CellRef {
+                    cell_name: "AIRBRIDGE_CELL".into(),
+                    origin_x_nm: cx,
+                    origin_y_nm: cy,
+                    strans: 0,
+                    angle_mdeg: 0,
+                });
+            }
+            QpuElementKind::FluxBiasLine => {
+                // Shorted-end Z-control inductive loop.
+                top.add_rect(
+                    Sky130Layer::Met4,
+                    cx - w / 2,
+                    cy - h / 2,
+                    cx + w / 2,
+                    cy + h / 2,
+                );
+                top.add_rect(
+                    Sky130Layer::Met4,
+                    cx - w / 2,
+                    cy + h / 2 - w,
+                    cx + w / 2 + g * 4,
+                    cy + h / 2,
+                );
+            }
+            QpuElementKind::WirebondLaunchpad => {
+                top.add_rect(
+                    Sky130Layer::Met5,
+                    cx - w / 2,
+                    cy - h / 2,
+                    cx + w / 2,
+                    cy + h / 2,
+                );
+            }
+            QpuElementKind::FlipChipBumpArray => {
+                top.arefs.push(ArrayRef {
+                    cell_name: "INDIUM_BUMP".into(),
+                    cols: 4,
+                    rows: 3,
+                    origin_x_nm: cx,
+                    origin_y_nm: cy,
+                    col_step_x_nm: g,
+                    col_step_y_nm: 0,
+                    row_step_x_nm: 0,
+                    row_step_y_nm: g,
+                    strans: 0,
+                    angle_mdeg: 0,
+                });
+            }
+        }
+        top.add_label(Sky130Layer::Met1Label, cx, cy, &el.id);
+    }
+
+    let drc = run_superconducting_drc(spec, &top);
+    lib.add_cell(top);
+    let gdsii_bytes = ep_chip::gdsii::write_gdsii(&lib);
+
+    Ok(MultiQubitChipLayout {
+        chip_name: spec.chip_name.clone(),
+        element_count: spec.elements.len(),
+        element_kinds_present: kinds_present,
+        drc,
+        gdsii_bytes,
+    })
+}
+
+/// Josephson junction branch specification for EPR circuit quantization.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EprJunctionSpec {
+    pub id: String,
+    pub l_j_nh: f64,
+    pub node_a: usize,
+    pub node_b: Option<usize>,
+}
+
+/// Multi-mode capacitive-inductive network for Energy Participation Ratio (EPR) quantization.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EprNetworkSpec {
+    /// Symmetric positive-definite Maxwell capacitance matrix in fF.
+    pub node_cap_matrix_ff: Vec<Vec<f64>>,
+    /// Linear inductive branches `(node_a, node_b, L_nH)`.
+    pub linear_inductors: Vec<(usize, Option<usize>, f64)>,
+    pub junctions: Vec<EprJunctionSpec>,
+    /// `(electric_participation_i, tan_delta_i)` layers for dielectric-loss `T_1`.
+    pub dielectric_tan_delta: Vec<(f64, f64)>,
+    pub conductor_loss_q_c: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EprQuantizationReport {
+    pub mode_freqs_ghz: Vec<f64>,
+    pub linear_mode_freqs_ghz: Vec<f64>,
+    pub participation_matrix: Vec<Vec<f64>>,
+    pub junction_sum_rules: Vec<f64>,
+    pub max_sum_rule_err: f64,
+    /// Full Kerr matrix `χ_{mn}` in MHz (negative for inductive softening).
+    pub kerr_matrix_mhz: Vec<Vec<f64>>,
+    pub anharmonicities_mhz: Vec<f64>,
+    pub dispersive_chi_mhz: f64,
+    pub zz_crosstalk_mhz: f64,
+    pub loss_t1_us: f64,
+}
+
+fn cholesky_spd(mat: &[Vec<f64>]) -> Result<Vec<Vec<f64>>, String> {
+    let n = mat.len();
+    if n == 0 || mat.iter().any(|r| r.len() != n) {
+        return Err("capacitance matrix must be non-empty square".into());
+    }
+    let mut l = vec![vec![0.0_f64; n]; n];
+    for i in 0..n {
+        for j in 0..=i {
+            if (mat[i][j] - mat[j][i]).abs() > 1e-6 * (1.0 + mat[i][j].abs()) {
+                return Err("capacitance matrix must be symmetric".into());
+            }
+            let mut sum = mat[i][j];
+            for k in 0..j {
+                sum -= l[i][k] * l[j][k];
+            }
+            if i == j {
+                if !sum.is_finite() || sum <= 1e-18 {
+                    return Err(format!(
+                        "capacitance matrix is not positive definite (pivot[{i}]={sum:.3e})"
+                    ));
+                }
+                l[i][j] = sum.sqrt();
+            } else {
+                l[i][j] = sum / l[j][j];
+            }
+        }
+    }
+    Ok(l)
+}
+
+fn invert_lower_tri(l: &[Vec<f64>]) -> Vec<Vec<f64>> {
+    let n = l.len();
+    let mut inv = vec![vec![0.0_f64; n]; n];
+    for i in 0..n {
+        inv[i][i] = 1.0 / l[i][i];
+        for j in 0..i {
+            let mut s = 0.0_f64;
+            for k in j..i {
+                s -= l[i][k] * inv[k][j];
+            }
+            inv[i][j] = s / l[i][i];
+        }
+    }
+    inv
+}
+
+fn invert_spd_via_cholesky(mat: &[Vec<f64>]) -> Result<Vec<Vec<f64>>, String> {
+    let l = cholesky_spd(mat)?;
+    let li = invert_lower_tri(&l);
+    let n = mat.len();
+    let mut inv = vec![vec![0.0_f64; n]; n];
+    for i in 0..n {
+        for j in 0..n {
+            let mut s = 0.0_f64;
+            for row_li in li.iter().take(n) {
+                s += row_li[i] * row_li[j];
+            }
+            inv[i][j] = s;
+        }
+    }
+    Ok(inv)
+}
+
+/// Energy Participation Ratio (EPR) multi-mode quantization obeying exact Foster completeness
+/// `Σ_m p_{mj} = 1`, Minev Kerr matrix `χ_{mn} = -Σ_j (ħ ω_m ω_n / (4 E_{J,j})) p_{mj} p_{nj}`,
+/// and dielectric + conductor loss `T_1`.
+pub fn run_epr_quantization(spec: &EprNetworkSpec) -> Result<EprQuantizationReport, String> {
+    if spec.junctions.is_empty() {
+        return Err("EPR network requires at least one Josephson junction".into());
+    }
+    let n = spec.node_cap_matrix_ff.len();
+    let c_si: Vec<Vec<f64>> = spec
+        .node_cap_matrix_ff
+        .iter()
+        .map(|row| row.iter().map(|v| v * 1e-15).collect())
+        .collect();
+    let l_chol = cholesky_spd(&c_si)?;
+    let l_inv = invert_lower_tri(&l_chol);
+
+    // Assemble susceptance / inverse-inductance matrix K (1/H).
+    let mut k_mat = vec![vec![0.0_f64; n]; n];
+    let mut add_branch = |na: usize, nb: Option<usize>, ind_nh: f64| -> Result<(), String> {
+        if !ind_nh.is_finite() || ind_nh <= 0.0 {
+            return Err(format!(
+                "inductance must be finite and > 0 nH (got {ind_nh})"
+            ));
+        }
+        if na >= n || nb.is_some_and(|b| b >= n) {
+            return Err("branch node index out of bounds".into());
+        }
+        let inv_l = 1.0 / (ind_nh * 1e-9);
+        k_mat[na][na] += inv_l;
+        if let Some(b) = nb {
+            k_mat[b][b] += inv_l;
+            k_mat[na][b] -= inv_l;
+            k_mat[b][na] -= inv_l;
+        }
+        Ok(())
+    };
+    for &(na, nb, l_nh) in &spec.linear_inductors {
+        add_branch(na, nb, l_nh)?;
+    }
+    for jj in &spec.junctions {
+        add_branch(jj.node_a, jj.node_b, jj.l_j_nh)?;
+    }
+
+    // Cholesky-whiten: A = L^{-1} K L^{-T} (real symmetric!).
+    let mut tmp = vec![vec![0.0_f64; n]; n];
+    for i in 0..n {
+        for j in 0..n {
+            let mut s = 0.0;
+            for m in 0..n {
+                s += l_inv[i][m] * k_mat[m][j];
+            }
+            tmp[i][j] = s;
+        }
+    }
+    let mut a_data = vec![crate::qobj::QComplex::ZERO; n * n];
+    for i in 0..n {
+        for j in 0..n {
+            let mut s = 0.0;
+            for m in 0..n {
+                s += tmp[i][m] * l_inv[j][m];
+            }
+            a_data[i * n + j] = crate::qobj::QComplex::from_re(s);
+        }
+    }
+    let a_qobj = crate::qobj::QObj::dense(vec![n], a_data)?;
+    let (omega_sq, y_vecs) = a_qobj.eigh()?;
+
+    // Recover physical voltage eigenmodes v_m = L^{-T} y_m (C-normalized: v_m^T C v_n = delta_mn).
+    let mut omegas = Vec::with_capacity(n);
+    let mut v_modes = Vec::with_capacity(n);
+    for (m, &w2) in omega_sq.iter().enumerate() {
+        if w2 <= 0.0 {
+            return Err("EPR network has non-positive normal mode frequency squared".into());
+        }
+        omegas.push(w2.sqrt());
+        let mut v = vec![0.0_f64; n];
+        for i in 0..n {
+            let mut s = 0.0;
+            for k in 0..n {
+                s += l_inv[k][i] * y_vecs[m][k].re;
+            }
+            v[i] = s;
+        }
+        v_modes.push(v);
+    }
+
+    // Participation matrix p_{mj} = L_{J,j}^{-1} (b_j^T v_m)^2 / omega_m^2.
+    let nj = spec.junctions.len();
+    let mut p_mat = vec![vec![0.0_f64; nj]; n];
+    let mut j_sums = vec![0.0_f64; nj];
+    for (m, wm) in omegas.iter().enumerate() {
+        for (j, jj) in spec.junctions.iter().enumerate() {
+            let dv = v_modes[m][jj.node_a] - jj.node_b.map(|b| v_modes[m][b]).unwrap_or(0.0);
+            let inv_lj = 1.0 / (jj.l_j_nh * 1e-9);
+            let p_mj = inv_lj * dv * dv / (wm * wm);
+            p_mat[m][j] = p_mj;
+            j_sums[j] += p_mj;
+        }
+    }
+    let max_sum_rule_err = j_sums
+        .iter()
+        .map(|s| (s - 1.0).abs())
+        .fold(0.0_f64, f64::max);
+
+    // Kerr matrix chi_{mn} (MHz): chi_{mn} = -sum_j (hbar * w_m * w_n / (4 E_{J,j})) * p_mj * p_nj / (2*pi)
+    let hbar = H_PLANCK / (2.0 * PI);
+    let mut kerr_mhz = vec![vec![0.0_f64; n]; n];
+    for m in 0..n {
+        for k in 0..n {
+            let mut chi_rad_s = 0.0_f64;
+            for (j, jj) in spec.junctions.iter().enumerate() {
+                let ej_j = PHI0_OVER_2PI * PHI0_OVER_2PI / (jj.l_j_nh * 1e-9);
+                chi_rad_s -=
+                    (hbar * omegas[m] * omegas[k] / (4.0 * ej_j)) * p_mat[m][j] * p_mat[k][j];
+            }
+            kerr_mhz[m][k] = (chi_rad_s / (2.0 * PI)) * 1e-6;
+        }
+    }
+
+    let anharmonicities_mhz: Vec<f64> = (0..n).map(|m| 0.5 * kerr_mhz[m][m]).collect();
+    let linear_mode_freqs_ghz: Vec<f64> = omegas.iter().map(|w| (w / (2.0 * PI)) * 1e-9).collect();
+    let mut mode_freqs_ghz = vec![0.0_f64; n];
+    for m in 0..n {
+        let mut shift_ghz = anharmonicities_mhz[m] * 1e-3;
+        for (k, row_k) in kerr_mhz.iter().enumerate().take(n) {
+            if k != m {
+                shift_ghz += 0.5 * row_k[m] * 1e-3;
+            }
+        }
+        mode_freqs_ghz[m] = linear_mode_freqs_ghz[m] + shift_ghz;
+    }
+
+    // For a 2-mode circuit (e.g. transmon + readout resonator), also diagonalize the exact
+    // normal-mode quartic Josephson Hamiltonian H_EPR = sum_m f_m n_m - sum_j (E_Jj/24) phi_j^4
+    // (Minev et al. 2021) so non-perturbative anharmonic detuning shifts match LOM exactly.
+    let mut dispersive_chi_mhz = if n >= 2 { kerr_mhz[0][1] } else { 0.0 };
+    if n == 2 {
+        let (nq_dim, nr_dim) = (8usize, 4usize);
+        let a0 = crate::qobj::destroy(nq_dim)?.kron(&crate::qobj::QObj::identity(vec![nr_dim])?);
+        let a1 = crate::qobj::QObj::identity(vec![nq_dim])?.kron(&crate::qobj::destroy(nr_dim)?);
+        let x0 = a0.add(&a0.dag())?;
+        let x1 = a1.add(&a1.dag())?;
+        let mut h_epr = a0
+            .dag()
+            .mul(&a0)?
+            .scale(crate::qobj::QComplex::from_re(linear_mode_freqs_ghz[0]))
+            .add(
+                &a1.dag()
+                    .mul(&a1)?
+                    .scale(crate::qobj::QComplex::from_re(linear_mode_freqs_ghz[1])),
+            )?;
+        for (j, jj) in spec.junctions.iter().enumerate() {
+            let ej_j = PHI0_OVER_2PI * PHI0_OVER_2PI / (jj.l_j_nh * 1e-9);
+            let ej_ghz = (ej_j / H_PLANCK) * 1e-9;
+            let phi_zpf0 = (hbar * omegas[0] * p_mat[0][j] / (2.0 * ej_j))
+                .max(0.0)
+                .sqrt();
+            let phi_zpf1 = (hbar * omegas[1] * p_mat[1][j] / (2.0 * ej_j))
+                .max(0.0)
+                .sqrt();
+            let phi = x0
+                .scale(crate::qobj::QComplex::from_re(phi_zpf0))
+                .add(&x1.scale(crate::qobj::QComplex::from_re(phi_zpf1)))?;
+            let phi2 = phi.mul(&phi)?;
+            let phi4 = phi2.mul(&phi2)?;
+            h_epr = h_epr.sub(&phi4.scale(crate::qobj::QComplex::from_re(ej_ghz / 24.0)))?;
+        }
+        let (evs, evecs) = h_epr.eigh()?;
+        let pick = |i0: usize, i1: usize| -> f64 {
+            let idx = i0 * nr_dim + i1;
+            let mut best = 0usize;
+            let mut best_ov = -1.0_f64;
+            for (m, ev) in evecs.iter().enumerate() {
+                let ov = ev[idx].norm_sq();
+                if ov > best_ov {
+                    best_ov = ov;
+                    best = m;
+                }
+            }
+            evs[best]
+        };
+        let e00 = pick(0, 0);
+        let e10 = pick(1, 0);
+        let e01 = pick(0, 1);
+        let e11 = pick(1, 1);
+        mode_freqs_ghz[0] = e10 - e00;
+        mode_freqs_ghz[1] = e01 - e00;
+        dispersive_chi_mhz = ((e11 - e10) - (e01 - e00)) * 1e3;
+    }
+    let zz_crosstalk_mhz = dispersive_chi_mhz;
+
+    // Dielectric + conductor loss T1 for lowest (qubit) mode.
+    let mut inv_q = if spec.conductor_loss_q_c > 0.0 && spec.conductor_loss_q_c.is_finite() {
+        1.0 / spec.conductor_loss_q_c
+    } else {
+        0.0
+    };
+    for &(p_d, tan_d) in &spec.dielectric_tan_delta {
+        inv_q += p_d.max(0.0) * tan_d.max(0.0);
+    }
+    let omega_q_dressed = 2.0 * PI * mode_freqs_ghz[0] * 1e9;
+    let loss_t1_us = if inv_q > 0.0 {
+        (1.0 / (omega_q_dressed * inv_q)) * 1e6
+    } else {
+        f64::INFINITY
+    };
+
+    Ok(EprQuantizationReport {
+        mode_freqs_ghz,
+        linear_mode_freqs_ghz,
+        participation_matrix: p_mat,
+        junction_sum_rules: j_sums,
+        max_sum_rule_err,
+        kerr_matrix_mhz: kerr_mhz,
+        anharmonicities_mhz,
+        dispersive_chi_mhz,
+        zz_crosstalk_mhz,
+        loss_t1_us,
+    })
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LomQuantizationReport {
+    pub cap_matrix_spd: bool,
+    pub c_inv_ff_inv: Vec<Vec<f64>>,
+    pub ec_q_mhz: f64,
+    pub ej_q_ghz: f64,
+    pub coupling_g_mhz: f64,
+    pub dressed_freq_q_ghz: f64,
+    pub dressed_freq_r_ghz: f64,
+    pub anharmonicity_q_mhz: f64,
+    pub dispersive_chi_mhz: f64,
+}
+
+/// Lumped Oscillator Model (LOM) quantization via exact Cholesky inversion of the multi-island
+/// Maxwell capacitance matrix `C -> C^{-1}` and composite `ep_quantum::qobj` diagonalization.
+pub fn run_lom_quantization(
+    cap_matrix_ff: &[Vec<f64>],
+    lj_nh: f64,
+    l_res_nh: f64,
+    n_transmon_levels: usize,
+    n_res_levels: usize,
+) -> Result<LomQuantizationReport, String> {
+    if cap_matrix_ff.len() < 2
+        || !lj_nh.is_finite()
+        || lj_nh <= 0.0
+        || !l_res_nh.is_finite()
+        || l_res_nh <= 0.0
+        || n_transmon_levels < 3
+        || n_res_levels < 2
+    {
+        return Err("LOM requires >=2x2 SPD capacitance matrix, L_J/L_r>0, n_q>=3, n_r>=2".into());
+    }
+    let c_si: Vec<Vec<f64>> = cap_matrix_ff
+        .iter()
+        .map(|row| row.iter().map(|v| v * 1e-15).collect())
+        .collect();
+    let c_inv_si = invert_spd_via_cholesky(&c_si)?;
+    let c_inv_ff_inv: Vec<Vec<f64>> = c_inv_si
+        .iter()
+        .map(|row| row.iter().map(|v| v * 1e-15).collect())
+        .collect();
+
+    let c_q_eff = 1.0 / c_inv_si[0][0];
+    let c_r_eff = 1.0 / c_inv_si[1][1];
+    let ec_q_j = E_CHARGE * E_CHARGE * 0.5 * c_inv_si[0][0];
+    let ec_q_mhz = (ec_q_j / H_PLANCK) * 1e-6;
+    let ec_q_ghz = ec_q_mhz * 1e-3;
+    let ej_q_j = PHI0_OVER_2PI * PHI0_OVER_2PI / (lj_nh * 1e-9);
+    let ej_q_ghz = (ej_q_j / H_PLANCK) * 1e-9;
+
+    // Effective harmonic frequencies and capacitive coupling g from exact C^{-1}_{01}.
+    let f_q_lin = 1.0 / (2.0 * PI * (lj_nh * 1e-9 * c_q_eff).sqrt()) * 1e-9;
+    let f_r_lin = 1.0 / (2.0 * PI * (l_res_nh * 1e-9 * c_r_eff).sqrt()) * 1e-9;
+    let c_g = (-cap_matrix_ff[0][1]).max(0.0);
+    let g_ghz = 0.5
+        * (c_g / (cap_matrix_ff[0][0] * cap_matrix_ff[1][1]).sqrt())
+        * (f_q_lin * f_r_lin).sqrt();
+
+    // Build composite Kerr-oscillator transmon (n_q) x resonator (n_r) Hamiltonian in QObj
+    // using exact quartic Josephson potential -(E_J/24) phi^4 and full charge-charge coupling.
+    let aq = crate::qobj::destroy(n_transmon_levels)?;
+    let aqd = crate::qobj::create(n_transmon_levels)?;
+    let nq = crate::qobj::number_op(n_transmon_levels)?;
+    let ar = crate::qobj::destroy(n_res_levels)?;
+    let ard = crate::qobj::create(n_res_levels)?;
+    let nr = crate::qobj::number_op(n_res_levels)?;
+
+    let id_q = crate::qobj::QObj::identity(vec![n_transmon_levels])?;
+    let id_r = crate::qobj::QObj::identity(vec![n_res_levels])?;
+    let phi_zpf_q = (2.0 * ec_q_ghz / ej_q_ghz).powf(0.25);
+    let xq = aq.add(&aqd)?;
+    let xq2 = xq.mul(&xq)?;
+    let xq4 = xq2.mul(&xq2)?;
+    let quartic_q = xq4.scale(crate::qobj::QComplex::from_re(
+        -ej_q_ghz * phi_zpf_q.powi(4) / 24.0,
+    ));
+    let h_q = nq
+        .scale(crate::qobj::QComplex::from_re(f_q_lin))
+        .add(&quartic_q)?;
+    let h_r = nr.scale(crate::qobj::QComplex::from_re(f_r_lin));
+    let h_int = aqd
+        .sub(&aq)?
+        .kron(&ar.sub(&ard)?)
+        .scale(crate::qobj::QComplex::from_re(g_ghz));
+    let h_tot = h_q.kron(&id_r).add(&id_q.kron(&h_r))?.add(&h_int)?;
+    let (evals, evecs) = h_tot.eigh()?;
+
+    // Identify dressed eigenstates by maximum bare-state overlap |n_q, n_r>.
+    let find_dressed = |iq: usize, ir: usize| -> f64 {
+        let basis_idx = iq * n_res_levels + ir;
+        let mut best = 0usize;
+        let mut best_ov = -1.0_f64;
+        for (m, ev) in evecs.iter().enumerate() {
+            let ov = ev[basis_idx].norm_sq();
+            if ov > best_ov {
+                best_ov = ov;
+                best = m;
+            }
+        }
+        evals[best]
+    };
+    let e00 = find_dressed(0, 0);
+    let e10 = find_dressed(1, 0);
+    let e20 = find_dressed(2, 0);
+    let e01 = find_dressed(0, 1);
+    let e11 = find_dressed(1, 1);
+
+    let dressed_freq_q_ghz = e10 - e00;
+    let dressed_freq_r_ghz = e01 - e00;
+    let anharmonicity_q_mhz = ((e20 - e10) - (e10 - e00)) * 1e3;
+    let dispersive_chi_mhz = ((e11 - e10) - (e01 - e00)) * 1e3;
+
+    Ok(LomQuantizationReport {
+        cap_matrix_spd: true,
+        c_inv_ff_inv,
+        ec_q_mhz,
+        ej_q_ghz,
+        coupling_g_mhz: g_ghz * 1e3,
+        dressed_freq_q_ghz,
+        dressed_freq_r_ghz,
+        anharmonicity_q_mhz,
+        dispersive_chi_mhz,
+    })
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PurcellBoxModeReport {
+    pub kappa_purcell_unfiltered_mhz: f64,
+    pub kappa_purcell_filtered_mhz: f64,
+    pub purcell_suppression_factor: f64,
+    pub lowest_fem_mode_ghz: f64,
+    pub lowest_analytic_mode_ghz: f64,
+    pub fem_modes_ghz: Vec<f64>,
+    pub analytic_modes_ghz: Vec<f64>,
+    pub box_mode_collision: bool,
+    pub warnings: Vec<String>,
+}
+
+/// Evaluate single-mode vs bandpass-filtered Purcell decay and metallic enclosure cavity box
+/// modes via Track 3 3D Maxwell Nedelec FEM (`ep_em::eigenmode::analyze_cavity_box_modes`).
+#[allow(clippy::too_many_arguments)]
+pub fn analyze_purcell_and_box_modes(
+    f_q_ghz: f64,
+    f_r_ghz: f64,
+    g_mhz: f64,
+    kappa_r_mhz: f64,
+    purcell_filter_bw_mhz: f64,
+    box_dims_m: [f64; 3],
+    box_eps_r: f64,
+    protected_band_ghz: (f64, f64),
+) -> Result<PurcellBoxModeReport, String> {
+    if ![f_q_ghz, f_r_ghz, g_mhz, kappa_r_mhz, purcell_filter_bw_mhz]
+        .iter()
+        .all(|v| v.is_finite() && *v > 0.0)
+        || (f_q_ghz - f_r_ghz).abs() < 1e-6
+    {
+        return Err("Invalid Purcell parameters".into());
+    }
+    let delta_mhz = (f_q_ghz - f_r_ghz).abs() * 1e3;
+    let kp_unfilt = (g_mhz / delta_mhz).powi(2) * kappa_r_mhz;
+    // Bandpass Purcell filter centered at f_r suppresses leakage at f_q by 1 + (2 Delta / kappa_f)^2.
+    let suppression = 1.0 + (2.0 * delta_mhz / purcell_filter_bw_mhz).powi(2);
+    let kp_filt = kp_unfilt / suppression;
+
+    let box_rep = ep_em::eigenmode::analyze_cavity_box_modes(
+        box_dims_m[0],
+        box_dims_m[1],
+        box_dims_m[2],
+        box_eps_r,
+        3,
+    )?;
+    let mut warnings = Vec::new();
+    let mut collision = false;
+    for &f in &box_rep.fem_freqs_ghz {
+        if f >= protected_band_ghz.0 && f <= protected_band_ghz.1 {
+            collision = true;
+            warnings.push(format!(
+                "BoxModeCollision: cavity mode {f:.3} GHz overlaps protected band [{:.2}, {:.2}] GHz",
+                protected_band_ghz.0, protected_band_ghz.1
+            ));
+        }
+    }
+
+    Ok(PurcellBoxModeReport {
+        kappa_purcell_unfiltered_mhz: kp_unfilt,
+        kappa_purcell_filtered_mhz: kp_filt,
+        purcell_suppression_factor: suppression,
+        lowest_fem_mode_ghz: box_rep.fem_freqs_ghz[0],
+        lowest_analytic_mode_ghz: box_rep.analytic_freqs_ghz[0],
+        fem_modes_ghz: box_rep.fem_freqs_ghz,
+        analytic_modes_ghz: box_rep.analytic_freqs_ghz,
+        box_mode_collision: collision,
+        warnings,
+    })
+}
 #[cfg(test)]
 mod tests {
     use super::*;

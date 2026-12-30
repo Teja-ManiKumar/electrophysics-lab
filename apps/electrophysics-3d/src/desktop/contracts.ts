@@ -382,6 +382,11 @@ export type LivePayload =
       preset: 'bosonic_heom' | 'floquet_markov' | 'rouchon_sme' | 'one_over_f_echo';
       eta?: number;
     }
+  | {
+      kind: 'qpuEmQuantize';
+      preset: 'coupled_transmon_resonator';
+      ljNh?: number;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }

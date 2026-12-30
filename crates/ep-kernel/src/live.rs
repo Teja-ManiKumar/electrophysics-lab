@@ -1119,6 +1119,11 @@ pub enum LivePayload {
         #[serde(default)]
         eta: Option<f64>,
     },
+    QpuEmQuantize {
+        preset: String,
+        #[serde(default, rename = "ljNh")]
+        lj_nh: Option<f64>,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -6000,6 +6005,76 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     reason,
                     ProvenanceBadge::SimulatedNoisyQuantum,
+                ),
+            }
+        }
+        LivePayload::QpuEmQuantize { preset, lj_nh } => {
+            let res: Result<serde_json::Value, String> = match preset.as_str() {
+                "coupled_transmon_resonator" => {
+                    let lj = lj_nh.unwrap_or(12.0);
+                    let cap_matrix = vec![vec![79.5, -4.5], vec![-4.5, 164.5]];
+                    ep_quantum::run_epr_quantization(&ep_quantum::EprNetworkSpec {
+                        node_cap_matrix_ff: cap_matrix.clone(),
+                        linear_inductors: vec![(1, None, 3.2)],
+                        junctions: vec![ep_quantum::EprJunctionSpec {
+                            id: "JJ_Q0".into(),
+                            l_j_nh: lj,
+                            node_a: 0,
+                            node_b: None,
+                        }],
+                        dielectric_tan_delta: vec![(0.92, 1e-5)],
+                        conductor_loss_q_c: 2e6,
+                    })
+                    .and_then(|epr| {
+                        ep_quantum::run_lom_quantization(&cap_matrix, lj, 3.2, 8, 4).and_then(
+                            |lom| {
+                                ep_quantum::analyze_purcell_and_box_modes(
+                                    lom.dressed_freq_q_ghz,
+                                    lom.dressed_freq_r_ghz,
+                                    lom.coupling_g_mhz,
+                                    2.0,
+                                    200.0,
+                                    [0.014, 0.012, 0.006],
+                                    1.0,
+                                    (5.0, 7.0),
+                                )
+                                .map(|purcell| {
+                                    serde_json::json!({
+                                        "preset": "coupled_transmon_resonator",
+                                        "eprFreqsGhz": epr.mode_freqs_ghz,
+                                        "eprMaxSumRuleErr": epr.max_sum_rule_err,
+                                        "eprChiMhz": epr.dispersive_chi_mhz,
+                                        "eprLossT1Us": epr.loss_t1_us,
+                                        "capMatrixSpd": lom.cap_matrix_spd,
+                                        "lomFreqQGhz": lom.dressed_freq_q_ghz,
+                                        "lomFreqRGhz": lom.dressed_freq_r_ghz,
+                                        "lomCouplingGMhz": lom.coupling_g_mhz,
+                                        "lomChiMhz": lom.dispersive_chi_mhz,
+                                        "purcellSuppressionFactor": purcell.purcell_suppression_factor,
+                                        "boxModeCollision": purcell.box_mode_collision,
+                                        "lowestFemModeGhz": purcell.lowest_fem_mode_ghz,
+                                    })
+                                })
+                            },
+                        )
+                    })
+                }
+                other => Err(format!("unknown qpuEmQuantize preset '{other}'")),
+            };
+            match res {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "qpu-epr-lom-3d-em-quantization",
+                    None,
+                    val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
                 ),
             }
         }

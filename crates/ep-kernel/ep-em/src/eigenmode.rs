@@ -1050,3 +1050,108 @@ where
         num_projected_gradient_dofs: n_grad,
     })
 }
+
+/// Summary report comparing 3D Nedelec FEM cavity box modes against exact rectangular PEC analytics.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CavityBoxModeReport {
+    pub dimensions_m: [f64; 3],
+    pub eps_r: f64,
+    pub fem_freqs_ghz: Vec<f64>,
+    pub analytic_freqs_ghz: Vec<f64>,
+    pub max_rel_err: f64,
+}
+
+/// Solve the lowest `num_modes` resonant cavity modes of a metallic rectangular chip package
+/// `(lx_m, ly_m, lz_m)` filled with uniform permittivity `eps_r` using the Track 3 3D Nedelec
+/// curl-curl FEM eigenmode solver (`solve_em_eigenmodes`).
+pub fn analyze_cavity_box_modes(
+    lx_m: f64,
+    ly_m: f64,
+    lz_m: f64,
+    eps_r: f64,
+    num_modes: usize,
+) -> Result<CavityBoxModeReport, String> {
+    if ![lx_m, ly_m, lz_m, eps_r]
+        .iter()
+        .all(|v| v.is_finite() && *v > 0.0)
+        || eps_r < 1.0
+        || num_modes == 0
+    {
+        return Err(
+            "analyze_cavity_box_modes requires positive box dimensions, eps_r >= 1.0, num_modes >= 1"
+                .into(),
+        );
+    }
+    let mut analytic_hz = Vec::new();
+    for m in 0..=3usize {
+        for n in 0..=3usize {
+            for p in 0..=3usize {
+                let nonzero = (m > 0) as u8 + (n > 0) as u8 + (p > 0) as u8;
+                if nonzero < 2 {
+                    continue;
+                }
+                let f = C0 / (2.0 * eps_r.sqrt())
+                    * ((m as f64 / lx_m).powi(2)
+                        + (n as f64 / ly_m).powi(2)
+                        + (p as f64 / lz_m).powi(2))
+                    .sqrt();
+                analytic_hz.push(f);
+                if nonzero == 3 {
+                    // TE and TM share the same analytic eigenvalue when m,n,p >= 1.
+                    analytic_hz.push(f);
+                }
+            }
+        }
+    }
+    analytic_hz.sort_by(f64::total_cmp);
+    analytic_hz.truncate(num_modes);
+
+    let mesh = crate::fem_maxwell::build_rectangular_box_tet_mesh(3, 2, 2, lx_m, ly_m, lz_m);
+    let pec_faces: Vec<[usize; 3]> = crate::fem_maxwell::extract_boundary_faces(&mesh)
+        .into_iter()
+        .map(|(f, _)| f)
+        .collect();
+    let f_target = analytic_hz[0] * 0.92;
+    let mut cfg = EigenmodeConfig::new(num_modes, f_target);
+    cfg.order = ElementOrder::FirstOrder;
+    cfg.block_size = num_modes.clamp(3, 4);
+    cfg.max_subspace_dim = (num_modes + 18).max(24);
+    cfg.tol = 1e-8;
+    let spec = solve_em_eigenmodes(&mesh, &cfg, &pec_faces, |_, _, _| {
+        EigenmodeMaterial::lossless(eps_r, 1.0)
+    })?;
+    let mut fem_freqs_ghz: Vec<f64> = spec.modes.iter().map(|m| m.freq_hz * 1e-9).collect();
+    fem_freqs_ghz.sort_by(f64::total_cmp);
+    let analytic_freqs_ghz: Vec<f64> = analytic_hz.iter().map(|f| f * 1e-9).collect();
+    let max_rel_err = fem_freqs_ghz
+        .iter()
+        .zip(&analytic_freqs_ghz)
+        .map(|(f, a)| (f - a).abs() / a.max(1e-12))
+        .fold(0.0_f64, f64::max);
+    Ok(CavityBoxModeReport {
+        dimensions_m: [lx_m, ly_m, lz_m],
+        eps_r,
+        fem_freqs_ghz,
+        analytic_freqs_ghz,
+        max_rel_err,
+    })
+}
+
+/// Inductive energy participation fraction `p_mj = U_mj / U_m` of a lumped Josephson junction
+/// (`L_J` in Henries) driven by integrated peak modal voltage `v_j_peak` (V) in an eigenmode.
+pub fn compute_junction_inductive_participation(
+    mode: &EigenmodeResult,
+    l_j_h: f64,
+    v_j_peak: f64,
+) -> Result<f64, String> {
+    if !l_j_h.is_finite() || l_j_h <= 0.0 || !v_j_peak.is_finite() {
+        return Err("invalid Josephson junction inductance or modal voltage".into());
+    }
+    let omega = 2.0 * PI * mode.freq_hz;
+    if omega <= 0.0 || mode.u_stored_j <= 0.0 {
+        return Err("mode frequency and stored energy must be > 0".into());
+    }
+    let u_mj = 0.5 * v_j_peak * v_j_peak / (omega * omega * l_j_h);
+    Ok(u_mj / mode.u_stored_j)
+}

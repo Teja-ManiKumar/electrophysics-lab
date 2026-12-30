@@ -158,10 +158,15 @@ pub use qobj::{
     OperatorStorage, QComplex, QObj,
 };
 pub use qpu_design::{
-    evaluate_qpu_build_success, extract_qpu_cpw_resonator_em, run_arbitrary_hamiltonian,
-    run_qpu_physical_design, ArbitraryHamiltonianReport, ArbitraryHamiltonianRequest,
-    CpwResonatorSpec, CryoBudgetSpec, PauliTermSpec, QpuBuildSuccessReport, QpuBuildSuccessRequest,
-    QpuPhysicalDesignReport, QpuPhysicalDesignRequest, QpuResonatorEmReport, TransmonLayoutSpec,
+    analyze_purcell_and_box_modes, evaluate_qpu_build_success, extract_qpu_cpw_resonator_em,
+    generate_multi_qubit_chip_layout, run_arbitrary_hamiltonian, run_epr_quantization,
+    run_lom_quantization, run_qpu_physical_design, run_superconducting_drc,
+    ArbitraryHamiltonianReport, ArbitraryHamiltonianRequest, CpwResonatorSpec, CryoBudgetSpec,
+    EprJunctionSpec, EprNetworkSpec, EprQuantizationReport, LomQuantizationReport,
+    MultiQubitChipLayout, MultiQubitChipSpec, PauliTermSpec, PurcellBoxModeReport,
+    QpuBuildSuccessReport, QpuBuildSuccessRequest, QpuElementKind, QpuElementSpec,
+    QpuPhysicalDesignReport, QpuPhysicalDesignRequest, QpuResonatorEmReport,
+    SuperconductingDrcReport, SuperconductingDrcRules, TransmonLayoutSpec,
 };
 pub use qudit_coupler::{
     analyze_flux_tunable_coupler, simulate_cross_resonance_crosstalk,
