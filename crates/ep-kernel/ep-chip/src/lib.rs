@@ -68,6 +68,7 @@ pub mod custom;
 pub mod custom_arch;
 pub mod drc_geometry;
 pub mod elf_debugger;
+pub mod floorplan;
 pub mod foundry_rules;
 pub mod freeform_layout;
 pub mod gdb_rsp;
@@ -78,6 +79,7 @@ pub mod isa;
 pub mod layout;
 pub mod logic_capture;
 pub mod lvs;
+pub mod pdn_ir;
 pub mod peripherals;
 pub mod power;
 pub mod rcx;
@@ -112,6 +114,11 @@ pub use drc_geometry::{
     check_spacing_and_notch, check_wide_metal_slotting, check_wide_metal_spacing,
     octilinear_boolean, BBoxNm, BoolOp, GeomViolationMarker, OctiBooleanResult, OctiTrapezoid2x,
     OrthoRegion, OrthoSlab, PointNm, PolygonNm, RTreeNm,
+};
+pub use floorplan::{
+    synthesize_floorplan, synthesize_pdn_mesh, Floorplan, FloorplanConfig, IoPadPlacement,
+    IoPadRole, IoPadSpec, IoSide, MacroPlacement, MacroSpec, PdnConfig, PdnLayer, PdnMesh,
+    PdnPowerPad, PdnStripe, PdnViaPillar, PowerNet, RowOrientation, StandardCellRow,
 };
 pub use foundry_rules::{
     build_sky130_foundry_5metal_coupon, extract_foundry_rcx, load_full_foundry_deck_from_dir,
@@ -162,6 +169,11 @@ pub use lvs::{
     ExtractedNetlist, LayoutTopologyAudit, LvsDevice, LvsOptions, LvsReport, LvsSchematic,
     MosChannelType,
 };
+pub use pdn_ir::{
+    build_spice_netlist_for_pdn_net, extract_single_net_pdn_graph, generate_uniform_cell_taps,
+    run_pdn_ir_signoff, DynamicIrSample, InstanceIrResult, PdnBranch, PdnIrSignoffReport, PdnNode,
+    PdnSignoffConfig, SegmentEmTelemetry, SingleNetPdnGraph,
+};
 pub use peripherals::{
     compile_board_firmware, BusTraceEvent, ElectricalPinFault, GpioMode, GpioPinState, McuCore,
     McuRunReport, PeripheralBus, PeripheralError, PwmChannelState, DEFAULT_CLOCK_HZ,
@@ -171,7 +183,9 @@ pub use peripherals::{
     REG_SPI_CS, REG_SPI_TXRX, REG_TIMER_CTRL, REG_TIMER_ECHO_US, REG_UART_BAUD, REG_UART_RX,
     REG_UART_TX,
 };
-pub use power::{DynamicPowerModel, Farad, Hertz, InstructionMix, PowerError};
+pub use power::{
+    DynamicPowerModel, Farad, Hertz, InstancePowerTap, InstructionMix, IrStaDerating, PowerError,
+};
 pub use rcx::{
     export_extracted_spef, export_extracted_spice, extract_rcx, CouplingCap, NetParasitics,
     RcxReport, SpefPinConn, SKY130_COX_FF_PER_UM2,

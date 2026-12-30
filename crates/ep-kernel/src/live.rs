@@ -841,6 +841,29 @@ pub enum LivePayload {
         #[serde(default)]
         cell: Option<ep_chip::LayoutCell>,
     },
+    FloorplanPdnSignoff {
+        #[serde(default = "default_floorplan_pdn_preset")]
+        preset: String,
+        #[serde(
+            default = "default_pdn_static_current_a",
+            rename = "totalStaticCurrentA"
+        )]
+        total_static_current_a: f64,
+        #[serde(default = "default_pdn_peak_mult", rename = "dynamicPeakMultiplier")]
+        dynamic_peak_multiplier: f64,
+        #[serde(default, rename = "met4StripeWidthNm")]
+        met4_stripe_width_nm: Option<i64>,
+        #[serde(default, rename = "omitCenterViaPillars")]
+        omit_center_via_pillars: bool,
+        #[serde(default, rename = "vddV")]
+        vdd_v: Option<f64>,
+        #[serde(default, rename = "floorplanConfig")]
+        floorplan_config: Option<ep_chip::FloorplanConfig>,
+        #[serde(default, rename = "pdnConfig")]
+        pdn_config: Option<ep_chip::PdnConfig>,
+        #[serde(default, rename = "signoffConfig")]
+        signoff_config: Option<ep_chip::PdnSignoffConfig>,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -1153,6 +1176,17 @@ fn default_hb_preset() -> String {
     "rf_diode_rectifier_100mhz".into()
 }
 
+fn default_floorplan_pdn_preset() -> String {
+    "sky130a_rv32_tile".to_string()
+}
+
+fn default_pdn_static_current_a() -> f64 {
+    0.0025
+}
+
+fn default_pdn_peak_mult() -> f64 {
+    2.0
+}
 fn default_foundry_process_node() -> String {
     "SKY130A".to_string()
 }
@@ -2426,6 +2460,145 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                         val,
                     )
                 }
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::FloorplanPdnSignoff {
+            preset,
+            total_static_current_a,
+            dynamic_peak_multiplier,
+            met4_stripe_width_nm,
+            omit_center_via_pillars,
+            vdd_v,
+            floorplan_config,
+            pdn_config,
+            signoff_config,
+        } => {
+            let fp_cfg = match floorplan_config {
+                Some(custom) => custom.clone(),
+                None if preset == "sky130a_rv32_tile"
+                    || preset == "sky130a_starved_met4"
+                    || preset == "sky130a_missing_vias" =>
+                {
+                    let mut c =
+                        ep_chip::FloorplanConfig::sky130_default(preset.clone(), 900_000_000);
+                    c.macros.push(ep_chip::MacroSpec {
+                        name: "SRAM_0".into(),
+                        width_nm: 8_280,
+                        height_nm: 8_160,
+                        halo_nm: 1_360,
+                        origin_nm: Some((4_600, 5_440)),
+                    });
+                    c
+                }
+                None => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        format!("unsupported floorplanPdnSignoff preset '{preset}'"),
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+
+            let fp = match ep_chip::synthesize_floorplan(&fp_cfg) {
+                Ok(f) => f,
+                Err(reason) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+
+            let mut p_cfg = pdn_config.clone().unwrap_or_else(|| ep_chip::PdnConfig {
+                met4_stripe_pitch_nm: 12_000,
+                met5_strap_pitch_nm: 12_000,
+                ..ep_chip::PdnConfig::default()
+            });
+            if preset == "sky130a_starved_met4" {
+                p_cfg.met4_stripe_width_nm = 200;
+            }
+            if let Some(w) = met4_stripe_width_nm {
+                p_cfg.met4_stripe_width_nm = *w;
+            }
+            if *omit_center_via_pillars || preset == "sky130a_missing_vias" {
+                let core = fp.core_bbox_nm;
+                p_cfg.omit_via_pillars_in_bbox = Some(ep_chip::BBoxNm::new(
+                    core.x0 + 10_000,
+                    core.y0,
+                    core.x1 - 10_000,
+                    core.y1,
+                ));
+            }
+
+            let mesh = match ep_chip::synthesize_pdn_mesh(&fp, &p_cfg) {
+                Ok(m) => m,
+                Err(reason) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+
+            let taps = match ep_chip::generate_uniform_cell_taps(
+                &fp,
+                4,
+                *total_static_current_a,
+                *dynamic_peak_multiplier,
+            ) {
+                Ok(t) => t,
+                Err(reason) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+
+            let mut s_cfg = signoff_config.clone().unwrap_or_default();
+            if let Some(v) = vdd_v {
+                s_cfg.vdd_v = *v;
+            }
+
+            match ep_chip::run_pdn_ir_signoff(&mesh, &taps, &s_cfg) {
+                Ok(report) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "floorplan-pdn-ir-signoff-v3",
+                    None,
+                    serde_json::json!({
+                        "floorplan": {
+                            "designName": fp.design_name,
+                            "dieBboxNm": fp.die_bbox_nm,
+                            "coreBboxNm": fp.core_bbox_nm,
+                            "rowCount": fp.rows.len(),
+                            "macroCount": fp.macros.len(),
+                            "ioPadCount": fp.io_pads.len(),
+                            "totalStdCellSites": fp.total_std_cell_sites,
+                            "achievedUtilization": fp.achieved_utilization,
+                        },
+                        "pdnSummary": {
+                            "stripeCount": mesh.stripes.len(),
+                            "viaPillarCount": mesh.via_pillars.len(),
+                            "powerPadCount": mesh.power_pads.len(),
+                        },
+                        "irSignoff": report,
+                    }),
+                ),
                 Err(reason) => LiveResponse::refused(
                     req,
                     backend,

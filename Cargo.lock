@@ -79,6 +79,7 @@ dependencies = [
 name = "ep-chip"
 version = "0.1.0"
 dependencies = [
+ "ep-circuit",
  "ep-core",
  "ep-thermal",
  "serde",

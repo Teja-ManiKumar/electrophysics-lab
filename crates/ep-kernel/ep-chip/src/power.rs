@@ -226,3 +226,127 @@ impl Default for DynamicPowerModel {
         Self::new()
     }
 }
+
+// ============================================================================
+// TODO V3-042 — Per-Instance PDN Current Taps, Dynamic Profiles & STA/EM Links
+// ============================================================================
+
+/// Per-instance static leakage and dynamic switching current tap attached to `Met1` PDN rails.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstancePowerTap {
+    pub instance_name: String,
+    pub x_nm: i64,
+    pub y_nm: i64,
+    /// Static subthreshold + gate leakage current (`A`, `>= 0`).
+    pub leakage_current_a: f64,
+    /// Average dynamic switching current (`A`, `>= 0`), e.g. `P_dyn / V_dd`.
+    pub avg_switching_current_a: f64,
+    /// Peak transient switching current (`A`, `>= avg_switching_current_a`) during clock-edge surge.
+    pub peak_switching_current_a: f64,
+    /// Switching surge center time (`ps`) within the clock cycle.
+    pub peak_time_ps: f64,
+    /// Gaussian switching pulse width sigma (`ps`, `> 0`).
+    pub pulse_sigma_ps: f64,
+}
+
+impl InstancePowerTap {
+    /// Total static average current (`I_leak + I_dyn_avg`) in Amperes.
+    #[must_use]
+    pub fn static_current_a(&self) -> f64 {
+        self.leakage_current_a + self.avg_switching_current_a
+    }
+
+    /// Instantaneous dynamic current `i_cell(t)` in Amperes at time `t_ps` within a clock cycle.
+    #[must_use]
+    pub fn dynamic_current_at_ps(&self, t_ps: f64) -> f64 {
+        let sigma = self.pulse_sigma_ps.max(1.0);
+        let dt = (t_ps - self.peak_time_ps) / sigma;
+        let pulse = (-0.5 * dt * dt).exp();
+        self.leakage_current_a + self.peak_switching_current_a * pulse
+    }
+
+    /// Validate physical bounds (fail-closed on negative/NaN currents).
+    pub fn validate(&self) -> Result<(), PowerError> {
+        for (label, val) in [
+            ("leakage_current_a", self.leakage_current_a),
+            ("avg_switching_current_a", self.avg_switching_current_a),
+            ("peak_switching_current_a", self.peak_switching_current_a),
+            ("peak_time_ps", self.peak_time_ps),
+        ] {
+            if !val.is_finite() || val < 0.0 {
+                return Err(PowerError::NonPhysicalInput(format!(
+                    "{}.{label} = {val}",
+                    self.instance_name
+                )));
+            }
+        }
+        if !self.pulse_sigma_ps.is_finite() || self.pulse_sigma_ps <= 0.0 {
+            return Err(PowerError::NonPhysicalInput(format!(
+                "{}.pulse_sigma_ps = {}",
+                self.instance_name, self.pulse_sigma_ps
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// Sakurai-Newton alpha-power STA delay derating factor induced by worst-case PDN IR-drop.
+///
+/// For nominal `(Vdd, Vth, alpha)` and rail drop `dv_ir = Vdd - v_vdd + v_vss`:
+/// `delay_derate_factor = ((Vdd - Vth) / (Vdd_eff - Vth))^alpha >= 1.0`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IrStaDerating {
+    pub vdd_nominal_v: f64,
+    pub worst_ir_drop_v: f64,
+    pub vdd_effective_v: f64,
+    pub vth_v: f64,
+    pub alpha: f64,
+    /// Multiplicative cell/path delay derating factor fed directly into Track 4 STA (`>= 1.0`).
+    pub delay_derate_factor: f64,
+    /// Percentage timing slowdown `(delay_derate_factor - 1.0) * 100.0`.
+    pub slowdown_pct: f64,
+}
+
+impl IrStaDerating {
+    /// Compute fail-closed alpha-power STA derating (`alpha = 1.3`, SKY130A `Vth = 0.45 V`).
+    pub fn from_ir_drop(
+        vdd_nominal_v: f64,
+        worst_ir_drop_v: f64,
+        vth_v: f64,
+        alpha: f64,
+    ) -> Result<Self, PowerError> {
+        if !vdd_nominal_v.is_finite()
+            || vdd_nominal_v <= vth_v
+            || !worst_ir_drop_v.is_finite()
+            || worst_ir_drop_v < 0.0
+            || !vth_v.is_finite()
+            || vth_v <= 0.0
+            || !alpha.is_finite()
+            || alpha <= 0.0
+        {
+            return Err(PowerError::NonPhysicalInput(format!(
+                "invalid STA IR derating inputs: vdd={vdd_nominal_v}, dv_ir={worst_ir_drop_v}, vth={vth_v}, alpha={alpha}"
+            )));
+        }
+        let v_eff = vdd_nominal_v - worst_ir_drop_v;
+        if v_eff <= vth_v + 0.05 {
+            return Err(PowerError::NonPhysicalInput(format!(
+                "catastrophic IR collapse: vdd_eff={v_eff:.4} V <= Vth+50mV ({:.4} V)",
+                vth_v + 0.05
+            )));
+        }
+        let ratio = (vdd_nominal_v - vth_v) / (v_eff - vth_v);
+        let factor = ratio.powf(alpha);
+        Ok(Self {
+            vdd_nominal_v,
+            worst_ir_drop_v,
+            vdd_effective_v: v_eff,
+            vth_v,
+            alpha,
+            delay_derate_factor: factor,
+            slowdown_pct: (factor - 1.0) * 100.0,
+        })
+    }
+}

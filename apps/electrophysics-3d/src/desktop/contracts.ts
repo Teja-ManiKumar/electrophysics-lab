@@ -149,7 +149,19 @@ export type LivePayload =
   | {
       kind: 'quantumFullStack'
   | {
-      kind: "foundryFullDrc";
+      kind: "foundryFullDrc"
+  | {
+      kind: "floorplanPdnSignoff";
+      preset?: "sky130a_rv32_tile" | "sky130a_starved_met4" | "sky130a_missing_vias" | string;
+      totalStaticCurrentA?: number;
+      dynamicPeakMultiplier?: number;
+      met4StripeWidthNm?: number;
+      omitCenterViaPillars?: boolean;
+      vddV?: number;
+      floorplanConfig?: Record<string, unknown>;
+      pdnConfig?: Record<string, unknown>;
+      signoffConfig?: Record<string, unknown>;
+    };
       processNode?: "SKY130A" | "GF180MCU";
       preset?: string;
       met5TailLengthNm?: number;
