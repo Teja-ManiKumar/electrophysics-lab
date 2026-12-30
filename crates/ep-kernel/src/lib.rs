@@ -62,8 +62,9 @@ pub use live::{
     dispatch, dispatch_json, LivePayload, LiveRequest, LiveResponse, KERNEL_PROTOCOL_VERSION,
 };
 pub use rtl_to_gds::{
-    compile_rtl_to_gds, compile_rtl_to_gds_with_timing_closure, run_six_alu_full_signoff,
-    RtlTimingClosureResult, SixAluFullSignoffItem, SixAluFullSignoffReport,
+    compile_custom_isa_to_silicon, compile_rtl_to_gds, compile_rtl_to_gds_with_timing_closure,
+    compile_systolic_mac_2x2_to_silicon, run_six_alu_full_signoff, CustomIsaSiliconReport,
+    RtlTimingClosureResult, SixAluFullSignoffItem, SixAluFullSignoffReport, SystolicSiliconReport,
 };
 pub use sidecar_gate::{
     run_sealed_sidecar, seal_sidecar_manifest, sha256_file_hex, verify_sidecar_binaries_on_disk,

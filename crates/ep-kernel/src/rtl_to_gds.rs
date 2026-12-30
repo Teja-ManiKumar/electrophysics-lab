@@ -1715,103 +1715,6 @@ pub fn compile_rtl_to_gds_with_timing_closure(
     })
 }
 
-#[cfg(test)]
-mod track5b_rtl_to_gds_tests {
-    use super::*;
-
-    #[test]
-    fn full_adder_verilog_compiles_to_drc_lvs_clean_sky130_gdsii_and_monotone_sta() {
-        let rtl = r#"
-module full_adder(
-  input a,
-  input b,
-  input cin,
-  output sum,
-  output cout
-);
-  assign sum  = a ^ b ^ cin;
-  assign cout = (a & b) | (cin & (a ^ b));
-endmodule
-"#;
-        let res = compile_rtl_to_gds(rtl, 400, 0, 420, 840, 150, false)
-            .expect("full_adder RTL->GDSII must succeed");
-
-        assert!(
-            res.drc.clean,
-            "full_adder DRC violations: {:?}",
-            res.drc.violations
-        );
-        assert!(
-            res.lvs.clean,
-            "full_adder LVS mismatches: {:?}",
-            res.lvs.mismatches
-        );
-        assert!(res.gds_round_trip_verified);
-        assert!(res.signoff_pass);
-        assert!(res.pnr.std_cell_count >= 10);
-        assert!(res.pnr.total_wirelength_um > 10.0);
-        assert!(res.rcx.total_capacitance_ff > 1.0);
-        assert_eq!(res.post_route_corners.len(), 3);
-        let ff = &res.post_route_corners[0];
-        let tt = &res.post_route_corners[1];
-        let ss = &res.post_route_corners[2];
-        assert!(ff.critical_path_ps <= tt.critical_path_ps);
-        assert!(tt.critical_path_ps <= ss.critical_path_ps);
-        assert!(ss.critical_path_ps > ff.critical_path_ps);
-    }
-
-    #[test]
-    fn counter3_sequential_rtl_compiles_with_clean_drc_lvs_and_register_sta() {
-        let rtl = r#"
-module counter3(
-  input clk,
-  input rst,
-  input en,
-  output reg [2:0] count
-);
-  always @(posedge clk) begin
-    if (rst)
-      count <= 3'd0;
-    else if (en)
-      count <= count + 3'd1;
-  end
-endmodule
-"#;
-        let res = compile_rtl_to_gds(rtl, 600, 0, 420, 840, 150, false)
-            .expect("counter3 RTL->GDSII must succeed");
-
-        assert!(
-            res.drc.clean,
-            "counter3 DRC violations: {:?}",
-            res.drc.violations
-        );
-        assert!(
-            res.lvs.clean,
-            "counter3 LVS mismatches: {:?}",
-            res.lvs.mismatches
-        );
-        assert!(res.gds_round_trip_verified);
-        assert!(res.signoff_pass);
-        assert!(res.synth.dff_count == 3);
-        assert!(res.pnr.row_count >= 2);
-        assert!(res.post_route_corners[1].f_max_mhz.unwrap_or(0.0) > 100.0);
-    }
-
-    #[test]
-    fn injected_drc_defect_blocks_rtl_signoff_fail_closed() {
-        let rtl = r#"
-module inv_test(input a, output y);
-  assign y = ~a;
-endmodule
-"#;
-        let res = compile_rtl_to_gds(rtl, 300, 1, 420, 840, 150, true)
-            .expect("compile with defect should return blocked signoff report");
-        assert!(!res.drc.clean);
-        assert!(!res.signoff_pass);
-        assert!(!res.drc_overlays.is_empty());
-    }
-}
-
 // ============================================================================
 // TODO V3-048 — Full 6/6 Hierarchical ALU Signoff Closure (Track 5 + parse_spef
 // + ep-circuit PEX SPICE Transient Critical-Path Switching Verification)
@@ -1934,4 +1837,278 @@ pub fn run_six_alu_full_signoff() -> Result<SixAluFullSignoffReport, String> {
         all_six_closed: closed == specs.len(),
         alus,
     })
+}
+
+// ============================================================================
+// TODO V3-052 — Custom-Invented ISA HDL -> Track 4 Synthesis, Parity & Power
+// ============================================================================
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomIsaSiliconReport {
+    pub module_name: String,
+    pub verilog_source: String,
+    pub rtl_cell_count: usize,
+    pub mapped_cell_count: usize,
+    pub sequential_cells: usize,
+    pub combinational_cells: usize,
+    pub total_area_um2: f64,
+    pub critical_path_ns: f64,
+    pub f_max_mhz: f64,
+    pub leakage_power_nw: f64,
+    pub dynamic_power_mw: f64,
+    pub cycles_verified: usize,
+    pub parity_exact: bool,
+    pub cell_histogram: BTreeMap<String, usize>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystolicSiliconReport {
+    pub module_name: String,
+    pub verilog_source: String,
+    pub mapped_cell_count: usize,
+    pub sequential_cells: usize,
+    pub total_area_um2: f64,
+    pub critical_path_ns: f64,
+    pub f_max_mhz: f64,
+    pub expected_c: [u64; 4],
+    pub simulated_c: [u64; 4],
+    pub parity_exact: bool,
+}
+
+/// Compile a user-invented custom ISA execute unit to synthesizable Verilog-2005,
+/// synthesize to real SKY130A standard cells via Track 4 `ep-logic`, simulate the
+/// gate-level netlist across `test_stream`, and assert 100% bit-exact parity against
+/// `run_custom_isa_golden_trace` while reporting real area, STA `f_max`, and power.
+pub fn compile_custom_isa_to_silicon(
+    spec: &ep_chip::CustomIsaHdlSpec,
+    test_stream: &[(usize, u64, u64, u64)],
+    clock_mhz: f64,
+) -> Result<CustomIsaSiliconReport, String> {
+    if !clock_mhz.is_finite() || clock_mhz <= 0.0 {
+        return Err("clock_mhz must be finite and > 0".into());
+    }
+    let artifact = ep_chip::emit_custom_isa_hdl(spec)?;
+    let golden = ep_chip::run_custom_isa_golden_trace(spec, test_stream)?;
+    let (rtl, _rtl_rep) =
+        ep_logic::compile_verilog_to_rtl_ir(&artifact.source).map_err(|e| e.to_string())?;
+    let lib = ep_logic::sky130a_hd_builtin_liberty();
+    let mapped = ep_logic::techmap_verilog(
+        &artifact.source,
+        Some(&lib),
+        ep_logic::MapObjective::MinDelay,
+    )?;
+
+    let cycles: Vec<BTreeMap<String, u64>> = test_stream
+        .iter()
+        .map(|&(op_idx, rs1, rs2, acc)| {
+            let mut m = BTreeMap::new();
+            m.insert("op_sel".to_string(), op_idx as u64);
+            m.insert("rs1".to_string(), rs1);
+            m.insert("rs2".to_string(), rs2);
+            m.insert("acc".to_string(), acc);
+            m
+        })
+        .collect();
+    let sim_out = ep_logic::simulate_mapped_netlist(&mapped, &lib, &cycles)?;
+    let parity_exact = sim_out.len() == golden.len();
+    for (row, g) in sim_out.iter().zip(golden.iter()) {
+        let got = row.get("rd_out").copied().unwrap_or(u64::MAX);
+        if got != g.rd_val {
+            return Err(format!(
+                "RTL parity mismatch at pc={} ({}): golden=0x{:x}, gate_sim=0x{:x}",
+                g.pc, g.mnemonic, g.rd_val, got
+            ));
+        }
+    }
+
+    let crit_ns = mapped.critical_path_ns.max(1e-6);
+    let f_max_mhz = 1000.0 / crit_ns;
+    // Dynamic power P = E_dyn_per_cycle(pJ) * f(Hz) + P_leak(nW) converted to mW.
+    let dynamic_power_mw = (mapped.dynamic_internal_power_pj * 1e-12) * (clock_mhz * 1e6) * 1e3
+        + (mapped.leakage_power_nw * 1e-6);
+
+    Ok(CustomIsaSiliconReport {
+        module_name: artifact.module_name,
+        verilog_source: artifact.source,
+        rtl_cell_count: rtl.cells.len(),
+        mapped_cell_count: mapped.total_cells,
+        sequential_cells: mapped.sequential_cells,
+        combinational_cells: mapped.combinational_cells,
+        total_area_um2: mapped.total_area_um2,
+        critical_path_ns: mapped.critical_path_ns,
+        f_max_mhz,
+        leakage_power_nw: mapped.leakage_power_nw,
+        dynamic_power_mw,
+        cycles_verified: golden.len(),
+        parity_exact,
+        cell_histogram: mapped.cell_histogram,
+    })
+}
+
+/// Emit, synthesize (SKY130A), and cycle-accurately verify a 2x2 systolic MAC accelerator.
+pub fn compile_systolic_mac_2x2_to_silicon(
+    name: &str,
+    data_bits: u16,
+    a: [u64; 4],
+    b: [u64; 4],
+) -> Result<SystolicSiliconReport, String> {
+    let artifact =
+        ep_chip::emit_systolic_mac_2x2_hdl(name, data_bits, ep_chip::CustomHdlMode::Verilog2005)?;
+    let lib = ep_logic::sky130a_hd_builtin_liberty();
+    let mapped = ep_logic::techmap_verilog(
+        &artifact.source,
+        Some(&lib),
+        ep_logic::MapObjective::MinArea,
+    )?;
+
+    let mut cyc_rst = BTreeMap::new();
+    cyc_rst.insert("rst".to_string(), 1u64);
+    for k in ["a00", "a01", "a10", "a11", "b00", "b01", "b10", "b11"] {
+        cyc_rst.insert(k.to_string(), 0);
+    }
+    let mut cyc_run = BTreeMap::new();
+    cyc_run.insert("rst".to_string(), 0u64);
+    cyc_run.insert("a00".to_string(), a[0]);
+    cyc_run.insert("a01".to_string(), a[1]);
+    cyc_run.insert("a10".to_string(), a[2]);
+    cyc_run.insert("a11".to_string(), a[3]);
+    cyc_run.insert("b00".to_string(), b[0]);
+    cyc_run.insert("b01".to_string(), b[1]);
+    cyc_run.insert("b10".to_string(), b[2]);
+    cyc_run.insert("b11".to_string(), b[3]);
+
+    // Cycle 0 resets regs; cycle 1 captures product; cycle 2 presents registered outputs.
+    let sim =
+        ep_logic::simulate_mapped_netlist(&mapped, &lib, &[cyc_rst, cyc_run.clone(), cyc_run])?;
+    let last = &sim[sim.len() - 1];
+    let simulated_c = [
+        last.get("c00").copied().unwrap_or(0),
+        last.get("c01").copied().unwrap_or(0),
+        last.get("c10").copied().unwrap_or(0),
+        last.get("c11").copied().unwrap_or(0),
+    ];
+    let expected_c = [
+        a[0] * b[0] + a[1] * b[2],
+        a[0] * b[1] + a[1] * b[3],
+        a[2] * b[0] + a[3] * b[2],
+        a[2] * b[1] + a[3] * b[3],
+    ];
+    let parity_exact = simulated_c == expected_c;
+    if !parity_exact {
+        return Err(format!(
+            "systolic 2x2 mismatch: expected={expected_c:?}, sim={simulated_c:?}"
+        ));
+    }
+    let crit_ns = mapped.critical_path_ns.max(1e-6);
+    Ok(SystolicSiliconReport {
+        module_name: artifact.module_name,
+        verilog_source: artifact.source,
+        mapped_cell_count: mapped.total_cells,
+        sequential_cells: mapped.sequential_cells,
+        total_area_um2: mapped.total_area_um2,
+        critical_path_ns: mapped.critical_path_ns,
+        f_max_mhz: 1000.0 / crit_ns,
+        expected_c,
+        simulated_c,
+        parity_exact,
+    })
+}
+
+#[cfg(test)]
+mod track5b_rtl_to_gds_tests {
+    use super::*;
+
+    #[test]
+    fn full_adder_verilog_compiles_to_drc_lvs_clean_sky130_gdsii_and_monotone_sta() {
+        let rtl = r#"
+module full_adder(
+  input a,
+  input b,
+  input cin,
+  output sum,
+  output cout
+);
+  assign sum  = a ^ b ^ cin;
+  assign cout = (a & b) | (cin & (a ^ b));
+endmodule
+"#;
+        let res = compile_rtl_to_gds(rtl, 400, 0, 420, 840, 150, false)
+            .expect("full_adder RTL->GDSII must succeed");
+
+        assert!(
+            res.drc.clean,
+            "full_adder DRC violations: {:?}",
+            res.drc.violations
+        );
+        assert!(
+            res.lvs.clean,
+            "full_adder LVS mismatches: {:?}",
+            res.lvs.mismatches
+        );
+        assert!(res.gds_round_trip_verified);
+        assert!(res.signoff_pass);
+        assert!(res.pnr.std_cell_count >= 10);
+        assert!(res.pnr.total_wirelength_um > 10.0);
+        assert!(res.rcx.total_capacitance_ff > 1.0);
+        assert_eq!(res.post_route_corners.len(), 3);
+        let ff = &res.post_route_corners[0];
+        let tt = &res.post_route_corners[1];
+        let ss = &res.post_route_corners[2];
+        assert!(ff.critical_path_ps <= tt.critical_path_ps);
+        assert!(tt.critical_path_ps <= ss.critical_path_ps);
+        assert!(ss.critical_path_ps > ff.critical_path_ps);
+    }
+
+    #[test]
+    fn counter3_sequential_rtl_compiles_with_clean_drc_lvs_and_register_sta() {
+        let rtl = r#"
+module counter3(
+  input clk,
+  input rst,
+  input en,
+  output reg [2:0] count
+);
+  always @(posedge clk) begin
+    if (rst)
+      count <= 3'd0;
+    else if (en)
+      count <= count + 3'd1;
+  end
+endmodule
+"#;
+        let res = compile_rtl_to_gds(rtl, 600, 0, 420, 840, 150, false)
+            .expect("counter3 RTL->GDSII must succeed");
+
+        assert!(
+            res.drc.clean,
+            "counter3 DRC violations: {:?}",
+            res.drc.violations
+        );
+        assert!(
+            res.lvs.clean,
+            "counter3 LVS mismatches: {:?}",
+            res.lvs.mismatches
+        );
+        assert!(res.gds_round_trip_verified);
+        assert!(res.signoff_pass);
+        assert!(res.synth.dff_count == 3);
+        assert!(res.pnr.row_count >= 2);
+        assert!(res.post_route_corners[1].f_max_mhz.unwrap_or(0.0) > 100.0);
+    }
+
+    #[test]
+    fn injected_drc_defect_blocks_rtl_signoff_fail_closed() {
+        let rtl = r#"
+module inv_test(input a, output y);
+  assign y = ~a;
+endmodule
+"#;
+        let res = compile_rtl_to_gds(rtl, 300, 1, 420, 840, 150, true)
+            .expect("compile with defect should return blocked signoff report");
+        assert!(!res.drc.clean);
+        assert!(!res.signoff_pass);
+        assert!(!res.drc_overlays.is_empty());
+    }
 }

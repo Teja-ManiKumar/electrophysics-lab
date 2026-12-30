@@ -57,3 +57,62 @@ impl CustomIsaHook for FusedMacHook {
         Some(CustomEffect { cycle_cost: 1 })
     }
 }
+
+/// Extensible multi-operation custom-ISA hook (V3-052) dispatching MAC, CRC8,
+/// bit-permute, popcount, saturating add/sub, and rotate-left encodings.
+#[derive(Debug, Clone)]
+pub struct ExtendedCustomIsaHook {
+    pub data_bits: u16,
+    pub ops: Vec<(u8, u8, u8, &'static str, crate::hdl_emit::CustomOpKind)>,
+}
+
+impl ExtendedCustomIsaHook {
+    pub fn mac_crc_bitperm_default() -> Self {
+        use crate::hdl_emit::CustomOpKind;
+        Self {
+            data_bits: 8,
+            ops: vec![
+                (0x0B, 0, 0x01, "CUSTOM.MAC", CustomOpKind::Mac),
+                (0x0B, 1, 0x02, "CUSTOM.CRC8", CustomOpKind::Crc8Step),
+                (
+                    0x0B,
+                    2,
+                    0x03,
+                    "CUSTOM.BITPERM",
+                    CustomOpKind::BitPerm {
+                        map: [7, 6, 5, 4, 3, 2, 1, 0],
+                    },
+                ),
+            ],
+        }
+    }
+}
+
+impl CustomIsaHook for ExtendedCustomIsaHook {
+    fn mnemonic(&self, word: u32) -> &'static str {
+        let f = crate::isa::decode(word);
+        self.ops
+            .iter()
+            .find(|(op, f3, f7, _, _)| {
+                u32::from(*op) == f.opcode && u32::from(*f3) == f.f3 && u32::from(*f7) == f.f7
+            })
+            .map(|(_, _, _, name, _)| *name)
+            .unwrap_or("CUSTOM.UNK")
+    }
+
+    fn execute(&mut self, word: u32, regs: &mut [i32; 32]) -> Option<CustomEffect> {
+        let f = crate::isa::decode(word);
+        let (_, _, _, _, kind) = self.ops.iter().find(|(op, f3, f7, _, _)| {
+            u32::from(*op) == f.opcode && u32::from(*f3) == f.f3 && u32::from(*f7) == f.f7
+        })?;
+        let val = crate::hdl_emit::eval_custom_op(
+            kind,
+            regs[f.rs1] as u32 as u64,
+            regs[f.rs2] as u32 as u64,
+            regs[f.rd] as u32 as u64,
+            self.data_bits,
+        );
+        regs[f.rd] = val as i32;
+        Some(CustomEffect { cycle_cost: 1 })
+    }
+}

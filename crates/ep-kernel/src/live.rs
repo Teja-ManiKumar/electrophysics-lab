@@ -966,6 +966,12 @@ pub enum LivePayload {
         #[serde(default = "default_rv64_max_steps", rename = "maxSteps")]
         max_steps: u64,
     },
+    CustomHdlEmit {
+        #[serde(default = "default_custom_hdl_preset")]
+        preset: String,
+        #[serde(default = "default_custom_hdl_clock_mhz", rename = "clockMhz")]
+        clock_mhz: f64,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -1348,6 +1354,14 @@ fn default_rv64_boot_banner() -> String {
 
 fn default_rv64_max_steps() -> u64 {
     5000
+}
+
+fn default_custom_hdl_preset() -> String {
+    "mac_crc_bitperm_8bit".to_string()
+}
+
+fn default_custom_hdl_clock_mhz() -> f64 {
+    100.0
 }
 
 fn default_pdn_static_current_a() -> f64 {
@@ -2930,6 +2944,91 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                 }),
             )
         }
+        LivePayload::CustomHdlEmit { preset, clock_mhz } => match preset.as_str() {
+            "mac_crc_bitperm_8bit" => {
+                let spec = ep_chip::reference_mac_crc_bitperm_spec();
+                let stream = vec![
+                    (0, 3, 5, 7),
+                    (0, 12, 4, 9),
+                    (1, 0xA5, 0x3C, 0),
+                    (1, 0x55, 0x0F, 0),
+                    (2, 0b1011_0010, 0, 0),
+                    (2, 0b0001_1101, 0, 0),
+                ];
+                let rep = match crate::rtl_to_gds::compile_custom_isa_to_silicon(
+                    &spec, &stream, *clock_mhz,
+                ) {
+                    Ok(r) => r,
+                    Err(reason) => {
+                        return LiveResponse::refused(
+                            req,
+                            backend,
+                            reason,
+                            ProvenanceBadge::SimulatedPhysicsModel,
+                        );
+                    }
+                };
+                LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "custom-isa-verilog2005-sky130a-techmap-parity",
+                    None,
+                    serde_json::json!(rep),
+                )
+            }
+            "systolic_2x2" => {
+                let rep = match crate::rtl_to_gds::compile_systolic_mac_2x2_to_silicon(
+                    "ep_sys",
+                    3,
+                    [1, 2, 3, 4],
+                    [2, 0, 1, 3],
+                ) {
+                    Ok(r) => r,
+                    Err(reason) => {
+                        return LiveResponse::refused(
+                            req,
+                            backend,
+                            reason,
+                            ProvenanceBadge::SimulatedPhysicsModel,
+                        );
+                    }
+                };
+                LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "systolic-2x2-verilog2005-sky130a-techmap-parity",
+                    None,
+                    serde_json::json!(rep),
+                )
+            }
+            "overlap_negative_control" => {
+                let mut bad = ep_chip::reference_mac_crc_bitperm_spec();
+                bad.ops[1].funct3 = bad.ops[0].funct3;
+                bad.ops[1].funct7 = bad.ops[0].funct7;
+                match ep_chip::emit_custom_isa_hdl(&bad) {
+                    Ok(_) => LiveResponse::refused(
+                        req,
+                        backend,
+                        "expected encoding collision error".into(),
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    ),
+                    Err(reason) => LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    ),
+                }
+            }
+            other => LiveResponse::refused(
+                req,
+                backend,
+                format!("unsupported customHdlEmit preset '{other}'"),
+                ProvenanceBadge::SimulatedPhysicsModel,
+            ),
+        },
         LivePayload::HierarchicalAluSignoff { bit_width, arch } => {
             let carry_arch = match arch.to_ascii_lowercase().as_str() {
                 "ripple" => ep_chip::AluCarryArch::Ripple,

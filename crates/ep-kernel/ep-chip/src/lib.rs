@@ -77,6 +77,7 @@ pub mod gdb_rsp;
 pub mod gdsii;
 pub mod gpu;
 pub mod gpu_pipeline;
+pub mod hdl_emit;
 pub mod isa;
 pub mod layout;
 pub mod lef_def;
@@ -127,7 +128,7 @@ pub use cpu::{Cpu, CpuError, CpuIsa, RunResult, StepOutcome, Trace, Trap};
 pub use cts::{
     synthesize_clock_tree, ClockSink, CtsConfig, CtsNode, CtsNodeKind, CtsResult, CtsSegment,
 };
-pub use custom::{CustomEffect, CustomIsaHook};
+pub use custom::{CustomEffect, CustomIsaHook, ExtendedCustomIsaHook};
 pub use custom_arch::{
     run_custom_arch, BlankChipFloorplanSpec, CustomArchReport, CustomArchRequest, CustomIsaSpec,
     CustomOpDef, DieBlockSpec, OpSemantics,
@@ -177,6 +178,12 @@ pub use gpu::{
 pub use gpu_pipeline::{
     run_accel_pipeline_preset, AccelPresetResult, SimtAluOp, SimtInst, SimtPipeline,
     SimtPipelineConfig, SimtPipelineReport, SimtSchedulerPolicy,
+};
+pub use hdl_emit::{
+    emit_custom_isa_hdl, emit_systolic_mac_2x2_hdl, eval_custom_op, reference_mac_crc_bitperm_spec,
+    run_custom_isa_golden_trace, validate_custom_isa_hdl, CustomEncodingSpec, CustomHdlMode,
+    CustomIsaHdlSpec, CustomOpKind, CustomTraceEntry, EmittedHdlArtifact, PipelineStageSpec,
+    STANDARD_RV32I_OPCODES,
 };
 pub use isa::{expand_rvc, nan_box_f32, unbox_f32, CANONICAL_QNAN_F32, CANONICAL_QNAN_F64};
 pub use layout::{

@@ -270,6 +270,11 @@ export type LivePayload =
       banner?: string;
       maxSteps?: number;
     }
+  | {
+      kind: 'customHdlEmit';
+      preset?: 'mac_crc_bitperm_8bit' | 'systolic_2x2' | 'overlap_negative_control' | string;
+      clockMhz?: number;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }
