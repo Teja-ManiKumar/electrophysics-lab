@@ -697,3 +697,57 @@ pub fn audit_pour_island_clearances(
         violations,
     }
 }
+
+/// Exact `i64` nanometer bounding box for a copper pour slab polygon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PourSlabBBoxNm {
+    pub min_x: i64,
+    pub min_y: i64,
+    pub max_x: i64,
+    pub max_y: i64,
+}
+
+/// Extract exact `i64` nanometer clearance bounding boxes for all surviving copper-pour slabs
+/// so `SpatialIndexNm` can index copper pours alongside tracks, pads, and vias without drift.
+pub fn extract_pour_clearance_bboxes_nm(
+    pour: &CopperPour,
+    result: &PourBooleanResult,
+) -> Result<Vec<(String, crate::stackup::CopperLayer, PourSlabBBoxNm)>, String> {
+    const MM_TO_NM: f64 = 1_000_000.0;
+    let to_nm = |v: f64| -> Result<i64, String> {
+        if !v.is_finite() {
+            return Err(format!(
+                "copper pour '{}' contains non-finite coordinate",
+                pour.id
+            ));
+        }
+        let scaled = (v * MM_TO_NM).round();
+        if scaled.abs() > 1e15 {
+            return Err(format!(
+                "copper pour '{}' coordinate {v} mm exceeds i64 nm range",
+                pour.id
+            ));
+        }
+        Ok(scaled as i64)
+    };
+    let mut out = Vec::new();
+    for (island_idx, island) in result.islands.iter().enumerate() {
+        for (slab_idx, slab) in island.filled_polygons.iter().enumerate() {
+            let Some((x0, y0, x1, y1)) = rect_bounds(slab) else {
+                continue;
+            };
+            out.push((
+                format!("{}_i{}_s{}", pour.id, island_idx, slab_idx),
+                pour.layer,
+                PourSlabBBoxNm {
+                    min_x: to_nm(x0)?,
+                    min_y: to_nm(y0)?,
+                    max_x: to_nm(x1)?,
+                    max_y: to_nm(y1)?,
+                },
+            ));
+        }
+    }
+    Ok(out)
+}

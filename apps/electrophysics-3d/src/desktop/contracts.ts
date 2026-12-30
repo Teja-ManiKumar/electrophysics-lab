@@ -310,6 +310,14 @@ export type LivePayload =
       targetZDiffOhm?: number;
       backdrillStubMm?: number;
     }
+  | {
+      kind: 'pcbAutoroutePns';
+      preset?: string;
+      boardWidthMm?: number;
+      boardHeightMm?: number;
+      nets?: Record<string, unknown>[];
+      keepouts?: Record<string, unknown>[];
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }

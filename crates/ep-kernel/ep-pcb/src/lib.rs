@@ -90,19 +90,28 @@ pub use sipi::{
 pub use stackup::{CopperLayer, PcbBoard, PcbStackup, TraceSegment, Via};
 pub use zip_writer::{build_stored_zip, crc32_ieee, encode_base64};
 
-pub use astar_router::{route_assembly_astar_ripup, AStarRouteReport, AStarRouterConfig};
+pub use astar_router::{
+    route_assembly_astar_ripup, route_multinet_pathfinder, AStarRouteReport, AStarRouterConfig,
+    MultiLayerRouteNetRequest, MultiNetPathfinderConfig, MultiNetPathfinderReport,
+};
 pub use kicad_sch::{
     export_kicad_sch, parse_kicad_sch, KicadSchLabel, KicadSchSymbol, KicadSchWire, KicadSchematic,
 };
 pub use pns_router::{
-    generate_teardrops, generate_via_stitching_fence, route_and_tune_diff_pair,
-    route_push_and_shove, route_walkaround, run_pns_router_preset, DiffPairPhaseReport,
-    DiffPairPhaseRequest, PnsMode, PnsPresetReport, PnsRouteReport, PnsRouteRequest,
-    PnsRouterConfig, TeardropShape, ViaStitchReport,
+    audit_board_clearances_nm, generate_teardrops, generate_via_stitching_fence,
+    generate_via_stitching_fence_rf, max_stitch_via_pitch_mm, mm_to_nm, nm_to_mm,
+    point_to_segment_closer_than_nm, route_and_tune_diff_pair, route_coupled_diff_pair,
+    route_push_and_shove, route_push_and_shove_cascade, route_walkaround,
+    run_mcu_ddr_spi_4layer_benchmark, run_pns_router_preset, segment_to_rect_closer_than_nm,
+    segment_to_segment_closer_than_nm, segments_intersect_nm, BBoxNm, CoupledDiffPairReport,
+    CoupledDiffPairRequest, DiffPairPhaseReport, DiffPairPhaseRequest, KeepoutZoneNm,
+    McuDdrSpiBoardReport, PnsExtendedRequest, PnsFailureRegion, PnsMode, PnsPresetReport,
+    PnsRouteReport, PnsRouteRequest, PnsRouterConfig, RfViaStitchReport, SpatialGeomNm,
+    SpatialIndexNm, SpatialItemKind, SpatialItemNm, TeardropShape, ViaStitchReport, NM_PER_MM,
 };
 pub use polygon_pour::{
-    audit_pour_island_clearances, compute_copper_pour_polygons, Point2D, Polygon2D,
-    PourBooleanConfig, PourBooleanResult, PourClearanceAudit,
+    audit_pour_island_clearances, compute_copper_pour_polygons, extract_pour_clearance_bboxes_nm,
+    Point2D, Polygon2D, PourBooleanConfig, PourBooleanResult, PourClearanceAudit, PourSlabBBoxNm,
 };
 pub use step_io::{
     check_assembly_step_collisions, component_step_aabb_mm, export_assembly_step,

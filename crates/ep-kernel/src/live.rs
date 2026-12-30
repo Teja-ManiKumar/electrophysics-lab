@@ -1018,6 +1018,18 @@ pub enum LivePayload {
         #[serde(default, rename = "backdrillStubMm")]
         backdrill_stub_mm: Option<f64>,
     },
+    PcbAutoroutePns {
+        #[serde(default)]
+        preset: Option<String>,
+        #[serde(default, rename = "boardWidthMm")]
+        board_width_mm: Option<f64>,
+        #[serde(default, rename = "boardHeightMm")]
+        board_height_mm: Option<f64>,
+        #[serde(default)]
+        nets: Option<Vec<ep_pcb::MultiLayerRouteNetRequest>>,
+        #[serde(default)]
+        keepouts: Option<Vec<ep_pcb::KeepoutZoneNm>>,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -5158,6 +5170,78 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "pns-router-diffpair-phase",
+                    None,
+                    val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::PcbAutoroutePns {
+            preset,
+            board_width_mm,
+            board_height_mm,
+            nets,
+            keepouts,
+        } => {
+            let outcome = if let Some(custom_nets) = nets {
+                let mut board = ep_pcb::PcbBoard {
+                    name: "ipc_autoroute_4l".into(),
+                    width_mm: board_width_mm.unwrap_or(60.0),
+                    height_mm: board_height_mm.unwrap_or(40.0),
+                    stackup: ep_pcb::PcbStackup::fr4_4layer_1oz(),
+                    segments: Vec::new(),
+                    vias: Vec::new(),
+                };
+                if let Some(kos) = keepouts {
+                    for ko in kos {
+                        let bx0 = ep_pcb::nm_to_mm(ko.bbox_nm.min_x);
+                        let by0 = ep_pcb::nm_to_mm(ko.bbox_nm.min_y);
+                        let bx1 = ep_pcb::nm_to_mm(ko.bbox_nm.max_x);
+                        let by1 = ep_pcb::nm_to_mm(ko.bbox_nm.max_y);
+                        let cx = 0.5 * (bx0 + bx1);
+                        let cy = 0.5 * (by0 + by1);
+                        let hw = (bx1 - bx0).abs().max(0.4);
+                        let hh = (by1 - by0).abs().max(0.4);
+                        let layer = ko.layer.unwrap_or(ep_pcb::CopperLayer::FCu);
+                        board.segments.push(ep_pcb::TraceSegment {
+                            id: format!("ko_wall_{}", ko.id),
+                            net: "__KEEPOUT__".into(),
+                            layer,
+                            x1_mm: cx - 0.5 * hw,
+                            y1_mm: cy,
+                            x2_mm: cx + 0.5 * hw,
+                            y2_mm: cy,
+                            width_mm: hh,
+                            is_power_net: false,
+                            max_voltage_v: 0.0,
+                        });
+                    }
+                }
+                ep_pcb::route_multinet_pathfinder(
+                    &mut board,
+                    custom_nets,
+                    &ep_pcb::MultiNetPathfinderConfig::default(),
+                )
+                .map(|r| serde_json::to_value(r).unwrap_or(serde_json::Value::Null))
+                .map_err(|e| e.to_string())
+            } else {
+                match preset.as_deref().unwrap_or("mcu_ddr_spi_4layer") {
+                    "mcu_ddr_spi_4layer" => ep_pcb::run_mcu_ddr_spi_4layer_benchmark()
+                        .map(|r| serde_json::to_value(r).unwrap_or(serde_json::Value::Null)),
+                    other => Err(format!("unsupported pcbAutoroutePns preset '{other}'")),
+                }
+            };
+            match outcome {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "pns-pathfinder-nm-autorouter",
                     None,
                     val,
                 ),
