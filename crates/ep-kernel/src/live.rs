@@ -980,6 +980,12 @@ pub enum LivePayload {
         #[serde(default = "default_simt_tensor_dim")]
         dim: usize,
     },
+    LockstepDvCampaign {
+        #[serde(default = "default_dv_seed")]
+        seed: u64,
+        #[serde(default = "default_dv_target", rename = "targetInstructions")]
+        target_instructions: usize,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -1382,6 +1388,14 @@ fn default_simt_tensor_dtype() -> String {
 
 fn default_simt_tensor_dim() -> usize {
     16
+}
+
+fn default_dv_seed() -> u64 {
+    0x0540_2026_1230
+}
+
+fn default_dv_target() -> usize {
+    100_000
 }
 
 fn default_pdn_static_current_a() -> f64 {
@@ -3136,6 +3150,49 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     ProvenanceBadge::SimulatedArchitecturalModel,
                 ),
             }
+        }
+        LivePayload::LockstepDvCampaign {
+            seed,
+            target_instructions,
+        } => {
+            let rep = match ep_chip::run_lockstep_dv_campaign(&ep_chip::LockstepDvConfig {
+                seed: *seed,
+                target_instructions: *target_instructions,
+                mutant: None,
+                trace_window_len: 16,
+            }) {
+                Ok(r) => r,
+                Err(reason) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedArchitecturalModel,
+                    );
+                }
+            };
+            let mutants = match ep_chip::run_mutant_kill_suite(*seed) {
+                Ok(m) => m,
+                Err(reason) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedArchitecturalModel,
+                    );
+                }
+            };
+            LiveResponse::ok(
+                req,
+                backend,
+                ProvenanceBadge::SimulatedArchitecturalModel,
+                "rvfi64-lockstep-constrained-random-coverage-mutants",
+                None,
+                serde_json::json!({
+                    "campaign": rep,
+                    "mutants": mutants,
+                }),
+            )
         }
         LivePayload::HierarchicalAluSignoff { bit_width, arch } => {
             let carry_arch = match arch.to_ascii_lowercase().as_str() {

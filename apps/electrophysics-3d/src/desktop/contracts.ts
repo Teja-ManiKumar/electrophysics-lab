@@ -281,6 +281,11 @@ export type LivePayload =
       dtype?: 'fp32' | 'fp16' | 'bf16' | 'int8' | string;
       dim?: number;
     }
+  | {
+      kind: 'lockstepDvCampaign';
+      seed?: number;
+      targetInstructions?: number;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }

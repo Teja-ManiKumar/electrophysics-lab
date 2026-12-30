@@ -81,6 +81,7 @@ pub mod hdl_emit;
 pub mod isa;
 pub mod layout;
 pub mod lef_def;
+pub mod lockstep_dv;
 pub mod logic_capture;
 pub mod lvs;
 pub mod mmu_cache;
@@ -197,6 +198,10 @@ pub use lef_def::{
     parse_def, parse_lef, write_def, write_lef, DefComponent, DefDesign, DefNet, DefPin,
     DefRouteSeg, DefRow, DefTrack, LefDirection, LefLayer, LefLayerKind, LefLibrary, LefMacro,
     LefPin, LefRect, LefSite, LEF_DEF_UNITS_PER_MICRON,
+};
+pub use lockstep_dv::{
+    run_lockstep_dv_campaign, run_mutant_kill_suite, DutMutantKind, FunctionalCoverageReport,
+    LockstepDivergenceReport, LockstepDvConfig, LockstepDvReport, MutantSuiteReport, RvfiPacket64,
 };
 pub use logic_capture::{
     CaptureReport, CaptureState, CapturedSample, OnChipTraceBuffer, SignalProbe, TriggerCondition,
