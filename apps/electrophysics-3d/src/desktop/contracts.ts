@@ -215,6 +215,21 @@ export type LivePayload =
       nets?: Record<string, unknown>[];
       routerConfig?: Record<string, unknown>;
     }
+  | {
+      kind: 'timingClosure';
+      preset?:
+        | 'sky130a_underbuffered_setup'
+        | 'sky130a_setup_and_hold'
+        | 'sky130a_impossible_period'
+        | 'custom'
+        | string;
+      clockPeriodPs?: number;
+      maxCapFf?: number;
+      maxSlewPs?: number;
+      nodes?: Record<string, unknown>[];
+      nets?: Record<string, unknown>[];
+      closureConfig?: Record<string, unknown>;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }

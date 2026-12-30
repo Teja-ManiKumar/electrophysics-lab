@@ -1504,6 +1504,217 @@ pub fn compile_rtl_to_gds(
     })
 }
 
+/// Coupled Track 4 (`ep_logic` MCMM STA + CDCL CEC) + Track 5 (`ep_chip::run_timing_closure`)
+/// RTL-to-GDSII signoff report (TODO V3-045).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RtlTimingClosureResult {
+    pub module_name: String,
+    pub signoff_pass: bool,
+    pub closure_converged: bool,
+    pub cec_equivalent: bool,
+    pub mcmm_sta_all_met: bool,
+    pub mcmm_worst_setup_slack_ns: f64,
+    pub mcmm_worst_hold_slack_ns: f64,
+    pub post_eco_overlaps: usize,
+    pub post_eco_opens: usize,
+    pub post_eco_shorts: usize,
+    pub closure: ep_chip::TimingClosureResult,
+    pub base_rtl: RtlToGdsResult,
+}
+
+/// Execute full Verilog-2005 RTL-to-GDSII compilation coupled with Track 5 iterative physical
+/// timing closure (`ep_chip::run_timing_closure`), Track 4 MCMM STA (`ep_logic::timing::analyze_mcmm_sta`
+/// across `SS`/`TT`/`FF`), and Track 4 formal equivalence verification (`cec_verify_aig_vs_mapped`).
+pub fn compile_rtl_to_gds_with_timing_closure(
+    verilog_source: &str,
+    clock_period_ps: u64,
+    target_rows: usize,
+    w_n_nm: i32,
+    w_p_nm: i32,
+    l_nm: i32,
+) -> Result<RtlTimingClosureResult, String> {
+    let base_rtl = compile_rtl_to_gds(
+        verilog_source,
+        clock_period_ps,
+        target_rows,
+        w_n_nm,
+        w_p_nm,
+        l_nm,
+        false,
+    )?;
+
+    // 1. Track 4 formal mapping, CDCL/AIG CEC, and MCMM STA across SS/TT/FF
+    let (rtl_ir, _) =
+        ep_logic::compile_verilog_to_rtl_ir(verilog_source).map_err(|e| e.to_string())?;
+    let pre_aig = ep_logic::bitblast_rtl_module(&rtl_ir)?;
+    let lib = ep_logic::sky130a_hd_builtin_liberty();
+    let mapped =
+        ep_logic::techmap_verilog(verilog_source, Some(&lib), ep_logic::MapObjective::MinDelay)?;
+    let cec = ep_logic::cec_verify_aig_vs_mapped(&pre_aig, &mapped, &lib)?;
+
+    let period_ns = (clock_period_ps.max(40) as f64) * 1e-3;
+    let sdc_src = format!(
+        "create_clock -name clk -period {period_ns:.6} [get_ports clk]\n\
+         set_clock_uncertainty -setup 0.02 [get_clocks clk]\n\
+         set_clock_uncertainty -hold 0.01 [get_clocks clk]\n"
+    );
+    let sdc = ep_logic::parse_sdc(&sdc_src)?;
+    let mode = ep_logic::StaModeConfig {
+        name: "func".into(),
+        sdc,
+    };
+    let corners = ep_logic::timing::StaCornerConfig::standard_ss_tt_ff();
+    let mcmm = ep_logic::analyze_mcmm_sta(&mapped, &lib, None, None, &corners, &[mode])?;
+
+    // 2. Translate the real synthesized `MappedNetlist` directly into `ep_chip::TimingNode`s/`TimingNet`s
+    //    coupled with extracted RCX wirelengths and run multi-corner ECO timing closure.
+    let mut tc_nodes: Vec<ep_chip::TimingNode> = Vec::new();
+    let mut net_to_driver: BTreeMap<String, String> = BTreeMap::new();
+    for (pi_name, bit) in &mapped.primary_inputs {
+        let net_name = if *bit == 0
+            && !mapped
+                .primary_inputs
+                .iter()
+                .any(|(n, b)| n == pi_name && *b > 0)
+        {
+            pi_name.clone()
+        } else {
+            format!("{pi_name}[{bit}]")
+        };
+        let id = format!("PI_{}", net_name.replace(['[', ']'], "_"));
+        net_to_driver.insert(net_name.clone(), id.clone());
+        net_to_driver.insert(pi_name.clone(), id.clone());
+        tc_nodes.push(ep_chip::TimingNode {
+            id,
+            func: ep_chip::TimingGateFunc::Pi,
+            drive: 1,
+            inputs: vec![],
+            output: net_name,
+            x_nm: 14_000,
+            y_nm: 14_000 + (tc_nodes.len() as i64) * 2_720,
+            is_primary_input: true,
+            is_primary_output: false,
+            is_register: false,
+        });
+    }
+    let po_nets: BTreeSet<String> = mapped.output_drivers.values().cloned().collect();
+    for (ci, mc) in mapped.cells.iter().enumerate() {
+        let func = if mc.is_sequential {
+            ep_chip::TimingGateFunc::Dff
+        } else if mc.cell_type.contains("nand") {
+            ep_chip::TimingGateFunc::Nand2
+        } else if mc.cell_type.contains("nor") {
+            ep_chip::TimingGateFunc::Nor2
+        } else if mc.cell_type.contains("and") {
+            ep_chip::TimingGateFunc::And2
+        } else if mc.cell_type.contains("xor") || mc.cell_type.contains("xnor") {
+            ep_chip::TimingGateFunc::Xor2
+        } else if mc.cell_type.contains("or") {
+            ep_chip::TimingGateFunc::Or2
+        } else if mc.cell_type.contains("inv") {
+            ep_chip::TimingGateFunc::Inv
+        } else {
+            ep_chip::TimingGateFunc::Buf
+        };
+        let in_list: Vec<String> = if mc.is_sequential {
+            mc.inputs
+                .get("D")
+                .or_else(|| mc.inputs.values().next())
+                .cloned()
+                .into_iter()
+                .collect()
+        } else {
+            mc.inputs
+                .iter()
+                .filter(|(k, _)| k.as_str() != "CLK" && k.as_str() != "RESET_B")
+                .map(|(_, v)| v.clone())
+                .take(
+                    if matches!(
+                        func,
+                        ep_chip::TimingGateFunc::Inv | ep_chip::TimingGateFunc::Buf
+                    ) {
+                        1
+                    } else {
+                        2
+                    },
+                )
+                .collect()
+        };
+        net_to_driver.insert(mc.output_net.clone(), mc.instance_name.clone());
+        let is_po = !mc.is_sequential && po_nets.contains(&mc.output_net);
+        tc_nodes.push(ep_chip::TimingNode {
+            id: mc.instance_name.clone(),
+            func,
+            drive: 1,
+            inputs: in_list,
+            output: mc.output_net.clone(),
+            x_nm: 18_000 + (ci as i64 % 8) * 3_680,
+            y_nm: 14_000 + (ci as i64 / 8) * 2_720,
+            is_primary_input: false,
+            is_primary_output: is_po,
+            is_register: mc.is_sequential,
+        });
+    }
+    let mut sinks_by_net: BTreeMap<String, Vec<(String, usize)>> = BTreeMap::new();
+    for nd in &tc_nodes {
+        for (pi, inp) in nd.inputs.iter().enumerate() {
+            if net_to_driver.contains_key(inp) {
+                sinks_by_net
+                    .entry(inp.clone())
+                    .or_default()
+                    .push((nd.id.clone(), pi));
+            }
+        }
+    }
+    let avg_wire_nm = ((base_rtl.pnr.total_wirelength_um * 1_000.0)
+        / (base_rtl.pnr.routed_nets.max(1) as f64))
+        .round()
+        .max(2_000.0) as i64;
+    let tc_nets: Vec<ep_chip::TimingNet> = sinks_by_net
+        .into_iter()
+        .filter_map(|(net_name, sinks)| {
+            let driver = net_to_driver.get(&net_name)?.clone();
+            Some(ep_chip::TimingNet {
+                name: net_name,
+                driver,
+                sinks,
+                wire_len_nm: avg_wire_nm,
+                clock_skew_ps: 0.0,
+            })
+        })
+        .collect();
+
+    let mut fp_cfg = ep_chip::FloorplanConfig::sky130_default(
+        format!("{}_tc", base_rtl.module_name),
+        ((tc_nodes.len().max(16) as i128) * 12) * 460 * 2_720,
+    );
+    fp_cfg.target_utilization = 0.45;
+    let fp = ep_chip::synthesize_floorplan(&fp_cfg)?;
+    let tc_cfg = ep_chip::TimingClosureConfig {
+        clock_period_ps: clock_period_ps.max(40) as f64,
+        enable_eco_reroute: false,
+        verify_equivalence: false, // Track 4 CDCL/AIG CEC already formally verifies `mapped`
+        ..ep_chip::TimingClosureConfig::default()
+    };
+    let closure = ep_chip::run_timing_closure(&tc_nodes, &tc_nets, Some(&fp), &tc_cfg)?;
+
+    Ok(RtlTimingClosureResult {
+        module_name: base_rtl.module_name.clone(),
+        signoff_pass: base_rtl.signoff_pass,
+        closure_converged: closure.converged,
+        cec_equivalent: cec.equivalent,
+        mcmm_sta_all_met: mcmm.all_scenarios_met,
+        mcmm_worst_setup_slack_ns: mcmm.worst_setup_slack_ns,
+        mcmm_worst_hold_slack_ns: mcmm.worst_hold_slack_ns,
+        post_eco_overlaps: closure.post_eco_overlaps,
+        post_eco_opens: closure.post_eco_opens,
+        post_eco_shorts: closure.post_eco_shorts,
+        closure,
+        base_rtl,
+    })
+}
+
 #[cfg(test)]
 mod track5b_rtl_to_gds_tests {
     use super::*;

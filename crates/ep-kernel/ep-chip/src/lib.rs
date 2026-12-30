@@ -90,6 +90,7 @@ pub mod rvfi_pmp;
 pub mod sensors;
 pub mod soc;
 pub mod soc_composer;
+pub mod timing_closure;
 pub mod tpu;
 pub mod tpu_decoupled;
 pub mod twin;
@@ -253,4 +254,9 @@ pub use soc_composer::{
     compose_custom_soc, CustomSocReport, CustomSocSpec, HeterogeneousTileKind,
     SocCornerThermalReport, SocFabricLink, SocThermalCorner, SocTileSpec, TileThermalTelemetry,
     SOC_COMPOSER_PROVENANCE,
+};
+pub use timing_closure::{
+    build_setup_plus_hold_benchmark, build_underbuffered_setup_benchmark, run_timing_closure,
+    CornerClosureMetrics, TimingClosureConfig, TimingClosureResult, TimingCorner, TimingGateFunc,
+    TimingNet, TimingNode,
 };

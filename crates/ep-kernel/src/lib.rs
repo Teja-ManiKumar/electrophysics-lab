@@ -61,6 +61,9 @@ pub use job_stream::{
 pub use live::{
     dispatch, dispatch_json, LivePayload, LiveRequest, LiveResponse, KERNEL_PROTOCOL_VERSION,
 };
+pub use rtl_to_gds::{
+    compile_rtl_to_gds, compile_rtl_to_gds_with_timing_closure, RtlTimingClosureResult,
+};
 pub use sidecar_gate::{
     run_sealed_sidecar, seal_sidecar_manifest, sha256_file_hex, verify_sidecar_binaries_on_disk,
     verify_sidecar_manifest, SidecarExecReport, SidecarExecRequest, SidecarSealEntry,

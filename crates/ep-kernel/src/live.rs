@@ -904,6 +904,22 @@ pub enum LivePayload {
         #[serde(default, rename = "routerConfig")]
         router_config: Option<ep_chip::RouterConfig>,
     },
+    TimingClosure {
+        #[serde(default = "default_timing_closure_preset")]
+        preset: String,
+        #[serde(default, rename = "clockPeriodPs")]
+        clock_period_ps: Option<f64>,
+        #[serde(default, rename = "maxCapFf")]
+        max_cap_ff: Option<f64>,
+        #[serde(default, rename = "maxSlewPs")]
+        max_slew_ps: Option<f64>,
+        #[serde(default)]
+        nodes: Option<Vec<ep_chip::TimingNode>>,
+        #[serde(default)]
+        nets: Option<Vec<ep_chip::TimingNet>>,
+        #[serde(default, rename = "closureConfig")]
+        closure_config: Option<ep_chip::TimingClosureConfig>,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -1226,6 +1242,10 @@ fn default_placement_cts_preset() -> String {
 
 fn default_asic_route_preset() -> String {
     "alu8_multilayer".to_string()
+}
+
+fn default_timing_closure_preset() -> String {
+    "sky130a_underbuffered_setup".to_string()
 }
 
 fn default_pdn_static_current_a() -> f64 {
@@ -2515,6 +2535,115 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     ProvenanceBadge::SimulatedPhysicsModel,
                 ),
             }
+        }
+        LivePayload::TimingClosure {
+            preset,
+            clock_period_ps,
+            max_cap_ff,
+            max_slew_ps,
+            nodes,
+            nets,
+            closure_config,
+        } => {
+            let (fp_cfg_opt, tc_nodes, tc_nets, mut tc_cfg) = match preset.as_str() {
+                "sky130a_underbuffered_setup" => {
+                    let (fc, ns, nts, c) = ep_chip::build_underbuffered_setup_benchmark();
+                    (Some(fc), ns, nts, c)
+                }
+                "sky130a_setup_and_hold" => {
+                    let (fc, ns, nts, c) = ep_chip::build_setup_plus_hold_benchmark();
+                    (Some(fc), ns, nts, c)
+                }
+                "sky130a_impossible_period" => {
+                    let (fc, ns, nts, mut c) = ep_chip::build_underbuffered_setup_benchmark();
+                    c.clock_period_ps = 10.0;
+                    c.enable_relegalization = false;
+                    c.enable_eco_reroute = false;
+                    (Some(fc), ns, nts, c)
+                }
+                "custom" => match (nodes, nets, closure_config) {
+                    (Some(ns), Some(nts), Some(cc)) => (None, ns.clone(), nts.clone(), cc.clone()),
+                    _ => {
+                        return LiveResponse::refused(
+                            req,
+                            backend,
+                            "timingClosure preset 'custom' requires nodes, nets, and closureConfig"
+                                .to_string(),
+                            ProvenanceBadge::SimulatedPhysicsModel,
+                        );
+                    }
+                },
+                other => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        format!("unsupported timingClosure preset '{other}'"),
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+
+            if let Some(p) = clock_period_ps {
+                tc_cfg.clock_period_ps = *p;
+            }
+            if let Some(c) = max_cap_ff {
+                tc_cfg.max_cap_ff = *c;
+            }
+            if let Some(s) = max_slew_ps {
+                tc_cfg.max_slew_ps = *s;
+            }
+
+            let fp = match fp_cfg_opt.as_ref().map(ep_chip::synthesize_floorplan) {
+                Some(Ok(f)) => Some(f),
+                Some(Err(reason)) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+                None => None,
+            };
+
+            let res = match ep_chip::run_timing_closure(&tc_nodes, &tc_nets, fp.as_ref(), &tc_cfg) {
+                Ok(r) => r,
+                Err(reason) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+
+            LiveResponse::ok(
+                req,
+                backend,
+                ProvenanceBadge::SimulatedPhysicsModel,
+                "van-ginneken-buffering+sensitivity-sizing+cloning+pin-swap+hold-padding",
+                None,
+                serde_json::json!({
+                    "preset": preset,
+                    "converged": res.converged,
+                    "ecoIters": res.eco_iters,
+                    "preCorners": res.pre_corners,
+                    "postCorners": res.post_corners,
+                    "buffersInserted": res.buffers_inserted,
+                    "gatesUpsized": res.gates_upsized,
+                    "gatesDownsized": res.gates_downsized,
+                    "clonesInserted": res.clones_inserted,
+                    "pinsSwapped": res.pins_swapped,
+                    "holdBuffersInserted": res.hold_buffers_inserted,
+                    "equivalenceVerified": res.equivalence_verified,
+                    "postEcoOverlaps": res.post_eco_overlaps,
+                    "postEcoOpens": res.post_eco_opens,
+                    "postEcoShorts": res.post_eco_shorts,
+                    "postEcoDrcViolations": res.post_eco_drc_violations,
+                    "diagnostics": res.diagnostics,
+                }),
+            )
         }
         LivePayload::AsicRoute {
             preset,
