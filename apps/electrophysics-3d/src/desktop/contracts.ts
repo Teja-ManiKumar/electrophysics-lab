@@ -337,6 +337,15 @@ export type LivePayload =
       initialDecaps?: Record<string, unknown>[];
       catalog?: Record<string, unknown>[];
     }
+  | {
+      kind: 'packageInterposerCoDesign';
+      style?: 'qfn' | 'bga' | 'wlcsp' | 'flip_chip_c4' | 'interposer_2p5d';
+      signalToGndRatio?: number;
+      hasExposedThermalPad?: boolean;
+      siConductivitySPerM?: number;
+      freqHz?: number;
+      ssnConfig?: Record<string, unknown>;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }

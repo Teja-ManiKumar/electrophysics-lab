@@ -2,6 +2,7 @@
 
 use crate::ibis::{IbisPinModel, PackageFootprint, PackageParasitics};
 use crate::nldm::{characterize_cmos_corner, CornerName, NldmTable};
+use crate::package_rlgc::{extract_package_rlgc, PackageGeometrySpec, PackageRlgcReport};
 use ep_circuit::{admission, Netlist, RailNortonStamp, TransientCircuit, TransientOptions};
 use ep_mixed::RadixProfile;
 use serde::{Deserialize, Serialize};
@@ -80,6 +81,50 @@ impl EpicBundle {
             let _ = write!(&mut hex, "{b:02x}");
         }
         Ok(hex)
+    }
+
+    /// Compile a multi-corner `.epic` bundle and extract full coupled 3D package RLGC/thermal signoff.
+    #[allow(clippy::too_many_arguments)]
+    pub fn compile_multicorner_with_geometry(
+        name: impl Into<String>,
+        radix: RadixProfile,
+        footprint: PackageFootprint,
+        v_dd_v: f64,
+        r_on_tt_25c_ohm: f64,
+        c_int_f: f64,
+        leakage_w_at_25c: f64,
+        pins: Vec<IbisPinModel>,
+        geometry: &PackageGeometrySpec,
+    ) -> Result<(Self, PackageRlgcReport), String> {
+        let rlgc = extract_package_rlgc(geometry)?;
+        let mut bundle = Self::compile_multicorner(
+            name,
+            radix,
+            footprint,
+            v_dd_v,
+            r_on_tt_25c_ohm,
+            c_int_f,
+            leakage_w_at_25c,
+            pins,
+        )?;
+        // Bind extracted effective package parasitics into the sealed bundle.
+        bundle.package_parasitics = PackageParasitics {
+            r_pkg_ohm: rlgc.r_diag_ohm.iter().sum::<f64>() / rlgc.r_diag_ohm.len().max(1) as f64,
+            l_pkg_h: if rlgc.l_gnd_eff_h.is_finite() {
+                rlgc.l_gnd_eff_h
+            } else {
+                rlgc.l_sig_avg_h
+            },
+            c_pkg_f: rlgc
+                .c_maxwell_f
+                .iter()
+                .enumerate()
+                .map(|(i, row)| row[i])
+                .sum::<f64>()
+                / rlgc.c_maxwell_f.len().max(1) as f64,
+        };
+        bundle.sha256 = bundle.compute_seal()?;
+        Ok((bundle, rlgc))
     }
 
     /// Fail-closed integrity check — rejects any tampered pin, table, or error bound.

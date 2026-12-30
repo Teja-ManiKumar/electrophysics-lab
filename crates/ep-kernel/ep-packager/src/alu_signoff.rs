@@ -1,5 +1,6 @@
 //! Fail-closed SKY130 6-ALU Physical Signoff Ledger (Magic DRC + Netgen LVS + R+C PEX + MC_MM_SWITCH).
 
+use crate::package_rlgc::DieToBallPortMap;
 use serde::{Deserialize, Serialize};
 
 pub const SIX_SKY130_ALUS: [&str; 6] = [
@@ -78,6 +79,19 @@ impl AluPhysicalReceipt {
         } else {
             (AluSignoffStatus::UnqualifiedNoGo, blockers)
         }
+    }
+
+    /// Evaluate die-level physical signoff together with exact 1-to-1 die-pad-to-package-ball mapping.
+    pub fn evaluate_with_die_to_ball_map(
+        &self,
+        port_map: &DieToBallPortMap,
+    ) -> (AluSignoffStatus, Vec<String>) {
+        let (mut status, mut blockers) = self.evaluate();
+        if let Err(err) = port_map.validate() {
+            blockers.push(format!("DieToBallPortMap validation failed: {err}"));
+            status = AluSignoffStatus::UnqualifiedNoGo;
+        }
+        (status, blockers)
     }
 }
 

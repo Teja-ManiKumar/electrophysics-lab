@@ -1056,6 +1056,20 @@ pub enum LivePayload {
         #[serde(default)]
         catalog: Option<Vec<ep_pcb::PdnDecapCandidate>>,
     },
+    PackageInterposerCoDesign {
+        #[serde(default)]
+        style: Option<String>,
+        #[serde(default, rename = "signalToGndRatio")]
+        signal_to_gnd_ratio: Option<usize>,
+        #[serde(default, rename = "hasExposedThermalPad")]
+        has_exposed_thermal_pad: Option<bool>,
+        #[serde(default, rename = "siConductivitySPerM")]
+        si_conductivity_s_per_m: Option<f64>,
+        #[serde(default, rename = "freqHz")]
+        freq_hz: Option<f64>,
+        #[serde(default, rename = "ssnConfig")]
+        ssn_config: Option<Box<ep_packager::SsnScenarioConfig>>,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -5453,6 +5467,84 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "pcb-pdn-fvm-ac-optimizer",
+                    None,
+                    val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::PackageInterposerCoDesign {
+            style,
+            signal_to_gnd_ratio,
+            has_exposed_thermal_pad,
+            si_conductivity_s_per_m,
+            freq_hz,
+            ssn_config,
+        } => {
+            let style_s = style.as_deref().unwrap_or("bga");
+            let sig_gnd = signal_to_gnd_ratio.unwrap_or(2).max(1);
+            let spec_res = match style_s {
+                "qfn" => Ok(ep_packager::PackageGeometrySpec::qfn_sample(
+                    has_exposed_thermal_pad.unwrap_or(true),
+                )),
+                "bga" => Ok(ep_packager::PackageGeometrySpec::bga_sample(
+                    4, 4, sig_gnd, 1, 0.5,
+                )),
+                "wlcsp" => Ok(ep_packager::PackageGeometrySpec::wlcsp_sample()),
+                "flip_chip_c4" => Ok(ep_packager::PackageGeometrySpec::flip_chip_c4_sample()),
+                "interposer_2p5d" => Ok(ep_packager::PackageGeometrySpec::interposer_2p5d_sample(
+                    si_conductivity_s_per_m.unwrap_or(10.0),
+                )),
+                other => Err(format!(
+                    "unsupported package style '{other}'; expected qfn|bga|wlcsp|flip_chip_c4|interposer_2p5d"
+                )),
+            };
+            let result = spec_res.and_then(|spec| {
+                let rlgc = ep_packager::extract_package_rlgc(&spec)?;
+                let interposer = if let Some(ip) = &spec.interposer {
+                    Some(ep_packager::extract_interposer_tsv_rdl(
+                        ip,
+                        freq_hz.unwrap_or(5.0e9),
+                    )?)
+                } else {
+                    None
+                };
+                let ssn = if let Some(cfg) = ssn_config.as_deref() {
+                    Some(ep_packager::simulate_die_package_pcb_ssn(&rlgc, cfg)?)
+                } else {
+                    let default_ssn = ep_packager::SsnScenarioConfig {
+                        switching_drivers: rlgc.signal_indices.len().clamp(1, 8),
+                        v_dd_v: 1.8,
+                        v_il_threshold_v: 0.63,
+                        edge_ps: 250.0,
+                        r_driver_ohm: 18.0,
+                        c_load_per_pin_f: 15e-12,
+                        pcb_trace_l_h: 2.5e-9,
+                        pcb_trace_r_ohm: 0.15,
+                        pcb_trace_c_f: 1.8e-12,
+                    };
+                    Some(ep_packager::simulate_die_package_pcb_ssn(
+                        &rlgc,
+                        &default_ssn,
+                    )?)
+                };
+                Ok(serde_json::json!({
+                    "rlgc": rlgc,
+                    "interposer": interposer,
+                    "ssn": ssn,
+                }))
+            });
+            match result {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "packager-neumann-maxwell-ssn",
                     None,
                     val,
                 ),
