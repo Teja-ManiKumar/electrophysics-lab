@@ -59,6 +59,7 @@ pub mod qec_dem;
 pub mod qobj;
 pub mod qpu_design;
 pub mod qudit_coupler;
+pub mod rf_control_dsp;
 pub mod stochastic_me;
 pub mod trajectory_sim;
 
@@ -74,10 +75,10 @@ pub use calibration_ft::{
 pub use cryo_stack::{
     analyze_cryo_drive_line, analyze_full_cryo_stack, bose_einstein_photons,
     evaluate_dispersive_decoherence, kinetic_inductance_per_square_h,
-    resonator_kinetic_inductance_shift, CryoDriveLineConfig, CryoDriveLineReport,
-    CryoFullStackConfig, CryoFullStackReport, CryoFullStageTelemetry, CryoStageConfig,
-    CryoStageTelemetry, DispersiveDecoherenceReport, DispersiveReadoutParams, IqMixerImbalance,
-    KineticInductanceResult, SuperconductorFilm, BCS_GAP_RATIO,
+    resonator_kinetic_inductance_shift, rf_link_caves_floor_k, CryoDriveLineConfig,
+    CryoDriveLineReport, CryoFullStackConfig, CryoFullStackReport, CryoFullStageTelemetry,
+    CryoStageConfig, CryoStageTelemetry, DispersiveDecoherenceReport, DispersiveReadoutParams,
+    IqMixerImbalance, KineticInductanceResult, SuperconductorFilm, BCS_GAP_RATIO,
 };
 pub use dag_transpiler::{
     decompose_1q_zyz, euler_zyz_to_mat2, kak_decompose_2q, pass_consolidate_1q_euler,
@@ -184,6 +185,17 @@ pub use qudit_coupler::{
     FluxCouplerPoint, FluxTunableCouplerReport, FluxTunableCouplerRequest, QuditHardwareParams,
     QuditMicrowavePulse, QuditSynthesisReport, QuditSynthesisRequest, QuditTargetGate,
     TwoQuditEntanglementReport, TwoQuditGateKind, QUDIT_COUPLER_PROVENANCE,
+};
+pub use rf_control_dsp::{
+    analyze_cryo_coax_channel, apply_nyquist_reconstruction_filter, build_rf_readout_dsp_preset,
+    evaluate_amp_cascade, evaluate_fpga_feedback_latency, evaluate_rf_iq_mixer_imd3,
+    optimize_readout_duration, quantize_adc_signal, quantize_dac_signal, run_pfb_channelizer,
+    simulate_3state_readout_discriminator, AdcConfig, AmpCascadeConfig, AmpCascadeReport,
+    CryoCoaxConfig, CryoCoaxReport, DacConfig, DiscriminatorKind, Dispersive3StateParams,
+    FpgaFeedbackConfig, FpgaFeedbackReport, IqMixerImd3Report, NyquistFilterConfig,
+    NyquistFilterReport, PfbChannelizerReport, PfbConfig, QuantizationReport, Readout3StateReport,
+    ReadoutDurationPoint, ReadoutDurationSweepConfig, ReadoutDurationSweepReport, RfIqMixerConfig,
+    RfReadoutDspPresetReport,
 };
 pub use stochastic_me::{
     simulate_1f_ramsey_and_hahn_echo, simulate_ito_taylor_sme, simulate_rouchon_sme,

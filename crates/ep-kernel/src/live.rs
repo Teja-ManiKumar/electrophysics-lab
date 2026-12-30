@@ -1129,6 +1129,16 @@ pub enum LivePayload {
         #[serde(default, rename = "uMax")]
         u_max: Option<f64>,
     },
+    QuantumRfReadoutDsp {
+        #[serde(default = "default_rf_dsp_mode")]
+        mode: String,
+        #[serde(default, rename = "paNAddPhotons")]
+        pa_n_add_photons: Option<f64>,
+        #[serde(default, rename = "phaseSensitive")]
+        phase_sensitive: Option<bool>,
+        #[serde(default, rename = "freqHz")]
+        freq_hz: Option<f64>,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -1682,6 +1692,9 @@ fn default_qec_distance() -> usize {
 }
 fn default_qec_decoder() -> String {
     "mwpm".to_string()
+}
+fn default_rf_dsp_mode() -> String {
+    "full_preset".to_string()
 }
 fn default_mps_circuit() -> String {
     "ghz".to_string()
@@ -6124,6 +6137,45 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "quantum-optimal-control-grape-crab",
+                    None,
+                    val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::QuantumRfReadoutDsp {
+            mode,
+            pa_n_add_photons,
+            phase_sensitive,
+            freq_hz,
+        } => {
+            let res: Result<serde_json::Value, String> = match mode.as_str() {
+                "full_preset" | "eight_tone_pfb" => ep_quantum::build_rf_readout_dsp_preset()
+                    .and_then(|r| serde_json::to_value(r).map_err(|e| e.to_string())),
+                "amp_cascade" => ep_quantum::evaluate_amp_cascade(&ep_quantum::AmpCascadeConfig {
+                    freq_hz: freq_hz.unwrap_or(6.5e9),
+                    phase_sensitive: phase_sensitive.unwrap_or(false),
+                    pa_gain_db: 20.0,
+                    pa_n_add_photons: pa_n_add_photons.unwrap_or(0.5),
+                    hemt_gain_db: 35.0,
+                    hemt_noise_temp_k: 2.2,
+                    rt_lna_noise_temp_k: 120.0,
+                    ambient_mxc_temp_k: 0.015,
+                })
+                .and_then(|r| serde_json::to_value(r).map_err(|e| e.to_string())),
+                other => Err(format!("unknown quantumRfReadoutDsp mode '{other}'")),
+            };
+            match res {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "quantum-rf-control-pfb-dsp",
                     None,
                     val,
                 ),

@@ -615,3 +615,12 @@ pub fn resonator_kinetic_inductance_shift(
     let f_shifted = f0_geometric_hz / (1.0 + lk_per_m / lg_h_per_m).sqrt();
     Ok((alpha_k, f_shifted))
 }
+
+/// Phase-insensitive Caves standard quantum noise temperature floor `h * f / (2 * k_B)` (K).
+#[must_use]
+pub fn rf_link_caves_floor_k(freq_hz: f64) -> f64 {
+    if !freq_hz.is_finite() || freq_hz <= 0.0 {
+        return 0.0;
+    }
+    (PLANCK_H_JS * freq_hz) / (2.0 * BOLTZMANN_KB_JK)
+}

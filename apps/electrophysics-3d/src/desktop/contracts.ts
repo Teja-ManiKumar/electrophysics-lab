@@ -392,6 +392,13 @@ export type LivePayload =
       preset: 'transmon_xpi2_grape' | 'transmon_xpi2_crab' | 'coupled_cz' | 'coupled_iswap';
       uMax?: number;
     }
+  | {
+      kind: 'quantumRfReadoutDsp';
+      mode?: 'full_preset' | 'eight_tone_pfb' | 'amp_cascade';
+      paNAddPhotons?: number;
+      phaseSensitive?: boolean;
+      freqHz?: number;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }
