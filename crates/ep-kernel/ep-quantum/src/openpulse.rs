@@ -2,6 +2,10 @@
 //! v8.0 Phase 6 — Lindblad / Kraus Decoherence Calibration, DRAG Pulse Solver &
 //! Pure-Rust OpenQASM 3.0 / OpenPulse Schedule Exporter (`#![forbid(unsafe_code)]`).
 
+use crate::circuit_ir::{
+    parse_qasm_ir, ClassicalOperand, ClassicalRegDecl, ClassicalType, DefCalBlock, IrDiagnostic,
+    IrGateCall, IrStmt, QasmVersion, QuantumCircuitIr, QuantumOperand,
+};
 use crate::devices::{drag_pulse, DragParams, ModalityParams};
 use ep_chip::sha256_hex;
 use serde::{Deserialize, Serialize};
@@ -524,6 +528,95 @@ pub struct OpenPulseExport {
     pub schedule_sha256: String,
     pub total_duration_ns: f64,
     pub waveform_samples: usize,
+}
+
+impl OpenPulseSchedule {
+    /// Bridge an [`OpenPulseSchedule`] directly into the unified [`QuantumCircuitIr`].
+    pub fn to_circuit_ir(&self) -> QuantumCircuitIr {
+        let mut cal_lines = Vec::new();
+        for q in 0..self.num_qubits {
+            cal_lines.push(format!("extern port d{q};"));
+            cal_lines.push(format!(
+                "frame d{q}_frame = newframe(d{q}, {:.6}e9, 0.0);",
+                self.drive_freq_ghz
+            ));
+        }
+        let mut defcal_blocks = Vec::new();
+        let mut body = Vec::new();
+        for (idx, inst) in self.instructions.iter().enumerate() {
+            match inst {
+                PulseInstruction::PlayDrag { qubit, gate, pulse } => {
+                    let wf_name = format!("wf_{gate}_{idx}");
+                    let amp_norm = (pulse.amplitude_mhz / 100.0).clamp(-1.0, 1.0);
+                    cal_lines.push(format!(
+                        "waveform {wf_name} = drag({:.3}ns, {:.6}, {:.3}ns, {:.6});",
+                        pulse.duration_ns, amp_norm, pulse.sigma_ns, pulse.beta_ns
+                    ));
+                    let def_name = format!("{gate}_{idx}");
+                    defcal_blocks.push(DefCalBlock {
+                        name: def_name.clone(),
+                        params: Vec::new(),
+                        qubits: vec![QuantumOperand::Hardware(*qubit)],
+                        body: format!("play(d{qubit}_frame, {wf_name});"),
+                    });
+                    body.push(IrStmt::Gate(IrGateCall {
+                        name: def_name,
+                        params: Vec::new(),
+                        qubits: vec![QuantumOperand::Hardware(*qubit)],
+                    }));
+                }
+                PulseInstruction::ShiftPhase { qubit, angle_rad } => {
+                    body.push(IrStmt::Cal {
+                        body: format!("shift_phase(d{qubit}_frame, {angle_rad:.6});"),
+                    });
+                }
+                PulseInstruction::Delay { qubit, duration_ns } => {
+                    body.push(IrStmt::Delay {
+                        duration_ns: *duration_ns,
+                        qubit: QuantumOperand::Hardware(*qubit),
+                    });
+                }
+                PulseInstruction::Acquire { qubit, cbit, .. } => {
+                    body.push(IrStmt::Measure {
+                        qubit: QuantumOperand::Hardware(*qubit),
+                        target: ClassicalOperand {
+                            name: "c".to_string(),
+                            index: Some(*cbit),
+                        },
+                        arrow_syntax: false,
+                    });
+                }
+            }
+        }
+        QuantumCircuitIr {
+            version: QasmVersion::V3,
+            includes: Vec::new(),
+            defcal_grammar: Some("openpulse".to_string()),
+            quantum_regs: Vec::new(),
+            classical_regs: vec![ClassicalRegDecl {
+                name: "c".to_string(),
+                ty: ClassicalType::Bit {
+                    width: self.num_qubits.max(1),
+                    bare_decl: false,
+                },
+                is_input: false,
+                is_output: false,
+                init: None,
+            }],
+            gate_defs: Vec::new(),
+            subroutine_defs: Vec::new(),
+            cal_blocks: vec![cal_lines.join("\n")],
+            defcal_blocks,
+            body,
+        }
+    }
+}
+
+impl OpenPulseExport {
+    /// Parse the exported OpenQASM 3.0 + OpenPulse source into a validated [`QuantumCircuitIr`].
+    pub fn parse_circuit_ir(&self) -> Result<QuantumCircuitIr, IrDiagnostic> {
+        parse_qasm_ir(&self.qasm3)
+    }
 }
 
 /// Build a canonical calibrated transmon `X` + `SX` + `Acquire` schedule directly from

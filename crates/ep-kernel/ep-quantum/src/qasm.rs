@@ -27,6 +27,10 @@
 //! through [`crate::devices::drag_pulse`] into per-step drives. Measurement
 //! uses a seeded single-qubit projective readout.
 
+use crate::circuit_ir::{
+    ClassicalOperand, ClassicalType, IrGateCall, IrStmt, QasmVersion, QuantumCircuitIr,
+    QuantumOperand, QuantumRegDecl, QuantumRegKind, SymExpr,
+};
 use crate::devices::{drag_pulse, DragParams};
 use crate::hybrid::calibration;
 use crate::lindblad::{
@@ -158,6 +162,285 @@ impl QhalProgram {
     /// The admission refusal reason as a string (rendered verbatim in the IDE).
     pub fn admit_interactive(&self, controller: &AdmissionController) -> Result<(), String> {
         admit_interactive(self.n_qubits, controller)
+    }
+
+    /// Bridge a compiled [`QhalProgram`] into the unified [`QuantumCircuitIr`].
+    #[must_use]
+    pub fn to_circuit_ir(&self) -> QuantumCircuitIr {
+        let version = if self.version == 2 {
+            QasmVersion::V2
+        } else {
+            QasmVersion::V3
+        };
+        let include = if version == QasmVersion::V2 {
+            "qelib1.inc"
+        } else {
+            "stdgates.inc"
+        };
+        let quantum_regs = vec![QuantumRegDecl {
+            name: self.qreg_name.clone(),
+            kind: QuantumRegKind::Qubit,
+            size: self.n_qubits,
+            bare_decl: false,
+        }];
+        let classical_regs = if self.n_classical > 0 && !self.creg_name.is_empty() {
+            vec![crate::circuit_ir::ClassicalRegDecl {
+                name: self.creg_name.clone(),
+                ty: ClassicalType::Bit {
+                    width: self.n_classical,
+                    bare_decl: false,
+                },
+                is_input: false,
+                is_output: false,
+                init: None,
+            }]
+        } else {
+            Vec::new()
+        };
+        let body = self
+            .statements
+            .iter()
+            .map(|stmt| match stmt {
+                QhalStatement::Gate1 { gate, theta, q, .. } => {
+                    let (name, params) = match gate {
+                        Gate1Kind::H => ("h", Vec::new()),
+                        Gate1Kind::X => ("x", Vec::new()),
+                        Gate1Kind::Y => ("y", Vec::new()),
+                        Gate1Kind::Z => ("z", Vec::new()),
+                        Gate1Kind::S => ("s", Vec::new()),
+                        Gate1Kind::T => ("t", Vec::new()),
+                        Gate1Kind::Rx => ("rx", vec![SymExpr::Const(*theta)]),
+                        Gate1Kind::Ry => ("ry", vec![SymExpr::Const(*theta)]),
+                        Gate1Kind::Rz => ("rz", vec![SymExpr::Const(*theta)]),
+                    };
+                    IrStmt::Gate(IrGateCall {
+                        name: name.to_string(),
+                        params,
+                        qubits: vec![QuantumOperand::Reg {
+                            name: self.qreg_name.clone(),
+                            index: Some(*q),
+                        }],
+                    })
+                }
+                QhalStatement::Gate2 {
+                    kind,
+                    control,
+                    target,
+                    ..
+                } => IrStmt::Gate(IrGateCall {
+                    name: match kind {
+                        Gate2Kind::Cx => "cx",
+                        Gate2Kind::Cz => "cz",
+                    }
+                    .to_string(),
+                    params: Vec::new(),
+                    qubits: vec![
+                        QuantumOperand::Reg {
+                            name: self.qreg_name.clone(),
+                            index: Some(*control),
+                        },
+                        QuantumOperand::Reg {
+                            name: self.qreg_name.clone(),
+                            index: Some(*target),
+                        },
+                    ],
+                }),
+                QhalStatement::Measure { q, c, .. } => IrStmt::Measure {
+                    qubit: QuantumOperand::Reg {
+                        name: self.qreg_name.clone(),
+                        index: Some(*q),
+                    },
+                    target: ClassicalOperand {
+                        name: self.creg_name.clone(),
+                        index: Some(*c),
+                    },
+                    arrow_syntax: version == QasmVersion::V2,
+                },
+                QhalStatement::Barrier { qubits, .. } => IrStmt::Barrier {
+                    qubits: qubits
+                        .iter()
+                        .map(|&q| QuantumOperand::Reg {
+                            name: self.qreg_name.clone(),
+                            index: Some(q),
+                        })
+                        .collect(),
+                },
+                QhalStatement::DragPulse {
+                    q,
+                    amplitude_mhz,
+                    sigma_ns,
+                    beta,
+                    duration_ns,
+                    ..
+                } => IrStmt::DragPulse {
+                    qubit: QuantumOperand::Reg {
+                        name: self.qreg_name.clone(),
+                        index: Some(*q),
+                    },
+                    amplitude_mhz: *amplitude_mhz,
+                    sigma_ns: *sigma_ns,
+                    beta: *beta,
+                    duration_ns: *duration_ns,
+                },
+            })
+            .collect();
+        QuantumCircuitIr {
+            version,
+            includes: vec![include.to_string()],
+            defcal_grammar: None,
+            quantum_regs,
+            classical_regs,
+            gate_defs: Vec::new(),
+            subroutine_defs: Vec::new(),
+            cal_blocks: Vec::new(),
+            defcal_blocks: Vec::new(),
+            body,
+        }
+    }
+
+    /// Lower a flat QHAL-compatible [`QuantumCircuitIr`] back into [`QhalProgram`].
+    pub fn from_circuit_ir(ir: &QuantumCircuitIr) -> Result<Self, QasmError> {
+        if ir.quantum_regs.len() != 1 || ir.quantum_regs[0].kind != QuantumRegKind::Qubit {
+            return Err(err_at(
+                1,
+                "QHAL lowering requires exactly one qubit register",
+            ));
+        }
+        let qreg = &ir.quantum_regs[0];
+        let (creg_name, n_classical) = match ir.classical_regs.first() {
+            Some(c) => {
+                let ClassicalType::Bit { width, .. } = c.ty else {
+                    return Err(err_at(1, "QHAL lowering supports bit classical registers"));
+                };
+                (c.name.clone(), width)
+            }
+            None => (String::new(), 0),
+        };
+        let resolve_q = |op: &QuantumOperand, line: usize| -> Result<usize, QasmError> {
+            match op {
+                QuantumOperand::Reg { name, index } if name == &qreg.name => {
+                    let i = index.unwrap_or(0);
+                    if i >= qreg.size {
+                        return Err(err_at(line, format!("qubit index {i} out of bounds")));
+                    }
+                    Ok(i)
+                }
+                _ => Err(err_at(line, "unsupported qubit operand for QHAL")),
+            }
+        };
+        let empty = std::collections::BTreeMap::new();
+        let mut statements = Vec::with_capacity(ir.body.len());
+        for (idx, stmt) in ir.body.iter().enumerate() {
+            let line = idx + 1;
+            match stmt {
+                IrStmt::Gate(call) => match call.name.as_str() {
+                    "h" | "x" | "y" | "z" | "s" | "t" | "rx" | "ry" | "rz" => {
+                        let gate = match call.name.as_str() {
+                            "h" => Gate1Kind::H,
+                            "x" => Gate1Kind::X,
+                            "y" => Gate1Kind::Y,
+                            "z" => Gate1Kind::Z,
+                            "s" => Gate1Kind::S,
+                            "t" => Gate1Kind::T,
+                            "rx" => Gate1Kind::Rx,
+                            "ry" => Gate1Kind::Ry,
+                            _ => Gate1Kind::Rz,
+                        };
+                        let theta = if matches!(gate, Gate1Kind::Rx | Gate1Kind::Ry | Gate1Kind::Rz)
+                        {
+                            call.params
+                                .first()
+                                .ok_or_else(|| err_at(line, "missing rotation angle"))?
+                                .eval(&empty)
+                                .map_err(|e| err_at(line, e.message))?
+                        } else {
+                            0.0
+                        };
+                        let q = resolve_q(
+                            call.qubits
+                                .first()
+                                .ok_or_else(|| err_at(line, "missing qubit operand"))?,
+                            line,
+                        )?;
+                        statements.push(QhalStatement::Gate1 {
+                            line,
+                            gate,
+                            theta,
+                            q,
+                        });
+                    }
+                    "cx" | "cz" => {
+                        if call.qubits.len() != 2 {
+                            return Err(err_at(line, "2Q gate requires 2 qubits"));
+                        }
+                        let control = resolve_q(&call.qubits[0], line)?;
+                        let target = resolve_q(&call.qubits[1], line)?;
+                        statements.push(QhalStatement::Gate2 {
+                            line,
+                            kind: if call.name == "cx" {
+                                Gate2Kind::Cx
+                            } else {
+                                Gate2Kind::Cz
+                            },
+                            control,
+                            target,
+                        });
+                    }
+                    other => {
+                        return Err(err_at(
+                            line,
+                            format!("gate '{other}' is not supported by QHAL subset"),
+                        ));
+                    }
+                },
+                IrStmt::Measure { qubit, target, .. } => {
+                    let q = resolve_q(qubit, line)?;
+                    let c = target.index.unwrap_or(0);
+                    if target.name != creg_name || c >= n_classical {
+                        return Err(err_at(line, "invalid measurement target bit"));
+                    }
+                    statements.push(QhalStatement::Measure { line, q, c });
+                }
+                IrStmt::Barrier { qubits } => {
+                    let qs = qubits
+                        .iter()
+                        .map(|q| resolve_q(q, line))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    statements.push(QhalStatement::Barrier { line, qubits: qs });
+                }
+                IrStmt::DragPulse {
+                    qubit,
+                    amplitude_mhz,
+                    sigma_ns,
+                    beta,
+                    duration_ns,
+                } => {
+                    let q = resolve_q(qubit, line)?;
+                    statements.push(QhalStatement::DragPulse {
+                        line,
+                        q,
+                        amplitude_mhz: *amplitude_mhz,
+                        sigma_ns: *sigma_ns,
+                        beta: *beta,
+                        duration_ns: *duration_ns,
+                    });
+                }
+                _ => {
+                    return Err(err_at(
+                        line,
+                        "control-flow/OpenPulse statement requires QuantumCircuitIr runtime",
+                    ));
+                }
+            }
+        }
+        Ok(Self {
+            version: if ir.version == QasmVersion::V2 { 2 } else { 3 },
+            qreg_name: qreg.name.clone(),
+            n_qubits: qreg.size,
+            creg_name,
+            n_classical,
+            statements,
+        })
     }
 }
 

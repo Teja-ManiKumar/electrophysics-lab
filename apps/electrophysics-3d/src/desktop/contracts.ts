@@ -420,6 +420,12 @@ export type LivePayload =
       pTh?: number;
       forceQuench?: boolean;
     }
+  | {
+      kind: 'quantumCircuitIr';
+      mode?: 'roundtrip' | 'gradient';
+      qasm: string;
+      bindings?: Record<string, number>;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }

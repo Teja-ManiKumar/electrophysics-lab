@@ -40,6 +40,7 @@
 pub mod admission;
 pub mod calibration_ft;
 pub mod characterization;
+pub mod circuit_ir;
 pub mod cryo_stack;
 pub mod dag_transpiler;
 pub mod dem_blossom;
@@ -86,6 +87,13 @@ pub use characterization::{
     simulate_tuneup_dataset, CharacterizationPresetReport, DragBetaFit, GstReport, HahnCpmgFit,
     MleQstReport, OverRotationFit, QptReport, QubitSpecFit, RabiFit, RamseyFit, RbBenchmarkReport,
     ResonatorNotchFit, T1DecayFit, TuneupDataset, XebBootstrapReport,
+};
+pub use circuit_ir::{
+    eval_expectation_ir, parse_qasm_ir, print_qasm_ir, validate_circuit_ir, BlockDag, BlockDagNode,
+    BlockDagOp, ClassicalBinOp, ClassicalExpr, ClassicalOperand, ClassicalRegDecl, ClassicalType,
+    ClassicalUnaryOp, DefCalBlock, GateDef, IrDiagnostic, IrGateCall, IrStmt, PauliAxis,
+    PauliObservable, QasmVersion, QuantumCircuitIr, QuantumOperand, QuantumRegDecl, QuantumRegKind,
+    SrcSpan, SubroutineDef, SwitchCase, SymExpr,
 };
 pub use cryo_stack::{
     analyze_cryo_drive_line, analyze_full_cryo_stack, bose_einstein_photons,

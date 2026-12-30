@@ -1169,6 +1169,13 @@ pub enum LivePayload {
         #[serde(default, rename = "forceQuench")]
         force_quench: Option<bool>,
     },
+    QuantumCircuitIr {
+        #[serde(default = "default_circuit_ir_mode")]
+        mode: String,
+        qasm: String,
+        #[serde(default)]
+        bindings: Option<std::collections::BTreeMap<String, f64>>,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -1421,6 +1428,10 @@ fn default_fmi_cosim_preset() -> String {
 
 fn default_acausal_dae_preset() -> String {
     "index3_pendulum".into()
+}
+
+fn default_circuit_ir_mode() -> String {
+    "roundtrip".to_string()
 }
 
 fn default_quantum_cal_ft_preset() -> String {
@@ -6334,6 +6345,69 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "qpu-electro-thermal-em-yield-signoff",
+                    None,
+                    val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::QuantumCircuitIr {
+            mode,
+            qasm,
+            bindings,
+        } => {
+            let res: Result<serde_json::Value, String> = (|| {
+                let ir = ep_quantum::circuit_ir::parse_qasm_ir(qasm).map_err(|e| e.to_string())?;
+                match mode.as_str() {
+                    "roundtrip" => {
+                        let printed = ep_quantum::circuit_ir::print_qasm_ir(&ir)
+                            .map_err(|e| e.to_string())?;
+                        let reparsed = ep_quantum::circuit_ir::parse_qasm_ir(&printed)
+                            .map_err(|e| e.to_string())?;
+                        let block_dag = ir.to_block_dag();
+                        Ok(serde_json::json!({
+                            "version": ir.version.as_str(),
+                            "totalQubits": ir.total_qubits(),
+                            "statementCount": ir.body.len(),
+                            "gateDefCount": ir.gate_defs.len(),
+                            "defcalCount": ir.defcal_blocks.len(),
+                            "blockDagNodes": block_dag.nodes.len(),
+                            "roundTripExact": ir == reparsed,
+                            "canonicalQasm": printed,
+                        }))
+                    }
+                    "gradient" => {
+                        let b = bindings.clone().unwrap_or_default();
+                        let obs = ep_quantum::circuit_ir::PauliObservable {
+                            terms: vec![(1.0, vec![(0, ep_quantum::circuit_ir::PauliAxis::Z)])],
+                        };
+                        let ps = ir.parameter_shift_gradient(&b, &obs)?;
+                        let adj = ir.adjoint_gradient(&b, &obs)?;
+                        let mut max_diff = 0.0_f64;
+                        for (k, v_ps) in &ps {
+                            let v_adj = adj.get(k).copied().unwrap_or(0.0);
+                            max_diff = max_diff.max((v_ps - v_adj).abs());
+                        }
+                        Ok(serde_json::json!({
+                            "parameterShift": ps,
+                            "adjoint": adj,
+                            "maxGradDiff": max_diff,
+                        }))
+                    }
+                    other => Err(format!("unknown quantumCircuitIr mode '{other}'")),
+                }
+            })();
+            match res {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "quantum-circuit-ir-qasm3-openpulse",
                     None,
                     val,
                 ),
