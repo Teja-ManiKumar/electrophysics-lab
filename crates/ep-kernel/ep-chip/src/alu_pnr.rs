@@ -1563,3 +1563,37 @@ pub fn compile_hierarchical_alu(
         primary_outputs,
     })
 }
+
+/// Physical width of the SKY130A well-tap standard cell (`tapvpwrvgnd_1`) in nanometers.
+#[must_use]
+pub const fn well_tap_width_nm() -> i32 {
+    TAP_CELL_W_NM
+}
+
+/// Bridge helper connecting the analytical placement engine (`placement.rs`) and two-phase
+/// DME zero-skew clock-tree synthesizer (`cts.rs`) on any synthesized `Floorplan` (TODO V3-043).
+pub fn place_and_cts_block(
+    fp: &crate::floorplan::Floorplan,
+    cells: &[crate::placement::PlacementCellSpec],
+    nets: &[crate::placement::PlacementNet],
+    placement_cfg: &crate::placement::PlacementConfig,
+    sink_cell_indices: &[usize],
+    cts_cfg: &crate::cts::CtsConfig,
+) -> Result<(crate::placement::PlacementResult, crate::cts::CtsResult), String> {
+    let placed = crate::placement::place_and_legalize(fp, cells, nets, placement_cfg)?;
+    let mut sinks = Vec::with_capacity(sink_cell_indices.len());
+    for &ci in sink_cell_indices {
+        let cell = placed
+            .cells
+            .get(ci)
+            .ok_or_else(|| format!("clock sink cell index {ci} out of bounds"))?;
+        sinks.push(crate::cts::ClockSink {
+            name: format!("FF_{}", cell.id),
+            x_nm: (cell.bbox_nm.x0 + cell.bbox_nm.x1) / 2,
+            y_nm: (cell.bbox_nm.y0 + cell.bbox_nm.y1) / 2,
+            cap_ff: 2.0,
+        });
+    }
+    let cts = crate::cts::synthesize_clock_tree(&sinks, cts_cfg)?;
+    Ok((placed, cts))
+}

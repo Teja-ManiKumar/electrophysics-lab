@@ -64,6 +64,7 @@
 pub mod alu_pnr;
 pub mod bus_fabric;
 pub mod cpu;
+pub mod cts;
 pub mod custom;
 pub mod custom_arch;
 pub mod drc_geometry;
@@ -81,6 +82,7 @@ pub mod logic_capture;
 pub mod lvs;
 pub mod pdn_ir;
 pub mod peripherals;
+pub mod placement;
 pub mod power;
 pub mod rcx;
 pub mod rvfi_pmp;
@@ -92,9 +94,9 @@ pub mod tpu_decoupled;
 pub mod twin;
 
 pub use alu_pnr::{
-    build_sky130_well_tap, compile_hierarchical_alu, AluCornerSta, AluMultiCornerStaReport,
-    HierarchicalAluPnrSummary, HierarchicalAluRequest, HierarchicalAluResult, StaCorner,
-    StdCellKind,
+    build_sky130_well_tap, compile_hierarchical_alu, place_and_cts_block, well_tap_width_nm,
+    AluCornerSta, AluMultiCornerStaReport, HierarchicalAluPnrSummary, HierarchicalAluRequest,
+    HierarchicalAluResult, StaCorner, StdCellKind,
 };
 pub use bus_fabric::{
     audit_fabric_cdc, default_soc_fabric_spec, generate_fabric_rtl, BusFabricSim, BusFabricSpec,
@@ -103,6 +105,9 @@ pub use bus_fabric::{
     StreamChannelSpec,
 };
 pub use cpu::{Cpu, CpuError, CpuIsa, RunResult, StepOutcome, Trace, Trap};
+pub use cts::{
+    synthesize_clock_tree, ClockSink, CtsConfig, CtsNode, CtsNodeKind, CtsResult, CtsSegment,
+};
 pub use custom::{CustomEffect, CustomIsaHook};
 pub use custom_arch::{
     run_custom_arch, BlankChipFloorplanSpec, CustomArchReport, CustomArchRequest, CustomIsaSpec,
@@ -182,6 +187,12 @@ pub use peripherals::{
     REG_I2C_RX, REG_I2C_TX, REG_OW_CMD, REG_OW_RX, REG_PWM_DUTY_BASE, REG_PWM_PERIOD_BASE,
     REG_SPI_CS, REG_SPI_TXRX, REG_TIMER_CTRL, REG_TIMER_ECHO_US, REG_UART_BAUD, REG_UART_RX,
     REG_UART_TX,
+};
+pub use placement::{
+    abacus_legalize_cells, build_synthetic_placement_benchmark, place_and_legalize,
+    relegalize_incremental, FreeSubSegment, InfraCellKind, LegalizedCoords, PlacedCell,
+    PlacedInfraCell, PlacementCellSpec, PlacementConfig, PlacementNet, PlacementNetPin,
+    PlacementResult,
 };
 pub use power::{
     DynamicPowerModel, Farad, Hertz, InstancePowerTap, InstructionMix, IrStaDerating, PowerError,

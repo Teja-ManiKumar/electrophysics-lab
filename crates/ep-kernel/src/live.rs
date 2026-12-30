@@ -864,6 +864,34 @@ pub enum LivePayload {
         #[serde(default, rename = "signoffConfig")]
         signoff_config: Option<ep_chip::PdnSignoffConfig>,
     },
+    PlacementCts {
+        #[serde(default = "default_placement_cts_preset")]
+        preset: String,
+        #[serde(default, rename = "cellCount")]
+        cell_count: Option<usize>,
+        #[serde(default, rename = "netCount")]
+        net_count: Option<usize>,
+        #[serde(default, rename = "sinkCount")]
+        sink_count: Option<usize>,
+        #[serde(default, rename = "targetSkewPs")]
+        target_skew_ps: Option<f64>,
+        #[serde(default, rename = "maxSlewPs")]
+        max_slew_ps: Option<f64>,
+        #[serde(default)]
+        seed: Option<u64>,
+        #[serde(default, rename = "floorplanConfig")]
+        floorplan_config: Option<ep_chip::FloorplanConfig>,
+        #[serde(default)]
+        cells: Option<Vec<ep_chip::PlacementCellSpec>>,
+        #[serde(default)]
+        nets: Option<Vec<ep_chip::PlacementNet>>,
+        #[serde(default, rename = "placementConfig")]
+        placement_config: Option<ep_chip::PlacementConfig>,
+        #[serde(default, rename = "clockSinks")]
+        clock_sinks: Option<Vec<ep_chip::ClockSink>>,
+        #[serde(default, rename = "ctsConfig")]
+        cts_config: Option<ep_chip::CtsConfig>,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -1178,6 +1206,10 @@ fn default_hb_preset() -> String {
 
 fn default_floorplan_pdn_preset() -> String {
     "sky130a_rv32_tile".to_string()
+}
+
+fn default_placement_cts_preset() -> String {
+    "sky130a_demo_block".to_string()
 }
 
 fn default_pdn_static_current_a() -> f64 {
@@ -2467,6 +2499,168 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     ProvenanceBadge::SimulatedPhysicsModel,
                 ),
             }
+        }
+        LivePayload::PlacementCts {
+            preset,
+            cell_count,
+            net_count,
+            sink_count,
+            target_skew_ps,
+            max_slew_ps,
+            seed,
+            floorplan_config,
+            cells,
+            nets,
+            placement_config,
+            clock_sinks,
+            cts_config,
+        } => {
+            let (fp_cfg, cell_specs, net_specs, n_sinks) = match preset.as_str() {
+                "sky130a_demo_block" => {
+                    let (fc, cs, ns) = ep_chip::build_synthetic_placement_benchmark(
+                        cell_count.unwrap_or(128),
+                        net_count.unwrap_or(96),
+                        seed.unwrap_or(0x0043_DE00),
+                    );
+                    (fc, cs, ns, sink_count.unwrap_or(32))
+                }
+                "custom" => {
+                    if let (Some(fc), Some(cs), Some(ns)) = (floorplan_config, cells, nets) {
+                        (
+                            fc.clone(),
+                            cs.clone(),
+                            ns.clone(),
+                            sink_count.unwrap_or(cs.len().min(32)),
+                        )
+                    } else {
+                        let (fc, cs, ns) = ep_chip::build_synthetic_placement_benchmark(
+                            cell_count.unwrap_or(64).clamp(2, 6_000),
+                            net_count.unwrap_or(48).clamp(1, 4_000),
+                            seed.unwrap_or(0x0043_C057),
+                        );
+                        (fc, cs, ns, sink_count.unwrap_or(16))
+                    }
+                }
+                other => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        format!("unsupported placementCts preset '{other}'"),
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+
+            let fp = match ep_chip::synthesize_floorplan(&fp_cfg) {
+                Ok(f) => f,
+                Err(reason) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+            let p_cfg = placement_config.clone().unwrap_or_default();
+            let placed = match ep_chip::place_and_legalize(&fp, &cell_specs, &net_specs, &p_cfg) {
+                Ok(r) => r,
+                Err(reason) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+
+            let sinks: Vec<ep_chip::ClockSink> = if let Some(custom_sinks) = clock_sinks {
+                custom_sinks.clone()
+            } else {
+                let take_n = n_sinks.clamp(1, placed.cells.len());
+                let step = (placed.cells.len() / take_n).max(1);
+                placed
+                    .cells
+                    .iter()
+                    .step_by(step)
+                    .take(take_n)
+                    .enumerate()
+                    .map(|(idx, c)| ep_chip::ClockSink {
+                        name: format!("FF_{idx}_{}", c.id),
+                        x_nm: (c.bbox_nm.x0 + c.bbox_nm.x1) / 2,
+                        y_nm: (c.bbox_nm.y0 + c.bbox_nm.y1) / 2,
+                        cap_ff: 2.0,
+                    })
+                    .collect()
+            };
+
+            let mut c_cfg = cts_config.clone().unwrap_or_else(|| ep_chip::CtsConfig {
+                source_xy_nm: (
+                    fp.core_bbox_nm.x0,
+                    (fp.core_bbox_nm.y0 + fp.core_bbox_nm.y1) / 2,
+                ),
+                ..ep_chip::CtsConfig::default()
+            });
+            if let Some(sk) = target_skew_ps {
+                c_cfg.target_skew_ps = *sk;
+            }
+            if let Some(sl) = max_slew_ps {
+                c_cfg.max_slew_ps = *sl;
+            }
+
+            let cts = match ep_chip::synthesize_clock_tree(&sinks, &c_cfg) {
+                Ok(r) => r,
+                Err(reason) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+
+            LiveResponse::ok(
+                req,
+                backend,
+                ProvenanceBadge::SimulatedPhysicsModel,
+                "electrostatic-global-placement+abacus-legalization+dme-zero-skew-cts",
+                None,
+                serde_json::json!({
+                    "preset": preset,
+                    "coreBboxNm": placed.core_bbox_nm,
+                    "placement": {
+                        "cellCount": placed.cells.len(),
+                        "infraCellCount": placed.infra_cells.len(),
+                        "initialHpwlNm": placed.initial_hpwl_nm,
+                        "globalHpwlNm": placed.global_hpwl_nm,
+                        "legalizedHpwlNm": placed.legalized_hpwl_nm,
+                        "finalHpwlNm": placed.final_hpwl_nm,
+                        "globalIters": placed.global_iters,
+                        "finalOverflow": placed.final_overflow,
+                        "overlapCount": placed.overlap_count,
+                        "outOfCoreCount": placed.out_of_core_count,
+                        "maxTapDistanceNm": placed.max_tap_distance_nm,
+                        "siteAlignedCount": placed.site_aligned_count,
+                        "orientationMatchedCount": placed.orientation_matched_count,
+                        "detailedSwapsAccepted": placed.detailed_swaps_accepted,
+                        "freeSiteCapacity": placed.free_site_capacity,
+                        "usedCellSites": placed.used_cell_sites,
+                    },
+                    "cts": {
+                        "sinkCount": cts.sink_arrival_ps.len(),
+                        "globalSkewPs": cts.global_skew_ps,
+                        "minLatencyPs": cts.min_latency_ps,
+                        "maxLatencyPs": cts.max_latency_ps,
+                        "maxSlewPs": cts.max_slew_ps,
+                        "totalWirelengthNm": cts.total_wirelength_nm,
+                        "totalDetourNm": cts.total_detour_nm,
+                        "bufferCount": cts.buffer_count,
+                        "maxTreeDepth": cts.max_tree_depth,
+                    },
+                }),
+            )
         }
         LivePayload::FloorplanPdnSignoff {
             preset,

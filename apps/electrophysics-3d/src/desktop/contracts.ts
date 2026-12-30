@@ -191,6 +191,22 @@ export type LivePayload =
       overrideP2q?: number;
     }
   | { kind: 'idle' }
+  | {
+      kind: 'placementCts';
+      preset?: 'sky130a_demo_block' | 'custom' | string;
+      cellCount?: number;
+      netCount?: number;
+      sinkCount?: number;
+      targetSkewPs?: number;
+      maxSlewPs?: number;
+      seed?: number;
+      floorplanConfig?: Record<string, unknown>;
+      cells?: Record<string, unknown>[];
+      nets?: Record<string, unknown>[];
+      placementConfig?: Record<string, unknown>;
+      clockSinks?: Record<string, unknown>[];
+      ctsConfig?: Record<string, unknown>;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }
