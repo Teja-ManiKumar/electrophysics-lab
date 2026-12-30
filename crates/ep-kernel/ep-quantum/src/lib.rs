@@ -60,6 +60,7 @@ pub mod qec;
 pub mod qec_dem;
 pub mod qobj;
 pub mod qpu_design;
+pub mod qpu_yield;
 pub mod qudit_coupler;
 pub mod rf_control_dsp;
 pub mod stochastic_me;
@@ -68,7 +69,8 @@ pub mod trajectory_sim;
 pub use admission::{admit_offline, dense_working_set_bytes, offline_max_qubits};
 pub use calibration_ft::{
     analyze_xeb_benchmark, calibrate_and_mitigate_correlated_readout,
-    estimate_hierarchical_ft_resources, evaluate_ft_build_success, format_quantum_calibration_csv,
+    estimate_hierarchical_ft_resources, evaluate_ft_build_success,
+    evaluate_qpu_yield_and_ft_signoff, format_quantum_calibration_csv,
     mitigate_readout_distribution, run_quantum_calibration_ft_preset, simulate_xeb_experiment,
     FtAlgorithmBlock, FtBuildSuccessReport, HierarchicalFtProgram, HierarchicalFtResourceReport,
     QuantumCalibrationFtPresetReport, ReadoutConfusionMatrix, ReadoutMitigationReport,
@@ -196,6 +198,7 @@ pub use qpu_design::{
     QpuPhysicalDesignReport, QpuPhysicalDesignRequest, QpuResonatorEmReport,
     SuperconductingDrcReport, SuperconductingDrcRules, TransmonLayoutSpec,
 };
+pub use qpu_yield::{run_qpu_yield_signoff, QpuQubitSite, QpuYieldConfig, QpuYieldSignoffReport};
 pub use qudit_coupler::{
     analyze_flux_tunable_coupler, simulate_cross_resonance_crosstalk,
     simulate_two_qudit_entangling_gate, snail_ho_hamiltonian, synthesize_qudit_gate,

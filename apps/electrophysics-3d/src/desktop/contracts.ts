@@ -412,6 +412,14 @@ export type LivePayload =
       gammaLeak?: number;
       duration?: number;
     }
+  | {
+      kind: 'qpuYieldSignoff';
+      sigmaRn?: number;
+      nTrials?: number;
+      seed?: number;
+      pTh?: number;
+      forceQuench?: boolean;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }

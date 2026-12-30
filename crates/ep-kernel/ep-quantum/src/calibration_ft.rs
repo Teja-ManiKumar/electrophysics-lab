@@ -819,3 +819,10 @@ pub fn calibrate_and_mitigate_correlated_readout(
     let report = mitigate_readout_distribution(&cm, measured_probs, reference_ideal_probs)?;
     Ok((cm, report))
 }
+
+/// Cross-wire helper routing coupled electro-thermal-EM QPU yield signoff into `PhysicsBuildSuccessReport`.
+pub fn evaluate_qpu_yield_and_ft_signoff(
+    cfg: &crate::qpu_yield::QpuYieldConfig,
+) -> Result<crate::qpu_yield::QpuYieldSignoffReport, String> {
+    crate::qpu_yield::run_qpu_yield_signoff(cfg)
+}

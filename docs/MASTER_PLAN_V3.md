@@ -177,7 +177,7 @@
 - [x] **TODO V3-071 (RF Control Electronics, Multiplexed Readout DSP & Feedback Latency Physics):** Model room-temperature-to-cryo control hardware: DAC/ADC quantization & INL/DNL, AWG reconstruction filtering & pre-distortion, IQ mixer imbalance/LO leakage/intermodulation spurs, polyphase filter-bank multiplexed readout demodulation, and real-time FPGA feedback pipeline latency/jitter.
 - [x] **TODO V3-072 (Full Hardware Characterization & Calibration Protocol Suite):** Implement automated simulation & data-analysis pipelines for Rabi, Ramsey $T_2^*$, Hahn/CPMG echo, $T_1$, single/2-qubit randomized benchmarking, parallel & 2-qubit XEB fidelity + speckle purity, state/process/gate-set tomography, and correlated readout confusion-matrix mitigation.
 - [x] **TODO V3-073 (Bottom-Up Physical Pulse-to-Circuit Noise Channel Extractor):** Compile exact multi-level pulse-simulation superoperators into Pauli Transfer Matrices (PTM), separating coherent over-rotation, depolarizing, dephasing, leakage-to-`|2>`, and heralded erasure channels directly into circuit/QEC simulators.
-- [ ] **TODO V3-074 (End-to-End Cryogenic QPU Electro-Thermal-EM Yield Signoff):** Couple multi-qubit layout fabrication tolerances, 3D EM spread, cryogenic heat load, thermal photons, and extracted gate error rates directly into `PhysicsBuildSuccessReport` (`LabScope::Quantum`).
+- [x] **TODO V3-074 (End-to-End Cryogenic QPU Electro-Thermal-EM Yield Signoff):** Couple multi-qubit layout fabrication tolerances, 3D EM spread, cryogenic heat load, thermal photons, and extracted gate error rates directly into `PhysicsBuildSuccessReport` (`LabScope::Quantum`).
 
 ---
 

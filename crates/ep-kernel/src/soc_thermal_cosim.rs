@@ -529,6 +529,7 @@ pub fn run_soc_thermal_cosim(cfg: &SocThermalCosimConfig) -> Result<SocThermalCo
         dominant_failure_modes: Vec::new(),
         unmodeled_risk_disclosures: LabScope::ChipsSoc.default_unmodeled_risk_disclosures(),
         end_of_life_reliability: None,
+        quantum_yield_attribution: None,
     };
     let eol = EndOfLifeReliabilitySummary {
         mission_hours: cfg.mission_hours,

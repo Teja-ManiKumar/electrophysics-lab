@@ -277,6 +277,18 @@ fn build_step_for_failure(
             120.0,
             "Measured 2Q gate + readout error rates fall strictly below QEC suppression threshold".into(),
         ),
+        FailureDomain::QuantumFrequencyCollision => (
+            BenchInstrumentKind::CryoThermometerAndReadout,
+            format!("Multi-Qubit Spectroscopy & Coupled Frequency-Collision Audit ({})", f.component_id),
+            vec![
+                format!("Sweep qubit spectroscopy across coupled edge '{}' to measure dressed f01 and anharmonicity alpha", f.component_id),
+                "Verify |f_i - f_j| and straddling |f_i - (f_j + alpha_j)| exceed collision avoidance bands".into(),
+                "Measure residual static ZZ crosstalk between neighboring qubits".into(),
+            ],
+            650.0,
+            90.0,
+            "Zero Type-1/2/3 frequency collisions across all coupled edges on the cooldown".into(),
+        ),
         FailureDomain::ElectromigrationWearout => (
             BenchInstrumentKind::FoundryShuttleTestStructure,
             format!("JEDEC JEP122 Accelerated Electromigration Kelvin-Sense Stress ({})", f.component_id),

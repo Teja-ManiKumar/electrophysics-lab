@@ -23,6 +23,7 @@ fn v3_060_oracle3_yield_report_attribution_and_live_ipc() {
         dominant_failure_modes: Vec::new(),
         unmodeled_risk_disclosures: Vec::new(),
         end_of_life_reliability: None,
+        quantum_yield_attribution: None,
     };
     build_rep
         .apply_pcb_trace_ampacity_check(&rep.ampacity_checks)

@@ -24,6 +24,33 @@ interface HamiltonianReportData {
   traceP0: number[];
 }
 
+interface PerQubitCollisionData {
+  qubitId: string;
+  xMm: number;
+  yMm: number;
+  nominalFreqGhz: number;
+  collisionRate: number;
+  dominantNeighbor: string | null;
+}
+
+interface QpuYieldSignoffData {
+  physicsBuildSuccess: {
+    validationTier: string;
+    predictedBuildSuccessPct: number;
+    wilson95LowerPct: number;
+    wilson95UpperPct: number;
+    quantumYieldAttribution?: {
+      logicalSurvivalPct: number;
+      collisionFreeYieldPct: number;
+      pPhys: number;
+      pTh: number;
+      mxcQuenched: boolean;
+      qualificationStatus: string;
+      perQubitCollisions: PerQubitCollisionData[];
+    };
+  };
+}
+
 interface QpuPhysicalReportData {
   qubitId: string;
   cSigmaFf: number;
@@ -91,6 +118,9 @@ export function PhysicalQpuAndHamiltonianPanel({
   const [qpuBusy, setQpuBusy] = useState(false);
   const [qpuErr, setQpuErr] = useState<string | null>(null);
   const [qpuResp, setQpuResp] = useState<LiveResponse | null>(null);
+  const [yieldSigmaRnPct, setYieldSigmaRnPct] = useState<number>(1.5);
+  const [yieldBusy, setYieldBusy] = useState(false);
+  const [yieldResp, setYieldResp] = useState<LiveResponse | null>(null);
 
   // --- Arbitrary Pauli-String Hamiltonian state ---
   const [hamPresetId, setHamPresetId] = useState<string>('heisenberg_2q');
@@ -105,6 +135,30 @@ export function PhysicalQpuAndHamiltonianPanel({
     if (!qpuResp?.admitted || !qpuResp.data) return null;
     return qpuResp.data as unknown as QpuPhysicalReportData;
   }, [qpuResp]);
+
+  const yieldReport = useMemo<QpuYieldSignoffData | null>(() => {
+    if (!yieldResp?.admitted || !yieldResp.data) return null;
+    return yieldResp.data as unknown as QpuYieldSignoffData;
+  }, [yieldResp]);
+
+  const runQpuYield = async () => {
+    setYieldBusy(true);
+    setQpuErr(null);
+    try {
+      const resp = await kernelClient.dispatch('quantum', {
+        kind: 'qpuYieldSignoff',
+        sigmaRn: yieldSigmaRnPct / 100,
+        nTrials: 200,
+        seed: 7401,
+      });
+      setYieldResp(resp);
+      if (!resp.admitted) setQpuErr(resp.reason ?? 'QPU yield signoff refused fail-closed');
+    } catch (e) {
+      setQpuErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setYieldBusy(false);
+    }
+  };
 
   const hamReport = useMemo<HamiltonianReportData | null>(() => {
     if (!hamResp?.admitted || !hamResp.data) return null;
@@ -364,6 +418,71 @@ export function PhysicalQpuAndHamiltonianPanel({
             )}
           </div>
         )}
+
+        <div style={{ borderTop: '1px solid #243040', paddingTop: 6, display: 'flex', flexDirection: 'column', gap: 5 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', fontSize: 10.5 }}>
+            <span style={{ color: '#93c5fd', fontWeight: 600 }}>Cryo-EM-JJ Yield Signoff</span>
+            <label style={{ color: '#cbd5e1' }}>
+              σ(Rₙ)/Rₙ %{' '}
+              <input
+                data-testid="v3-074-sigma-rn"
+                type="number"
+                step="0.5"
+                min={0}
+                max={10}
+                value={yieldSigmaRnPct}
+                onChange={(e) => setYieldSigmaRnPct(Number(e.target.value))}
+                style={{ ...inputStyle, width: 52 }}
+              />
+            </label>
+            <button
+              data-testid="v3-074-run-qpu-yield"
+              disabled={yieldBusy}
+              onClick={() => void runQpuYield()}
+              style={runBtnStyle}
+            >
+              {yieldBusy ? 'Running MC...' : 'Run QPU Yield'}
+            </button>
+          </div>
+          {yieldReport?.physicsBuildSuccess.quantumYieldAttribution && (
+            <div data-testid="v3-074-qpu-yield-summary" style={{ fontSize: 10, fontFamily: 'monospace', display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, color: '#a5d6ff' }}>
+                <span style={{ color: '#fbbf24', fontWeight: 700 }}>
+                  {yieldReport.physicsBuildSuccess.quantumYieldAttribution.qualificationStatus}
+                </span>
+                <span>
+                  Yield={yieldReport.physicsBuildSuccess.predictedBuildSuccessPct.toFixed(1)}% [
+                  {yieldReport.physicsBuildSuccess.wilson95LowerPct.toFixed(1)}%,{' '}
+                  {yieldReport.physicsBuildSuccess.wilson95UpperPct.toFixed(1)}%]
+                </span>
+                <span>
+                  LogicalSurv={yieldReport.physicsBuildSuccess.quantumYieldAttribution.logicalSurvivalPct.toFixed(1)}%
+                </span>
+                {yieldReport.physicsBuildSuccess.quantumYieldAttribution.mxcQuenched && (
+                  <span style={{ color: '#ff7b72', fontWeight: 700 }}>MXC QUENCH</span>
+                )}
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 3 }}>
+                {yieldReport.physicsBuildSuccess.quantumYieldAttribution.perQubitCollisions.map((q) => (
+                  <div
+                    key={q.qubitId}
+                    title={`(${q.xMm.toFixed(1)}, ${q.yMm.toFixed(1)}) mm · ${q.nominalFreqGhz.toFixed(2)} GHz`}
+                    style={{
+                      padding: '2px 4px',
+                      borderRadius: 3,
+                      border: '1px solid #243040',
+                      background: q.collisionRate > 0.25 ? '#3a161a' : q.collisionRate > 0.05 ? '#332b12' : '#0d2219',
+                      color: q.collisionRate > 0.25 ? '#fca5a5' : q.collisionRate > 0.05 ? '#fde68a' : '#86efac',
+                    }}
+                  >
+                    {q.qubitId}: {(q.collisionRate * 100).toFixed(1)}%
+                    {q.dominantNeighbor ? ` →${q.dominantNeighbor}` : ''}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     );
   }

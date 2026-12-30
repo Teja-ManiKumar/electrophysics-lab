@@ -1157,6 +1157,18 @@ pub enum LivePayload {
         #[serde(default)]
         duration: Option<f64>,
     },
+    QpuYieldSignoff {
+        #[serde(default = "default_qpu_sigma_rn", rename = "sigmaRn")]
+        sigma_rn: f64,
+        #[serde(default = "default_qpu_trials", rename = "nTrials")]
+        n_trials: usize,
+        #[serde(default = "default_qpu_seed")]
+        seed: u64,
+        #[serde(default, rename = "pTh")]
+        p_th: Option<f64>,
+        #[serde(default, rename = "forceQuench")]
+        force_quench: Option<bool>,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -1719,6 +1731,15 @@ fn default_char_mode() -> String {
 }
 fn default_ptm_mode() -> String {
     "full_preset".to_string()
+}
+fn default_qpu_sigma_rn() -> f64 {
+    0.015
+}
+fn default_qpu_trials() -> usize {
+    500
+}
+fn default_qpu_seed() -> u64 {
+    7401
 }
 fn default_mps_circuit() -> String {
     "ghz".to_string()
@@ -6278,6 +6299,41 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "quantum-ptm-choi-leakage-extractor",
+                    None,
+                    val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::QpuYieldSignoff {
+            sigma_rn,
+            n_trials,
+            seed,
+            p_th,
+            force_quench,
+        } => {
+            let mut cfg =
+                ep_quantum::QpuYieldConfig::standard_9q_surface_patch(*sigma_rn, *n_trials, *seed);
+            if let Some(pth) = p_th {
+                cfg.p_th = *pth;
+            }
+            if force_quench.unwrap_or(false) {
+                cfg.cryo_stack.input_power_dbm = 20.0;
+                cfg.cryo_stack.n_drive_lines = 40;
+            }
+            match ep_quantum::run_qpu_yield_signoff(&cfg)
+                .and_then(|r| serde_json::to_value(r).map_err(|e| e.to_string()))
+            {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "qpu-electro-thermal-em-yield-signoff",
                     None,
                     val,
                 ),

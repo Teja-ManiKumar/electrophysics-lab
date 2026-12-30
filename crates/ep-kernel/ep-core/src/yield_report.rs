@@ -37,6 +37,7 @@ pub enum FailureDomain {
     ChipSocDvfsThermalViolation,
     PcbSiPiDrcViolation,
     QuantumQecLogicalThreshold,
+    QuantumFrequencyCollision,
     ElectromigrationWearout,
     GateOxideTddbWearout,
     BtiHciAgingWearout,
@@ -56,6 +57,7 @@ impl FailureDomain {
             Self::ChipSocDvfsThermalViolation => "Processor / SoC Power & DVFS Envelope Exceeded",
             Self::PcbSiPiDrcViolation => "PCB Clearance / SI-PI Impedance Violation",
             Self::QuantumQecLogicalThreshold => "Quantum QEC Physical Error Above Threshold",
+            Self::QuantumFrequencyCollision => "QPU Josephson-Junction Frequency Collision",
             Self::ElectromigrationWearout => "Interconnect Electromigration Wear-Out (Black/Blech)",
             Self::GateOxideTddbWearout => "Gate-Oxide TDDB Weibull Breakdown Wear-Out",
             Self::BtiHciAgingWearout => "MOSFET NBTI/PBTI/HCI End-of-Life Drift",
@@ -75,6 +77,7 @@ impl FailureDomain {
             Self::ChipSocDvfsThermalViolation => "ep-chip SoC thermal-DVFS and power budget envelope",
             Self::PcbSiPiDrcViolation => "ep-pcb copper clearance, differential impedance, and PDN SI-PI rules",
             Self::QuantumQecLogicalThreshold => "ep-quantum DEM QEC threshold (p_phys < p_th required for suppression)",
+            Self::QuantumFrequencyCollision => "ep-quantum Ambegaokar-Baratoff JJ spread & frequency-collision avoidance rules",
             Self::ElectromigrationWearout => "JEDEC JEP122 Black's law + Blech critical (J*L) interconnect wear-out (MODEL_PREDICTED_PRE_HARDWARE unless HTOL/EM-calibrated)",
             Self::GateOxideTddbWearout => "JEDEC JEP122 field-driven area-scaled Weibull gate-oxide TDDB wear-out (MODEL_PREDICTED_PRE_HARDWARE unless TDDB-calibrated)",
             Self::BtiHciAgingWearout => "JEDEC JEP122 mission-profile NBTI/PBTI/HCI Delta Vth timing & analog-offset wear-out (MODEL_PREDICTED_PRE_HARDWARE unless HTOL-calibrated)",
@@ -185,6 +188,31 @@ pub struct EndOfLifeReliabilitySummary {
     pub eol_wilson_95_upper_pct: f64,
 }
 
+/// Per-qubit frequency-collision attribution metric for 3D QPU Studio (TODO V3-074).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PerQubitCollisionMetric {
+    pub qubit_id: String,
+    pub x_mm: f64,
+    pub y_mm: f64,
+    pub nominal_freq_ghz: f64,
+    pub collision_rate: f64,
+    pub dominant_neighbor: Option<String>,
+}
+
+/// Coupled cryogenic QPU yield attribution summary attached to `PhysicsBuildSuccessReport`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuantumYieldAttribution {
+    pub logical_survival_pct: f64,
+    pub collision_free_yield_pct: f64,
+    pub p_phys: f64,
+    pub p_th: f64,
+    pub mxc_quenched: bool,
+    pub qualification_status: String,
+    pub per_qubit_collisions: Vec<PerQubitCollisionMetric>,
+}
+
 /// Unified 5-lab physics-calculated real-world build success report (MASTER_PLAN Section 1).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -203,6 +231,9 @@ pub struct PhysicsBuildSuccessReport {
     /// Optional end-of-life wear-out reliability degradation attached by TODO V3-031.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end_of_life_reliability: Option<EndOfLifeReliabilitySummary>,
+    /// Optional coupled cryogenic QPU yield & per-qubit collision attribution (TODO V3-074).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quantum_yield_attribution: Option<QuantumYieldAttribution>,
 }
 
 /// Summary of IPC-2152 trace ampacity & Onderdonk fusing current signoff attached to
@@ -743,6 +774,7 @@ pub fn aggregate_yield_report_for_lab(
         dominant_failure_modes: ranked.clone(),
         unmodeled_risk_disclosures: disclosures,
         end_of_life_reliability: None,
+        quantum_yield_attribution: None,
     };
 
     if !uncalibrated_components.is_empty() {
@@ -939,6 +971,7 @@ pub fn unknown_insufficient_data_report(
             dominant_failure_modes: Vec::new(),
             unmodeled_risk_disclosures: disclosures,
             end_of_life_reliability: None,
+            quantum_yield_attribution: None,
         },
         ranked_failures: Vec::new(),
         domain_failure_counts: BTreeMap::new(),
