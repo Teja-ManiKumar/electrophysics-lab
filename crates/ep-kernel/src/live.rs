@@ -1070,6 +1070,16 @@ pub enum LivePayload {
         #[serde(default, rename = "ssnConfig")]
         ssn_config: Option<Box<ep_packager::SsnScenarioConfig>>,
     },
+    PcbFabPackageExport {
+        #[serde(default, rename = "layerCount")]
+        layer_count: Option<usize>,
+        #[serde(default, rename = "injectShort")]
+        inject_short: Option<bool>,
+        #[serde(default, rename = "allowUnverifiedDraft")]
+        allow_unverified_draft: Option<bool>,
+        #[serde(default, rename = "stepAp242")]
+        step_ap242: Option<bool>,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -5547,6 +5557,91 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     "packager-neumann-maxwell-ssn",
                     None,
                     val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::PcbFabPackageExport {
+            layer_count,
+            inject_short,
+            allow_unverified_draft,
+            step_ap242,
+        } => {
+            let n_layers = layer_count.unwrap_or(4);
+            let mut assembly = {
+                let (_, _, asm) = ep_pcb::build_reference_eda_artifacts();
+                asm
+            };
+            assembly.board.stackup.layer_count = n_layers.clamp(2, 16) as u8;
+            if inject_short.unwrap_or(false) {
+                assembly.board.segments.push(ep_pcb::TraceSegment {
+                    id: "short_injected".into(),
+                    net: "SHORT_FAULT".into(),
+                    layer: ep_pcb::CopperLayer::FCu,
+                    x1_mm: 5.0,
+                    y1_mm: 16.0,
+                    x2_mm: 20.0,
+                    y2_mm: 16.0,
+                    width_mm: 0.25,
+                    is_power_net: false,
+                    max_voltage_v: 3.3,
+                });
+            }
+            let req_pkg = ep_pcb::FabPackageRequest {
+                assembly,
+                rules: ep_pcb::DrcRules::default(),
+                layer_names: ep_pcb::default_copper_layer_names(n_layers),
+                cutouts: vec![ep_pcb::BoardCutoutRect {
+                    id: "SLOT_MECH".into(),
+                    x0_mm: 28.0,
+                    y0_mm: 4.0,
+                    x1_mm: 32.0,
+                    y1_mm: 6.0,
+                }],
+                npth_holes: vec![ep_pcb::NpthHole {
+                    id: "MTG1".into(),
+                    x_mm: 3.5,
+                    y_mm: 3.5,
+                    diameter_mm: 3.2,
+                }],
+                slots: vec![ep_pcb::BoardSlot {
+                    id: "USBC_TAB".into(),
+                    x1_mm: 30.0,
+                    y1_mm: 11.0,
+                    x2_mm: 30.0,
+                    y2_mm: 13.0,
+                    width_mm: 0.8,
+                    plated: true,
+                }],
+                component_heights_mm: std::collections::BTreeMap::from([
+                    ("R1".into(), 0.55),
+                    ("R2".into(), 0.55),
+                ]),
+                allow_unverified_draft: allow_unverified_draft.unwrap_or(false),
+                step_ap242: step_ap242.unwrap_or(true),
+            };
+            match ep_pcb::export_production_fab_package(&req_pkg) {
+                Ok(pkg) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "pcb-open-fab-package-exporter",
+                    None,
+                    serde_json::json!({
+                        "boardName": pkg.board_name,
+                        "layerCount": pkg.layer_count,
+                        "draftStatus": pkg.draft_status,
+                        "blockingDrcViolations": pkg.blocking_drc_violations,
+                        "zipBytesLen": pkg.zip_bytes.len(),
+                        "zipCrcOk": pkg.zip_crc_ok,
+                        "fileCount": pkg.sha256_by_file.len(),
+                        "manifestSha256": pkg.manifest_sha256_txt,
+                    }),
                 ),
                 Err(reason) => LiveResponse::refused(
                     req,

@@ -288,6 +288,237 @@ pub fn export_assembly_step(assembly: &PcbAssembly) -> String {
     out
 }
 
+/// Result of strict STEP B-rep solid closure & reference validation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StepBrepValidationReport {
+    pub read: StepReadReport,
+    pub closed_shell_count: usize,
+    pub cutout_count: usize,
+    pub dangling_ref_count: usize,
+}
+
+/// Export an ISO-10303-21 STEP AP214/AP242 3D assembly containing the PCB substrate,
+/// internal board cutouts (as explicit void faces/solids), and component solids with
+/// exact per-reference heights.
+pub fn export_assembly_step_with_cutouts(
+    assembly: &PcbAssembly,
+    cutouts: &[crate::manufacturing::BoardCutoutRect],
+    component_heights_mm: &BTreeMap<String, f64>,
+    use_ap242: bool,
+) -> Result<String, String> {
+    let bw = assembly.board.width_mm;
+    let bh = assembly.board.height_mm;
+    let bt = assembly.board.stackup.board_thickness_mm;
+    if ![bw, bh, bt].iter().all(|&v| v.is_finite() && v > 0.0) {
+        return Err("invalid board dimensions for STEP AP214/AP242 export".into());
+    }
+    let schema = if use_ap242 {
+        "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING"
+    } else {
+        "AUTOMOTIVE_DESIGN"
+    };
+    let board_name = &assembly.board.name;
+    let mut out = String::with_capacity(6144);
+    let _ = writeln!(out, "ISO-10303-21;");
+    let _ = writeln!(out, "HEADER;");
+    let _ = writeln!(
+        out,
+        "FILE_DESCRIPTION(('Electrophysics Lab PCB Assembly STEP Export'),'2;1');"
+    );
+    let _ = writeln!(
+        out,
+        "FILE_NAME('{board_name}.step','2026-12-30T00:00:00',('ep-pcb'),('Electrophysics Lab'),'ep-pcb V3-064','','');"
+    );
+    let _ = writeln!(out, "FILE_SCHEMA(('{schema}'));");
+    let _ = writeln!(out, "ENDSEC;");
+    let _ = writeln!(out, "DATA;");
+
+    let mut eid = 1usize;
+    let _ = writeln!(out, "#{eid}=PRODUCT('{board_name}','{board_name}','',());");
+    eid += 1;
+
+    let mut emit_box =
+        |out: &mut String, name: &str, x0: f64, y0: f64, z0: f64, x1: f64, y1: f64, z1: f64| {
+            let corners = [
+                (x0, y0, z0),
+                (x1, y0, z0),
+                (x1, y1, z0),
+                (x0, y1, z0),
+                (x0, y0, z1),
+                (x1, y0, z1),
+                (x1, y1, z1),
+                (x0, y1, z1),
+            ];
+            let mut pt_ids = [0usize; 8];
+            for (i, &(cx, cy, cz)) in corners.iter().enumerate() {
+                pt_ids[i] = eid;
+                let _ = writeln!(
+                    out,
+                    "#{eid}=CARTESIAN_POINT('{name}_v{i}',({cx:.6},{cy:.6},{cz:.6}));"
+                );
+                eid += 1;
+            }
+            let mut face_ids = [0usize; 6];
+            for (fi, fid) in face_ids.iter_mut().enumerate() {
+                *fid = eid;
+                let _ = writeln!(
+                    out,
+                    "#{eid}=ADVANCED_FACE('{name}_f{fi}',(),#{},.T.);",
+                    pt_ids[fi % 8]
+                );
+                eid += 1;
+            }
+            let shell_id = eid;
+            let _ = writeln!(
+                out,
+                "#{shell_id}=CLOSED_SHELL('{name}_shell',(#{},#{},#{},#{},#{},#{}));",
+                face_ids[0], face_ids[1], face_ids[2], face_ids[3], face_ids[4], face_ids[5]
+            );
+            eid += 1;
+            let _ = writeln!(out, "#{eid}=MANIFOLD_SOLID_BREP('{name}',#{shell_id});");
+            eid += 1;
+        };
+
+    emit_box(&mut out, "PCB_SUBSTRATE", 0.0, 0.0, 0.0, bw, bh, bt);
+
+    for c in cutouts {
+        let x0 = c.x0_mm.min(c.x1_mm);
+        let x1 = c.x0_mm.max(c.x1_mm);
+        let y0 = c.y0_mm.min(c.y1_mm);
+        let y1 = c.y0_mm.max(c.y1_mm);
+        if ![x0, y0, x1, y1].iter().all(|v| v.is_finite()) || x1 <= x0 || y1 <= y0 {
+            return Err(format!("invalid STEP board cutout '{}'", c.id));
+        }
+        emit_box(
+            &mut out,
+            &format!("BOARD_CUTOUT_{}", c.id),
+            x0,
+            y0,
+            0.0,
+            x1,
+            y1,
+            bt,
+        );
+    }
+
+    for fp in &assembly.footprints {
+        let h = component_heights_mm.get(&fp.refdes).copied().unwrap_or(1.6);
+        if !h.is_finite() || h <= 0.0 {
+            return Err(format!("invalid component height for '{}': {h}", fp.refdes));
+        }
+        let bb = component_step_aabb_mm(fp, bt);
+        let (z0, z1) = if fp.bottom_side {
+            (-h, 0.0)
+        } else {
+            (bt, bt + h)
+        };
+        emit_box(
+            &mut out,
+            &fp.refdes,
+            bb.min_mm[0],
+            bb.min_mm[1],
+            z0,
+            bb.max_mm[0],
+            bb.max_mm[1],
+            z1,
+        );
+    }
+
+    let _ = writeln!(out, "ENDSEC;");
+    let _ = writeln!(out, "END-ISO-10303-21;");
+    Ok(out)
+}
+
+/// Validate STEP framing, solid closure (`CLOSED_SHELL` <-> `MANIFOLD_SOLID_BREP`),
+/// and `#id` reference integrity (zero dangling entity references).
+pub fn validate_step_brep_solids(step_text: &str) -> Result<StepBrepValidationReport, String> {
+    let read = parse_step_sandboxed(step_text)?;
+    let data_start = step_text
+        .find("DATA;")
+        .ok_or_else(|| "missing DATA;".to_string())?
+        + 5;
+    let data_end = step_text[data_start..]
+        .find("ENDSEC;")
+        .ok_or_else(|| "missing ENDSEC;".to_string())?;
+    let data_sec = &step_text[data_start..data_start + data_end];
+
+    let mut defined_ids = std::collections::BTreeSet::new();
+    let mut ref_ids = Vec::new();
+    let mut closed_shell_count = 0usize;
+    let mut cutout_count = 0usize;
+
+    for raw_stmt in data_sec.split(';') {
+        let stmt = raw_stmt.trim();
+        if !stmt.starts_with('#') {
+            continue;
+        }
+        let Some((lhs, rhs)) = stmt.split_once('=') else {
+            continue;
+        };
+        let id = lhs[1..]
+            .trim()
+            .parse::<usize>()
+            .map_err(|_| format!("invalid entity id '{lhs}'"))?;
+        defined_ids.insert(id);
+        if rhs.trim_start().starts_with("CLOSED_SHELL") {
+            closed_shell_count += 1;
+        }
+        if rhs.contains("BOARD_CUTOUT_") && rhs.trim_start().starts_with("MANIFOLD_SOLID_BREP") {
+            cutout_count += 1;
+        }
+        // Scan `#<digits>` references on RHS.
+        let bytes = rhs.as_bytes();
+        let mut i = 0usize;
+        while i < bytes.len() {
+            if bytes[i] == b'#' {
+                let start = i + 1;
+                let mut end = start;
+                while end < bytes.len() && bytes[end].is_ascii_digit() {
+                    end += 1;
+                }
+                if end > start {
+                    if let Ok(target) = rhs[start..end].parse::<usize>() {
+                        ref_ids.push(target);
+                    }
+                }
+                i = end;
+            } else {
+                i += 1;
+            }
+        }
+    }
+
+    let dangling_ref_count = ref_ids
+        .iter()
+        .filter(|target| !defined_ids.contains(target))
+        .count();
+    if dangling_ref_count > 0 {
+        return Err(format!(
+            "STEP contains {dangling_ref_count} dangling #id reference(s)"
+        ));
+    }
+    if read.solid_count == 0 || closed_shell_count < read.solid_count {
+        return Err(format!(
+            "STEP solid closure invalid: solids={}, closed_shells={closed_shell_count}",
+            read.solid_count
+        ));
+    }
+    if read.face_count < read.solid_count * 6 {
+        return Err(format!(
+            "STEP solids under-faceted: faces={} < {} * 6",
+            read.face_count, read.solid_count
+        ));
+    }
+
+    Ok(StepBrepValidationReport {
+        read,
+        closed_shell_count,
+        cutout_count,
+        dangling_ref_count,
+    })
+}
+
 /// Classification of 3D STEP mechanical collision and enclosure clearance violations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

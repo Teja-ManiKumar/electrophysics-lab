@@ -346,6 +346,13 @@ export type LivePayload =
       freqHz?: number;
       ssnConfig?: Record<string, unknown>;
     }
+  | {
+      kind: 'pcbFabPackageExport';
+      layerCount?: number;
+      injectShort?: boolean;
+      allowUnverifiedDraft?: boolean;
+      stepAp242?: boolean;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }

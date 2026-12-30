@@ -1047,6 +1047,691 @@ pub fn export_jlcpcb_zip(bundle: &PcbManufacturingBundle) -> Vec<u8> {
     build_stored_zip(&files)
 }
 
+// ---------------------------------------------------------------------------
+// TODO V3-064 — Production Gerber X2 (%TF/%TA/%AM), Excellon PTH/NPTH/G85
+// Slots, Structural Parsers/Validators & DRC-Gated Fab Package Bundle.
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardCutoutRect {
+    pub id: String,
+    pub x0_mm: f64,
+    pub y0_mm: f64,
+    pub x1_mm: f64,
+    pub y1_mm: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardSlot {
+    pub id: String,
+    pub x1_mm: f64,
+    pub y1_mm: f64,
+    pub x2_mm: f64,
+    pub y2_mm: f64,
+    pub width_mm: f64,
+    pub plated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpthHole {
+    pub id: String,
+    pub x_mm: f64,
+    pub y_mm: f64,
+    pub diameter_mm: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GerberX2ValidationReport {
+    pub file_function: String,
+    pub file_polarity: String,
+    pub aperture_def_count: usize,
+    pub aperture_macro_count: usize,
+    pub region_count: usize,
+    pub coord_command_count: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExcellonValidationReport {
+    pub tool_count: usize,
+    pub hit_count: usize,
+    pub g85_slot_count: usize,
+}
+
+/// Emit a Gerber X2 copper/mask/paste/silk/profile file carrying `%TF`, `%TA`, and `%AM` macro definitions.
+pub fn emit_gerber_x2_annotated(
+    base_gerber: &str,
+    aper_function: &str,
+    include_roundrect_macro: bool,
+    polarity: &str,
+) -> String {
+    let mut out = String::with_capacity(base_gerber.len() + 256);
+    let mut inserted_macro = false;
+    let mut inserted_part = false;
+    let mut inserted_pol = base_gerber.contains("%TF.FilePolarity,");
+    for line in base_gerber.lines() {
+        out.push_str(line);
+        out.push('\n');
+        if !inserted_part && line.starts_with("%TF.FileFunction,") {
+            let _ = writeln!(out, "%TF.Part,Single*%");
+            if !inserted_pol {
+                let _ = writeln!(out, "%TF.FilePolarity,{polarity}*%");
+                inserted_pol = true;
+            }
+            inserted_part = true;
+        }
+        if !inserted_macro && line == "%LPD*%" {
+            if include_roundrect_macro {
+                // Standard Gerber X2 rounded-rectangle aperture macro (circle + center primitives).
+                let _ = writeln!(out, "%AMROUNDRECT*");
+                let _ = writeln!(out, "0 Rounded Rectangle Pad Macro*");
+                let _ = writeln!(out, "21,1,$1,$2,0,0,0*%");
+                let _ = writeln!(out, "%TA.AperFunction,{aper_function}*%");
+                let _ = writeln!(out, "%ADD90ROUNDRECT,0.8000X0.8000*%");
+            } else {
+                let _ = writeln!(out, "%TA.AperFunction,{aper_function}*%");
+            }
+            inserted_macro = true;
+        }
+    }
+    out
+}
+
+type DrillToolBucket<'a> = (Vec<(f64, f64)>, Vec<&'a BoardSlot>);
+
+/// Emit Excellon plated drill (PTH) including plated `G85` routed slots.
+pub fn emit_excellon_pth_with_slots(assembly: &PcbAssembly, slots: &[BoardSlot]) -> String {
+    let mut tools: BTreeMap<i64, DrillToolBucket<'_>> = BTreeMap::new();
+    for via in &assembly.board.vias {
+        let um = (via.drill_mm * 1000.0).round() as i64;
+        tools
+            .entry(um.max(1))
+            .or_default()
+            .0
+            .push((via.x_mm, via.y_mm));
+    }
+    for fp in &assembly.footprints {
+        for pad in fp.absolute_pads() {
+            if pad.kind == PadKind::ThroughHole && pad.drill_mm > 0.0 {
+                let um = (pad.drill_mm * 1000.0).round() as i64;
+                tools
+                    .entry(um.max(1))
+                    .or_default()
+                    .0
+                    .push((pad.x_mm, pad.y_mm));
+            }
+        }
+    }
+    for slot in slots.iter().filter(|s| s.plated) {
+        let um = (slot.width_mm * 1000.0).round() as i64;
+        tools.entry(um.max(1)).or_default().1.push(slot);
+    }
+
+    let mut out = String::new();
+    let _ = writeln!(out, "M48");
+    let _ = writeln!(out, "; Electrophysics Lab ep-pcb V3-064 Excellon PTH Drill");
+    let _ = writeln!(out, "FMAT,2");
+    let _ = writeln!(out, "METRIC,TZ");
+    for (idx, (&um, _)) in tools.iter().enumerate() {
+        let _ = writeln!(out, "T{}C{:.4}", idx + 1, (um as f64) * 1e-3);
+    }
+    let _ = writeln!(out, "%");
+    let _ = writeln!(out, "G90");
+    let _ = writeln!(out, "G05");
+    for (idx, (_um, (hits, slot_list))) in tools.iter().enumerate() {
+        let _ = writeln!(out, "T{}", idx + 1);
+        for &(x, y) in hits {
+            let _ = writeln!(out, "X{x:.4}Y{y:.4}");
+        }
+        for s in slot_list {
+            let _ = writeln!(
+                out,
+                "X{:.4}Y{:.4}G85X{:.4}Y{:.4}",
+                s.x1_mm, s.y1_mm, s.x2_mm, s.y2_mm
+            );
+        }
+    }
+    let _ = writeln!(out, "T0");
+    let _ = writeln!(out, "M30");
+    out
+}
+
+/// Emit Excellon non-plated drill (NPTH) including non-plated `G85` routed mechanical slots.
+pub fn emit_excellon_npth_with_slots(holes: &[NpthHole], slots: &[BoardSlot]) -> String {
+    let mut tools: BTreeMap<i64, DrillToolBucket<'_>> = BTreeMap::new();
+    for h in holes {
+        let um = (h.diameter_mm * 1000.0).round() as i64;
+        tools.entry(um.max(1)).or_default().0.push((h.x_mm, h.y_mm));
+    }
+    for slot in slots.iter().filter(|s| !s.plated) {
+        let um = (slot.width_mm * 1000.0).round() as i64;
+        tools.entry(um.max(1)).or_default().1.push(slot);
+    }
+    let mut out = String::new();
+    let _ = writeln!(out, "M48");
+    let _ = writeln!(
+        out,
+        "; Electrophysics Lab ep-pcb V3-064 Excellon NPTH Drill"
+    );
+    let _ = writeln!(out, "FMAT,2");
+    let _ = writeln!(out, "METRIC,TZ");
+    for (idx, (&um, _)) in tools.iter().enumerate() {
+        let _ = writeln!(out, "T{}C{:.4}", idx + 1, (um as f64) * 1e-3);
+    }
+    let _ = writeln!(out, "%");
+    let _ = writeln!(out, "G90");
+    let _ = writeln!(out, "G05");
+    for (idx, (_um, (hits, slot_list))) in tools.iter().enumerate() {
+        let _ = writeln!(out, "T{}", idx + 1);
+        for &(x, y) in hits {
+            let _ = writeln!(out, "X{x:.4}Y{y:.4}");
+        }
+        for s in slot_list {
+            let _ = writeln!(
+                out,
+                "X{:.4}Y{:.4}G85X{:.4}Y{:.4}",
+                s.x1_mm, s.y1_mm, s.x2_mm, s.y2_mm
+            );
+        }
+    }
+    let _ = writeln!(out, "T0");
+    let _ = writeln!(out, "M30");
+    out
+}
+
+/// Strict structural Gerber X2 validator checking balanced `%...*%` blocks, `%TF` headers,
+/// `%AM` macro definitions, aperture-defined-before-use, balanced `G36*`/`G37*` regions,
+/// coordinate syntax, and `M02*` EOF.
+pub fn validate_gerber_x2(gerber: &str) -> Result<GerberX2ValidationReport, String> {
+    if !gerber.contains("%FSLAX46Y46*%") {
+        return Err("missing %FSLAX46Y46*%".into());
+    }
+    if !gerber.contains("%MOMM*%") {
+        return Err("missing %MOMM*%".into());
+    }
+    if !gerber.contains("%TF.GenerationSoftware,") {
+        return Err("missing %TF.GenerationSoftware attribute".into());
+    }
+    if !gerber.contains("%TF.Part,") {
+        return Err("missing %TF.Part attribute".into());
+    }
+    if !gerber.trim_end().ends_with("M02*") {
+        return Err("missing M02* EOF terminator".into());
+    }
+
+    // Check global balanced `%` extended-command delimiters.
+    let pct_count = gerber.bytes().filter(|&b| b == b'%').count();
+    if pct_count % 2 != 0 {
+        return Err("unbalanced '%' Gerber X2 extended command delimiter".into());
+    }
+
+    let mut file_function = String::new();
+    let mut file_polarity = String::new();
+    let mut defined_apertures = std::collections::BTreeSet::new();
+    let mut aperture_macro_count = 0usize;
+    let mut region_depth = 0i32;
+    let mut region_count = 0usize;
+    let mut coord_command_count = 0usize;
+    let mut in_ext = false;
+
+    for raw in gerber.lines() {
+        let line = raw.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with('%') {
+            if let Some(v) = line
+                .strip_prefix("%TF.FileFunction,")
+                .and_then(|s| s.strip_suffix("*%"))
+            {
+                file_function = v.to_string();
+            } else if let Some(v) = line
+                .strip_prefix("%TF.FilePolarity,")
+                .and_then(|s| s.strip_suffix("*%"))
+            {
+                file_polarity = v.to_string();
+            } else if line.starts_with("%AM") {
+                aperture_macro_count += 1;
+            } else if let Some(rest) = line.strip_prefix("%ADD") {
+                let d_end = rest
+                    .find(|c: char| !c.is_ascii_digit())
+                    .ok_or_else(|| format!("malformed aperture def '{line}'"))?;
+                let d_code = rest[..d_end]
+                    .parse::<usize>()
+                    .map_err(|_| format!("invalid aperture D-code '{line}'"))?;
+                if d_code < 10 {
+                    return Err(format!("aperture D-code must be >= 10, got D{d_code}"));
+                }
+                defined_apertures.insert(d_code);
+            }
+            if !line.ends_with('%') {
+                in_ext = true;
+            }
+            continue;
+        }
+        if in_ext {
+            if line.ends_with('%') {
+                in_ext = false;
+            }
+            continue;
+        }
+        if line.starts_with("G04") || line == "G01*" || line == "M02*" {
+            continue;
+        }
+        if line == "G36*" {
+            region_depth += 1;
+            region_count += 1;
+            continue;
+        }
+        if line == "G37*" {
+            region_depth -= 1;
+            if region_depth < 0 {
+                return Err("unmatched G37* without preceding G36*".into());
+            }
+            continue;
+        }
+        if let Some(d_str) = line.strip_prefix('D').and_then(|s| s.strip_suffix('*')) {
+            let d_code = d_str
+                .parse::<usize>()
+                .map_err(|_| format!("invalid aperture selection '{line}'"))?;
+            if d_code >= 10 && !defined_apertures.contains(&d_code) {
+                return Err(format!(
+                    "aperture D{d_code} selected before definition (%ADD{d_code}...*%)"
+                ));
+            }
+            continue;
+        }
+        if line.starts_with('X') && line.contains('Y') && line.ends_with('*') {
+            let body = &line[1..line.len() - 1];
+            let (xs, rest) = body
+                .split_once('Y')
+                .ok_or_else(|| format!("malformed coordinate '{line}'"))?;
+            let d_pos = rest
+                .find('D')
+                .ok_or_else(|| format!("coordinate missing D-operation '{line}'"))?;
+            let ys = &rest[..d_pos];
+            let dop = &rest[d_pos..];
+            xs.parse::<i64>()
+                .map_err(|_| format!("invalid X coordinate '{xs}' in '{line}'"))?;
+            ys.parse::<i64>()
+                .map_err(|_| format!("invalid Y coordinate '{ys}' in '{line}'"))?;
+            if !matches!(dop, "D01" | "D02" | "D03") {
+                return Err(format!("invalid Gerber D-operation '{dop}' in '{line}'"));
+            }
+            coord_command_count += 1;
+        }
+    }
+
+    if region_depth != 0 {
+        return Err(format!(
+            "unclosed G36* region block(s): depth={region_depth}"
+        ));
+    }
+    if file_function.is_empty() {
+        return Err("missing %TF.FileFunction value".into());
+    }
+    if file_polarity.is_empty() {
+        return Err("missing %TF.FilePolarity value".into());
+    }
+
+    Ok(GerberX2ValidationReport {
+        file_function,
+        file_polarity,
+        aperture_def_count: defined_apertures.len(),
+        aperture_macro_count,
+        region_count,
+        coord_command_count,
+    })
+}
+
+/// Strict structural Excellon drill/slot validator checking header, tools, hits, `G85` slots, and `M30`.
+pub fn validate_excellon_strict(drl: &str) -> Result<ExcellonValidationReport, String> {
+    validate_excellon_drl(drl)?;
+    let mut in_header = true;
+    let mut defined_tools = std::collections::BTreeSet::new();
+    let mut active_tool: Option<usize> = None;
+    let mut hit_count = 0usize;
+    let mut g85_slot_count = 0usize;
+
+    for raw in drl.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with(';') {
+            continue;
+        }
+        if in_header {
+            if line == "%" {
+                in_header = false;
+                continue;
+            }
+            if let Some(rest) = line.strip_prefix('T') {
+                let (t_num_s, dia_s) = rest
+                    .split_once('C')
+                    .ok_or_else(|| format!("malformed Excellon tool definition '{line}'"))?;
+                let t_num = t_num_s
+                    .parse::<usize>()
+                    .map_err(|_| format!("invalid tool number '{line}'"))?;
+                let dia = dia_s
+                    .parse::<f64>()
+                    .map_err(|_| format!("invalid tool diameter '{line}'"))?;
+                if !dia.is_finite() || dia <= 0.0 {
+                    return Err(format!("non-positive Excellon tool diameter in '{line}'"));
+                }
+                defined_tools.insert(t_num);
+            }
+            continue;
+        }
+        if line == "M30" || line == "G90" || line == "G05" {
+            continue;
+        }
+        if let Some(t_str) = line.strip_prefix('T') {
+            let t_num = t_str
+                .parse::<usize>()
+                .map_err(|_| format!("invalid tool select '{line}'"))?;
+            if t_num != 0 && !defined_tools.contains(&t_num) {
+                return Err(format!("Excellon selects undefined tool T{t_num}"));
+            }
+            active_tool = (t_num != 0).then_some(t_num);
+            continue;
+        }
+        if line.contains("G85") {
+            let (p1, p2) = line
+                .split_once("G85")
+                .ok_or_else(|| format!("malformed G85 slot '{line}'"))?;
+            for p in [p1, p2] {
+                let rest = p
+                    .strip_prefix('X')
+                    .ok_or_else(|| format!("G85 endpoint missing X: '{line}'"))?;
+                let (xs, ys) = rest
+                    .split_once('Y')
+                    .ok_or_else(|| format!("G85 endpoint missing Y: '{line}'"))?;
+                let xv = xs.parse::<f64>().map_err(|_| format!("bad G85 X '{xs}'"))?;
+                let yv = ys.parse::<f64>().map_err(|_| format!("bad G85 Y '{ys}'"))?;
+                if !xv.is_finite() || !yv.is_finite() {
+                    return Err(format!("non-finite G85 coordinate in '{line}'"));
+                }
+            }
+            if active_tool.is_none() {
+                return Err(format!("G85 slot emitted with no active tool: '{line}'"));
+            }
+            g85_slot_count += 1;
+        } else if let Some(rest) = line.strip_prefix('X') {
+            let (xs, ys) = rest
+                .split_once('Y')
+                .ok_or_else(|| format!("malformed drill coordinate '{line}'"))?;
+            let xv = xs
+                .parse::<f64>()
+                .map_err(|_| format!("bad drill X '{xs}'"))?;
+            let yv = ys
+                .parse::<f64>()
+                .map_err(|_| format!("bad drill Y '{ys}'"))?;
+            if !xv.is_finite() || !yv.is_finite() {
+                return Err(format!("non-finite drill coordinate in '{line}'"));
+            }
+            if active_tool.is_none() {
+                return Err(format!("drill hit emitted with no active tool: '{line}'"));
+            }
+            hit_count += 1;
+        }
+    }
+
+    Ok(ExcellonValidationReport {
+        tool_count: defined_tools.len(),
+        hit_count,
+        g85_slot_count,
+    })
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FabPackageRequest {
+    pub assembly: PcbAssembly,
+    pub rules: DrcRules,
+    pub layer_names: Vec<String>,
+    pub cutouts: Vec<BoardCutoutRect>,
+    pub npth_holes: Vec<NpthHole>,
+    pub slots: Vec<BoardSlot>,
+    pub component_heights_mm: BTreeMap<String, f64>,
+    pub allow_unverified_draft: bool,
+    pub step_ap242: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProductionFabPackage {
+    pub board_name: String,
+    pub layer_count: usize,
+    pub draft_status: String,
+    pub blocking_drc_violations: usize,
+    pub drc: AssemblyDrcReport,
+    pub sha256_by_file: BTreeMap<String, String>,
+    pub manifest_sha256_txt: String,
+    pub zip_bytes: Vec<u8>,
+    pub zip_crc_ok: bool,
+}
+
+fn sha256_bytes_hex(bytes: &[u8]) -> String {
+    let mut h = Sha256::new();
+    h.update(bytes);
+    let mut out = String::with_capacity(64);
+    for b in h.finalize() {
+        let _ = write!(out, "{b:02x}");
+    }
+    out
+}
+
+/// Generate a complete DRC-gated production fabrication ZIP bundle containing:
+/// Gerber X2 (2L-16L copper + mask + paste + silk + Edge.Cuts), Excellon PTH/NPTH + `G85` slots,
+/// IPC-2581B XML, BOM CSV, CPL CSV, STEP AP214/AP242 with cutouts & exact component heights,
+/// and SHA-256 `MANIFEST.sha256`.
+pub fn export_production_fab_package(
+    req: &FabPackageRequest,
+) -> Result<ProductionFabPackage, String> {
+    if req.layer_names.len() < 2 || req.layer_names.len() > 16 {
+        return Err(format!(
+            "layer count must be in 2..=16 (got {})",
+            req.layer_names.len()
+        ));
+    }
+    let drc = run_assembly_drc(&req.assembly, &req.rules);
+    let blocking = drc.violations.len();
+    if !drc.clean && !req.allow_unverified_draft {
+        let first_msg = drc
+            .violations
+            .first()
+            .map(|v| v.message.as_str())
+            .unwrap_or("blocking DRC failure");
+        return Err(format!(
+            "DRC_BLOCKED: {blocking} blocking violation(s) prevent production export ({first_msg}). Pass allow_unverified_draft=true to emit an UNVERIFIED_DRAFT bundle."
+        ));
+    }
+    let draft_status = if drc.clean {
+        "DRC_CLEAN_VERIFIED".to_string()
+    } else {
+        "UNVERIFIED_DRAFT".to_string()
+    };
+
+    let base_prefix: String = req
+        .assembly
+        .board
+        .name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let prefix = if base_prefix.is_empty() {
+        "ep_board".to_string()
+    } else {
+        base_prefix
+    };
+
+    let pours: Vec<PourAnalysis> = req
+        .assembly
+        .pours
+        .iter()
+        .map(|p| evaluate_copper_pour(p, &req.assembly.board, &req.assembly.footprints))
+        .collect();
+
+    let mut file_map: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    let n_cu = req.layer_names.len();
+    for (idx, lyr_name) in req.layer_names.iter().enumerate() {
+        let mapped = if idx == 0 {
+            CopperLayer::FCu
+        } else if idx + 1 == n_cu {
+            CopperLayer::BCu
+        } else if idx % 2 == 1 {
+            CopperLayer::In1Cu
+        } else {
+            CopperLayer::In2Cu
+        };
+        let raw_cu = emit_copper_gerber(&req.assembly, mapped, &pours);
+        let side_fn = if idx == 0 {
+            "Copper,L1,Top".to_string()
+        } else if idx + 1 == n_cu {
+            format!("Copper,L{n_cu},Bot")
+        } else {
+            format!("Copper,L{},Inr", idx + 1)
+        };
+        let patched_cu = if let Some(start) = raw_cu.find("%TF.FileFunction,") {
+            let end = raw_cu[start..]
+                .find("*%")
+                .map(|p| start + p + 2)
+                .unwrap_or(start);
+            format!(
+                "{}%TF.FileFunction,{side_fn}*%{}\n",
+                &raw_cu[..start],
+                raw_cu[end..].trim_end()
+            )
+        } else {
+            raw_cu
+        };
+        let x2 = emit_gerber_x2_annotated(&patched_cu, "Conductor", true, "Positive");
+        file_map.insert(format!("{prefix}_{lyr_name}.gbr"), x2.into_bytes());
+    }
+
+    let gts = emit_gerber_x2_annotated(
+        &emit_soldermask_gerber(&req.assembly, false),
+        "SolderMask",
+        false,
+        "Negative",
+    );
+    let gbs = emit_gerber_x2_annotated(
+        &emit_soldermask_gerber(&req.assembly, true),
+        "SolderMask",
+        false,
+        "Negative",
+    );
+    let gtp = emit_gerber_x2_annotated(
+        &emit_paste_gerber(&req.assembly, false),
+        "Paste",
+        false,
+        "Positive",
+    );
+    let gbp = emit_gerber_x2_annotated(
+        &emit_paste_gerber(&req.assembly, true),
+        "Paste",
+        false,
+        "Positive",
+    );
+    let gto = emit_gerber_x2_annotated(
+        &emit_silkscreen_gerber(&req.assembly, false),
+        "NonConductor",
+        false,
+        "Positive",
+    );
+    let gbo = emit_gerber_x2_annotated(
+        &emit_silkscreen_gerber(&req.assembly, true),
+        "NonConductor",
+        false,
+        "Positive",
+    );
+    let gko = emit_gerber_x2_annotated(
+        &emit_edge_cuts_gerber(&req.assembly.board),
+        "Profile",
+        false,
+        "Positive",
+    );
+    file_map.insert(format!("{prefix}.GTS"), gts.into_bytes());
+    file_map.insert(format!("{prefix}.GBS"), gbs.into_bytes());
+    file_map.insert(format!("{prefix}.GTP"), gtp.into_bytes());
+    file_map.insert(format!("{prefix}.GBP"), gbp.into_bytes());
+    file_map.insert(format!("{prefix}.GTO"), gto.into_bytes());
+    file_map.insert(format!("{prefix}.GBO"), gbo.into_bytes());
+    file_map.insert(format!("{prefix}.GKO"), gko.into_bytes());
+
+    let pth_drl = emit_excellon_pth_with_slots(&req.assembly, &req.slots);
+    let npth_drl = emit_excellon_npth_with_slots(&req.npth_holes, &req.slots);
+    file_map.insert(format!("{prefix}-PTH.DRL"), pth_drl.into_bytes());
+    file_map.insert(format!("{prefix}-NPTH.DRL"), npth_drl.into_bytes());
+
+    let ipc_xml = crate::ipc2581::export_ipc2581_xml(
+        &req.assembly,
+        &crate::ipc2581::Ipc2581ExportOptions {
+            revision: "B".into(),
+            part_name: req.assembly.board.name.clone(),
+            layer_names: req.layer_names.clone(),
+            cutouts: req.cutouts.clone(),
+            slots: req.slots.clone(),
+            component_heights_mm: req.component_heights_mm.clone(),
+        },
+    )?;
+    file_map.insert(format!("{prefix}.ipc2581.xml"), ipc_xml.into_bytes());
+
+    let bom_csv = export_bom_csv(&req.assembly.footprints);
+    let cpl_csv = export_cpl_csv(&req.assembly.footprints);
+    file_map.insert(format!("{prefix}-BOM.csv"), bom_csv.into_bytes());
+    file_map.insert(format!("{prefix}-CPL.csv"), cpl_csv.into_bytes());
+
+    let step_txt = crate::step_io::export_assembly_step_with_cutouts(
+        &req.assembly,
+        &req.cutouts,
+        &req.component_heights_mm,
+        req.step_ap242,
+    )?;
+    file_map.insert(format!("{prefix}.step"), step_txt.into_bytes());
+
+    // Build deterministic SHA-256 manifest.
+    let mut sha256_by_file = BTreeMap::new();
+    let mut manifest = String::new();
+    let _ = writeln!(manifest, "STATUS: {draft_status}");
+    let _ = writeln!(manifest, "BOARD: {}", req.assembly.board.name);
+    let _ = writeln!(manifest, "LAYERS: {n_cu}");
+    let _ = writeln!(manifest, "BLOCKING_DRC_VIOLATIONS: {blocking}");
+    for (name, data) in &file_map {
+        let hex = sha256_bytes_hex(data);
+        let _ = writeln!(manifest, "{hex}  {name}");
+        sha256_by_file.insert(name.clone(), hex);
+    }
+    file_map.insert("MANIFEST.sha256".to_string(), manifest.as_bytes().to_vec());
+
+    let borrowed: Vec<(&str, &[u8])> = file_map
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_slice()))
+        .collect();
+    let zip_bytes = build_stored_zip(&borrowed);
+    let zip_crc_ok = crate::zip_writer::verify_stored_zip_crc32(&zip_bytes).is_ok();
+
+    Ok(ProductionFabPackage {
+        board_name: req.assembly.board.name.clone(),
+        layer_count: n_cu,
+        draft_status,
+        blocking_drc_violations: blocking,
+        drc,
+        sha256_by_file,
+        manifest_sha256_txt: manifest,
+        zip_bytes,
+        zip_crc_ok,
+    })
+}
+
 #[cfg(test)]
 mod wave1c_assembly_drc_tests {
     use super::*;

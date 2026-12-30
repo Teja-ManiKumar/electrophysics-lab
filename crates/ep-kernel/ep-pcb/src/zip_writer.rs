@@ -119,3 +119,96 @@ pub fn encode_base64(bytes: &[u8]) -> String {
     }
     out
 }
+
+/// Parse a stored PKZIP archive and verify IEEE 802.3 CRC-32 of every entry against both
+/// local file header and central directory records.
+pub fn verify_stored_zip_crc32(
+    zip_bytes: &[u8],
+) -> Result<std::collections::BTreeMap<String, Vec<u8>>, String> {
+    use std::collections::BTreeMap;
+    let read_u16 = |off: usize| -> Result<u16, String> {
+        let s = zip_bytes
+            .get(off..off + 2)
+            .ok_or_else(|| "truncated ZIP u16".to_string())?;
+        Ok(u16::from_le_bytes([s[0], s[1]]))
+    };
+    let read_u32 = |off: usize| -> Result<u32, String> {
+        let s = zip_bytes
+            .get(off..off + 4)
+            .ok_or_else(|| "truncated ZIP u32".to_string())?;
+        Ok(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+    };
+
+    let mut entries = BTreeMap::new();
+    let mut off = 0usize;
+    while off + 4 <= zip_bytes.len() {
+        let sig = read_u32(off)?;
+        if sig == 0x0403_4B50 {
+            let method = read_u16(off + 8)?;
+            if method != 0 {
+                return Err(format!("unsupported ZIP compression method {method}"));
+            }
+            let hdr_crc = read_u32(off + 14)?;
+            let comp_size = read_u32(off + 18)? as usize;
+            let uncomp_size = read_u32(off + 22)? as usize;
+            if comp_size != uncomp_size {
+                return Err("ZIP stored entry size mismatch".into());
+            }
+            let name_len = read_u16(off + 26)? as usize;
+            let extra_len = read_u16(off + 28)? as usize;
+            let name_start = off + 30;
+            let data_start = name_start + name_len + extra_len;
+            let data_end = data_start + comp_size;
+            let name_bytes = zip_bytes
+                .get(name_start..name_start + name_len)
+                .ok_or_else(|| "truncated ZIP filename".to_string())?;
+            let data = zip_bytes
+                .get(data_start..data_end)
+                .ok_or_else(|| "truncated ZIP payload".to_string())?;
+            let name = String::from_utf8(name_bytes.to_vec())
+                .map_err(|_| "non-UTF8 ZIP entry name".to_string())?;
+            let actual_crc = crc32_ieee(data);
+            if actual_crc != hdr_crc {
+                return Err(format!(
+                    "ZIP CRC32 mismatch for '{name}': header={hdr_crc:#010x}, actual={actual_crc:#010x}"
+                ));
+            }
+            entries.insert(name, data.to_vec());
+            off = data_end;
+        } else if sig == 0x0201_4B50 {
+            // Central directory record: verify CRC32 matches local header.
+            let cd_crc = read_u32(off + 16)?;
+            let name_len = read_u16(off + 28)? as usize;
+            let extra_len = read_u16(off + 30)? as usize;
+            let comment_len = read_u16(off + 32)? as usize;
+            let name_bytes = zip_bytes
+                .get(off + 46..off + 46 + name_len)
+                .ok_or_else(|| "truncated ZIP central dir name".to_string())?;
+            let name = String::from_utf8(name_bytes.to_vec())
+                .map_err(|_| "non-UTF8 ZIP central dir name".to_string())?;
+            let Some(payload) = entries.get(&name) else {
+                return Err(format!(
+                    "ZIP central dir entry '{name}' missing local record"
+                ));
+            };
+            if crc32_ieee(payload) != cd_crc {
+                return Err(format!("ZIP central dir CRC32 mismatch for '{name}'"));
+            }
+            off += 46 + name_len + extra_len + comment_len;
+        } else if sig == 0x0605_4B50 {
+            let total_entries = read_u16(off + 10)? as usize;
+            if total_entries != entries.len() {
+                return Err(format!(
+                    "ZIP EOCD entry count {total_entries} != parsed {}",
+                    entries.len()
+                ));
+            }
+            return Ok(entries);
+        } else {
+            return Err(format!(
+                "unexpected ZIP signature {sig:#010x} at offset {off}"
+            ));
+        }
+    }
+    Err("ZIP archive missing EOCD record".into())
+}

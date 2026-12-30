@@ -11,6 +11,7 @@ pub mod drc_rules_engine;
 pub mod eda_exchange;
 pub mod footprints;
 pub mod hierarchical_system;
+pub mod ipc2581;
 pub mod kicad_io;
 pub mod kicad_sch;
 pub mod manufacturing;
@@ -42,10 +43,15 @@ pub use drc_rules_engine::{
     SignoffSegment, SignoffSilkLine, SignoffVia, ThermalReliefPadCheck, UnplatedSlot,
 };
 pub use eda_exchange::{
-    build_reference_eda_artifacts, export_footprint_module, export_symbol_library,
-    parse_footprint_module, parse_symbol_library, run_drc_eda_preset, DrcEdaPresetReport,
-    EdaFootprintModule, EdaLibraryRoundtripReport, EdaModuleLine, EdaModulePad, EdaSymbolDef,
-    EdaSymbolLibrary, EdaSymbolPin, EdaSymbolProperty, STANDARD_DECLARATIVE_DRC_RULES,
+    build_reference_eda_artifacts, export_footprint_module, export_open_sexpr_board,
+    export_open_sexpr_schematic, export_symbol_library, open_sexpr_board_max_delta_nm,
+    parse_footprint_module, parse_open_sexpr_board, parse_open_sexpr_schematic,
+    parse_symbol_library, run_drc_eda_preset, DrcEdaPresetReport, EdaFootprintModule,
+    EdaLibraryRoundtripReport, EdaModuleLine, EdaModulePad, EdaSymbolDef, EdaSymbolLibrary,
+    EdaSymbolPin, EdaSymbolProperty, OpenSexprArc, OpenSexprBoard, OpenSexprCutout,
+    OpenSexprDiffPair, OpenSexprFootprint, OpenSexprNetClass, OpenSexprPad, OpenSexprPowerFlag,
+    OpenSexprSchLabel, OpenSexprSchPin, OpenSexprSchSymbol, OpenSexprSchWire, OpenSexprSchematic,
+    OpenSexprTrack, OpenSexprVia, OpenSexprZone, STANDARD_DECLARATIVE_DRC_RULES,
 };
 pub use footprints::{
     place_footprint, AbsolutePad, FootprintPackage, LocalPad, PadKind, PadShape, PlacedFootprint,
@@ -57,14 +63,22 @@ pub use hierarchical_system::{
     HierarchicalPcbSystemReport, HierarchicalPcbSystemRequest, HierarchicalSheet, StackupLayerDef,
     SystemAssemblySpec,
 };
+pub use ipc2581::{
+    default_copper_layer_names, export_ipc2581_xml, validate_ipc2581_xml, Ipc2581ExportOptions,
+    Ipc2581ValidationReport,
+};
 pub use kicad_io::{
     export_fabrication_bundle, export_kicad_pcb, export_kicad_pcb_assembly, parse_kicad_pcb,
     parse_kicad_pcb_assembly, FabricationBundle,
 };
 pub use manufacturing::{
+    emit_excellon_npth_with_slots, emit_excellon_pth_with_slots, emit_gerber_x2_annotated,
     export_bom_csv, export_cpl_csv, export_jlcpcb_zip, export_manufacturing_bundle,
-    run_assembly_drc, validate_excellon_drl, validate_gerber_rs274x, AssemblyDrcKind,
-    AssemblyDrcReport, AssemblyDrcViolation, PcbAssembly, PcbManufacturingBundle,
+    export_production_fab_package, run_assembly_drc, validate_excellon_drl,
+    validate_excellon_strict, validate_gerber_rs274x, validate_gerber_x2, AssemblyDrcKind,
+    AssemblyDrcReport, AssemblyDrcViolation, BoardCutoutRect, BoardSlot, ExcellonValidationReport,
+    FabPackageRequest, GerberX2ValidationReport, NpthHole, PcbAssembly, PcbManufacturingBundle,
+    ProductionFabPackage,
 };
 pub use multilayer_stackup::{
     analyze_via_stub, compute_copper_roughness, coupled_microstrip_zdiff, djordjevic_sarkar_eps,
@@ -106,7 +120,7 @@ pub use sipi::{
     SParamPoint, StepTdrProfileReport, TdrPoint,
 };
 pub use stackup::{CopperLayer, PcbBoard, PcbStackup, TraceSegment, Via};
-pub use zip_writer::{build_stored_zip, crc32_ieee, encode_base64};
+pub use zip_writer::{build_stored_zip, crc32_ieee, encode_base64, verify_stored_zip_crc32};
 
 pub use astar_router::{
     route_assembly_astar_ripup, route_multinet_pathfinder, AStarRouteReport, AStarRouterConfig,
@@ -133,6 +147,7 @@ pub use polygon_pour::{
 };
 pub use step_io::{
     check_assembly_step_collisions, component_step_aabb_mm, export_assembly_step,
-    parse_step_sandboxed, StepBoundingBoxMm, StepCollisionKind, StepCollisionReport,
+    export_assembly_step_with_cutouts, parse_step_sandboxed, validate_step_brep_solids,
+    StepBoundingBoxMm, StepBrepValidationReport, StepCollisionKind, StepCollisionReport,
     StepCollisionViolation, StepReadReport, MAX_STEP_BYTES, MAX_STEP_ENTITIES,
 };
