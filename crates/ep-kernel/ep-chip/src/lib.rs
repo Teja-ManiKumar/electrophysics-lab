@@ -93,6 +93,7 @@ pub mod rcx;
 pub mod rv64gc;
 pub mod rvfi_pmp;
 pub mod sensors;
+pub mod simt_tensor;
 pub mod soc;
 pub mod soc_composer;
 pub mod timing_closure;
@@ -292,6 +293,13 @@ pub use elf_debugger::{
     RV32_MMIO_IRQ_ENABLE, RV32_MMIO_IRQ_PENDING, RV32_MMIO_MCAUSE, RV32_MMIO_MEPC,
     RV32_MMIO_PRIV_MODE, RV32_MMIO_SPI_RX, RV32_MMIO_SPI_STATUS, RV32_MMIO_SPI_TX,
     RV32_MMIO_TIM_CMP, RV32_MMIO_TIM_CNT, RV32_MMIO_TIM_CTRL, RV32_MMIO_UART_TX,
+};
+pub use simt_tensor::{
+    bf16_bits_to_f32, f16_bits_to_f32, f32_to_bf16_bits, f32_to_f16_bits,
+    global_coalescing_metrics, run_simt_divergent_reduction_fp32, run_simt_vector_add_fp32,
+    run_tensor_conv2d, run_tensor_tiled_gemm, shared_bank_access_cycles, Conv2dSpec,
+    RooflineBottleneck, RooflineReport, SimtCoreParams, SimtKernelReport, StallBreakdown,
+    TensorDtype, TensorGemmReport, TiledGemmSpec, TimelineEvent,
 };
 pub use soc_composer::{
     compose_custom_soc, compose_custom_soc_with_fabric, CustomSocReport, CustomSocSpec,

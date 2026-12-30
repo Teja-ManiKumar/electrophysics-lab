@@ -275,6 +275,12 @@ export type LivePayload =
       preset?: 'mac_crc_bitperm_8bit' | 'systolic_2x2' | 'overlap_negative_control' | string;
       clockMhz?: number;
     }
+  | {
+      kind: 'simtTensorRun';
+      kernel?: 'vector_add' | 'tiled_gemm' | string;
+      dtype?: 'fp32' | 'fp16' | 'bf16' | 'int8' | string;
+      dim?: number;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }

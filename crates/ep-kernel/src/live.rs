@@ -972,6 +972,14 @@ pub enum LivePayload {
         #[serde(default = "default_custom_hdl_clock_mhz", rename = "clockMhz")]
         clock_mhz: f64,
     },
+    SimtTensorRun {
+        #[serde(default = "default_simt_tensor_kernel")]
+        kernel: String,
+        #[serde(default = "default_simt_tensor_dtype")]
+        dtype: String,
+        #[serde(default = "default_simt_tensor_dim")]
+        dim: usize,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -1362,6 +1370,18 @@ fn default_custom_hdl_preset() -> String {
 
 fn default_custom_hdl_clock_mhz() -> f64 {
     100.0
+}
+
+fn default_simt_tensor_kernel() -> String {
+    "tiled_gemm".to_string()
+}
+
+fn default_simt_tensor_dtype() -> String {
+    "fp16".to_string()
+}
+
+fn default_simt_tensor_dim() -> usize {
+    16
 }
 
 fn default_pdn_static_current_a() -> f64 {
@@ -3029,6 +3049,94 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                 ProvenanceBadge::SimulatedPhysicsModel,
             ),
         },
+        LivePayload::SimtTensorRun { kernel, dtype, dim } => {
+            if *dim == 0 {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    "simtTensorRun dim must be >= 1".into(),
+                    ProvenanceBadge::SimulatedArchitecturalModel,
+                );
+            }
+            let dt = match dtype.to_ascii_lowercase().as_str() {
+                "fp32" => ep_chip::TensorDtype::Fp32,
+                "fp16" => ep_chip::TensorDtype::Fp16,
+                "bf16" => ep_chip::TensorDtype::Bf16,
+                "int8" => ep_chip::TensorDtype::Int8,
+                other => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        format!("unsupported simtTensorRun dtype '{other}'"),
+                        ProvenanceBadge::SimulatedArchitecturalModel,
+                    );
+                }
+            };
+            match kernel.as_str() {
+                "vector_add" => {
+                    let a: Vec<f32> = (0..*dim).map(|i| i as f32).collect();
+                    let b: Vec<f32> = (0..*dim).map(|i| (i * 2) as f32).collect();
+                    match ep_chip::run_simt_vector_add_fp32(
+                        &a,
+                        &b,
+                        1,
+                        &ep_chip::SimtCoreParams::default(),
+                    ) {
+                        Ok(r) => LiveResponse::ok(
+                            req,
+                            backend,
+                            ProvenanceBadge::SimulatedArchitecturalModel,
+                            "simt-vector-add-coalescing-roofline",
+                            None,
+                            serde_json::json!(r),
+                        ),
+                        Err(reason) => LiveResponse::refused(
+                            req,
+                            backend,
+                            reason,
+                            ProvenanceBadge::SimulatedArchitecturalModel,
+                        ),
+                    }
+                }
+                "tiled_gemm" => {
+                    let n = *dim;
+                    let a: Vec<f32> = (0..n * n).map(|i| ((i % 5) as f32) * 0.5).collect();
+                    let b: Vec<f32> = (0..n * n).map(|i| ((i % 7) as f32) * 0.25).collect();
+                    match ep_chip::run_tensor_tiled_gemm(&ep_chip::TiledGemmSpec {
+                        m: n,
+                        n,
+                        k: n,
+                        a_f32: &a,
+                        b_f32: &b,
+                        dtype: dt,
+                        dataflow: ep_chip::TpuDataflow::WeightStationary,
+                        array_dim: 4,
+                        double_buffered: true,
+                    }) {
+                        Ok(r) => LiveResponse::ok(
+                            req,
+                            backend,
+                            ProvenanceBadge::SimulatedArchitecturalModel,
+                            "tensor-tiled-gemm-double-buffer-roofline",
+                            None,
+                            serde_json::json!(r),
+                        ),
+                        Err(reason) => LiveResponse::refused(
+                            req,
+                            backend,
+                            reason,
+                            ProvenanceBadge::SimulatedArchitecturalModel,
+                        ),
+                    }
+                }
+                other => LiveResponse::refused(
+                    req,
+                    backend,
+                    format!("unsupported simtTensorRun kernel '{other}'"),
+                    ProvenanceBadge::SimulatedArchitecturalModel,
+                ),
+            }
+        }
         LivePayload::HierarchicalAluSignoff { bit_width, arch } => {
             let carry_arch = match arch.to_ascii_lowercase().as_str() {
                 "ripple" => ep_chip::AluCarryArch::Ripple,
