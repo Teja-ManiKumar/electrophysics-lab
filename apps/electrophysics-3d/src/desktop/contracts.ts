@@ -297,6 +297,10 @@ export type LivePayload =
       board?: Record<string, unknown>;
       socRtl?: string;
     }
+  | {
+      kind: 'socThermalDvfsCosim';
+      config?: Record<string, unknown>;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }

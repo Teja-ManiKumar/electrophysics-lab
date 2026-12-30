@@ -11,6 +11,7 @@ pub mod live;
 pub mod multiscale_handoff;
 pub mod rtl_to_gds;
 pub mod sidecar_gate;
+pub mod soc_thermal_cosim;
 pub mod topology_coinventor;
 
 pub use batch_runner::{
@@ -71,6 +72,10 @@ pub use sidecar_gate::{
     run_sealed_sidecar, seal_sidecar_manifest, sha256_file_hex, verify_sidecar_binaries_on_disk,
     verify_sidecar_manifest, SidecarExecReport, SidecarExecRequest, SidecarSealEntry,
     SidecarSealManifest, SidecarToolKind, SIDECAR_GATE_VERSION, SIDECAR_PROVENANCE,
+};
+pub use soc_thermal_cosim::{
+    run_soc_thermal_cosim, SocThermalCosimConfig, SocThermalCosimReport, SocThermalStepTelemetry,
+    SocWorkloadKind,
 };
 
 /// Native entry: verify the reference library under `dir` and return the

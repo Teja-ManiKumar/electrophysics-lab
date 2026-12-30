@@ -146,7 +146,7 @@
 - [x] **TODO V3-054 (Lockstep Architectural Verification, RVFI Monitor & Functional Coverage Suite):** Build a golden ISA reference model running in lockstep against cycle-accurate/RTL processor execution via RVFI retirement checks, paired with a constrained-random instruction stream generator and CSR/PMP/trap functional coverage tracker.
 - [x] **TODO V3-055 (Expanded Cycle-Accurate Embedded MCU Family & Real Peripheral Fidelity):** Harden 8-bit AVR (`ep-avr`) and add 32-bit embedded MCU cores (timers, PWM, DMA, ADC/DAC, UART, SPI, I2C, CAN, watchdog, programmable IO state machines) running real compiled ELF/Intel-HEX firmware.
 - [x] **TODO V3-056 (FPGA Prototyping Export & Virtual Host-Bridge Logic Analyzer):** Generate synthesizable top-level wrappers, pin/timing constraint files, and a virtual host bridge (UART/SPI/register peek-poke/internal logic-analyzer capture) for prototyping invented SoCs on physical FPGA boards.
-- [ ] **TODO V3-057 (Whole-SoC Workload-Driven Dynamic Power, DVFS & Thermal Reliability Co-Sim):** Couple real compiled firmware/ML benchmark execution directly to switching-activity power grids, DVFS governors, 3D transient die heating, and thermal-throttling feedback.
+- [x] **TODO V3-057 (Whole-SoC Workload-Driven Dynamic Power, DVFS & Thermal Reliability Co-Sim):** Couple real compiled firmware/ML benchmark execution directly to switching-activity power grids, DVFS governors, 3D transient die heating, and thermal-throttling feedback.
 
 ---
 

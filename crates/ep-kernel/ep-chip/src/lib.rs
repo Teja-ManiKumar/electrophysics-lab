@@ -259,7 +259,8 @@ pub use placement::{
     PlacementResult,
 };
 pub use power::{
-    DynamicPowerModel, Farad, Hertz, InstancePowerTap, InstructionMix, IrStaDerating, PowerError,
+    compute_tile_power, fmax_derated_mhz, DynamicPowerModel, Farad, Hertz, InstancePowerTap,
+    InstructionMix, IrStaDerating, PowerError, TilePowerParams, TilePowerReport,
 };
 pub use rcx::{
     export_extracted_spef, export_extracted_spice, export_pex_spice_25d, export_spef_25d,
@@ -295,7 +296,7 @@ pub use tpu::{
 pub use tpu_decoupled::{
     BankedMemoryStats, DecoupledTpu, DecoupledTpuConfig, DecoupledTpuReport, TpuDataflow,
 };
-pub use twin::TwinCpu;
+pub use twin::{TwinCpu, TwinWindowActivity};
 
 pub use elf_debugger::{
     build_minimal_elf64_with_dwarf, build_sv39_uart_boot_elf64, parse_elf64, Dwarf64LineEntry,

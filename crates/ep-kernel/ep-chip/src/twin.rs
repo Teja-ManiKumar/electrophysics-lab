@@ -75,6 +75,20 @@ pub struct TwinRunResult {
     pub halted: bool,
 }
 
+/// Per-window switching activity extracted from live retired RV32IM execution (TODO V3-057).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TwinWindowActivity {
+    pub retired: u64,
+    pub cycles: u64,
+    pub alu_ops: u64,
+    pub mul_ops: u64,
+    pub mem_ops: u64,
+    pub branch_taken_ops: u64,
+    pub nop_ops: u64,
+    /// Normalized switching activity factor `alpha` in `[0.0, 1.0]`.
+    pub activity_alpha: f64,
+}
+
 /// Bay-3 digital-twin CPU over a deterministic bounded memory image.
 #[derive(Debug)]
 pub struct TwinCpu {
@@ -296,5 +310,73 @@ impl TwinCpu {
     #[must_use]
     pub const fn halted(&self) -> bool {
         self.halted
+    }
+
+    /// Execute up to `max_steps` instructions and extract switching activity `alpha` directly
+    /// from the live retired RV32IM instruction stream (TODO V3-057).
+    pub fn step_window_activity(
+        &mut self,
+        max_steps: u64,
+    ) -> Result<TwinWindowActivity, TwinError> {
+        let mut retired = 0u64;
+        let cyc_start = self.cycles;
+        let mut alu_ops = 0u64;
+        let mut mul_ops = 0u64;
+        let mut mem_ops = 0u64;
+        let mut branch_taken_ops = 0u64;
+        let mut nop_ops = 0u64;
+        let mut weighted = 0.0_f64;
+
+        for _ in 0..max_steps {
+            if self.halted {
+                break;
+            }
+            let Some(st) = self.step()? else {
+                break;
+            };
+            retired += 1;
+            let f = decode(st.inst);
+            if st.inst == 0x0000_0013 {
+                nop_ops += 1;
+                weighted += 0.08;
+            } else if st.note == "op" && f.f3 == 0 && f.f7 == 1 {
+                mul_ops += 1;
+                weighted += 1.00;
+            } else if st.note == "lw" || st.note == "sw" {
+                mem_ops += 1;
+                weighted += 0.90;
+            } else if st.note == "branch-taken" || st.note == "jal" || st.note == "jalr" {
+                branch_taken_ops += 1;
+                weighted += 0.70;
+            } else if st.note == "op" {
+                alu_ops += 1;
+                weighted += 0.65;
+            } else if st.note == "op-imm" {
+                alu_ops += 1;
+                weighted += 0.50;
+            } else if st.note == "halt" {
+                nop_ops += 1;
+                weighted += 0.08;
+            } else {
+                alu_ops += 1;
+                weighted += 0.40;
+            }
+        }
+        let delta_cyc = self.cycles.saturating_sub(cyc_start);
+        let activity_alpha = if retired == 0 {
+            0.05
+        } else {
+            (weighted / retired as f64).clamp(0.0, 1.0)
+        };
+        Ok(TwinWindowActivity {
+            retired,
+            cycles: delta_cyc,
+            alu_ops,
+            mul_ops,
+            mem_ops,
+            branch_taken_ops,
+            nop_ops,
+            activity_alpha,
+        })
     }
 }

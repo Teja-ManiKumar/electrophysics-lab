@@ -1000,6 +1000,10 @@ pub enum LivePayload {
         #[serde(default, rename = "socRtl")]
         soc_rtl: Option<String>,
     },
+    SocThermalDvfsCosim {
+        #[serde(default)]
+        config: Option<Box<crate::soc_thermal_cosim::SocThermalCosimConfig>>,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -3307,6 +3311,29 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     reason,
                     ProvenanceBadge::SimulatedArchitecturalModel,
+                ),
+            }
+        }
+        LivePayload::SocThermalDvfsCosim { config } => {
+            let cfg = config.clone().unwrap_or_else(|| {
+                Box::new(crate::soc_thermal_cosim::SocThermalCosimConfig::nominal(
+                    crate::soc_thermal_cosim::SocWorkloadKind::DenseGemm,
+                ))
+            });
+            match crate::soc_thermal_cosim::run_soc_thermal_cosim(&cfg) {
+                Ok(rep) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "coupled-soc-power-3d-thermal-dvfs-jep122",
+                    None,
+                    serde_json::to_value(rep).unwrap_or_default(),
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
                 ),
             }
         }

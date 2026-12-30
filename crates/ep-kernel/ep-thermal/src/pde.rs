@@ -897,6 +897,43 @@ impl ThermalGrid3D {
         self.temp.iter().cloned().fold(f64::MIN, f64::max)
     }
 
+    /// Map an `(nx * ny)` tile power map (W) onto the active silicon layer (`z = 0`).
+    /// Layers `z >= 1` (TIM / heat spreader bulk) receive zero direct active power.
+    pub fn set_top_layer_power_map(&mut self, powers_w: &[f64]) -> Result<(), String> {
+        let layer_len = self.nx * self.ny;
+        if powers_w.len() != layer_len {
+            return Err(format!(
+                "top-layer power map len {} != nx*ny ({layer_len})",
+                powers_w.len()
+            ));
+        }
+        if let Some((idx, &p)) = powers_w
+            .iter()
+            .enumerate()
+            .find(|&(_, &p)| !p.is_finite() || p < 0.0)
+        {
+            return Err(format!("non-physical power {p} W at top-layer cell {idx}"));
+        }
+        let mut full = vec![0.0; layer_len * self.nz];
+        full[..layer_len].copy_from_slice(powers_w);
+        self.power_w = Some(full);
+        Ok(())
+    }
+
+    /// Return temperature field (K) of the active silicon layer (`z = 0`).
+    pub fn top_layer_temps_k(&self) -> Vec<f64> {
+        self.temp[..self.nx * self.ny].to_vec()
+    }
+
+    /// Update convective cooling coefficient `h_conv` (W/(m^2*K)); BE LU cache auto-invalidates.
+    pub fn set_h_conv(&mut self, h_conv: f64) -> Result<(), String> {
+        if !h_conv.is_finite() || h_conv < 0.0 {
+            return Err(format!("h_conv must be finite and >= 0 (got {h_conv})"));
+        }
+        self.h_conv = h_conv;
+        Ok(())
+    }
+
     fn conv_per_s(&self) -> f64 {
         if self.h_conv == 0.0 {
             0.0

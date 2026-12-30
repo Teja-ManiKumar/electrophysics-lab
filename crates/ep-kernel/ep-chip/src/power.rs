@@ -350,3 +350,178 @@ impl IrStaDerating {
         })
     }
 }
+
+// ============================================================================
+// TODO V3-057 — Workload-Driven Per-Tile Power, Exponential Leakage & f_max(V, T)
+// ============================================================================
+
+/// Physical power + mobility parameters for a single SoC tile.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TilePowerParams {
+    pub tile_id: String,
+    /// Effective switched capacitance per cycle (`F`, `> 0`).
+    pub c_eff_f: f64,
+    /// Reference leakage current at `(v_ref_v, t_ref_c)` (`A`, `>= 0`).
+    pub i_leak_ref_a: f64,
+    /// Reference supply voltage (`V`, `> vth_ref_v`).
+    pub v_ref_v: f64,
+    /// Reference junction temperature (`°C`).
+    pub t_ref_c: f64,
+    /// Characteristic subthreshold leakage temperature scale `T_0` (`K`, `> 0`).
+    pub leak_t0_k: f64,
+    /// Drain-induced barrier lowering (DIBL) voltage exponent (`>= 0`).
+    pub leak_gamma_v: f64,
+    /// Nominal maximum clock frequency at `(v_ref_v, t_ref_c)` (`MHz`, `> 0`).
+    pub f_ref_mhz: f64,
+    /// Threshold voltage at `t_ref_c` (`V`, `> 0`).
+    pub vth_ref_v: f64,
+    /// Threshold voltage temperature coefficient `dVth/dT`magnitude (`V/K`, `>= 0`).
+    pub k_vth_v_per_k: f64,
+    /// Sakurai-Newton velocity saturation exponent (`alpha_p > 0`).
+    pub alpha_power: f64,
+}
+
+impl TilePowerParams {
+    /// Validate physical bounds fail-closed.
+    pub fn validate(&self) -> Result<(), PowerError> {
+        if !self.c_eff_f.is_finite() || self.c_eff_f <= 0.0 {
+            return Err(PowerError::NonPhysicalInput(format!(
+                "{}.c_eff_f = {}",
+                self.tile_id, self.c_eff_f
+            )));
+        }
+        if !self.i_leak_ref_a.is_finite() || self.i_leak_ref_a < 0.0 {
+            return Err(PowerError::NonPhysicalInput(format!(
+                "{}.i_leak_ref_a = {}",
+                self.tile_id, self.i_leak_ref_a
+            )));
+        }
+        if !self.v_ref_v.is_finite()
+            || !self.vth_ref_v.is_finite()
+            || self.vth_ref_v <= 0.0
+            || self.v_ref_v <= self.vth_ref_v
+        {
+            return Err(PowerError::NonPhysicalInput(format!(
+                "{}: invalid v_ref_v={} / vth_ref_v={}",
+                self.tile_id, self.v_ref_v, self.vth_ref_v
+            )));
+        }
+        if !self.leak_t0_k.is_finite() || self.leak_t0_k <= 0.0 {
+            return Err(PowerError::NonPhysicalInput(format!(
+                "{}.leak_t0_k = {}",
+                self.tile_id, self.leak_t0_k
+            )));
+        }
+        if !self.leak_gamma_v.is_finite() || self.leak_gamma_v < 0.0 {
+            return Err(PowerError::NonPhysicalInput(format!(
+                "{}.leak_gamma_v = {}",
+                self.tile_id, self.leak_gamma_v
+            )));
+        }
+        if !self.f_ref_mhz.is_finite() || self.f_ref_mhz <= 0.0 {
+            return Err(PowerError::NonPhysicalInput(format!(
+                "{}.f_ref_mhz = {}",
+                self.tile_id, self.f_ref_mhz
+            )));
+        }
+        if !self.alpha_power.is_finite() || self.alpha_power <= 0.0 {
+            return Err(PowerError::NonPhysicalInput(format!(
+                "{}.alpha_power = {}",
+                self.tile_id, self.alpha_power
+            )));
+        }
+        if !self.t_ref_c.is_finite() || self.t_ref_c <= -273.15 {
+            return Err(PowerError::NonPhysicalInput(format!(
+                "{}.t_ref_c = {}",
+                self.tile_id, self.t_ref_c
+            )));
+        }
+        if !self.k_vth_v_per_k.is_finite() || self.k_vth_v_per_k < 0.0 {
+            return Err(PowerError::NonPhysicalInput(format!(
+                "{}.k_vth_v_per_k = {}",
+                self.tile_id, self.k_vth_v_per_k
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// Instantaneous power & derated frequency breakdown for one SoC tile.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TilePowerReport {
+    pub dynamic_w: f64,
+    pub leakage_w: f64,
+    pub total_w: f64,
+    pub i_leak_a: f64,
+    pub f_max_mhz: f64,
+}
+
+/// Carrier-mobility + threshold-voltage derated maximum clock frequency `f_max(V_dd, T)`.
+pub fn fmax_derated_mhz(
+    params: &TilePowerParams,
+    vdd_v: f64,
+    temp_c: f64,
+) -> Result<f64, PowerError> {
+    params.validate()?;
+    let t_k = temp_c + 273.15;
+    let t_ref_k = params.t_ref_c + 273.15;
+    if !vdd_v.is_finite() || vdd_v <= 0.0 || !t_k.is_finite() || t_k <= 0.0 {
+        return Err(PowerError::NonPhysicalInput(format!(
+            "non-physical (vdd_v={vdd_v}, temp_c={temp_c}) for {}",
+            params.tile_id
+        )));
+    }
+    let vth_t = (params.vth_ref_v - params.k_vth_v_per_k * (t_k - t_ref_k)).max(0.05);
+    if vdd_v <= vth_t {
+        return Err(PowerError::NonPhysicalInput(format!(
+            "vdd_v={vdd_v:.4} <= Vth(T)={vth_t:.4} on {}",
+            params.tile_id
+        )));
+    }
+    let mu_ratio = ep_core::det_powf(t_ref_k / t_k, 1.5);
+    let drive_ratio = ep_core::det_powf(
+        (vdd_v - vth_t) / (params.v_ref_v - params.vth_ref_v),
+        params.alpha_power,
+    );
+    Ok((params.f_ref_mhz * mu_ratio * drive_ratio).max(1.0))
+}
+
+/// Evaluate `P_i(t) = alpha * C_eff * V_dd^2 * f + I_leak(V_dd, T_i) * V_dd` with
+/// exponential subthreshold leakage scaling and `f_max(V_dd, T_i)` ceiling.
+pub fn compute_tile_power(
+    params: &TilePowerParams,
+    activity_alpha: f64,
+    vdd_v: f64,
+    freq_mhz: f64,
+    temp_c: f64,
+) -> Result<TilePowerReport, PowerError> {
+    params.validate()?;
+    if !activity_alpha.is_finite() || !(0.0..=1.0).contains(&activity_alpha) {
+        return Err(PowerError::NonPhysicalInput(format!(
+            "{}.activity_alpha = {activity_alpha} (must be in [0, 1])",
+            params.tile_id
+        )));
+    }
+    if !freq_mhz.is_finite() || freq_mhz < 0.0 {
+        return Err(PowerError::NonPhysicalInput(format!(
+            "{}.freq_mhz = {freq_mhz}",
+            params.tile_id
+        )));
+    }
+    let f_max_mhz = fmax_derated_mhz(params, vdd_v, temp_c)?;
+    let f_hz = freq_mhz * 1e6;
+    let dynamic_w = activity_alpha * params.c_eff_f * vdd_v * vdd_v * f_hz;
+    let v_scale = ep_core::det_powf(vdd_v / params.v_ref_v, params.leak_gamma_v);
+    let exp_arg = ((temp_c - params.t_ref_c) / params.leak_t0_k).clamp(-20.0, 20.0);
+    let i_leak_a = params.i_leak_ref_a * v_scale * ep_core::det_exp(exp_arg);
+    let leakage_w = i_leak_a * vdd_v;
+    Ok(TilePowerReport {
+        dynamic_w,
+        leakage_w,
+        total_w: dynamic_w + leakage_w,
+        i_leak_a,
+        f_max_mhz,
+    })
+}
