@@ -839,6 +839,232 @@ pub fn run_drag_coinventor(
     )
 }
 
+// ---------------------------------------------------------------------------
+// Projected Bound-Constrained L-BFGS-B Optimizer (TODO V3-070)
+// ---------------------------------------------------------------------------
+
+/// Options for the projected bound-constrained L-BFGS-B minimizer.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LbfgsbOpts {
+    pub max_iter: usize,
+    pub history_m: usize,
+    pub grad_tol: f64,
+    pub f_tol: f64,
+}
+
+impl Default for LbfgsbOpts {
+    fn default() -> Self {
+        Self {
+            max_iter: 120,
+            history_m: 10,
+            grad_tol: 1e-8,
+            f_tol: 1e-12,
+        }
+    }
+}
+
+/// Outcome of a projected L-BFGS-B minimization run.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LbfgsbOutcome {
+    pub x: Vec<f64>,
+    pub value: f64,
+    pub grad_inf_norm: f64,
+    pub iterations: usize,
+    pub evaluations: usize,
+    pub converged: bool,
+}
+
+/// Minimize a smooth differentiable objective `f_and_grad(x) -> Result<(f, grad), String>`
+/// subject to box bounds `bounds[i].lo <= x[i] <= bounds[i].hi` using two-loop L-BFGS with
+/// active-set gradient projection and backtracking Armijo line search.
+pub fn lbfgs_b_minimize<F>(
+    mut f_and_grad: F,
+    x0: &[f64],
+    bounds: &[ParamBound],
+    opts: LbfgsbOpts,
+) -> Result<LbfgsbOutcome, String>
+where
+    F: FnMut(&[f64]) -> Result<(f64, Vec<f64>), String>,
+{
+    let n = x0.len();
+    if n == 0 {
+        return Err("lbfgs_b_minimize: x0 cannot be empty".into());
+    }
+    validate_bounds(bounds, n)?;
+    validate_start(x0, bounds)?;
+    if opts.history_m == 0 {
+        return Err("lbfgs_b_minimize: history_m must be >= 1".into());
+    }
+
+    let project =
+        |v: &[f64]| -> Vec<f64> { v.iter().zip(bounds).map(|(&vi, b)| b.clamp(vi)).collect() };
+    let proj_grad_norm = |x: &[f64], g: &[f64]| -> f64 {
+        let mut mx = 0.0_f64;
+        for i in 0..n {
+            let xp = bounds[i].clamp(x[i] - g[i]);
+            mx = mx.max((xp - x[i]).abs());
+        }
+        mx
+    };
+
+    let mut x = project(x0);
+    let (mut f, mut g) = f_and_grad(&x)?;
+    if !f.is_finite() || g.len() != n || g.iter().any(|v| !v.is_finite()) {
+        return Err("lbfgs_b_minimize: initial objective/gradient non-finite or bad length".into());
+    }
+    let mut evals = 1usize;
+    let mut s_hist: Vec<Vec<f64>> = Vec::with_capacity(opts.history_m);
+    let mut y_hist: Vec<Vec<f64>> = Vec::with_capacity(opts.history_m);
+    let mut rho_hist: Vec<f64> = Vec::with_capacity(opts.history_m);
+    let mut converged = false;
+    let mut iters = 0usize;
+
+    for iter in 0..opts.max_iter {
+        let pgn = proj_grad_norm(&x, &g);
+        if pgn <= opts.grad_tol {
+            converged = true;
+            iters = iter;
+            break;
+        }
+        iters = iter + 1;
+
+        let mut g_free = vec![0.0_f64; n];
+        for i in 0..n {
+            let at_lo = x[i] <= bounds[i].lo + 1e-14 && g[i] > 0.0;
+            let at_hi = x[i] >= bounds[i].hi - 1e-14 && g[i] < 0.0;
+            g_free[i] = if at_lo || at_hi { 0.0 } else { g[i] };
+        }
+
+        let m = s_hist.len();
+        let mut q = g_free.clone();
+        let mut alphas = vec![0.0_f64; m];
+        for k in (0..m).rev() {
+            let dot_sq: f64 = s_hist[k].iter().zip(&q).map(|(a, b)| a * b).sum();
+            let alpha = rho_hist[k] * dot_sq;
+            alphas[k] = alpha;
+            for i in 0..n {
+                q[i] -= alpha * y_hist[k][i];
+            }
+        }
+        let gamma = if m > 0 {
+            let sy: f64 = s_hist[m - 1]
+                .iter()
+                .zip(&y_hist[m - 1])
+                .map(|(a, b)| a * b)
+                .sum();
+            let yy: f64 = y_hist[m - 1].iter().map(|a| a * a).sum();
+            if yy > 1e-30 {
+                (sy / yy).clamp(1e-6, 1e6)
+            } else {
+                1.0
+            }
+        } else {
+            let gnorm = g_free.iter().map(|v| v * v).sum::<f64>().sqrt();
+            if gnorm > 1e-12 {
+                (1.0 / gnorm).min(1.0)
+            } else {
+                1.0
+            }
+        };
+        let mut r: Vec<f64> = q.iter().map(|v| gamma * v).collect();
+        for k in 0..m {
+            let dot_yr: f64 = y_hist[k].iter().zip(&r).map(|(a, b)| a * b).sum();
+            let beta = rho_hist[k] * dot_yr;
+            let diff = alphas[k] - beta;
+            for i in 0..n {
+                r[i] += s_hist[k][i] * diff;
+            }
+        }
+
+        let mut p: Vec<f64> = r.iter().map(|v| -v).collect();
+        for i in 0..n {
+            let at_lo = x[i] <= bounds[i].lo + 1e-14 && p[i] < 0.0;
+            let at_hi = x[i] >= bounds[i].hi - 1e-14 && p[i] > 0.0;
+            if at_lo || at_hi {
+                p[i] = 0.0;
+            }
+        }
+        let mut dg: f64 = p.iter().zip(&g).map(|(a, b)| a * b).sum();
+        if dg >= -1e-16 {
+            p = g_free.iter().map(|v| -v).collect();
+            dg = p.iter().zip(&g).map(|(a, b)| a * b).sum();
+            s_hist.clear();
+            y_hist.clear();
+            rho_hist.clear();
+            if dg >= -1e-24 {
+                break;
+            }
+        }
+
+        let mut step = 1.0_f64;
+        let mut accepted = false;
+        let mut x_next = x.clone();
+        let mut f_next = f;
+        let mut g_next = g.clone();
+        for _ls in 0..24 {
+            let cand: Vec<f64> = (0..n)
+                .map(|i| bounds[i].clamp(x[i] + step * p[i]))
+                .collect();
+            let dir_d: f64 = (0..n).map(|i| g[i] * (cand[i] - x[i])).sum();
+            if dir_d >= 0.0 {
+                step *= 0.5;
+                continue;
+            }
+            let (fn_val, gn_val) = f_and_grad(&cand)?;
+            evals += 1;
+            if fn_val.is_finite()
+                && gn_val.len() == n
+                && gn_val.iter().all(|v| v.is_finite())
+                && fn_val <= f + 1e-4 * dir_d
+            {
+                x_next = cand;
+                f_next = fn_val;
+                g_next = gn_val;
+                accepted = true;
+                break;
+            }
+            step *= 0.5;
+        }
+        if !accepted {
+            break;
+        }
+
+        let s: Vec<f64> = (0..n).map(|i| x_next[i] - x[i]).collect();
+        let y: Vec<f64> = (0..n).map(|i| g_next[i] - g[i]).collect();
+        let sy: f64 = s.iter().zip(&y).map(|(a, b)| a * b).sum();
+        let ss: f64 = s.iter().map(|a| a * a).sum();
+        if sy > 1e-12 * ss.max(1e-30) {
+            if s_hist.len() == opts.history_m {
+                s_hist.remove(0);
+                y_hist.remove(0);
+                rho_hist.remove(0);
+            }
+            s_hist.push(s);
+            y_hist.push(y);
+            rho_hist.push(1.0 / sy);
+        }
+
+        let df = (f - f_next).abs();
+        x = x_next;
+        f = f_next;
+        g = g_next;
+        if df <= opts.f_tol * (1.0 + f.abs()) && proj_grad_norm(&x, &g) <= opts.grad_tol * 100.0 {
+            converged = true;
+            break;
+        }
+    }
+
+    let grad_inf_norm = proj_grad_norm(&x, &g);
+    Ok(LbfgsbOutcome {
+        x,
+        value: f,
+        grad_inf_norm,
+        iterations: iters,
+        evaluations: evals,
+        converged,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

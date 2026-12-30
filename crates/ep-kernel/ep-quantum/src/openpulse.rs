@@ -681,3 +681,58 @@ pub fn validate_openpulse_qasm3(qasm: &str) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Export arbitrary piecewise-constant optimal-control `(I, Q)` pulse arrays (rad/ns)
+/// directly into a validated OpenQASM 3.0 + OpenPulse `play(...)` waveform schedule.
+pub fn export_optimal_control_qasm3(
+    gate_name: &str,
+    qubit: usize,
+    drive_freq_ghz: f64,
+    dt_ns: f64,
+    u_i_rad_ns: &[f64],
+    u_q_rad_ns: &[f64],
+) -> Result<OpenPulseExport, String> {
+    if u_i_rad_ns.is_empty() || u_i_rad_ns.len() != u_q_rad_ns.len() {
+        return Err("optimal control I/Q waveforms must be non-empty equal length".into());
+    }
+    if !dt_ns.is_finite() || dt_ns <= 0.0 || !drive_freq_ghz.is_finite() || drive_freq_ghz <= 0.0 {
+        return Err("optimal control export requires positive dt_ns and drive_freq_ghz".into());
+    }
+    let scale = 1.0 / (2.0 * PI * 0.1); // normalize against 100 MHz full-scale DAC
+    let mut out = String::new();
+    let _ = writeln!(out, "OPENQASM 3.0;");
+    let _ = writeln!(out, "defcalgrammar \"openpulse\";");
+    let _ = writeln!(
+        out,
+        "// Optimal-control waveform synthesized by Electrophysics Lab ({gate_name})"
+    );
+    let _ = writeln!(out, "cal {{");
+    let _ = writeln!(out, "    extern port d{qubit};");
+    let _ = writeln!(
+        out,
+        "    frame d{qubit}_frame = newframe(d{qubit}, {drive_freq_ghz:.6}e9, 0.0);"
+    );
+    let _ = write!(out, "    waveform wf_{gate_name} = arbitrary([");
+    for (idx, (&ui, &uq)) in u_i_rad_ns.iter().zip(u_q_rad_ns).enumerate() {
+        if idx > 0 {
+            let _ = write!(out, ", ");
+        }
+        let re = (ui * scale).clamp(-1.0, 1.0);
+        let im = (uq * scale).clamp(-1.0, 1.0);
+        let _ = write!(out, "{re:.6}+{im:.6}im");
+    }
+    let _ = writeln!(out, "]);");
+    let _ = writeln!(out, "}}");
+    let _ = writeln!(out, "defcal {gate_name} ${qubit} {{");
+    let _ = writeln!(out, "    play(d{qubit}_frame, wf_{gate_name});");
+    let _ = writeln!(out, "}}");
+    let _ = writeln!(out, "{gate_name} ${qubit};");
+    validate_openpulse_qasm3(&out)?;
+    let schedule_sha256 = sha256_hex(out.as_bytes());
+    Ok(OpenPulseExport {
+        qasm3: out,
+        schedule_sha256,
+        total_duration_ns: dt_ns * u_i_rad_ns.len() as f64,
+        waveform_samples: u_i_rad_ns.len(),
+    })
+}

@@ -1124,6 +1124,11 @@ pub enum LivePayload {
         #[serde(default, rename = "ljNh")]
         lj_nh: Option<f64>,
     },
+    QuantumOptimalControl {
+        preset: String,
+        #[serde(default, rename = "uMax")]
+        u_max: Option<f64>,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -6067,6 +6072,58 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "qpu-epr-lom-3d-em-quantization",
+                    None,
+                    val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::QuantumOptimalControl { preset, u_max } => {
+            let filter = [0.65, 0.25, 0.10];
+            let alpha = -std::f64::consts::TAU * 0.300;
+            let res: Result<ep_quantum::OptimalPulseReport, String> = match preset.as_str() {
+                "transmon_xpi2_grape" => ep_quantum::synthesize_3level_transmon_x_pi2_grape(
+                    alpha,
+                    20.0,
+                    32,
+                    u_max.unwrap_or(0.25),
+                    &filter,
+                    false,
+                ),
+                "transmon_xpi2_crab" => ep_quantum::synthesize_3level_transmon_x_pi2_crab(
+                    alpha,
+                    20.0,
+                    32,
+                    u_max.unwrap_or(0.25),
+                    &filter,
+                    4,
+                    2026,
+                ),
+                "coupled_cz" => ep_quantum::synthesize_6level_coupled_cz_or_iswap(
+                    ep_quantum::TwoQubitTargetKind::Cz,
+                    0.004,
+                    40.0,
+                    36,
+                ),
+                "coupled_iswap" => ep_quantum::synthesize_6level_coupled_cz_or_iswap(
+                    ep_quantum::TwoQubitTargetKind::Iswap,
+                    0.004,
+                    40.0,
+                    36,
+                ),
+                other => Err(format!("unknown quantumOptimalControl preset '{other}'")),
+            };
+            match res.and_then(|r| serde_json::to_value(r).map_err(|e| e.to_string())) {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "quantum-optimal-control-grape-crab",
                     None,
                     val,
                 ),

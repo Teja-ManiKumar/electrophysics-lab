@@ -51,6 +51,7 @@ pub mod mps;
 pub mod non_markovian;
 pub mod open_system;
 pub mod openpulse;
+pub mod optimal_control;
 pub mod optimizer;
 pub mod qasm;
 pub mod qec;
@@ -140,9 +141,17 @@ pub use open_system::{
 };
 pub use openpulse::{
     build_verified_transmon_calibration_schedule, calibrate_drag_rabi_pulse,
-    calibrate_kraus_channel, export_openpulse_qasm3, validate_openpulse_qasm3, CalibratedDragPulse,
-    KrausCalibration, Mat2, OpenPulseExport, OpenPulseSchedule, PulseInstruction, C2,
+    calibrate_kraus_channel, export_openpulse_qasm3, export_optimal_control_qasm3,
+    validate_openpulse_qasm3, CalibratedDragPulse, KrausCalibration, Mat2, OpenPulseExport,
+    OpenPulseSchedule, PulseInstruction, C2,
 };
+pub use optimal_control::{
+    apply_causal_fir, apply_causal_fir_adjoint, evaluate_grape_objective,
+    synthesize_3level_transmon_x_pi2_crab, synthesize_3level_transmon_x_pi2_grape,
+    synthesize_6level_coupled_cz_or_iswap, GrapeProblem, OptimalPulseReport, RobustnessPoint,
+    TwoQubitTargetKind,
+};
+pub use optimizer::{lbfgs_b_minimize, LbfgsbOpts, LbfgsbOutcome};
 pub use qec::{
     admit_qec_frame, bench_frame_layers, esm_bit_flip_logical_error_rate, esm_run_bit_flip_trial,
     esm_run_surface_trial, esm_surface_logical_error_rate, qec_frame_working_set_bytes,

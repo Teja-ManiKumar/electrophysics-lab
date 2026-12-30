@@ -387,6 +387,11 @@ export type LivePayload =
       preset: 'coupled_transmon_resonator';
       ljNh?: number;
     }
+  | {
+      kind: 'quantumOptimalControl';
+      preset: 'transmon_xpi2_grape' | 'transmon_xpi2_crab' | 'coupled_cz' | 'coupled_iswap';
+      uMax?: number;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }
