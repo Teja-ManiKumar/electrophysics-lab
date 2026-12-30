@@ -992,6 +992,14 @@ pub enum LivePayload {
         #[serde(default = "default_mcu_bench_can_bytes", rename = "canPayloadBytes")]
         can_payload_bytes: usize,
     },
+    FpgaPrototypeExport {
+        #[serde(default)]
+        soc: Option<ep_chip::SocTopModuleSpec>,
+        #[serde(default)]
+        board: Option<ep_chip::FpgaBoardSpec>,
+        #[serde(default, rename = "socRtl")]
+        soc_rtl: Option<String>,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -3263,6 +3271,44 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     "adcDacLsbError": lsb_err,
                 }),
             )
+        }
+        LivePayload::FpgaPrototypeExport {
+            soc,
+            board,
+            soc_rtl,
+        } => {
+            let (def_soc, def_board, def_rtl) = ep_chip::reference_rv32_uart_spi_soc_spec();
+            let soc_spec = soc.as_ref().unwrap_or(&def_soc);
+            let board_spec = board.as_ref().unwrap_or(&def_board);
+            let rtl_src = soc_rtl.as_deref().unwrap_or(&def_rtl);
+            match crate::fab_export::export_and_verify_fpga_bundle(soc_spec, board_spec, rtl_src) {
+                Ok(exp) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedArchitecturalModel,
+                    "sovereign-fpga-export-track4-elab-sdc",
+                    None,
+                    serde_json::json!({
+                        "topModule": exp.elaborated_top_module,
+                        "elaboratedInstanceCount": exp.elaborated_instance_count,
+                        "parsedSdcClocks": exp.parsed_sdc_clocks,
+                        "validatedPortCount": exp.bundle.validated_port_count,
+                        "validatedPinCount": exp.bundle.validated_pin_count,
+                        "clockDivider": exp.bundle.clock_divider,
+                        "bundleSha256": exp.bundle_sha256,
+                        "wrapperVerilog": exp.bundle.wrapper_verilog,
+                        "xdcConstraints": exp.bundle.xdc_constraints,
+                        "pcfConstraints": exp.bundle.pcf_constraints,
+                        "sdcConstraints": exp.bundle.sdc_constraints,
+                    }),
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedArchitecturalModel,
+                ),
+            }
         }
         LivePayload::HierarchicalAluSignoff { bit_width, arch } => {
             let carry_arch = match arch.to_ascii_lowercase().as_str() {

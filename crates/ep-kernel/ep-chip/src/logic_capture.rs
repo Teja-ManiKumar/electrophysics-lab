@@ -280,3 +280,217 @@ impl OnChipTraceBuffer {
         s
     }
 }
+
+/// Transaction classification for `VirtualHostBridge` audit trail (TODO V3-056).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BridgeTxnKind {
+    CsrWrite,
+    CsrRead,
+    UartHostTx,
+    UartHostRx,
+    SpiTransfer,
+}
+
+/// Single deterministic audit entry emitted by `VirtualHostBridge`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BridgeTxnRecord {
+    pub cycle: u64,
+    pub kind: BridgeTxnKind,
+    pub addr: u32,
+    pub data: u32,
+}
+
+#[derive(Debug, Clone)]
+struct BridgeCsrEntry {
+    _name: String,
+    value: u32,
+    policy: crate::bus_fabric::CsrAccessPolicy,
+}
+
+/// Virtual host bridge wrapping `OnChipTraceBuffer`, policy-enforced CSRs,
+/// UART/SPI byte tunnels, and VCD export for FPGA prototyping & debug (TODO V3-056).
+#[derive(Debug, Clone)]
+pub struct VirtualHostBridge {
+    trace: OnChipTraceBuffer,
+    csrs: BTreeMap<u32, BridgeCsrEntry>,
+    uart_host_to_soc: VecDeque<u8>,
+    uart_soc_to_host: VecDeque<u8>,
+    spi_miso_queue: VecDeque<u8>,
+    audit_log: Vec<BridgeTxnRecord>,
+    cycle: u64,
+}
+
+impl VirtualHostBridge {
+    pub fn new(trace: OnChipTraceBuffer) -> Self {
+        Self {
+            trace,
+            csrs: BTreeMap::new(),
+            uart_host_to_soc: VecDeque::new(),
+            uart_soc_to_host: VecDeque::new(),
+            spi_miso_queue: VecDeque::new(),
+            audit_log: Vec::new(),
+            cycle: 0,
+        }
+    }
+
+    pub fn register_csr(
+        &mut self,
+        addr: u32,
+        name: impl Into<String>,
+        reset_val: u32,
+        policy: crate::bus_fabric::CsrAccessPolicy,
+    ) {
+        self.csrs.insert(
+            addr,
+            BridgeCsrEntry {
+                _name: name.into(),
+                value: reset_val,
+                policy,
+            },
+        );
+    }
+
+    pub fn arm_capture(&mut self) {
+        self.trace.arm();
+    }
+
+    /// Write a CSR while enforcing `ReadOnly`, `ReadWrite`, and `WriteOneToClear` policy.
+    pub fn poke_csr(&mut self, addr: u32, val: u32) -> Result<u32, String> {
+        let entry = self
+            .csrs
+            .get_mut(&addr)
+            .ok_or_else(|| format!("unmapped CSR address 0x{addr:08x}"))?;
+        let next = match entry.policy {
+            crate::bus_fabric::CsrAccessPolicy::ReadOnly => {
+                return Err(format!("CSR 0x{addr:08x} is read-only"));
+            }
+            crate::bus_fabric::CsrAccessPolicy::ReadWrite => val,
+            crate::bus_fabric::CsrAccessPolicy::WriteOneToClear => entry.value & !val,
+        };
+        entry.value = next;
+        let cyc = self.cycle;
+        self.cycle = self.cycle.wrapping_add(1);
+        self.audit_log.push(BridgeTxnRecord {
+            cycle: cyc,
+            kind: BridgeTxnKind::CsrWrite,
+            addr,
+            data: val,
+        });
+        Ok(next)
+    }
+
+    /// Read a mapped CSR and record the transaction in the audit log.
+    pub fn peek_csr(&mut self, addr: u32) -> Result<u32, String> {
+        let val = self
+            .csrs
+            .get(&addr)
+            .ok_or_else(|| format!("unmapped CSR address 0x{addr:08x}"))?
+            .value;
+        let cyc = self.cycle;
+        self.cycle = self.cycle.wrapping_add(1);
+        self.audit_log.push(BridgeTxnRecord {
+            cycle: cyc,
+            kind: BridgeTxnKind::CsrRead,
+            addr,
+            data: val,
+        });
+        Ok(val)
+    }
+
+    pub fn uart_tx_host_to_soc(&mut self, byte: u8) {
+        let cyc = self.cycle;
+        self.cycle = self.cycle.wrapping_add(1);
+        self.uart_host_to_soc.push_back(byte);
+        self.audit_log.push(BridgeTxnRecord {
+            cycle: cyc,
+            kind: BridgeTxnKind::UartHostTx,
+            addr: 0,
+            data: u32::from(byte),
+        });
+    }
+
+    pub fn uart_pop_for_soc(&mut self) -> Option<u8> {
+        self.uart_host_to_soc.pop_front()
+    }
+
+    pub fn uart_push_from_soc(&mut self, byte: u8) {
+        self.uart_soc_to_host.push_back(byte);
+    }
+
+    pub fn uart_rx_soc_to_host(&mut self) -> Option<u8> {
+        let byte = self.uart_soc_to_host.pop_front()?;
+        let cyc = self.cycle;
+        self.cycle = self.cycle.wrapping_add(1);
+        self.audit_log.push(BridgeTxnRecord {
+            cycle: cyc,
+            kind: BridgeTxnKind::UartHostRx,
+            addr: 0,
+            data: u32::from(byte),
+        });
+        Some(byte)
+    }
+
+    pub fn spi_queue_miso(&mut self, byte: u8) {
+        self.spi_miso_queue.push_back(byte);
+    }
+
+    pub fn spi_transfer(&mut self, mosi: u8) -> u8 {
+        let miso = self.spi_miso_queue.pop_front().unwrap_or(0xFF);
+        let cyc = self.cycle;
+        self.cycle = self.cycle.wrapping_add(1);
+        self.audit_log.push(BridgeTxnRecord {
+            cycle: cyc,
+            kind: BridgeTxnKind::SpiTransfer,
+            addr: u32::from(mosi),
+            data: u32::from(miso),
+        });
+        miso
+    }
+
+    /// Sample standard internal SoC bus probes into the wrapped trace buffer.
+    pub fn step_probe(
+        &mut self,
+        pc: u32,
+        bus_valid: bool,
+        bus_addr: u32,
+        bus_wdata: u32,
+        uart_tx: u8,
+        spi_mosi: u8,
+    ) {
+        let mut vals = BTreeMap::new();
+        vals.insert("pc".to_string(), u64::from(pc));
+        vals.insert("bus_valid".to_string(), u64::from(bus_valid));
+        vals.insert("bus_addr".to_string(), u64::from(bus_addr));
+        vals.insert("bus_wdata".to_string(), u64::from(bus_wdata));
+        vals.insert("uart_tx".to_string(), u64::from(uart_tx));
+        vals.insert("spi_mosi".to_string(), u64::from(spi_mosi));
+        self.sample_probe_map(&vals);
+    }
+
+    pub fn sample_probe_map(&mut self, values: &BTreeMap<String, u64>) {
+        self.trace.sample(self.cycle, values);
+        self.cycle = self.cycle.wrapping_add(1);
+    }
+
+    pub fn cycle(&self) -> u64 {
+        self.cycle
+    }
+
+    pub fn audit_log(&self) -> &[BridgeTxnRecord] {
+        &self.audit_log
+    }
+
+    pub fn capture_report(&self) -> CaptureReport {
+        self.trace.report()
+    }
+
+    pub fn trace_samples(&self) -> &[CapturedSample] {
+        self.trace.samples()
+    }
+
+    pub fn export_vcd(&self, module_name: &str) -> String {
+        self.trace.export_vcd(module_name)
+    }
+}

@@ -822,3 +822,74 @@ pub fn write_fab_bundle_to_dir(
     written.push(manifest_path);
     Ok(written)
 }
+
+/// Sealed FPGA prototyping bundle validated by Track 4 HDL elaboration and SDC parsing (TODO V3-056).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FpgaBundleExport {
+    pub bundle: ep_chip::FpgaPrototypeBundle,
+    pub combined_verilog: String,
+    pub elaborated_top_module: String,
+    pub elaborated_instance_count: usize,
+    pub parsed_sdc_clocks: usize,
+    pub wrapper_sha256: String,
+    pub clk_rst_sha256: String,
+    pub xdc_sha256: String,
+    pub pcf_sha256: String,
+    pub sdc_sha256: String,
+    pub bundle_sha256: String,
+}
+
+/// Export an FPGA prototyping bundle, elaborate wrapper + clock/reset mgr + SoC top RTL
+/// through Track 4 `ep-logic` with 0 errors, parse emitted `.sdc`, and seal SHA-256 digests.
+pub fn export_and_verify_fpga_bundle(
+    soc: &ep_chip::SocTopModuleSpec,
+    board: &ep_chip::FpgaBoardSpec,
+    soc_rtl: &str,
+) -> Result<FpgaBundleExport, String> {
+    let bundle = ep_chip::export_fpga_prototype(soc, board)?;
+    let combined_verilog = format!(
+        "{}\n{}\n{}\n",
+        bundle.clk_rst_mgr_verilog, soc_rtl, bundle.wrapper_verilog
+    );
+    let elaborated = ep_logic::sv_frontend::compile_sv_to_rtl_ir(
+        &combined_verilog,
+        Some(&bundle.top_module_name),
+    )
+    .map_err(|e| format!("Track 4 HDL elaboration failed: {e}"))?;
+    if elaborated.top_module != bundle.top_module_name {
+        return Err(format!(
+            "elaborated top module '{}' != expected '{}'",
+            elaborated.top_module, bundle.top_module_name
+        ));
+    }
+    let sdc = ep_logic::timing::parse_sdc(&bundle.sdc_constraints)
+        .map_err(|e| format!("Track 4 SDC parse failed: {e}"))?;
+    if sdc.clocks.is_empty() {
+        return Err("emitted SDC contains zero clock definitions".into());
+    }
+    let wrapper_sha256 = sha256_hex(bundle.wrapper_verilog.as_bytes());
+    let clk_rst_sha256 = sha256_hex(bundle.clk_rst_mgr_verilog.as_bytes());
+    let xdc_sha256 = sha256_hex(bundle.xdc_constraints.as_bytes());
+    let pcf_sha256 = sha256_hex(bundle.pcf_constraints.as_bytes());
+    let sdc_sha256 = sha256_hex(bundle.sdc_constraints.as_bytes());
+    let bundle_payload = format!(
+        "{wrapper_sha256}:{clk_rst_sha256}:{xdc_sha256}:{pcf_sha256}:{sdc_sha256}:{}",
+        bundle.top_module_name
+    );
+    let bundle_sha256 = sha256_hex(bundle_payload.as_bytes());
+
+    Ok(FpgaBundleExport {
+        elaborated_top_module: elaborated.top_module,
+        elaborated_instance_count: elaborated.elaborated_instances.len(),
+        parsed_sdc_clocks: sdc.clocks.len(),
+        bundle,
+        combined_verilog,
+        wrapper_sha256,
+        clk_rst_sha256,
+        xdc_sha256,
+        pcf_sha256,
+        sdc_sha256,
+        bundle_sha256,
+    })
+}

@@ -291,6 +291,12 @@ export type LivePayload =
       deadTimeCycles?: number;
       canPayloadBytes?: number;
     }
+  | {
+      kind: 'fpgaPrototypeExport';
+      soc?: Record<string, unknown>;
+      board?: Record<string, unknown>;
+      socRtl?: string;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }

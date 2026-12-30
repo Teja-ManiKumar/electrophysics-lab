@@ -72,6 +72,7 @@ pub mod drc_geometry;
 pub mod elf_debugger;
 pub mod floorplan;
 pub mod foundry_rules;
+pub mod fpga_export;
 pub mod freeform_layout;
 pub mod gdb_rsp;
 pub mod gdsii;
@@ -159,6 +160,10 @@ pub use foundry_rules::{
     LayerEnclosureRule, LayerGeometryRule, RuleSeverity, Sky130FoundryRulePack,
     FOUNDRY_FULL_DRC_DECK_FORMAT, FOUNDRY_RULE_MANIFEST_FORMAT, FOUNDRY_RULE_PACK_FORMAT,
 };
+pub use fpga_export::{
+    export_fpga_prototype, reference_rv32_uart_spi_soc_spec, FpgaArchFamily, FpgaBoardSpec,
+    FpgaPrototypeBundle, PinConstraint, PortDirKind, SocPortSpec, SocTopModuleSpec,
+};
 pub use freeform_layout::{
     compile_transistor_schematic_to_layout, run_freeform_layout, FreeformLayoutReport,
     FreeformLayoutRequest,
@@ -205,7 +210,8 @@ pub use lockstep_dv::{
     LockstepDivergenceReport, LockstepDvConfig, LockstepDvReport, MutantSuiteReport, RvfiPacket64,
 };
 pub use logic_capture::{
-    CaptureReport, CaptureState, CapturedSample, OnChipTraceBuffer, SignalProbe, TriggerCondition,
+    BridgeTxnKind, BridgeTxnRecord, CaptureReport, CaptureState, CapturedSample, OnChipTraceBuffer,
+    SignalProbe, TriggerCondition, VirtualHostBridge,
 };
 pub use lvs::{
     audit_layout_topology, build_hierarchical_alu_lvs_design, build_multi_device_showcase_coupon,
