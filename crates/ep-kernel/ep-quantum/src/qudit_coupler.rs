@@ -1183,3 +1183,163 @@ pub fn analyze_flux_tunable_coupler(
         sweep,
     })
 }
+
+// ---------------------------------------------------------------------------
+// TODO V3-066 — First-Principles SNAIL HO-Basis & Composite Tunable Coupler
+// Multi-Level Hamiltonians via `QObj`.
+// ---------------------------------------------------------------------------
+
+use crate::qobj::{create as q_create, destroy as q_destroy, QComplex, QObj};
+
+/// Build a harmonic-oscillator-basis SNAIL Hamiltonian (`U(phi) = -alpha E_J cos(phi) - n E_J cos((phi_ext - phi)/n)`)
+/// expanded to 4th order around the exact potential minimum `phi_min`.
+/// Returns `(hamiltonian_ghz, g3_ghz, g4_ghz)` for 3-wave mixing / Kerr-free operating-point checks.
+pub fn snail_ho_hamiltonian(
+    alpha: f64,
+    n_junctions: usize,
+    ej_ghz: f64,
+    ec_ghz: f64,
+    phi_ext_rad: f64,
+    n_ho: usize,
+) -> Result<(QObj, f64, f64), String> {
+    if !alpha.is_finite()
+        || alpha <= 0.0
+        || n_junctions < 2
+        || ej_ghz <= 0.0
+        || ec_ghz <= 0.0
+        || !phi_ext_rad.is_finite()
+        || n_ho < 4
+    {
+        return Err("invalid SNAIL parameters".into());
+    }
+    let nf = n_junctions as f64;
+    // Locate global minimum of U(phi) via coarse scan + Newton-Raphson refinement.
+    let u_fn = |p: f64| -alpha * ej_ghz * p.cos() - nf * ej_ghz * ((phi_ext_rad - p) / nf).cos();
+    let mut phi_min = 0.0_f64;
+    let mut best_u = f64::INFINITY;
+    for k in -200..=200 {
+        let p = (k as f64) * 0.02;
+        let uv = u_fn(p);
+        if uv < best_u {
+            best_u = uv;
+            phi_min = p;
+        }
+    }
+    for _ in 0..30 {
+        let du = alpha * ej_ghz * phi_min.sin() - ej_ghz * ((phi_ext_rad - phi_min) / nf).sin();
+        let d2u =
+            alpha * ej_ghz * phi_min.cos() + (ej_ghz / nf) * ((phi_ext_rad - phi_min) / nf).cos();
+        if d2u.abs() < 1e-12 {
+            break;
+        }
+        let step = (du / d2u).clamp(-0.5, 0.5);
+        phi_min -= step;
+        if step.abs() < 1e-14 {
+            break;
+        }
+    }
+
+    let c2 =
+        0.5 * ej_ghz * (alpha * phi_min.cos() + (1.0 / nf) * ((phi_ext_rad - phi_min) / nf).cos());
+    let c3 = (ej_ghz / 6.0)
+        * (-alpha * phi_min.sin() + (1.0 / (nf * nf)) * ((phi_ext_rad - phi_min) / nf).sin());
+    let c4 = (ej_ghz / 24.0)
+        * (-alpha * phi_min.cos() - (1.0 / (nf * nf * nf)) * ((phi_ext_rad - phi_min) / nf).cos());
+    if c2 <= 1e-9 {
+        return Err("SNAIL potential minimum is unstable (c2 <= 0)".into());
+    }
+    let phi_zpf = (2.0 * ec_ghz / c2).powf(0.25);
+    let omega_s = (8.0 * ec_ghz * c2).sqrt();
+    let g3_ghz = c3 * phi_zpf.powi(3);
+    let g4_ghz = c4 * phi_zpf.powi(4);
+
+    let a = q_destroy(n_ho)?.to_dense();
+    let adag = q_create(n_ho)?.to_dense();
+    let n_op = adag.mul(&a)?;
+    let x = a.add(&adag)?;
+    let x2 = x.mul(&x)?;
+    let x3 = x2.mul(&x)?;
+    let x4 = x2.mul(&x2)?;
+    let h = n_op
+        .scale(QComplex::from_re(omega_s))
+        .add(&x3.scale(QComplex::from_re(g3_ghz)))?
+        .add(&x4.scale(QComplex::from_re(g4_ghz)))?;
+    Ok((h, g3_ghz, g4_ghz))
+}
+
+/// Composite Hilbert-space (`dims = [levels, levels, levels]`) two-transmon + flux-tunable coupler
+/// Hamiltonian extracting exact dressed static `ZZ = E_11 - E_10 - E_01 + E_00` in GHz.
+#[allow(clippy::too_many_arguments)]
+pub fn tunable_coupler_composite_hamiltonian(
+    f1_ghz: f64,
+    f2_ghz: f64,
+    fc_ghz: f64,
+    alpha1_ghz: f64,
+    alpha2_ghz: f64,
+    alphac_ghz: f64,
+    g12_ghz: f64,
+    g1c_ghz: f64,
+    g2c_ghz: f64,
+    levels: usize,
+) -> Result<(QObj, f64), String> {
+    if !(2..=4).contains(&levels) || f1_ghz <= 0.0 || f2_ghz <= 0.0 || fc_ghz <= 0.0 {
+        return Err("invalid composite tunable coupler parameters".into());
+    }
+    let eye = QObj::identity(vec![levels])?;
+    let a = q_destroy(levels)?.to_dense();
+    let adag = q_create(levels)?.to_dense();
+    let n = adag.mul(&a)?;
+    let kerr = adag.mul(&adag)?.mul(&a)?.mul(&a)?;
+
+    let local_q = |f: f64, alpha: f64| -> Result<QObj, String> {
+        n.scale(QComplex::from_re(f))
+            .add(&kerr.scale(QComplex::from_re(0.5 * alpha)))
+    };
+    let h1 = local_q(f1_ghz, alpha1_ghz)?.kron(&eye).kron(&eye);
+    let h2 = eye.kron(&local_q(f2_ghz, alpha2_ghz)?).kron(&eye);
+    let hc = eye.kron(&eye).kron(&local_q(fc_ghz, alphac_ghz)?);
+
+    let int_12 = adag
+        .kron(&a)
+        .kron(&eye)
+        .add(&a.kron(&adag).kron(&eye))?
+        .scale(QComplex::from_re(g12_ghz));
+    let int_1c = adag
+        .kron(&eye)
+        .kron(&a)
+        .add(&a.kron(&eye).kron(&adag))?
+        .scale(QComplex::from_re(g1c_ghz));
+    let int_2c = eye
+        .kron(&adag)
+        .kron(&a)
+        .add(&eye.kron(&a).kron(&adag))?
+        .scale(QComplex::from_re(g2c_ghz));
+    let h = h1
+        .add(&h2)?
+        .add(&hc)?
+        .add(&int_12)?
+        .add(&int_1c)?
+        .add(&int_2c)?;
+
+    // Identify dressed computational states |000>, |100>, |010>, |110> by maximum bare overlap.
+    let (evals, evecs) = h.eigh()?;
+    let idx_of = |i1: usize, i2: usize, ic: usize| -> usize { (i1 * levels + i2) * levels + ic };
+    let energy_of = |bare_idx: usize| -> f64 {
+        let mut best_k = 0usize;
+        let mut best_ov = -1.0_f64;
+        for (k, v) in evecs.iter().enumerate() {
+            let ov = v[bare_idx].norm_sq();
+            if ov > best_ov {
+                best_ov = ov;
+                best_k = k;
+            }
+        }
+        evals[best_k]
+    };
+    let e00 = energy_of(idx_of(0, 0, 0));
+    let e10 = energy_of(idx_of(1, 0, 0));
+    let e01 = energy_of(idx_of(0, 1, 0));
+    let e11 = energy_of(idx_of(1, 1, 0));
+    let zz_ghz = (e11 - e10) - (e01 - e00);
+    Ok((h, zz_ghz))
+}

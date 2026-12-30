@@ -357,6 +357,16 @@ export type LivePayload =
       kind: 'closedLoopPowerCosim';
       config?: Record<string, unknown>;
     }
+  | {
+      kind: 'quantumHamiltonianSpectrum';
+      modality: 'transmon' | 'fluxonium' | 'rydberg' | 'spin_qubit';
+      ecGhz?: number;
+      ejGhz?: number;
+      elGhz?: number;
+      phiExtRad?: number;
+      nG?: number;
+      cutoff?: number;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }

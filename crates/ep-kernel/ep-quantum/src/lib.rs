@@ -53,6 +53,7 @@ pub mod optimizer;
 pub mod qasm;
 pub mod qec;
 pub mod qec_dem;
+pub mod qobj;
 pub mod qpu_design;
 pub mod qudit_coupler;
 pub mod trajectory_sim;
@@ -92,8 +93,12 @@ pub use dem_blossom::{
     MatchingEdge, MatchingGraph, QecDemPresetReport, RadixHeap, SparseBlossomDecoder,
 };
 pub use devices::{
-    apply_rydberg_cz_phase, drag_pulse, verify_embedded_reference, DragParams, DragSample,
-    ModalityParams, NeutralAtomDevice, PhotonicDevice, Pulse, TransmonDevice,
+    apply_rydberg_cz_phase, drag_pulse, fluxonium_ho_hamiltonian, fluxonium_phase_dvr_spectrum,
+    photonic_beamsplitter_hom, rydberg_array_csr_hamiltonian,
+    spin_qubit_exchange_zeeman_hamiltonian, transmon_charge_hamiltonian,
+    trapped_ion_ms_hamiltonian, verify_embedded_reference, DragParams, DragSample,
+    GaussianSymplecticState, ModalityParams, NeutralAtomDevice, PhotonicDevice, Pulse,
+    TransmonDevice,
 };
 pub use ft_architecture::{
     estimate_full_stack_footprint, estimate_magic_state_cultivation, FullStackFootprintReport,
@@ -131,6 +136,10 @@ pub use qec_dem::{
     simulate_dem_circuit_level, DemCircuitConfig, DemDecoderKind, DemSimulationReport,
     QecCodeFamily, DEM_PROVENANCE,
 };
+pub use qobj::{
+    create, destroy, mathieu_transmon_energies_ec, number_op, pauli_i, pauli_x, pauli_y, pauli_z,
+    OperatorStorage, QComplex, QObj,
+};
 pub use qpu_design::{
     evaluate_qpu_build_success, extract_qpu_cpw_resonator_em, run_arbitrary_hamiltonian,
     run_qpu_physical_design, ArbitraryHamiltonianReport, ArbitraryHamiltonianRequest,
@@ -139,10 +148,11 @@ pub use qpu_design::{
 };
 pub use qudit_coupler::{
     analyze_flux_tunable_coupler, simulate_cross_resonance_crosstalk,
-    simulate_two_qudit_entangling_gate, synthesize_qudit_gate, CrossResonanceReport,
-    CrossResonanceRequest, FluxCouplerPoint, FluxTunableCouplerReport, FluxTunableCouplerRequest,
-    QuditHardwareParams, QuditMicrowavePulse, QuditSynthesisReport, QuditSynthesisRequest,
-    QuditTargetGate, TwoQuditEntanglementReport, TwoQuditGateKind, QUDIT_COUPLER_PROVENANCE,
+    simulate_two_qudit_entangling_gate, snail_ho_hamiltonian, synthesize_qudit_gate,
+    tunable_coupler_composite_hamiltonian, CrossResonanceReport, CrossResonanceRequest,
+    FluxCouplerPoint, FluxTunableCouplerReport, FluxTunableCouplerRequest, QuditHardwareParams,
+    QuditMicrowavePulse, QuditSynthesisReport, QuditSynthesisRequest, QuditTargetGate,
+    TwoQuditEntanglementReport, TwoQuditGateKind, QUDIT_COUPLER_PROVENANCE,
 };
 pub use trajectory_sim::{
     admit_statevector_trajectory, build_ghz_brickwork_dag, fuse_dag_gates,

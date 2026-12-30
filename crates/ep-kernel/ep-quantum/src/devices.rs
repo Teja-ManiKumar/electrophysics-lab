@@ -588,3 +588,309 @@ pub fn apply_rydberg_cz_phase(rho: &mut crate::lindblad::DensityMatrix, qa: usiz
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// TODO V3-066 — First-Principles Multi-Modality Quantum Hamiltonians
+// (Charge-Basis Transmon, HO-Basis Fluxonium + Sinc-DVR, Trapped-Ion MS,
+//  Neutral-Atom Rydberg CSR, Photonic Fock/Gaussian, Spin-Qubit Exchange).
+// ---------------------------------------------------------------------------
+
+use crate::qobj::{create, destroy, pauli_i, pauli_x, pauli_y, pauli_z, QComplex, QObj};
+use serde::{Deserialize, Serialize};
+
+/// Charge-basis superconducting transmon Hamiltonian (`dim = 2 * n_cut + 1`):
+/// `H = 4 E_C (n - n_g)^2 - (E_J / 2) sum_n (|n><n+1| + |n+1><n|)`.
+pub fn transmon_charge_hamiltonian(
+    ec_ghz: f64,
+    ej_ghz: f64,
+    n_g: f64,
+    n_cut: usize,
+) -> Result<QObj, String> {
+    if !ec_ghz.is_finite() || ec_ghz <= 0.0 || !ej_ghz.is_finite() || ej_ghz <= 0.0 || n_cut == 0 {
+        return Err("transmon requires ec_ghz > 0, ej_ghz > 0, and n_cut >= 1".into());
+    }
+    if !n_g.is_finite() {
+        return Err("transmon offset charge n_g must be finite".into());
+    }
+    let dim = 2 * n_cut + 1;
+    let mut data = vec![QComplex::ZERO; dim * dim];
+    for idx in 0..dim {
+        let n = (idx as isize - n_cut as isize) as f64;
+        data[idx * dim + idx] = QComplex::from_re(4.0 * ec_ghz * (n - n_g).powi(2));
+        if idx + 1 < dim {
+            let t = QComplex::from_re(-0.5 * ej_ghz);
+            data[idx * dim + (idx + 1)] = t;
+            data[(idx + 1) * dim + idx] = t;
+        }
+    }
+    QObj::dense(vec![dim], data)
+}
+
+/// Harmonic-oscillator-basis Fluxonium Hamiltonian (`dim = n_ho`):
+/// `H = 4 E_C n^2 + 0.5 E_L phi^2 - E_J cos(phi - phi_ext)`
+/// evaluating `cos(phi - phi_ext)` exactly via Padé `[13/13]` `expm(i * (phi - phi_ext))`.
+pub fn fluxonium_ho_hamiltonian(
+    ec_ghz: f64,
+    el_ghz: f64,
+    ej_ghz: f64,
+    phi_ext_rad: f64,
+    n_ho: usize,
+) -> Result<QObj, String> {
+    if !ec_ghz.is_finite()
+        || ec_ghz <= 0.0
+        || !el_ghz.is_finite()
+        || el_ghz <= 0.0
+        || !ej_ghz.is_finite()
+        || ej_ghz <= 0.0
+        || !phi_ext_rad.is_finite()
+        || n_ho < 4
+    {
+        return Err("fluxonium requires E_C, E_L, E_J > 0 and n_ho >= 4".into());
+    }
+    let phi_zpf = (2.0 * ec_ghz / el_ghz).powf(0.25);
+    let a = destroy(n_ho)?.to_dense();
+    let adag = create(n_ho)?.to_dense();
+    let eye = QObj::identity(vec![n_ho])?;
+    let phi_op = a.add(&adag)?.scale(QComplex::from_re(phi_zpf));
+    let n_op = adag.sub(&a)?.scale(QComplex::new(0.0, 0.5 / phi_zpf));
+
+    let phi_shift = phi_op.sub(&eye.scale(QComplex::from_re(phi_ext_rad)))?;
+    let exp_pos = phi_shift.scale(QComplex::I).expm()?;
+    let exp_neg = exp_pos.dag();
+    let cos_op = exp_pos.add(&exp_neg)?.scale(QComplex::from_re(0.5));
+
+    let h_cap = n_op.mul(&n_op)?.scale(QComplex::from_re(4.0 * ec_ghz));
+    let h_ind = phi_op.mul(&phi_op)?.scale(QComplex::from_re(0.5 * el_ghz));
+    let h_jj = cos_op.scale(QComplex::from_re(-ej_ghz));
+    h_cap.add(&h_ind)?.add(&h_jj)
+}
+
+/// Independent Colbert-Miller sinc-DVR phase-grid reference spectrum for Fluxonium.
+pub fn fluxonium_phase_dvr_spectrum(
+    ec_ghz: f64,
+    el_ghz: f64,
+    ej_ghz: f64,
+    phi_ext_rad: f64,
+    n_grid: usize,
+    phi_max_rad: f64,
+    k_levels: usize,
+) -> Result<Vec<f64>, String> {
+    if ec_ghz <= 0.0 || el_ghz <= 0.0 || ej_ghz <= 0.0 || n_grid < 8 || phi_max_rad <= 0.0 {
+        return Err("invalid fluxonium DVR parameters".into());
+    }
+    let dphi = (2.0 * phi_max_rad) / ((n_grid - 1) as f64);
+    let mut data = vec![QComplex::ZERO; n_grid * n_grid];
+    let kin_pref = 4.0 * ec_ghz / (dphi * dphi);
+    for i in 0..n_grid {
+        let phi_i = -phi_max_rad + (i as f64) * dphi;
+        let v_i = 0.5 * el_ghz * phi_i * phi_i - ej_ghz * (phi_i - phi_ext_rad).cos();
+        data[i * n_grid + i] =
+            QComplex::from_re(kin_pref * (std::f64::consts::PI * std::f64::consts::PI / 3.0) + v_i);
+        for j in (i + 1)..n_grid {
+            let d = (i as isize - j as isize) as f64;
+            let sign = if (i + j) % 2 == 0 { 1.0 } else { -1.0 };
+            let t = kin_pref * sign * 2.0 / (d * d);
+            data[i * n_grid + j] = QComplex::from_re(t);
+            data[j * n_grid + i] = QComplex::from_re(t);
+        }
+    }
+    let h = QObj::dense(vec![n_grid], data)?;
+    let (evals, _) = h.eigh()?;
+    Ok(evals.into_iter().take(k_levels).collect())
+}
+
+/// Two-ion trapped-ion Mølmer-Sørensen spin-boson Hamiltonian on `dims = [2, 2, n_fock]`:
+/// `H = delta * a^dag a + (eta * omega / 2) * (sigma_x^(1) + sigma_x^(2)) * (a + a^dag)`.
+/// Setting `eta * omega = delta / 2` generates a maximally entangled Bell state at `t_g = 2*pi/delta`.
+pub fn trapped_ion_ms_hamiltonian(
+    delta_ghz: f64,
+    eta: f64,
+    omega_ghz: f64,
+    n_fock: usize,
+) -> Result<QObj, String> {
+    if delta_ghz <= 0.0 || eta <= 0.0 || omega_ghz <= 0.0 || n_fock < 2 {
+        return Err("invalid trapped-ion MS parameters".into());
+    }
+    let i2 = pauli_i();
+    let sx = pauli_x();
+    let a = destroy(n_fock)?;
+    let adag = create(n_fock)?;
+    let n_op = adag.mul(&a)?;
+
+    let s_x_sum = sx.kron(&i2).add(&i2.kron(&sx))?;
+    let h_bos = i2.kron(&i2).kron(&n_op).scale(QComplex::from_re(delta_ghz));
+    let x_bos = a.add(&adag)?;
+    let h_int = s_x_sum
+        .kron(&x_bos)
+        .scale(QComplex::from_re(0.5 * eta * omega_ghz));
+    h_bos.add(&h_int)
+}
+
+/// Neutral-atom Rydberg array Hamiltonian in sparse CSR storage (`dims = [2; N]`):
+/// `H = sum_i (Omega/2) sigma_x^i - Delta n_i + sum_{i<j} (C_6 / |r_i - r_j|^6) n_i n_j`.
+/// Units: `omega_mhz`, `delta_mhz` in MHz; `positions_um` in um; `c6_ghz_um6` in GHz * um^6.
+pub fn rydberg_array_csr_hamiltonian(
+    positions_um: &[[f64; 2]],
+    omega_mhz: f64,
+    delta_mhz: f64,
+    c6_ghz_um6: f64,
+) -> Result<QObj, String> {
+    let n_atoms = positions_um.len();
+    if n_atoms == 0 || n_atoms > 8 {
+        return Err("Rydberg array supports 1..=8 atoms".into());
+    }
+    if omega_mhz < 0.0 || c6_ghz_um6 < 0.0 {
+        return Err("omega_mhz and c6_ghz_um6 must be >= 0".into());
+    }
+    let dim = 1usize << n_atoms;
+    let c6_mhz_um6 = c6_ghz_um6 * 1_000.0;
+    let mut v_pair = vec![vec![0.0_f64; n_atoms]; n_atoms];
+    for i in 0..n_atoms {
+        for j in (i + 1)..n_atoms {
+            let dx = positions_um[i][0] - positions_um[j][0];
+            let dy = positions_um[i][1] - positions_um[j][1];
+            let r2 = dx * dx + dy * dy;
+            if r2 <= 1e-12 {
+                return Err("two Rydberg atoms overlap at identical coordinates".into());
+            }
+            let r6 = r2 * r2 * r2;
+            v_pair[i][j] = c6_mhz_um6 / r6;
+        }
+    }
+
+    let mut row_ptr = Vec::with_capacity(dim + 1);
+    let mut col_idx = Vec::new();
+    let mut values = Vec::new();
+    row_ptr.push(0);
+    let rabi_half = 0.5 * omega_mhz;
+    for state in 0..dim {
+        // Compute diagonal detuning + van der Waals interactions.
+        let mut diag_val = 0.0_f64;
+        for (i, row_v) in v_pair.iter().enumerate() {
+            if (state >> i) & 1 == 1 {
+                diag_val -= delta_mhz;
+                for (j, &vij) in row_v.iter().enumerate().skip(i + 1) {
+                    if (state >> j) & 1 == 1 {
+                        diag_val += vij;
+                    }
+                }
+            }
+        }
+        let mut row_entries: Vec<(usize, QComplex)> = Vec::with_capacity(n_atoms + 1);
+        if diag_val != 0.0 {
+            row_entries.push((state, QComplex::from_re(diag_val)));
+        }
+        if rabi_half != 0.0 {
+            for i in 0..n_atoms {
+                row_entries.push((state ^ (1 << i), QComplex::from_re(rabi_half)));
+            }
+        }
+        row_entries.sort_by_key(|(c, _)| *c);
+        for (c, v) in row_entries {
+            col_idx.push(c);
+            values.push(v);
+        }
+        row_ptr.push(values.len());
+    }
+    QObj::csr(vec![2; n_atoms], row_ptr, col_idx, values)
+}
+
+/// Photonic two-mode Fock beam-splitter unitary `U(theta) = exp(theta * (a^dag b - a b^dag))`
+/// and Hong-Ou-Mandel coincidence probability `P(|1,1> -> |1,1>)` (vanishes at `theta = pi/4`).
+pub fn photonic_beamsplitter_hom(n_fock: usize, theta_rad: f64) -> Result<(QObj, f64), String> {
+    if n_fock < 3 {
+        return Err("HOM beam-splitter requires n_fock >= 3 to hold |2,0> and |0,2>".into());
+    }
+    let a = destroy(n_fock)?;
+    let adag = create(n_fock)?;
+    let gen = adag
+        .kron(&a)
+        .sub(&a.kron(&adag))?
+        .scale(QComplex::from_re(theta_rad));
+    let u = gen.expm()?;
+    let idx_11 = n_fock + 1;
+    let ud = u.to_dense_vec();
+    let p_11 = ud[idx_11 * u.dim + idx_11].norm_sq();
+    Ok((u, p_11))
+}
+
+/// Single-mode Gaussian photonic symplectic covariance matrix (`2x2`, vacuum `sigma = I`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GaussianSymplecticState {
+    pub cov: [[f64; 2]; 2],
+}
+
+impl GaussianSymplecticState {
+    pub fn vacuum() -> Self {
+        Self {
+            cov: [[1.0, 0.0], [0.0, 1.0]],
+        }
+    }
+
+    /// Apply symplectic squeezing `S = diag(exp(-r), exp(+r))` preserving `det(S) = 1`.
+    pub fn apply_squeeze(&mut self, r: f64) {
+        let s0 = (-r).exp();
+        let s1 = r.exp();
+        self.cov = [
+            [s0 * s0 * self.cov[0][0], s0 * s1 * self.cov[0][1]],
+            [s1 * s0 * self.cov[1][0], s1 * s1 * self.cov[1][1]],
+        ];
+    }
+
+    /// Apply symplectic phase rotation `R(phi)` preserving `det(sigma)` and Heisenberg bound.
+    pub fn apply_rotation(&mut self, phi: f64) {
+        let c = phi.cos();
+        let s = phi.sin();
+        let [[a, b], [cc, d]] = self.cov;
+        let m00 = c * a - s * cc;
+        let m01 = c * b - s * d;
+        let m10 = s * a + c * cc;
+        let m11 = s * b + c * d;
+        self.cov = [
+            [m00 * c - m01 * s, m00 * s + m01 * c],
+            [m10 * c - m11 * s, m10 * s + m11 * c],
+        ];
+    }
+
+    pub fn det(&self) -> f64 {
+        self.cov[0][0] * self.cov[1][1] - self.cov[0][1] * self.cov[1][0]
+    }
+}
+
+/// Semiconductor two-electron spin-qubit Exchange + Zeeman Hamiltonian (`dims = [2, 2]`):
+/// `H = J * (S_1 . S_2) + B_1 . S_1 + B_2 . S_2` (`S_i = 0.5 * sigma_i`).
+/// Zero-field singlet-triplet energy splitting equals `J` identically.
+pub fn spin_qubit_exchange_zeeman_hamiltonian(
+    j_ghz: f64,
+    b1_ghz: [f64; 3],
+    b2_ghz: [f64; 3],
+) -> Result<QObj, String> {
+    if !j_ghz.is_finite()
+        || !b1_ghz.iter().all(|v| v.is_finite())
+        || !b2_ghz.iter().all(|v| v.is_finite())
+    {
+        return Err("spin-qubit parameters must be finite".into());
+    }
+    let i2 = pauli_i();
+    let sx = pauli_x().scale(QComplex::from_re(0.5));
+    let sy = pauli_y().scale(QComplex::from_re(0.5));
+    let sz = pauli_z().scale(QComplex::from_re(0.5));
+
+    let ex = sx
+        .kron(&sx)
+        .add(&sy.kron(&sy))?
+        .add(&sz.kron(&sz))?
+        .scale(QComplex::from_re(j_ghz));
+    let z1 = sx
+        .scale(QComplex::from_re(b1_ghz[0]))
+        .add(&sy.scale(QComplex::from_re(b1_ghz[1])))?
+        .add(&sz.scale(QComplex::from_re(b1_ghz[2])))?
+        .kron(&i2);
+    let z2 = i2.kron(
+        &sx.scale(QComplex::from_re(b2_ghz[0]))
+            .add(&sy.scale(QComplex::from_re(b2_ghz[1])))?
+            .add(&sz.scale(QComplex::from_re(b2_ghz[2])))?,
+    );
+    ex.add(&z1)?.add(&z2)
+}

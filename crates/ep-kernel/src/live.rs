@@ -1084,6 +1084,21 @@ pub enum LivePayload {
         #[serde(default)]
         config: Option<Box<live_mcu_cosim::ClosedLoopPowerCosimRequest>>,
     },
+    QuantumHamiltonianSpectrum {
+        modality: String,
+        #[serde(default, rename = "ecGhz")]
+        ec_ghz: Option<f64>,
+        #[serde(default, rename = "ejGhz")]
+        ej_ghz: Option<f64>,
+        #[serde(default, rename = "elGhz")]
+        el_ghz: Option<f64>,
+        #[serde(default, rename = "phiExtRad")]
+        phi_ext_rad: Option<f64>,
+        #[serde(default, rename = "nG")]
+        n_g: Option<f64>,
+        #[serde(default)]
+        cutoff: Option<usize>,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -5676,6 +5691,105 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "mixed-avr-buck-thermal-cosim",
+                    None,
+                    val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::QuantumHamiltonianSpectrum {
+            modality,
+            ec_ghz,
+            ej_ghz,
+            el_ghz,
+            phi_ext_rad,
+            n_g,
+            cutoff,
+        } => {
+            let res: Result<serde_json::Value, String> = match modality.as_str() {
+                "transmon" => {
+                    let ec = ec_ghz.unwrap_or(0.25);
+                    let ej = ej_ghz.unwrap_or(12.5);
+                    let ng = n_g.unwrap_or(0.0);
+                    let nc = cutoff.unwrap_or(25);
+                    ep_quantum::transmon_charge_hamiltonian(ec, ej, ng, nc).and_then(|h| {
+                        let herm_err = h.hermiticity_error();
+                        let (evals, _) = h.eigh()?;
+                        let f01 = evals[1] - evals[0];
+                        let f12 = evals[2] - evals[1];
+                        Ok(serde_json::json!({
+                            "modality": "transmon",
+                            "dim": h.dim,
+                            "hermiticityError": herm_err,
+                            "eigenvaluesGhz": &evals[..evals.len().min(6)],
+                            "f01Ghz": f01,
+                            "anharmonicityGhz": f12 - f01,
+                        }))
+                    })
+                }
+                "fluxonium" => {
+                    let ec = ec_ghz.unwrap_or(1.0);
+                    let el = el_ghz.unwrap_or(0.5);
+                    let ej = ej_ghz.unwrap_or(4.0);
+                    let phi_ext = phi_ext_rad.unwrap_or(std::f64::consts::PI);
+                    let n_ho = cutoff.unwrap_or(32);
+                    ep_quantum::fluxonium_ho_hamiltonian(ec, el, ej, phi_ext, n_ho).and_then(|h| {
+                        let herm_err = h.hermiticity_error();
+                        let (evals, _) = h.eigh()?;
+                        Ok(serde_json::json!({
+                            "modality": "fluxonium",
+                            "dim": h.dim,
+                            "hermiticityError": herm_err,
+                            "eigenvaluesGhz": &evals[..evals.len().min(6)],
+                            "f01Ghz": evals[1] - evals[0],
+                        }))
+                    })
+                }
+                "rydberg" => ep_quantum::rydberg_array_csr_hamiltonian(
+                    &[[0.0, 0.0], [3.0, 0.0], [6.0, 0.0], [9.0, 0.0]],
+                    2.0,
+                    0.0,
+                    500.0,
+                )
+                .and_then(|h| {
+                    let (evals, _) = h.lanczos_lowest_k(4, 16, 1e-10)?;
+                    Ok(serde_json::json!({
+                        "modality": "rydberg",
+                        "dim": h.dim,
+                        "hermiticityError": h.hermiticity_error(),
+                        "eigenvaluesGhz": evals,
+                    }))
+                }),
+                "spin_qubit" => ep_quantum::spin_qubit_exchange_zeeman_hamiltonian(
+                    0.05,
+                    [0.0, 0.0, 0.0],
+                    [0.0, 0.0, 0.0],
+                )
+                .and_then(|h| {
+                    let (evals, _) = h.eigh()?;
+                    Ok(serde_json::json!({
+                        "modality": "spin_qubit",
+                        "dim": h.dim,
+                        "hermiticityError": h.hermiticity_error(),
+                        "eigenvaluesGhz": evals,
+                        "singletTripletGapGhz": evals[1] - evals[0],
+                    }))
+                }),
+                other => Err(format!(
+                    "unsupported quantum modality '{other}'; expected transmon|fluxonium|rydberg|spin_qubit"
+                )),
+            };
+            match res {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "quantum-qobj-multi-modality-hamiltonian",
                     None,
                     val,
                 ),
