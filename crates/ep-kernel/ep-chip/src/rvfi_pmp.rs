@@ -19,6 +19,35 @@ impl PrivilegeMode {
     pub fn rvfi_bits(self) -> u8 {
         self as u8
     }
+
+    pub fn from_bits(bits: u8) -> Option<Self> {
+        match bits {
+            0 => Some(Self::User),
+            1 => Some(Self::Supervisor),
+            3 => Some(Self::Machine),
+            _ => None,
+        }
+    }
+
+    /// Resolve trap target privilege mode under RISC-V `medeleg`/`mideleg`.
+    /// Traps never delegate to a strictly lower privilege mode than `self`.
+    pub fn delegate_target(
+        self,
+        cause_code: u64,
+        is_interrupt: bool,
+        medeleg: u64,
+        mideleg: u64,
+    ) -> Self {
+        if self == Self::Machine || cause_code >= 64 {
+            return Self::Machine;
+        }
+        let deleg = if is_interrupt { mideleg } else { medeleg };
+        if (deleg & (1u64 << cause_code)) != 0 {
+            Self::Supervisor
+        } else {
+            Self::Machine
+        }
+    }
 }
 
 /// RISC-V Formal Interface (RVFI) per-instruction retirement record (RV32).

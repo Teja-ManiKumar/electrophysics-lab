@@ -147,6 +147,413 @@ pub mod encode {
     }
 }
 
+/// Canonical quiet NaN bit patterns required by the RISC-V F/D specifications.
+pub const CANONICAL_QNAN_F32: u32 = 0x7FC0_0000;
+pub const CANONICAL_QNAN_F64: u64 = 0x7FF8_0000_0000_0000;
+
+/// Strict IEEE-754 single-precision NaN-boxing inside a 64-bit FLEN=64 register.
+#[inline]
+#[must_use]
+pub const fn nan_box_f32(bits: u32) -> u64 {
+    0xFFFF_FFFF_0000_0000 | (bits as u64)
+}
+
+/// Unbox a single-precision value from a 64-bit FP register; unboxed inputs become canonical quiet NaN.
+#[inline]
+#[must_use]
+pub const fn unbox_f32(reg_val: u64) -> u32 {
+    if (reg_val >> 32) == 0xFFFF_FFFF {
+        reg_val as u32
+    } else {
+        CANONICAL_QNAN_F32
+    }
+}
+
+/// Expand a 16-bit RISC-V Compressed (RVC) instruction into its canonical 32-bit equivalent.
+/// Supports RV32 (`xlen == 32`) and RV64 (`xlen == 64`) quadrants 0, 1, and 2.
+/// Returns `None` for illegal or reserved 16-bit encodings.
+#[must_use]
+pub fn expand_rvc(hw: u16, xlen: u8) -> Option<u32> {
+    let op = hw & 0b11;
+    let f3 = (hw >> 13) & 0b111;
+    let rd_p = u32::from(((hw >> 2) & 0b111) + 8);
+    let rs1_p = u32::from(((hw >> 7) & 0b111) + 8);
+    let rd_full = u32::from((hw >> 7) & 0x1F);
+    let rs2_full = u32::from((hw >> 2) & 0x1F);
+    let b = |idx: u16| u32::from((hw >> idx) & 1);
+    let is64 = xlen == 64;
+
+    match (op, f3) {
+        // ---- Quadrant 0 ----
+        (0b00, 0b000) => {
+            // C.ADDI4SPN -> addi rd', x2, nzuimm
+            let imm = (b(6) << 2)
+                | (b(5) << 3)
+                | (b(11) << 4)
+                | (b(12) << 5)
+                | (b(7) << 6)
+                | (b(8) << 7)
+                | (b(9) << 8)
+                | (b(10) << 9);
+            if imm == 0 {
+                return None; // Reserved (illegal).
+            }
+            Some(encode::i_type(imm as i32, 2, 0, rd_p, 0x13))
+        }
+        (0b00, 0b010) => {
+            // C.LW -> lw rd', uimm(rs1')
+            let imm = (b(6) << 2) | (b(10) << 3) | (b(11) << 4) | (b(12) << 5) | (b(5) << 6);
+            Some(encode::i_type(imm as i32, rs1_p, 2, rd_p, 0x03))
+        }
+        (0b00, 0b011) => {
+            let imm = (b(10) << 3) | (b(11) << 4) | (b(12) << 5) | (b(5) << 6) | (b(6) << 7);
+            if is64 {
+                // C.LD -> ld rd', uimm(rs1')
+                Some(encode::i_type(imm as i32, rs1_p, 3, rd_p, 0x03))
+            } else {
+                // C.FLW -> flw rd', uimm(rs1')
+                let immw = (b(6) << 2) | (b(10) << 3) | (b(11) << 4) | (b(12) << 5) | (b(5) << 6);
+                Some(encode::i_type(immw as i32, rs1_p, 2, rd_p, 0x07))
+            }
+        }
+        (0b00, 0b001) => {
+            // C.FLD -> fld rd', uimm(rs1')
+            let imm = (b(10) << 3) | (b(11) << 4) | (b(12) << 5) | (b(5) << 6) | (b(6) << 7);
+            Some(encode::i_type(imm as i32, rs1_p, 3, rd_p, 0x07))
+        }
+        (0b00, 0b101) => {
+            // C.FSD -> fsd rs2', uimm(rs1')
+            let imm = (b(10) << 3) | (b(11) << 4) | (b(12) << 5) | (b(5) << 6) | (b(6) << 7);
+            Some(encode::s_type(imm as i32, rd_p, rs1_p, 3, 0x27))
+        }
+        (0b00, 0b110) => {
+            // C.SW -> sw rs2', uimm(rs1')
+            let imm = (b(6) << 2) | (b(10) << 3) | (b(11) << 4) | (b(12) << 5) | (b(5) << 6);
+            Some(encode::s_type(imm as i32, rd_p, rs1_p, 2, 0x23))
+        }
+        (0b00, 0b111) => {
+            if is64 {
+                // C.SD -> sd rs2', uimm(rs1')
+                let imm = (b(10) << 3) | (b(11) << 4) | (b(12) << 5) | (b(5) << 6) | (b(6) << 7);
+                Some(encode::s_type(imm as i32, rd_p, rs1_p, 3, 0x23))
+            } else {
+                // C.FSW -> fsw rs2', uimm(rs1')
+                let immw = (b(6) << 2) | (b(10) << 3) | (b(11) << 4) | (b(12) << 5) | (b(5) << 6);
+                Some(encode::s_type(immw as i32, rd_p, rs1_p, 2, 0x27))
+            }
+        }
+        // ---- Quadrant 1 ----
+        (0b01, 0b000) => {
+            // C.NOP / C.ADDI
+            let imm_u = u32::from((hw >> 2) & 0x1F) | (b(12) << 5);
+            let imm = ((imm_u << 26) as i32) >> 26;
+            Some(encode::i_type(imm, rd_full, 0, rd_full, 0x13))
+        }
+        (0b01, 0b001) => {
+            if is64 {
+                // C.ADDIW -> addiw rd, rd, imm (rd == 0 reserved)
+                if rd_full == 0 {
+                    return None;
+                }
+                let imm_u = u32::from((hw >> 2) & 0x1F) | (b(12) << 5);
+                let imm = ((imm_u << 26) as i32) >> 26;
+                Some(encode::i_type(imm, rd_full, 0, rd_full, 0x1B))
+            } else {
+                // C.JAL -> jal x1, offset
+                let imm = rvc_j_imm(hw);
+                Some(encode::j_type(imm, 1, 0x6F))
+            }
+        }
+        (0b01, 0b010) => {
+            // C.LI -> addi rd, x0, imm
+            let imm_u = u32::from((hw >> 2) & 0x1F) | (b(12) << 5);
+            let imm = ((imm_u << 26) as i32) >> 26;
+            Some(encode::i_type(imm, 0, 0, rd_full, 0x13))
+        }
+        (0b01, 0b011) => {
+            if rd_full == 2 {
+                // C.ADDI16SP
+                let imm_u = (b(6) << 4)
+                    | (b(2) << 5)
+                    | (b(5) << 6)
+                    | (b(3) << 7)
+                    | (b(4) << 8)
+                    | (b(12) << 9);
+                if imm_u == 0 {
+                    return None;
+                }
+                let imm = ((imm_u << 22) as i32) >> 22;
+                Some(encode::i_type(imm, 2, 0, 2, 0x13))
+            } else {
+                // C.LUI
+                let imm_u = u32::from((hw >> 2) & 0x1F) | (b(12) << 5);
+                if imm_u == 0 {
+                    return None;
+                }
+                let imm = ((imm_u << 26) as i32) >> 26;
+                Some(encode::u_lui(rd_full, (imm as u32) & 0xF_FFFF))
+            }
+        }
+        (0b01, 0b100) => {
+            let sub = (hw >> 10) & 0b11;
+            let shamt = u32::from((hw >> 2) & 0x1F) | (b(12) << 5);
+            match sub {
+                0b00 => {
+                    // C.SRLI
+                    if !is64 && (shamt & 0x20) != 0 {
+                        return None;
+                    }
+                    Some(((shamt & 0x3F) << 20) | (rs1_p << 15) | (5 << 12) | (rs1_p << 7) | 0x13)
+                }
+                0b01 => {
+                    // C.SRAI
+                    if !is64 && (shamt & 0x20) != 0 {
+                        return None;
+                    }
+                    Some(
+                        (0x20 << 25)
+                            | ((shamt & 0x3F) << 20)
+                            | (rs1_p << 15)
+                            | (5 << 12)
+                            | (rs1_p << 7)
+                            | 0x13,
+                    )
+                }
+                0b10 => {
+                    // C.ANDI
+                    let imm_u = u32::from((hw >> 2) & 0x1F) | (b(12) << 5);
+                    let imm = ((imm_u << 26) as i32) >> 26;
+                    Some(encode::i_type(imm, rs1_p, 7, rs1_p, 0x13))
+                }
+                _ => {
+                    let f2 = (hw >> 5) & 0b11;
+                    let high = (hw >> 12) & 1;
+                    match (high, f2) {
+                        (0, 0b00) => Some(encode::r_type(0x20, rd_p, rs1_p, 0, rs1_p, 0x33)), // C.SUB
+                        (0, 0b01) => Some(encode::r_type(0x00, rd_p, rs1_p, 4, rs1_p, 0x33)), // C.XOR
+                        (0, 0b10) => Some(encode::r_type(0x00, rd_p, rs1_p, 6, rs1_p, 0x33)), // C.OR
+                        (0, 0b11) => Some(encode::r_type(0x00, rd_p, rs1_p, 7, rs1_p, 0x33)), // C.AND
+                        (1, 0b00) if is64 => {
+                            Some(encode::r_type(0x20, rd_p, rs1_p, 0, rs1_p, 0x3B))
+                        } // C.SUBW
+                        (1, 0b01) if is64 => {
+                            Some(encode::r_type(0x00, rd_p, rs1_p, 0, rs1_p, 0x3B))
+                        } // C.ADDW
+                        _ => None,
+                    }
+                }
+            }
+        }
+        (0b01, 0b101) => Some(encode::j_type(rvc_j_imm(hw), 0, 0x6F)), // C.J
+        (0b01, 0b110) => Some(encode::b_type(rvc_b_imm(hw), 0, rs1_p, 0, 0x63)), // C.BEQZ
+        (0b01, 0b111) => Some(encode::b_type(rvc_b_imm(hw), 0, rs1_p, 1, 0x63)), // C.BNEZ
+        // ---- Quadrant 2 ----
+        (0b10, 0b000) => {
+            // C.SLLI
+            let shamt = u32::from((hw >> 2) & 0x1F) | (b(12) << 5);
+            if !is64 && (shamt & 0x20) != 0 {
+                return None;
+            }
+            Some(((shamt & 0x3F) << 20) | (rd_full << 15) | (1 << 12) | (rd_full << 7) | 0x13)
+        }
+        (0b10, 0b010) => {
+            // C.LWSP
+            if rd_full == 0 {
+                return None;
+            }
+            let imm =
+                (b(4) << 2) | (b(5) << 3) | (b(6) << 4) | (b(12) << 5) | (b(2) << 6) | (b(3) << 7);
+            Some(encode::i_type(imm as i32, 2, 2, rd_full, 0x03))
+        }
+        (0b10, 0b011) => {
+            if is64 {
+                // C.LDSP
+                if rd_full == 0 {
+                    return None;
+                }
+                let imm = (b(5) << 3)
+                    | (b(6) << 4)
+                    | (b(12) << 5)
+                    | (b(2) << 6)
+                    | (b(3) << 7)
+                    | (b(4) << 8);
+                Some(encode::i_type(imm as i32, 2, 3, rd_full, 0x03))
+            } else {
+                // C.FLWSP
+                let imm = (b(4) << 2)
+                    | (b(5) << 3)
+                    | (b(6) << 4)
+                    | (b(12) << 5)
+                    | (b(2) << 6)
+                    | (b(3) << 7);
+                Some(encode::i_type(imm as i32, 2, 2, rd_full, 0x07))
+            }
+        }
+        (0b10, 0b001) => {
+            // C.FLDSP
+            let imm =
+                (b(5) << 3) | (b(6) << 4) | (b(12) << 5) | (b(2) << 6) | (b(3) << 7) | (b(4) << 8);
+            Some(encode::i_type(imm as i32, 2, 3, rd_full, 0x07))
+        }
+        (0b10, 0b100) => {
+            let bit12 = b(12);
+            match (bit12, rd_full, rs2_full) {
+                (0, 0, 0) => None,                                         // Reserved.
+                (0, r, 0) => Some(encode::i_type(0, r, 0, 0, 0x67)),       // C.JR
+                (0, r, s) => Some(encode::r_type(0x00, s, 0, 0, r, 0x33)), // C.MV
+                (1, 0, 0) => Some(encode::ebreak()),                       // C.EBREAK
+                (1, r, 0) => Some(encode::i_type(0, r, 0, 1, 0x67)),       // C.JALR
+                (1, r, s) => Some(encode::r_type(0x00, s, r, 0, r, 0x33)), // C.ADD
+                _ => None,
+            }
+        }
+        (0b10, 0b101) => {
+            // C.FSDSP
+            let imm = (b(10) << 3)
+                | (b(11) << 4)
+                | (b(12) << 5)
+                | (b(7) << 6)
+                | (b(8) << 7)
+                | (b(9) << 8);
+            Some(encode::s_type(imm as i32, rs2_full, 2, 3, 0x27))
+        }
+        (0b10, 0b110) => {
+            // C.SWSP
+            let imm = (b(9) << 2)
+                | (b(10) << 3)
+                | (b(11) << 4)
+                | (b(12) << 5)
+                | (b(7) << 6)
+                | (b(8) << 7);
+            Some(encode::s_type(imm as i32, rs2_full, 2, 2, 0x23))
+        }
+        (0b10, 0b111) => {
+            if is64 {
+                // C.SDSP
+                let imm = (b(10) << 3)
+                    | (b(11) << 4)
+                    | (b(12) << 5)
+                    | (b(7) << 6)
+                    | (b(8) << 7)
+                    | (b(9) << 8);
+                Some(encode::s_type(imm as i32, rs2_full, 2, 3, 0x23))
+            } else {
+                // C.FSWSP
+                let imm = (b(9) << 2)
+                    | (b(10) << 3)
+                    | (b(11) << 4)
+                    | (b(12) << 5)
+                    | (b(7) << 6)
+                    | (b(8) << 7);
+                Some(encode::s_type(imm as i32, rs2_full, 2, 2, 0x27))
+            }
+        }
+        _ => None,
+    }
+}
+
+fn rvc_j_imm(hw: u16) -> i32 {
+    let b = |idx: u16| u32::from((hw >> idx) & 1);
+    let raw = (b(3) << 1)
+        | (b(4) << 2)
+        | (b(5) << 3)
+        | (b(11) << 4)
+        | (b(2) << 5)
+        | (b(7) << 6)
+        | (b(6) << 7)
+        | (b(9) << 8)
+        | (b(10) << 9)
+        | (b(8) << 10)
+        | (b(12) << 11);
+    ((raw << 20) as i32) >> 20
+}
+
+fn rvc_b_imm(hw: u16) -> i32 {
+    let b = |idx: u16| u32::from((hw >> idx) & 1);
+    let raw = (b(3) << 1)
+        | (b(4) << 2)
+        | (b(10) << 3)
+        | (b(11) << 4)
+        | (b(2) << 5)
+        | (b(5) << 6)
+        | (b(6) << 7)
+        | (b(12) << 8);
+    ((raw << 23) as i32) >> 23
+}
+
+/// Encoders for RV64I/M/A/F/D/C/privileged instructions (V3-051).
+pub mod encode64 {
+    use super::encode;
+
+    #[must_use]
+    pub fn csr(csr_addr: u16, rs1_or_uimm: u32, f3: u32, rd: u32) -> u32 {
+        (u32::from(csr_addr) << 20) | (rs1_or_uimm << 15) | (f3 << 12) | (rd << 7) | 0x73
+    }
+    #[must_use]
+    pub const fn mret() -> u32 {
+        0x3020_0073
+    }
+    #[must_use]
+    pub const fn sret() -> u32 {
+        0x1020_0073
+    }
+    #[must_use]
+    pub const fn wfi() -> u32 {
+        0x1050_0073
+    }
+    #[must_use]
+    pub fn sfence_vma(rs1: u32, rs2: u32) -> u32 {
+        encode::r_type(0x09, rs2, rs1, 0, 0, 0x73)
+    }
+    #[must_use]
+    pub const fn fence_i() -> u32 {
+        0x0000_100F
+    }
+    #[must_use]
+    pub fn amo(funct5: u32, aq: bool, rl: bool, rs2: u32, rs1: u32, f3: u32, rd: u32) -> u32 {
+        let f7 = (funct5 << 2) | (u32::from(aq) << 1) | u32::from(rl);
+        encode::r_type(f7, rs2, rs1, f3, rd, 0x2F)
+    }
+    #[must_use]
+    pub fn fp_r(f7: u32, rs2: u32, rs1: u32, rm: u32, rd: u32) -> u32 {
+        encode::r_type(f7, rs2, rs1, rm, rd, 0x53)
+    }
+    #[must_use]
+    pub fn fp_r4(opcode: u32, fmt: u32, rs3: u32, rs2: u32, rs1: u32, rm: u32, rd: u32) -> u32 {
+        (rs3 << 27) | (fmt << 25) | (rs2 << 20) | (rs1 << 15) | (rm << 12) | (rd << 7) | opcode
+    }
+    #[must_use]
+    pub fn c_addi(rd: u16, imm6: i8) -> u16 {
+        let u = (imm6 as u16) & 0x3F;
+        (((u >> 5) & 1) << 12) | (rd << 7) | ((u & 0x1F) << 2) | 0b01
+    }
+    #[must_use]
+    pub fn c_li(rd: u16, imm6: i8) -> u16 {
+        let u = (imm6 as u16) & 0x3F;
+        (0b010 << 13) | (((u >> 5) & 1) << 12) | (rd << 7) | ((u & 0x1F) << 2) | 0b01
+    }
+    #[must_use]
+    pub const fn c_mv(rd: u16, rs2: u16) -> u16 {
+        (0b100 << 13) | (rd << 7) | (rs2 << 2) | 0b10
+    }
+    #[must_use]
+    pub const fn c_add(rd: u16, rs2: u16) -> u16 {
+        (0b100 << 13) | (1 << 12) | (rd << 7) | (rs2 << 2) | 0b10
+    }
+    #[must_use]
+    pub const fn c_nop() -> u16 {
+        0x0001
+    }
+    #[must_use]
+    pub const fn c_ebreak() -> u16 {
+        0x9002
+    }
+    #[must_use]
+    pub const fn c_jr(rs1: u16) -> u16 {
+        (0b100 << 13) | (rs1 << 7) | 0b10
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

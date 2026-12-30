@@ -717,3 +717,151 @@ pub fn run_gdb_rsp_demo_session() -> Result<GdbSessionSummary, String> {
         vcd_line_count: vcd.lines().count(),
     })
 }
+
+/// Encode a 64-bit register value as 16 lowercase little-endian hex characters (RV64 GDB RSP).
+pub fn encode_u64_le_hex(val: u64) -> String {
+    let b = val.to_le_bytes();
+    let mut s = String::with_capacity(16);
+    for &byte in &b {
+        s.push_str(&format!("{byte:02x}"));
+    }
+    s
+}
+
+/// Decode 16 little-endian hex characters into a 64-bit register value (RV64 GDB RSP).
+pub fn decode_u64_le_hex(hex: &str) -> Result<u64, String> {
+    if hex.len() != 16 {
+        return Err(format!("expected 16 hex chars for u64, got '{}'", hex));
+    }
+    let mut b = [0u8; 8];
+    for (i, slot) in b.iter_mut().enumerate() {
+        *slot = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16)
+            .map_err(|_| format!("invalid hex byte in '{hex}'"))?;
+    }
+    Ok(u64::from_le_bytes(b))
+}
+
+/// 64-bit GDB Remote Serial Protocol (RSP) debug stub over [`crate::rv64gc::Rv64GcCore`].
+pub struct GdbRspStub64 {
+    pub core: crate::rv64gc::Rv64GcCore,
+    breakpoints: BTreeSet<u64>,
+    last_stop_reply: String,
+}
+
+impl GdbRspStub64 {
+    pub fn new(core: crate::rv64gc::Rv64GcCore) -> Self {
+        Self {
+            core,
+            breakpoints: BTreeSet::new(),
+            last_stop_reply: "S05".into(),
+        }
+    }
+
+    /// Handle one raw unframed RSP command payload for RV64 (`g`/`G`/`p`/`P`/`s`/`c`/`Z0`/`z0`/`?`).
+    pub fn handle_command(&mut self, cmd: &str) -> String {
+        if cmd == "?" {
+            return self.last_stop_reply.clone();
+        }
+        if cmd.starts_with("qSupported") {
+            return "PacketSize=1000;swbreak+;hwbreak+".into();
+        }
+        if cmd == "g" {
+            let mut out = String::with_capacity(33 * 16);
+            for r in &self.core.x {
+                out.push_str(&encode_u64_le_hex(*r));
+            }
+            out.push_str(&encode_u64_le_hex(self.core.pc));
+            return out;
+        }
+        if let Some(hex) = cmd.strip_prefix('p') {
+            let Ok(idx) = usize::from_str_radix(hex, 16) else {
+                return "E01".into();
+            };
+            if idx < 32 {
+                return encode_u64_le_hex(self.core.x[idx]);
+            }
+            if idx == 32 {
+                return encode_u64_le_hex(self.core.pc);
+            }
+            return "E02".into();
+        }
+        if let Some(rest) = cmd.strip_prefix('P') {
+            let Some((idx_h, val_h)) = rest.split_once('=') else {
+                return "E01".into();
+            };
+            let (Ok(idx), Ok(val)) = (usize::from_str_radix(idx_h, 16), decode_u64_le_hex(val_h))
+            else {
+                return "E01".into();
+            };
+            if idx == 0 {
+                return "OK".into();
+            }
+            if idx < 32 {
+                self.core.x[idx] = val;
+                return "OK".into();
+            }
+            if idx == 32 {
+                self.core.pc = val;
+                return "OK".into();
+            }
+            return "E02".into();
+        }
+        if let Some(rest) = cmd.strip_prefix("Z0,") {
+            if let Some(addr_h) = rest.split(',').next() {
+                if let Ok(addr) = u64::from_str_radix(addr_h, 16) {
+                    self.breakpoints.insert(addr);
+                    return "OK".into();
+                }
+            }
+            return "E01".into();
+        }
+        if let Some(rest) = cmd.strip_prefix("z0,") {
+            if let Some(addr_h) = rest.split(',').next() {
+                if let Ok(addr) = u64::from_str_radix(addr_h, 16) {
+                    self.breakpoints.remove(&addr);
+                    return "OK".into();
+                }
+            }
+            return "E01".into();
+        }
+        if cmd == "s" {
+            let reply: String = match self.core.step() {
+                crate::rv64gc::CoreStepOutcome::Breakpoint { .. } => "T05swbreak:;".into(),
+                crate::rv64gc::CoreStepOutcome::Trapped(_) => "S04".into(),
+                _ => "S05".into(),
+            };
+            self.last_stop_reply = reply.clone();
+            return reply;
+        }
+        if cmd == "c" {
+            for _ in 0..100_000 {
+                match self.core.step() {
+                    crate::rv64gc::CoreStepOutcome::Breakpoint { .. } => {
+                        self.last_stop_reply = "T05swbreak:;".into();
+                        return self.last_stop_reply.clone();
+                    }
+                    crate::rv64gc::CoreStepOutcome::Trapped(_) => {
+                        self.last_stop_reply = "S04".into();
+                        return "S04".into();
+                    }
+                    _ => {
+                        if self.breakpoints.contains(&self.core.pc) {
+                            self.last_stop_reply = "T05swbreak:;".into();
+                            return self.last_stop_reply.clone();
+                        }
+                    }
+                }
+            }
+            self.last_stop_reply = "S05".into();
+            return "S05".into();
+        }
+        String::new()
+    }
+
+    pub fn handle_framed_packet(&mut self, frame: &str) -> String {
+        match parse_rsp_packet(frame) {
+            Ok(cmd) => format!("+{}", frame_rsp_packet(&self.handle_command(cmd))),
+            Err(_) => "-".into(),
+        }
+    }
+}

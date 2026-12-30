@@ -82,12 +82,14 @@ pub mod layout;
 pub mod lef_def;
 pub mod logic_capture;
 pub mod lvs;
+pub mod mmu_cache;
 pub mod pdk_stats;
 pub mod pdn_ir;
 pub mod peripherals;
 pub mod placement;
 pub mod power;
 pub mod rcx;
+pub mod rv64gc;
 pub mod rvfi_pmp;
 pub mod sensors;
 pub mod soc;
@@ -158,8 +160,8 @@ pub use freeform_layout::{
     FreeformLayoutRequest,
 };
 pub use gdb_rsp::{
-    frame_rsp_packet, gdb_demo_program, parse_rsp_packet, rsp_checksum, run_gdb_rsp_demo_session,
-    GdbRspStub, GdbSessionSummary,
+    decode_u64_le_hex, encode_u64_le_hex, frame_rsp_packet, gdb_demo_program, parse_rsp_packet,
+    rsp_checksum, run_gdb_rsp_demo_session, GdbRspStub, GdbRspStub64, GdbSessionSummary,
 };
 pub use gdsii::{
     build_fabrication_bundle, f64_to_ibm_real8, ibm_real8_to_f64, read_gdsii, sha256_hex,
@@ -176,6 +178,7 @@ pub use gpu_pipeline::{
     run_accel_pipeline_preset, AccelPresetResult, SimtAluOp, SimtInst, SimtPipeline,
     SimtPipelineConfig, SimtPipelineReport, SimtSchedulerPolicy,
 };
+pub use isa::{expand_rvc, nan_box_f32, unbox_f32, CANONICAL_QNAN_F32, CANONICAL_QNAN_F64};
 pub use layout::{
     build_sky130_and2_library, build_sky130_buf2_library, build_sky130_inv1,
     build_sky130_inv3_chain_library, build_sky130_nand2, build_sky130_nor2,
@@ -200,6 +203,12 @@ pub use lvs::{
     HierarchicalSubcellInst, LayoutTopologyAudit, LvsDevice, LvsMismatchDetail, LvsMismatchKind,
     LvsOptions, LvsPrimitiveKind, LvsReductionConfig, LvsReport, LvsSchematic, MosChannelType,
     MultiDevice, MultiDeviceLvsReport, MultiDeviceNetlist,
+};
+pub use mmu_cache::{
+    BranchPredictor, BranchPredictorStats, CacheConfig, CacheStats, Clint, CoherentCacheHierarchy,
+    CoherentMesiCluster, MesiState, MmuAccessKind, MmuFault, MmuFaultKind, MmuMode, MmuStats,
+    MmuTransCtx, MmuUnit, Plic, Pmp64Entry, Pmp64Unit, SetAssocCache, TlbEntry, TlbSet, CLINT_BASE,
+    PAGE_SIZE, PLIC_BASE, UART0_BASE,
 };
 pub use pdk_stats::{
     estimate_high_sigma_tail, run_statistical_pdk_campaign, sample_correlated_process_vectors,
@@ -234,6 +243,10 @@ pub use rcx::{
     CouplingCap25D, ElectrostaticCrossingCalibration, MultiCornerRcxReport, NetParasitics,
     NetRcx25D, Rcx25DReport, RcxCorner, RcxReport, SpefPinConn, SKY130_COX_FF_PER_UM2,
 };
+pub use rv64gc::{
+    CoreStepOutcome, CoreTelemetry, CsrBank, Rv64GcConfig, Rv64GcCore, RvXlen, FFLAG_DZ, FFLAG_NV,
+    FFLAG_NX, FFLAG_OF, FFLAG_UF,
+};
 pub use rvfi_pmp::{
     run_lockstep_differential, run_rv32im_compliance_suite, verify_rvfi_invariants,
     ComplianceSuiteReport, LockstepReport, PmpAccessKind, PmpAddrMode, PmpEntry, PmpFault, PmpUnit,
@@ -261,19 +274,17 @@ pub use tpu_decoupled::{
 pub use twin::TwinCpu;
 
 pub use elf_debugger::{
-    Rv32DebugStepReport, Rv32DebugStopReason, Rv32ElfDebugger, Rv32IrqEvent, Rv32SourceLocation,
+    build_minimal_elf64_with_dwarf, build_sv39_uart_boot_elf64, parse_elf64, Dwarf64LineEntry,
+    Elf64Image, Elf64LoadSegment, Elf64Symbol, Rv32DebugStepReport, Rv32DebugStopReason,
+    Rv32ElfDebugger, Rv32ExceptionRecord, Rv32IrqEvent, Rv32PrivilegeMode, Rv32SourceLocation,
     Rv32Watchpoint, Rv32WatchpointHit, IRQ_BIT_DMA, IRQ_BIT_I2C, IRQ_BIT_SPI, IRQ_BIT_TIMER,
-    IRQ_BIT_UART, RV32_MMIO_DMA_CTRL, RV32_MMIO_DMA_DST, RV32_MMIO_DMA_LEN, RV32_MMIO_DMA_SRC,
+    IRQ_BIT_UART, MCAUSE_BREAKPOINT, MCAUSE_ECALL_M_MODE, MCAUSE_ECALL_U_MODE,
+    MCAUSE_ILLEGAL_INSTR, MCAUSE_INTERRUPT_BIT, MCAUSE_MISALIGNED_ACCESS, MCAUSE_PRIV_MMIO_FAULT,
+    RV32_MMIO_DMA_CTRL, RV32_MMIO_DMA_DST, RV32_MMIO_DMA_LEN, RV32_MMIO_DMA_SRC,
     RV32_MMIO_DMA_STATUS, RV32_MMIO_I2C_ADDR, RV32_MMIO_I2C_RX, RV32_MMIO_I2C_TX,
-    RV32_MMIO_IRQ_ENABLE, RV32_MMIO_IRQ_PENDING, RV32_MMIO_SPI_RX, RV32_MMIO_SPI_STATUS,
-    RV32_MMIO_SPI_TX, RV32_MMIO_TIM_CMP, RV32_MMIO_TIM_CNT, RV32_MMIO_UART_TX,
-};
-
-pub use elf_debugger::{
-    Rv32ExceptionRecord, Rv32PrivilegeMode, MCAUSE_BREAKPOINT, MCAUSE_ECALL_M_MODE,
-    MCAUSE_ECALL_U_MODE, MCAUSE_ILLEGAL_INSTR, MCAUSE_INTERRUPT_BIT, MCAUSE_MISALIGNED_ACCESS,
-    MCAUSE_PRIV_MMIO_FAULT, RV32_MMIO_MCAUSE, RV32_MMIO_MEPC, RV32_MMIO_PRIV_MODE,
-    RV32_MMIO_TIM_CTRL,
+    RV32_MMIO_IRQ_ENABLE, RV32_MMIO_IRQ_PENDING, RV32_MMIO_MCAUSE, RV32_MMIO_MEPC,
+    RV32_MMIO_PRIV_MODE, RV32_MMIO_SPI_RX, RV32_MMIO_SPI_STATUS, RV32_MMIO_SPI_TX,
+    RV32_MMIO_TIM_CMP, RV32_MMIO_TIM_CNT, RV32_MMIO_TIM_CTRL, RV32_MMIO_UART_TX,
 };
 pub use soc_composer::{
     compose_custom_soc, compose_custom_soc_with_fabric, CustomSocReport, CustomSocSpec,

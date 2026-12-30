@@ -265,6 +265,11 @@ export type LivePayload =
       preset?: 'ep_v3_reference_soc' | 'overlap_negative_control' | string;
       stressRounds?: number;
     }
+  | {
+      kind: 'riscvCoreBoot';
+      banner?: string;
+      maxSteps?: number;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }

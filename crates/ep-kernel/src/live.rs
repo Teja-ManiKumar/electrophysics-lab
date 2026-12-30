@@ -960,6 +960,12 @@ pub enum LivePayload {
         #[serde(default = "default_soc_stress_rounds", rename = "stressRounds")]
         stress_rounds: usize,
     },
+    RiscvCoreBoot {
+        #[serde(default = "default_rv64_boot_banner")]
+        banner: String,
+        #[serde(default = "default_rv64_max_steps", rename = "maxSteps")]
+        max_steps: u64,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -1334,6 +1340,14 @@ fn default_soc_fabric_preset() -> String {
 
 fn default_soc_stress_rounds() -> usize {
     120
+}
+
+fn default_rv64_boot_banner() -> String {
+    "EP_RV64GC_SV39_OK\n".to_string()
+}
+
+fn default_rv64_max_steps() -> u64 {
+    5000
 }
 
 fn default_pdn_static_current_a() -> f64 {
@@ -2834,6 +2848,85 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     "jsonMap": bundle.json_map,
                     "verilogInterconnect": bundle.verilog_interconnect,
                     "verilogCsrBank": bundle.verilog_csr_bank,
+                }),
+            )
+        }
+        LivePayload::RiscvCoreBoot { banner, max_steps } => {
+            let elf = match ep_chip::build_sv39_uart_boot_elf64(banner) {
+                Ok(b) => b,
+                Err(reason) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedArchitecturalModel,
+                    );
+                }
+            };
+            let img = match ep_chip::parse_elf64(&elf) {
+                Ok(i) => i,
+                Err(reason) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedArchitecturalModel,
+                    );
+                }
+            };
+            let mut core =
+                match ep_chip::Rv64GcCore::new(ep_chip::Rv64GcConfig::default(), img.entry_point) {
+                    Ok(c) => c,
+                    Err(reason) => {
+                        return LiveResponse::refused(
+                            req,
+                            backend,
+                            reason,
+                            ProvenanceBadge::SimulatedArchitecturalModel,
+                        );
+                    }
+                };
+            for seg in &img.segments {
+                if let Err(reason) = core.load_bytes(seg.paddr, &seg.data) {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedArchitecturalModel,
+                    );
+                }
+            }
+            let steps = match core.run_until_stop(*max_steps) {
+                Ok(s) => s,
+                Err(reason) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedArchitecturalModel,
+                    );
+                }
+            };
+            let tel = core.telemetry();
+            LiveResponse::ok(
+                req,
+                backend,
+                ProvenanceBadge::SimulatedArchitecturalModel,
+                "rv64gc-sv39-mmu-clint-plic-elf64-boot",
+                None,
+                serde_json::json!({
+                    "elfSha256": img.sha256,
+                    "dwarfVersion": img.dwarf_version,
+                    "steps": steps,
+                    "halted": core.halted,
+                    "timerIrqHandled": core.x[28] == 1,
+                    "uartTxUtf8": tel.uart_tx_utf8,
+                    "ptwWalks": tel.mmu.ptw_walks,
+                    "tlbHits": tel.mmu.itlb_hits + tel.mmu.dtlb_hits,
+                    "superpageHits": tel.mmu.superpage_hits,
+                    "l1iHits": tel.l1i.hits,
+                    "l1iMisses": tel.l1i.misses,
+                    "trapCount": tel.trap_count,
                 }),
             )
         }
