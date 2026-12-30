@@ -367,6 +367,16 @@ export type LivePayload =
       nG?: number;
       cutoff?: number;
     }
+  | {
+      kind: 'quantumOpenSystem';
+      preset: 'jaynes_cummings_rabi' | 'mollow_triplet';
+      g?: number;
+      kappa?: number;
+      gamma?: number;
+      probe?: number;
+      nCav?: number;
+      omegaRabi?: number;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }

@@ -48,6 +48,7 @@ pub mod full_stack_physics;
 pub mod hybrid;
 pub mod lindblad;
 pub mod mps;
+pub mod open_system;
 pub mod openpulse;
 pub mod optimizer;
 pub mod qasm;
@@ -120,6 +121,15 @@ pub use mps::{
     admit_mps, apply_two_qubit_to_density, mps_working_set_bytes, op2_to_mat, svd_complex,
     svd_truncate, Gate2, MpsSim, TruncationTelemetry, C64, MPS_MAX_QUBITS, MPS_PROVENANCE_EXACT,
     MPS_PROVENANCE_TRUNCATED,
+};
+pub use open_system::{
+    build_liouvillian_csr, fft_radix2, integrate_ode_complex, jaynes_cummings_rabi_spectrum,
+    krylov_evolve_csr_vec, krylov_evolve_state, mesolve_adaptive, mesolve_superop_adaptive,
+    mesolve_time_dep, mollow_triplet_spectrum, sesolve_adaptive, solve_resolvent_spectrum,
+    spectrum_from_correlation, steadystate_from_liouvillian, steadystate_liouvillian,
+    two_time_correlation_ss, AdaptiveOdeConfig, JaynesCummingsReport, LindbladTrajectory,
+    MollowTripletReport, OdeSolution, RkSolver, SparseComplexCsr, SpectrumResult,
+    SteadyStateMethod, SteadyStateResult,
 };
 pub use openpulse::{
     build_verified_transmon_calibration_schedule, calibrate_drag_rabi_pulse,

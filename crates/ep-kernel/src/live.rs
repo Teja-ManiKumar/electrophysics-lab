@@ -1099,6 +1099,21 @@ pub enum LivePayload {
         #[serde(default)]
         cutoff: Option<usize>,
     },
+    QuantumOpenSystem {
+        preset: String,
+        #[serde(default)]
+        g: Option<f64>,
+        #[serde(default)]
+        kappa: Option<f64>,
+        #[serde(default)]
+        gamma: Option<f64>,
+        #[serde(default)]
+        probe: Option<f64>,
+        #[serde(default, rename = "nCav")]
+        n_cav: Option<usize>,
+        #[serde(default, rename = "omegaRabi")]
+        omega_rabi: Option<f64>,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -5798,6 +5813,49 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     reason,
                     ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::QuantumOpenSystem {
+            preset,
+            g,
+            kappa,
+            gamma,
+            probe,
+            n_cav,
+            omega_rabi,
+        } => {
+            let res: Result<serde_json::Value, String> = match preset.as_str() {
+                "jaynes_cummings_rabi" => ep_quantum::jaynes_cummings_rabi_spectrum(
+                    0.0,
+                    g.unwrap_or(0.4),
+                    kappa.unwrap_or(0.12),
+                    gamma.unwrap_or(0.04),
+                    probe.unwrap_or(0.005),
+                    n_cav.unwrap_or(4),
+                )
+                .and_then(|rep| serde_json::to_value(rep).map_err(|e| e.to_string())),
+                "mollow_triplet" => ep_quantum::mollow_triplet_spectrum(
+                    omega_rabi.unwrap_or(30.0),
+                    gamma.unwrap_or(1.0),
+                )
+                .and_then(|rep| serde_json::to_value(rep).map_err(|e| e.to_string())),
+                other => Err(format!("unknown quantumOpenSystem preset '{other}'")),
+            };
+            match res {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedNoisyQuantum,
+                    "quantum-open-system-qrt-spectrum",
+                    None,
+                    val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedNoisyQuantum,
                 ),
             }
         }

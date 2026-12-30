@@ -347,6 +347,37 @@ impl DensityMatrix {
         true
     }
 
+    /// Convert this dense density matrix into a composite [`crate::qobj::QObj`] (`dims = [2; n]`).
+    pub fn to_qobj(&self) -> Result<crate::qobj::QObj, String> {
+        let data: Vec<crate::qobj::QComplex> = self
+            .re
+            .iter()
+            .zip(&self.im)
+            .map(|(&r, &im)| crate::qobj::QComplex::new(r, im))
+            .collect();
+        crate::qobj::QObj::dense(vec![2; self.n], data)
+    }
+
+    /// Construct a [`DensityMatrix`] from a composite qubit [`crate::qobj::QObj`].
+    pub fn from_qobj(q: &crate::qobj::QObj) -> Result<Self, String> {
+        if q.dims.iter().any(|&d| d != 2) || q.dims.is_empty() {
+            return Err("DensityMatrix::from_qobj requires pure qubit dims [2; n]".into());
+        }
+        let n = q.dims.len();
+        if n > DENSITY_MATRIX_MAX_QUBITS {
+            return Err(format!(
+                "DensityMatrix::from_qobj: {n} qubits exceeds ceiling {DENSITY_MATRIX_MAX_QUBITS}"
+            ));
+        }
+        let dense = q.to_dense_vec();
+        Ok(Self {
+            n,
+            d: q.dim,
+            re: dense.iter().map(|c| c.re).collect(),
+            im: dense.iter().map(|c| c.im).collect(),
+        })
+    }
+
     /// Apply a single-qubit operator A on qubit k (ρ → A ρ A†) — the ESM
     /// tensor-index trick, O(d²·4).
     pub fn apply_op1(&mut self, k: usize, a: Op2) {
