@@ -82,6 +82,7 @@ pub mod layout;
 pub mod lef_def;
 pub mod logic_capture;
 pub mod lvs;
+pub mod pdk_stats;
 pub mod pdn_ir;
 pub mod peripherals;
 pub mod placement;
@@ -193,6 +194,10 @@ pub use lvs::{
     HierarchicalSubcellInst, LayoutTopologyAudit, LvsDevice, LvsMismatchDetail, LvsMismatchKind,
     LvsOptions, LvsPrimitiveKind, LvsReductionConfig, LvsReport, LvsSchematic, MosChannelType,
     MultiDevice, MultiDeviceLvsReport, MultiDeviceNetlist,
+};
+pub use pdk_stats::{
+    estimate_high_sigma_tail, run_statistical_pdk_campaign, sample_correlated_process_vectors,
+    PdkCampaignConfig, PdkStatsProfile, StatisticalPdkCampaignReport, PROCESS_PARAM_NAMES,
 };
 pub use pdn_ir::{
     build_spice_netlist_for_pdn_net, extract_single_net_pdn_graph, generate_uniform_cell_taps,

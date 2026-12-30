@@ -942,6 +942,18 @@ pub enum LivePayload {
         #[serde(default = "default_alu_signoff_arch")]
         arch: String,
     },
+    StatisticalPdkCampaign {
+        #[serde(default = "default_pdk_stats_pdk")]
+        pdk: String,
+        #[serde(default = "default_pdk_stats_switch", rename = "mcMmSwitch")]
+        mc_mm_switch: String,
+        #[serde(default = "default_pdk_prim_trials", rename = "primitiveTrials")]
+        primitive_trials: usize,
+        #[serde(default = "default_pdk_alu_trials", rename = "aluTrials")]
+        alu_trials: usize,
+        #[serde(default = "default_pdk_seed")]
+        seed: u64,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -1288,6 +1300,26 @@ fn default_alu_signoff_bits() -> usize {
 
 fn default_alu_signoff_arch() -> String {
     "prefix".to_string()
+}
+
+fn default_pdk_stats_pdk() -> String {
+    "sky130a".to_string()
+}
+
+fn default_pdk_stats_switch() -> String {
+    "process_and_mismatch".to_string()
+}
+
+fn default_pdk_prim_trials() -> usize {
+    4_000
+}
+
+fn default_pdk_alu_trials() -> usize {
+    2_400
+}
+
+fn default_pdk_seed() -> u64 {
+    0x51A7_2026
 }
 
 fn default_pdn_static_current_a() -> f64 {
@@ -2577,6 +2609,80 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     ProvenanceBadge::SimulatedPhysicsModel,
                 ),
             }
+        }
+        LivePayload::StatisticalPdkCampaign {
+            pdk,
+            mc_mm_switch,
+            primitive_trials,
+            alu_trials,
+            seed,
+        } => {
+            let profile = match pdk.to_ascii_lowercase().as_str() {
+                "sky130a" | "sky130" => ep_chip::PdkStatsProfile::sky130a_default(),
+                "gf180mcu" | "gf180" => ep_chip::PdkStatsProfile::gf180mcu_default(),
+                other => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        format!("unsupported statisticalPdkCampaign pdk '{other}'"),
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+            let sw = match mc_mm_switch.to_ascii_lowercase().as_str() {
+                "process_only" | "process" => ep_circuit::monte_carlo::McMmSwitch::ProcessOnly,
+                "mismatch_only" | "mismatch" => ep_circuit::monte_carlo::McMmSwitch::MismatchOnly,
+                "process_and_mismatch" | "both" => {
+                    ep_circuit::monte_carlo::McMmSwitch::ProcessAndMismatch
+                }
+                other => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        format!("unsupported mcMmSwitch '{other}'"),
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+            let cfg = ep_chip::PdkCampaignConfig {
+                profile,
+                mc_mm_switch: sw,
+                primitive_trials: *primitive_trials,
+                alu_trials: *alu_trials,
+                seed: *seed,
+                ..ep_chip::PdkCampaignConfig::default()
+            };
+            let rep = match ep_chip::run_statistical_pdk_campaign(&cfg) {
+                Ok(r) => r,
+                Err(reason) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+            LiveResponse::ok(
+                req,
+                backend,
+                ProvenanceBadge::SimulatedPhysicsModel,
+                "correlated-process-cholesky-pelgrom-mismatch-sobol-campaign",
+                None,
+                serde_json::json!({
+                    "pdkName": rep.pdk_name,
+                    "mcMmSwitch": rep.mc_mm_switch,
+                    "validationTier": rep.validation_tier,
+                    "primitiveTrials": rep.primitive_trials,
+                    "aluTrials": rep.alu_trials,
+                    "primitiveSummary": rep.primitive_summary,
+                    "aluSummary": rep.alu_summary,
+                    "sramSnmMeanMv": rep.sram_snm_mean_mv,
+                    "sramSnmSigmaMv": rep.sram_snm_sigma_mv,
+                    "aluDelayMeanPs": rep.alu_delay_mean_ps,
+                    "aluDelaySigmaPs": rep.alu_delay_sigma_ps,
+                }),
+            )
         }
         LivePayload::HierarchicalAluSignoff { bit_width, arch } => {
             let carry_arch = match arch.to_ascii_lowercase().as_str() {

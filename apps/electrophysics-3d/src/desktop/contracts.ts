@@ -252,6 +252,14 @@ export type LivePayload =
       bitWidth?: 8 | 16 | 32 | number;
       arch?: 'ripple' | 'prefix' | string;
     }
+  | {
+      kind: 'statisticalPdkCampaign';
+      pdk?: 'sky130a' | 'gf180mcu' | string;
+      mcMmSwitch?: 'process_only' | 'mismatch_only' | 'process_and_mismatch' | string;
+      primitiveTrials?: number;
+      aluTrials?: number;
+      seed?: number;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }

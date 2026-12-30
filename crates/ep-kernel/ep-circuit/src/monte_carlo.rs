@@ -933,3 +933,270 @@ fn execute_range(
     }
     Ok((out, cancelled, 1))
 }
+
+// ============================================================================
+// TODO V3-049 — Correlated Process + Pelgrom Mismatch (`mc_mm_switch`),
+// Cholesky SPD Factorization, Sobol QMC, and 4–6 Sigma Importance Sampling
+// ============================================================================
+
+/// Statistical variation switch matching foundry `mc_mm_switch` semantics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum McMmSwitch {
+    ProcessOnly,
+    MismatchOnly,
+    ProcessAndMismatch,
+}
+
+/// Low-discrepancy or pseudo-random sampler selector.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QmcSamplerKind {
+    PseudoRandom,
+    LatinHypercube,
+    Sobol,
+}
+
+/// Exact lower-triangular Cholesky factorization `L * L^T = cov` for symmetric positive-definite
+/// covariance matrices; fails closed on non-square, asymmetric, non-finite, or non-SPD inputs.
+pub fn cholesky_spd(cov: &[Vec<f64>]) -> Result<Vec<Vec<f64>>, String> {
+    let n = cov.len();
+    if n == 0 {
+        return Err("covariance matrix must be non-empty".into());
+    }
+    for row in cov {
+        if row.len() != n {
+            return Err("covariance matrix must be square".into());
+        }
+    }
+    for (i, row) in cov.iter().enumerate() {
+        for (j, &v) in row.iter().enumerate() {
+            if !v.is_finite() {
+                return Err(format!("non-finite covariance entry at ({i}, {j})"));
+            }
+            if (v - cov[j][i]).abs() > 1e-9 * v.abs().max(1.0) {
+                return Err(format!(
+                    "covariance matrix is not symmetric at ({i}, {j}): {v} vs {}",
+                    cov[j][i]
+                ));
+            }
+        }
+    }
+    let mut l = vec![vec![0.0_f64; n]; n];
+    for i in 0..n {
+        for j in 0..=i {
+            let mut sum = 0.0;
+            for k in 0..j {
+                sum += l[i][k] * l[j][k];
+            }
+            if i == j {
+                let diag = cov[i][i] - sum;
+                if !diag.is_finite() || diag <= 1e-15 {
+                    return Err(format!(
+                        "covariance matrix is not positive-definite (pivot {diag:.3e} at index {i})"
+                    ));
+                }
+                l[i][j] = diag.sqrt();
+            } else {
+                l[i][j] = (cov[i][j] - sum) / l[j][j];
+            }
+        }
+    }
+    Ok(l)
+}
+
+/// Deterministic Sobol quasi-random point in `(0, 1)` for `index >= 0`, `dim` in `0..16`,
+/// with Cranley-Patterson modulo-1 shift from `scramble`.
+pub fn sobol_sample_unit(index: usize, dim: usize, scramble: u64) -> f64 {
+    // Primitive polynomials & initial direction numbers (Joe & Kuo) for dimensions 1..15; dim 0 = van der Corput.
+    const POLY_DEG: [(u32, u32); 15] = [
+        (0, 1),  // x + 1
+        (1, 2),  // x^2 + x + 1
+        (1, 3),  // x^3 + x + 1
+        (2, 3),  // x^3 + x^2 + 1
+        (1, 4),  // x^4 + x + 1
+        (4, 4),  // x^4 + x^3 + 1
+        (2, 5),  // x^5 + x^2 + 1
+        (4, 5),  // x^5 + x^3 + 1
+        (7, 5),  // x^5 + x^3 + x^2 + x + 1
+        (11, 5), // x^5 + x^4 + x^2 + x + 1
+        (13, 5), // x^5 + x^4 + x^3 + x + 1
+        (14, 5), // x^5 + x^4 + x^3 + x^2 + 1
+        (1, 6),  // x^6 + x + 1
+        (13, 6), // x^6 + x^4 + x^3 + x + 1
+        (16, 6), // x^6 + x^5 + 1
+    ];
+    let n = (index as u32).wrapping_add(1);
+    let mut v = [0u32; 32];
+    let d = dim % 16;
+    if d == 0 {
+        for (i, slot) in v.iter_mut().enumerate() {
+            *slot = 1u32 << (31 - i);
+        }
+    } else {
+        let (a, s) = POLY_DEG[d - 1];
+        let s_usize = s as usize;
+        for (i, slot) in v.iter_mut().take(s_usize).enumerate() {
+            let odd_m = (2 * i + 1) as u32;
+            *slot = odd_m << (31 - i);
+        }
+        for i in s_usize..32 {
+            let mut val = v[i - s_usize] ^ (v[i - s_usize] >> s);
+            for k in 1..s_usize {
+                if ((a >> (s_usize - 1 - k)) & 1) != 0 {
+                    val ^= v[i - k];
+                }
+            }
+            v[i] = val;
+        }
+    }
+    let mut res = 0u32;
+    let mut g = n ^ (n >> 1); // Gray-code Sobol ordering
+    let mut bit = 0usize;
+    while g != 0 && bit < 32 {
+        if (g & 1) != 0 {
+            res ^= v[bit];
+        }
+        g >>= 1;
+        bit += 1;
+    }
+    let base = (res as f64) / ((1u64 << 32) as f64);
+    let mut rng =
+        DeterministicSampler::new(scramble ^ ((dim as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)));
+    let shift = rng.next_f64_open();
+    ((base + shift) % 1.0).clamp(1e-9, 1.0 - 1e-9)
+}
+
+/// Exact Pelgrom local threshold-voltage mismatch `sigma(Delta Vth) = A_Vth / sqrt(W * L * M)` (mV).
+pub fn pelgrom_sigma_vth_mv(
+    a_vth_mv_um: f64,
+    w_um: f64,
+    l_um: f64,
+    mult: usize,
+) -> Result<f64, String> {
+    if !a_vth_mv_um.is_finite() || a_vth_mv_um < 0.0 {
+        return Err(format!("invalid Pelgrom A_Vth={a_vth_mv_um}"));
+    }
+    if !w_um.is_finite() || w_um <= 0.0 || !l_um.is_finite() || l_um <= 0.0 || mult == 0 {
+        return Err(format!(
+            "invalid transistor dimensions W={w_um} um, L={l_um} um, M={mult}"
+        ));
+    }
+    Ok(a_vth_mv_um / (w_um * l_um * (mult as f64)).sqrt())
+}
+
+/// Exact Pelgrom local current-factor mismatch `sigma(Delta beta / beta) = A_beta / sqrt(W * L * M)` (fractional).
+pub fn pelgrom_sigma_beta_rel(
+    a_beta_pct_um: f64,
+    w_um: f64,
+    l_um: f64,
+    mult: usize,
+) -> Result<f64, String> {
+    if !a_beta_pct_um.is_finite() || a_beta_pct_um < 0.0 {
+        return Err(format!("invalid Pelgrom A_beta={a_beta_pct_um}"));
+    }
+    if !w_um.is_finite() || w_um <= 0.0 || !l_um.is_finite() || l_um <= 0.0 || mult == 0 {
+        return Err(format!(
+            "invalid transistor dimensions W={w_um} um, L={l_um} um, M={mult}"
+        ));
+    }
+    Ok((a_beta_pct_um * 0.01) / (w_um * l_um * (mult as f64)).sqrt())
+}
+
+/// Configuration for shifted-Gaussian Importance Sampling rare-event tail estimation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportanceSamplingConfig {
+    pub n_samples: usize,
+    pub seed: u64,
+}
+
+/// Result of shifted-Gaussian Importance Sampling over a rare 4–6 sigma failure tail.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportanceSamplingResult {
+    pub n_samples: usize,
+    pub raw_failures: usize,
+    pub p_hat: f64,
+    pub effective_sample_size: f64,
+    pub z_eq_sigma: f64,
+    pub ci_95_lower: f64,
+    pub ci_95_upper: f64,
+    pub mp_point: Vec<f64>,
+}
+
+/// Execute shifted-Gaussian Importance Sampling centered at the Most Probable Failure Point
+/// `mu_star` in standard-normal `u`-space using exact Radon-Nikodym weights
+/// `w_k = exp(-mu_star^T * u_k + 0.5 * ||mu_star||^2)`.
+pub fn run_importance_sampling_tail<F>(
+    mu_star: &[f64],
+    cfg: &ImportanceSamplingConfig,
+    is_fail: F,
+) -> Result<ImportanceSamplingResult, String>
+where
+    F: Fn(&[f64]) -> bool,
+{
+    if mu_star.is_empty() {
+        return Err("importance sampling requires dim >= 1".into());
+    }
+    if cfg.n_samples < 16 {
+        return Err("importance sampling requires n_samples >= 16".into());
+    }
+    if cfg.seed == 0 {
+        return Err("importance sampling requires nonzero seed".into());
+    }
+    let norm_sq: f64 = mu_star.iter().map(|x| x * x).sum();
+    if !norm_sq.is_finite() {
+        return Err("non-finite MPFP mu_star".into());
+    }
+
+    let dim = mu_star.len();
+    let half = cfg.n_samples / 2;
+    let total = half * 2;
+    let mut pairs = Vec::with_capacity(total);
+    let mut z = vec![0.0_f64; dim];
+    let mut u = vec![0.0_f64; dim];
+    let mut raw_failures = 0usize;
+
+    // Antithetic variates (`mu_star + z`, `mu_star - z`) eliminate linear-ridge sampling bias.
+    for k in 0..half {
+        for (d, zslot) in z.iter_mut().enumerate() {
+            let q = sobol_sample_unit(k, d, cfg.seed);
+            *zslot = inv_normal_cdf(q);
+        }
+        for sign in [1.0_f64, -1.0_f64] {
+            let mut dot = 0.0;
+            for d in 0..dim {
+                u[d] = mu_star[d] + sign * z[d];
+                dot += mu_star[d] * u[d];
+            }
+            let log_w = -dot + 0.5 * norm_sq;
+            let w = log_w.exp();
+            let fail = is_fail(&u);
+            if fail {
+                raw_failures += 1;
+            }
+            pairs.push((fail, w));
+        }
+    }
+
+    let ci = ep_core::yield_report::weighted_importance_ci_95(&pairs)?;
+    let z_eq_sigma = if ci.p_hat > 0.0 && ci.p_hat < 1.0 {
+        -inv_normal_cdf(ci.p_hat)
+    } else if ci.p_hat == 0.0 {
+        f64::INFINITY
+    } else {
+        0.0
+    };
+
+    Ok(ImportanceSamplingResult {
+        n_samples: total,
+        raw_failures,
+        p_hat: ci.p_hat,
+        effective_sample_size: ci.effective_sample_size,
+        z_eq_sigma,
+        ci_95_lower: ci.lower_95,
+        ci_95_upper: ci.upper_95,
+        mp_point: mu_star.to_vec(),
+    })
+}

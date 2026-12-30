@@ -991,3 +991,103 @@ mod wave1b_yield_report_fail_closed_tests {
         assert_eq!(rep.ranked_failures[0].max_margin_shortfall, 25.0);
     }
 }
+
+// ============================================================================
+// TODO V3-049 — Weighted Importance-Sampling Tail CI & Campaign Summary
+// ============================================================================
+
+/// Weighted 95% confidence interval for Importance Sampling rare-event estimates.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WeightedConfidenceInterval {
+    pub p_hat: f64,
+    pub std_error: f64,
+    pub lower_95: f64,
+    pub upper_95: f64,
+    pub effective_sample_size: f64,
+    pub z: f64,
+}
+
+/// Compute exact Horvitz-Thompson weighted probability estimate, effective sample size (ESS),
+/// and 95% confidence bounds for Importance Sampling `(indicator_fail, likelihood_weight)` pairs.
+pub fn weighted_importance_ci_95(
+    samples: &[(bool, f64)],
+) -> Result<WeightedConfidenceInterval, String> {
+    if samples.is_empty() {
+        return Err("weighted IS CI requires at least 1 sample".into());
+    }
+    let n = samples.len() as f64;
+    let mut sum_y = 0.0;
+    let mut sum_y2 = 0.0;
+    let mut sum_w_all = 0.0;
+    let mut sum_w2_all = 0.0;
+    for &(fail, w) in samples {
+        if !w.is_finite() || w < 0.0 {
+            return Err(format!("invalid likelihood ratio weight {w}"));
+        }
+        sum_w_all += w;
+        sum_w2_all += w * w;
+        let y = if fail { w } else { 0.0 };
+        sum_y += y;
+        sum_y2 += y * y;
+    }
+    if sum_w2_all <= 0.0 {
+        return Err("weighted IS CI degenerate zero-weight sum".into());
+    }
+    let p_hat = (sum_y / n).clamp(0.0, 1.0);
+    let var_y = ((sum_y2 / n) - p_hat * p_hat).max(0.0);
+    let std_error = (var_y / n).sqrt();
+    // Estimator ESS (Kish) over failure-region importance weights (standard rare-event IS definition).
+    let ess = if sum_y2 > 0.0 {
+        (sum_y * sum_y) / sum_y2
+    } else {
+        (sum_w_all * sum_w_all) / sum_w2_all
+    };
+    let z = WILSON_Z_95;
+    Ok(WeightedConfidenceInterval {
+        p_hat,
+        std_error,
+        lower_95: (p_hat - z * std_error).clamp(0.0, 1.0),
+        upper_95: (p_hat + z * std_error).clamp(0.0, 1.0),
+        effective_sample_size: ess,
+        z,
+    })
+}
+
+/// Statistical PDK campaign summary carrying explicit `MODEL_PREDICTED_PRE_HARDWARE` provenance.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatisticalCampaignSummary {
+    pub campaign_id: String,
+    pub validation_tier: ValidationTier,
+    pub total_trials: usize,
+    pub passed_trials: usize,
+    pub failed_trials: usize,
+    pub wilson_95: WilsonInterval,
+    pub failure_attribution: BTreeMap<String, usize>,
+    pub attribution_note: String,
+}
+
+impl StatisticalCampaignSummary {
+    /// Construct a fail-closed statistical campaign summary enforcing `ModelPredictedPreHardware`
+    /// whenever hardware silicon bench calibration is absent.
+    pub fn build_pre_hardware(
+        campaign_id: impl Into<String>,
+        passed: usize,
+        total: usize,
+        failure_attribution: BTreeMap<String, usize>,
+    ) -> Result<Self, String> {
+        let wilson_95 = wilson_score_95(passed, total)?;
+        let failed = total - passed;
+        Ok(Self {
+            campaign_id: campaign_id.into(),
+            validation_tier: ValidationTier::ModelPredictedPreHardware,
+            total_trials: total,
+            passed_trials: passed,
+            failed_trials: failed,
+            wilson_95,
+            failure_attribution,
+            attribution_note: "MODEL_PREDICTED_PRE_HARDWARE: foundry PDK covariance and Pelgrom mismatch simulation (not measured wafer silicon yield)".into(),
+        })
+    }
+}
