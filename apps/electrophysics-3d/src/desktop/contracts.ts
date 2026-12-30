@@ -247,6 +247,11 @@ export type LivePayload =
       corner?: 'min' | 'nom' | 'max' | string;
       includeCoupling?: boolean;
     }
+  | {
+      kind: 'hierarchicalAluSignoff';
+      bitWidth?: 8 | 16 | 32 | number;
+      arch?: 'ripple' | 'prefix' | string;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }

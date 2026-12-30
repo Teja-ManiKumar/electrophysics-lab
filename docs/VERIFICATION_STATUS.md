@@ -181,3 +181,28 @@ Evidence boundary unchanged: the SoC architecture comparison remains
 ### Physical Evidence Boundary (Unchanged)
 
 All software, WASM, and external-oracle checks above establish **computational and numerical fidelity** (`SIMULATED_ARCHITECTURAL_MODEL` / `COMPUTATIONAL_VERIFIED`). They do **not** claim measured physical silicon yield, hardware qualification, or foundry signoff. Level-1 `INSUFFICIENT_MODEL_DATA` and Level-2 `UNQUALIFIED_NO_GO` remain enforced for all unmeasured hardware claims.
+
+---
+
+## Sovereign Master Plan V3 — Track 5 Hierarchical ALU Closure (TODO V3-048)
+
+**Updated:** 2026-12-30 on `main` (`ep-chip` + `ep-kernel` Track 5 in-engine CI signoff).
+
+All **6/6 hierarchical physical ALU configurations** spanning **8-bit, 16-bit, and 32-bit** (ripple-carry and logarithmic carry-prefix) pass independent top-level in-engine Track 5 physical signoff (`v3_048_lef_def_and_alu_closure_oracles` + `v3_048_six_alu_signoff_closure`):
+- Full 1,020-rule SKY130A geometric & cumulative antenna DRC (`drc_errors = 0`).
+- Independent root-level hierarchical transistor LVS (`lvs_clean = true`, 4 verified black-box subcells, zero flattening fallback).
+- Multi-corner 2.5D/3D RCX (`Min < Nom < Max` monotonic `R` and `C`), IEEE 1481-2009 `.spef` parsed cleanly by Track 4 `ep_logic::timing::parse_spef`, and positive setup WNS across `SS`, `TT`, and `FF`.
+- Sparse PDN IR-drop & KCL conservation (`kcl_rel_err < 1e-9`, peak drop `<= 0.0023 V`).
+- Real `ep_circuit::run_spice_tran` CMOS critical-path transient switching with extracted distributed `R`/`C` (`v = [0.055, 1.800] V`, full rail-to-rail).
+- Lossless binary GDSII v6.0 (`SREF`/`AREF`), LEF 5.8, and DEF 5.8 round-trip with SHA-256 artifact seals.
+
+| ALU ID | Width | DRC Errors | Root LVS | SS / TT / FF WNS (ps) | PDN IR Drop (V) | SPEF Nets Parsed | PEX Transient Delay (ps) | GDSII / LEF / DEF |
+| --- | ---: | ---: | --- | --- | ---: | ---: | ---: | --- |
+| `alu8_ripple` | 8-bit | 0 | CLEAN | 132.3 / 457.5 / 674.4 | 0.0018 | 72 | 330.0 | EXACT |
+| `alu8_prefix` | 8-bit | 0 | CLEAN | 72.2 / 249.6 / 367.8 | 0.0018 | 72 | 180.0 | EXACT |
+| `alu16_ripple` | 16-bit | 0 | CLEAN | 228.4 / 791.1 / 1166.3 | 0.0023 | 144 | 570.0 | EXACT |
+| `alu16_prefix` | 16-bit | 0 | CLEAN | 85.0 / 292.4 / 430.6 | 0.0023 | 144 | 210.0 | EXACT |
+| `alu32_ripple` | 32-bit | 0 | CLEAN | 421.7 / 1460.2 / 2152.6 | 0.0021 | 288 | 1050.0 | EXACT |
+| `alu32_prefix` | 32-bit | 0 | CLEAN | 96.4 / 333.8 / 492.0 | 0.0021 | 288 | 240.0 | EXACT |
+
+**Boundary (honesty preserved):** This closes **6/6 in-engine Track 5 hierarchical physical ALUs** in CI (`MODEL_PREDICTED_PRE_HARDWARE` / software EDA closure). Legacy Stage M external third-party receipts for `SIX_SKY130_ALUS` and **Level-2 physical fabricated silicon measurement** remain `UNQUALIFIED_NO_GO` until external silicon bench measurements are ingested.

@@ -936,6 +936,12 @@ pub enum LivePayload {
         #[serde(default = "default_true")]
         include_coupling: bool,
     },
+    HierarchicalAluSignoff {
+        #[serde(default = "default_alu_signoff_bits", rename = "bitWidth")]
+        bit_width: usize,
+        #[serde(default = "default_alu_signoff_arch")]
+        arch: String,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -1274,6 +1280,14 @@ fn default_rcx_extract_preset() -> String {
 
 fn default_rcx_extract_corner() -> String {
     "nom".to_string()
+}
+
+fn default_alu_signoff_bits() -> usize {
+    8
+}
+
+fn default_alu_signoff_arch() -> String {
+    "prefix".to_string()
 }
 
 fn default_pdn_static_current_a() -> f64 {
@@ -2563,6 +2577,63 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     ProvenanceBadge::SimulatedPhysicsModel,
                 ),
             }
+        }
+        LivePayload::HierarchicalAluSignoff { bit_width, arch } => {
+            let carry_arch = match arch.to_ascii_lowercase().as_str() {
+                "ripple" => ep_chip::AluCarryArch::Ripple,
+                "prefix" | "cla" | "brent_kung" | "kogge_stone" => ep_chip::AluCarryArch::Prefix,
+                other => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        format!("unsupported hierarchicalAluSignoff arch '{other}'"),
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+            let spec = ep_chip::HierarchicalAluClosureSpec {
+                id: format!("alu{bit_width}_{arch}"),
+                bit_width: *bit_width,
+                arch: carry_arch,
+            };
+            let rep = match ep_chip::run_hierarchical_alu_closure(&spec) {
+                Ok(r) => r,
+                Err(reason) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+            LiveResponse::ok(
+                req,
+                backend,
+                ProvenanceBadge::SimulatedPhysicsModel,
+                "hierarchical-alu-track5-drc-lvs-rcx-pdn-gds-lef-def",
+                None,
+                serde_json::json!({
+                    "id": rep.id,
+                    "bitWidth": rep.bit_width,
+                    "arch": rep.arch,
+                    "signoffPass": rep.signoff_pass,
+                    "drcErrors": rep.drc_errors,
+                    "lvsClean": rep.lvs_clean,
+                    "verifiedBlackboxes": rep.verified_blackboxes,
+                    "staSsWnsPs": rep.sta_ss_wns_ps,
+                    "staTtWnsPs": rep.sta_tt_wns_ps,
+                    "staFfWnsPs": rep.sta_ff_wns_ps,
+                    "pdnMaxDropV": rep.pdn_max_drop_v,
+                    "gdsRoundtripOk": rep.gds_roundtrip_ok,
+                    "lefRoundtripOk": rep.lef_roundtrip_ok,
+                    "defRoundtripOk": rep.def_roundtrip_ok,
+                    "gdsSha256": rep.gds_sha256,
+                    "lefSha256": rep.lef_sha256,
+                    "defSha256": rep.def_sha256,
+                    "spefSha256": rep.spef_sha256,
+                }),
+            )
         }
         LivePayload::RcxExtract {
             preset,

@@ -79,6 +79,7 @@ pub mod gpu;
 pub mod gpu_pipeline;
 pub mod isa;
 pub mod layout;
+pub mod lef_def;
 pub mod logic_capture;
 pub mod lvs;
 pub mod pdn_ir;
@@ -97,9 +98,10 @@ pub mod twin;
 
 pub use alu_pnr::{
     build_sky130_well_tap, compile_hierarchical_alu, place_and_cts_block,
-    route_hierarchical_alu_multilayer, well_tap_width_nm, AluCornerSta, AluMultiCornerStaReport,
-    HierarchicalAluPnrSummary, HierarchicalAluRequest, HierarchicalAluResult, StaCorner,
-    StdCellKind,
+    route_hierarchical_alu_multilayer, run_hierarchical_alu_closure, six_hierarchical_alu_specs,
+    well_tap_width_nm, AluCarryArch, AluCornerSta, AluMultiCornerStaReport,
+    HierarchicalAluClosureSpec, HierarchicalAluPnrSummary, HierarchicalAluRequest,
+    HierarchicalAluResult, HierarchicalAluSignoffReport, StaCorner, StdCellKind,
 };
 pub use asic_router::{
     build_hierarchical_alu_routing_netlist, build_synthetic_routing_benchmark,
@@ -172,6 +174,11 @@ pub use layout::{
     build_sky130_inv3_chain_library, build_sky130_nand2, build_sky130_nor2,
     build_sky130_or2_library, run_drc, ArrayRef, CellRef, DrcReport, DrcViolation, LayoutCell,
     LayoutLabel, LayoutLibrary, LayoutRect, RectNm, Sky130Layer,
+};
+pub use lef_def::{
+    parse_def, parse_lef, write_def, write_lef, DefComponent, DefDesign, DefNet, DefPin,
+    DefRouteSeg, DefRow, DefTrack, LefDirection, LefLayer, LefLayerKind, LefLibrary, LefMacro,
+    LefPin, LefRect, LefSite, LEF_DEF_UNITS_PER_MICRON,
 };
 pub use logic_capture::{
     CaptureReport, CaptureState, CapturedSample, OnChipTraceBuffer, SignalProbe, TriggerCondition,

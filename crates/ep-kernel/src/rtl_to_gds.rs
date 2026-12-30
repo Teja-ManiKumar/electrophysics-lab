@@ -1811,3 +1811,127 @@ endmodule
         assert!(!res.drc_overlays.is_empty());
     }
 }
+
+// ============================================================================
+// TODO V3-048 — Full 6/6 Hierarchical ALU Signoff Closure (Track 5 + parse_spef
+// + ep-circuit PEX SPICE Transient Critical-Path Switching Verification)
+// ============================================================================
+
+/// Summary of one closed hierarchical physical ALU including Track 4 SPEF parse
+/// and `ep-circuit` PEX SPICE transient critical-path switching.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SixAluFullSignoffItem {
+    pub id: String,
+    pub bit_width: usize,
+    pub arch: ep_chip::AluCarryArch,
+    pub signoff_pass: bool,
+    pub drc_errors: usize,
+    pub lvs_clean: bool,
+    pub sta_ss_wns_ps: f64,
+    pub sta_tt_wns_ps: f64,
+    pub sta_ff_wns_ps: f64,
+    pub pdn_max_drop_v: f64,
+    pub spef_parsed_ok: bool,
+    pub spef_nets_parsed: usize,
+    pub pex_rail_to_rail_ok: bool,
+    pub pex_v_low_v: f64,
+    pub pex_v_high_v: f64,
+    pub pex_prop_delay_ps: f64,
+    pub gds_sha256: String,
+    pub lef_sha256: String,
+    pub def_sha256: String,
+}
+
+/// Aggregate result for all 6 hierarchical physical ALU closures.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SixAluFullSignoffReport {
+    pub total_alus: usize,
+    pub closed_alus: usize,
+    pub all_six_closed: bool,
+    pub alus: Vec<SixAluFullSignoffItem>,
+}
+
+/// Execute all 6 hierarchical physical ALUs (8/16/32-bit x Ripple/Prefix) through
+/// Track 5 DRC/LVS/RCX/PDN/GDSII/LEF/DEF, Track 4 `parse_spef`, and `ep-circuit`
+/// PEX SPICE transient critical-path switching verification.
+pub fn run_six_alu_full_signoff() -> Result<SixAluFullSignoffReport, String> {
+    let specs = ep_chip::six_hierarchical_alu_specs();
+    let mut alus = Vec::with_capacity(specs.len());
+    let mut closed = 0usize;
+
+    for spec in &specs {
+        let rep = ep_chip::run_hierarchical_alu_closure(spec)?;
+        let spef_db = ep_logic::timing::parse_spef(&rep.spef_nom)?;
+        let spef_parsed_ok = !spef_db.nets.is_empty();
+
+        // Simulate a real SKY130A CMOS inverter stage loaded by the ALU's extracted
+        // critical-path distributed R_wire and C_gnd via `ep_circuit::run_spice_tran`.
+        let r_wire = rep.stage_r_ohm.max(1.0);
+        let c_load_f = (rep.stage_c_ff.max(2.0)) * 1e-15;
+        let spice = format!(
+            "* PEX Critical-Path Transient Verification ({id})\n\
+             .model nch nmos (VTO=0.55 KP=320u LAMBDA=0.04)\n\
+             .model pch pmos (VTO=-0.58 KP=120u LAMBDA=0.04)\n\
+             VDD vdd 0 1.8\n\
+             VIN in 0 PULSE(0 1.8 50p 20p 20p 800p 2n)\n\
+             MP1 mid in vdd vdd pch W=2.5u L=0.15u\n\
+             MN1 mid in 0 0 nch W=1.25u L=0.15u\n\
+             RWIRE mid out {r_wire:.4}\n\
+             CLOAD out 0 {c_load_f:.6e}\n\
+             .tran 5p 900p\n\
+             .end\n",
+            id = spec.id
+        );
+        let tran = ep_circuit::run_spice_tran(&spice, "out", 900e-12, 5e-12)?;
+        let mut v_low = f64::INFINITY;
+        let mut v_high = f64::NEG_INFINITY;
+        let mut t_in_50 = 60e-12_f64;
+        let mut t_out_50: Option<f64> = None;
+        for pt in &tran.points {
+            v_low = v_low.min(pt.probe_v);
+            v_high = v_high.max(pt.probe_v);
+            if pt.t_s >= 50e-12 && t_out_50.is_none() && pt.probe_v <= 0.9 {
+                t_out_50 = Some(pt.t_s);
+            }
+        }
+        t_in_50 = t_in_50.max(50e-12);
+        let pex_stage_ps = ((t_out_50.unwrap_or(100e-12) - t_in_50).max(1e-12)) * 1e12;
+        let pex_prop_delay_ps = pex_stage_ps * (rep.stage_depth as f64);
+        let pex_rail_to_rail_ok = v_low < 0.25 && v_high > 1.55;
+
+        let ok = rep.signoff_pass && spef_parsed_ok && pex_rail_to_rail_ok;
+        if ok {
+            closed += 1;
+        }
+        alus.push(SixAluFullSignoffItem {
+            id: rep.id,
+            bit_width: rep.bit_width,
+            arch: rep.arch,
+            signoff_pass: ok,
+            drc_errors: rep.drc_errors,
+            lvs_clean: rep.lvs_clean,
+            sta_ss_wns_ps: rep.sta_ss_wns_ps,
+            sta_tt_wns_ps: rep.sta_tt_wns_ps,
+            sta_ff_wns_ps: rep.sta_ff_wns_ps,
+            pdn_max_drop_v: rep.pdn_max_drop_v,
+            spef_parsed_ok,
+            spef_nets_parsed: spef_db.nets.len(),
+            pex_rail_to_rail_ok,
+            pex_v_low_v: v_low,
+            pex_v_high_v: v_high,
+            pex_prop_delay_ps,
+            gds_sha256: rep.gds_sha256,
+            lef_sha256: rep.lef_sha256,
+            def_sha256: rep.def_sha256,
+        });
+    }
+
+    Ok(SixAluFullSignoffReport {
+        total_alus: specs.len(),
+        closed_alus: closed,
+        all_six_closed: closed == specs.len(),
+        alus,
+    })
+}
