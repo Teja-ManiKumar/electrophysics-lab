@@ -920,6 +920,14 @@ pub enum LivePayload {
         #[serde(default, rename = "closureConfig")]
         closure_config: Option<ep_chip::TimingClosureConfig>,
     },
+    HierarchicalLvs {
+        #[serde(default = "default_hierarchical_lvs_preset")]
+        preset: String,
+        #[serde(default, rename = "bitWidth")]
+        bit_width: Option<usize>,
+        #[serde(default, rename = "reductionConfig")]
+        reduction_config: Option<ep_chip::LvsReductionConfig>,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -1246,6 +1254,10 @@ fn default_asic_route_preset() -> String {
 
 fn default_timing_closure_preset() -> String {
     "sky130a_underbuffered_setup".to_string()
+}
+
+fn default_hierarchical_lvs_preset() -> String {
+    "alu8_hierarchical".to_string()
 }
 
 fn default_pdn_static_current_a() -> f64 {
@@ -2532,6 +2544,285 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     req,
                     backend,
                     reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::HierarchicalLvs {
+            preset,
+            bit_width,
+            reduction_config,
+        } => {
+            let cfg = reduction_config.unwrap_or_default();
+            match preset.as_str() {
+                "alu8_hierarchical" => {
+                    let bits = bit_width.unwrap_or(8);
+                    let design = match ep_chip::build_hierarchical_alu_lvs_design(bits) {
+                        Ok(d) => d,
+                        Err(reason) => {
+                            return LiveResponse::refused(
+                                req,
+                                backend,
+                                reason,
+                                ProvenanceBadge::SimulatedPhysicsModel,
+                            );
+                        }
+                    };
+                    let report = match ep_chip::run_hierarchical_lvs(&design, &cfg) {
+                        Ok(r) => r,
+                        Err(reason) => {
+                            return LiveResponse::refused(
+                                req,
+                                backend,
+                                reason,
+                                ProvenanceBadge::SimulatedPhysicsModel,
+                            );
+                        }
+                    };
+                    LiveResponse::ok(
+                        req,
+                        backend,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                        "hierarchical-bottom-up-1wl-backtracking-lvs",
+                        None,
+                        serde_json::json!({
+                            "preset": preset,
+                            "topCell": report.top_cell,
+                            "clean": report.clean,
+                            "verifiedBlackboxes": report.verified_blackboxes,
+                            "flattenedCells": report.flattened_cells,
+                            "matchedDevices": report.top_report.matched_devices,
+                            "mismatches": report.top_report.mismatches,
+                        }),
+                    )
+                }
+                "sky130a_fingered_reduction" => {
+                    let mut lay_devs = Vec::new();
+                    for i in 0..4 {
+                        lay_devs.push(ep_chip::MultiDevice {
+                            name: format!("MN_F{i}"),
+                            kind: ep_chip::ExtractedDeviceKind::Mosfet {
+                                channel: ep_chip::MosChannelType::Nmos,
+                                family: "sky130_fd_pr__nfet_01v8".into(),
+                                gate: "G".into(),
+                                src: if i % 2 == 0 { "S".into() } else { "D".into() },
+                                drn: if i % 2 == 0 { "D".into() } else { "S".into() },
+                                bulk: "VSS".into(),
+                                w_nm: 420,
+                                l_nm: 150,
+                                as_nm2: 120_000,
+                                ad_nm2: 120_000,
+                                ps_nm: 1_200,
+                                pd_nm: 1_200,
+                                fingers: 1,
+                            },
+                            bbox_nm: ep_chip::BBoxNm::new(i * 600, 0, i * 600 + 500, 1_000),
+                        });
+                    }
+                    let lay = ep_chip::MultiDeviceNetlist {
+                        cell_name: "nfet_4f".into(),
+                        ports: vec!["G".into(), "S".into(), "D".into(), "VSS".into()],
+                        nets: vec!["G".into(), "S".into(), "D".into(), "VSS".into()],
+                        devices: lay_devs,
+                        shorted_labels: Vec::new(),
+                        floating_wells: Vec::new(),
+                        orphaned_vias: 0,
+                        orphaned_via_boxes: Vec::new(),
+                    };
+                    let sch = ep_chip::MultiDeviceNetlist {
+                        cell_name: "nfet_4f".into(),
+                        ports: vec!["G".into(), "S".into(), "D".into(), "VSS".into()],
+                        nets: vec!["G".into(), "S".into(), "D".into(), "VSS".into()],
+                        devices: vec![ep_chip::MultiDevice {
+                            name: "MN0".into(),
+                            kind: ep_chip::ExtractedDeviceKind::Mosfet {
+                                channel: ep_chip::MosChannelType::Nmos,
+                                family: "sky130_fd_pr__nfet_01v8".into(),
+                                gate: "G".into(),
+                                src: "S".into(),
+                                drn: "D".into(),
+                                bulk: "VSS".into(),
+                                w_nm: 1_680,
+                                l_nm: 150,
+                                as_nm2: 480_000,
+                                ad_nm2: 480_000,
+                                ps_nm: 4_800,
+                                pd_nm: 4_800,
+                                fingers: 4,
+                            },
+                            bbox_nm: ep_chip::BBoxNm::new(0, 0, 2_000, 1_000),
+                        }],
+                        shorted_labels: Vec::new(),
+                        floating_wells: Vec::new(),
+                        orphaned_vias: 0,
+                        orphaned_via_boxes: Vec::new(),
+                    };
+                    let rep = match ep_chip::run_multi_device_lvs(&sch, &lay, &cfg) {
+                        Ok(r) => r,
+                        Err(reason) => {
+                            return LiveResponse::refused(
+                                req,
+                                backend,
+                                reason,
+                                ProvenanceBadge::SimulatedPhysicsModel,
+                            );
+                        }
+                    };
+                    LiveResponse::ok(
+                        req,
+                        backend,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                        "parallel-finger-mos-reduction-1wl-lvs",
+                        None,
+                        serde_json::json!({
+                            "preset": preset,
+                            "clean": rep.clean,
+                            "layoutDevicesRaw": rep.layout_devices_raw,
+                            "layoutDevicesReduced": rep.layout_devices_reduced,
+                            "matchedDevices": rep.matched_devices,
+                            "mismatches": rep.mismatches,
+                        }),
+                    )
+                }
+                "sky130a_adversarial_width_mismatch" => {
+                    let inv = ep_chip::build_sky130_inv1(420, 840, 150);
+                    let ext = match ep_chip::extract_multi_device_netlist(&inv, &[]) {
+                        Ok(e) => e,
+                        Err(reason) => {
+                            return LiveResponse::refused(
+                                req,
+                                backend,
+                                reason,
+                                ProvenanceBadge::SimulatedPhysicsModel,
+                            );
+                        }
+                    };
+                    let sch = ep_chip::MultiDeviceNetlist {
+                        cell_name: "sky130_inv1".into(),
+                        ports: vec!["VDD".into(), "VSS".into(), "A".into(), "Y".into()],
+                        nets: vec!["VDD".into(), "VSS".into(), "A".into(), "Y".into()],
+                        devices: vec![
+                            ep_chip::MultiDevice {
+                                name: "MN0".into(),
+                                kind: ep_chip::ExtractedDeviceKind::Mosfet {
+                                    channel: ep_chip::MosChannelType::Nmos,
+                                    family: "sky130_fd_pr__nfet_01v8".into(),
+                                    gate: "A".into(),
+                                    src: "VSS".into(),
+                                    drn: "Y".into(),
+                                    bulk: "VSS".into(),
+                                    w_nm: 600,
+                                    l_nm: 150,
+                                    as_nm2: 100_000,
+                                    ad_nm2: 100_000,
+                                    ps_nm: 1_000,
+                                    pd_nm: 1_000,
+                                    fingers: 1,
+                                },
+                                bbox_nm: ep_chip::BBoxNm::new(0, 0, 1_000, 1_000),
+                            },
+                            ep_chip::MultiDevice {
+                                name: "MP0".into(),
+                                kind: ep_chip::ExtractedDeviceKind::Mosfet {
+                                    channel: ep_chip::MosChannelType::Pmos,
+                                    family: "sky130_fd_pr__pfet_01v8".into(),
+                                    gate: "A".into(),
+                                    src: "VDD".into(),
+                                    drn: "Y".into(),
+                                    bulk: "VDD".into(),
+                                    w_nm: 840,
+                                    l_nm: 150,
+                                    as_nm2: 150_000,
+                                    ad_nm2: 150_000,
+                                    ps_nm: 1_500,
+                                    pd_nm: 1_500,
+                                    fingers: 1,
+                                },
+                                bbox_nm: ep_chip::BBoxNm::new(0, 1_200, 1_000, 2_400),
+                            },
+                        ],
+                        shorted_labels: Vec::new(),
+                        floating_wells: Vec::new(),
+                        orphaned_vias: 0,
+                        orphaned_via_boxes: Vec::new(),
+                    };
+                    let rep = match ep_chip::run_multi_device_lvs(&sch, &ext, &cfg) {
+                        Ok(r) => r,
+                        Err(reason) => {
+                            return LiveResponse::refused(
+                                req,
+                                backend,
+                                reason,
+                                ProvenanceBadge::SimulatedPhysicsModel,
+                            );
+                        }
+                    };
+                    LiveResponse::ok(
+                        req,
+                        backend,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                        "multi-device-lvs-width-mismatch-diagnostic",
+                        None,
+                        serde_json::json!({
+                            "preset": preset,
+                            "clean": rep.clean,
+                            "matchedDevices": rep.matched_devices,
+                            "mismatches": rep.mismatches,
+                        }),
+                    )
+                }
+                "sky130a_multi_device_showcase" => {
+                    let (cell, markers, sch) = match ep_chip::build_multi_device_showcase_coupon() {
+                        Ok(v) => v,
+                        Err(reason) => {
+                            return LiveResponse::refused(
+                                req,
+                                backend,
+                                reason,
+                                ProvenanceBadge::SimulatedPhysicsModel,
+                            );
+                        }
+                    };
+                    let ext = match ep_chip::extract_multi_device_netlist(&cell, &markers) {
+                        Ok(e) => e,
+                        Err(reason) => {
+                            return LiveResponse::refused(
+                                req,
+                                backend,
+                                reason,
+                                ProvenanceBadge::SimulatedPhysicsModel,
+                            );
+                        }
+                    };
+                    let rep = match ep_chip::run_multi_device_lvs(&sch, &ext, &cfg) {
+                        Ok(r) => r,
+                        Err(reason) => {
+                            return LiveResponse::refused(
+                                req,
+                                backend,
+                                reason,
+                                ProvenanceBadge::SimulatedPhysicsModel,
+                            );
+                        }
+                    };
+                    LiveResponse::ok(
+                        req,
+                        backend,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                        "multi-device-extraction-mos-bjt-r-c-diode",
+                        None,
+                        serde_json::json!({
+                            "preset": preset,
+                            "clean": rep.clean,
+                            "matchedDevices": rep.matched_devices,
+                            "mismatches": rep.mismatches,
+                        }),
+                    )
+                }
+                other => LiveResponse::refused(
+                    req,
+                    backend,
+                    format!("unsupported hierarchicalLvs preset '{other}'"),
                     ProvenanceBadge::SimulatedPhysicsModel,
                 ),
             }

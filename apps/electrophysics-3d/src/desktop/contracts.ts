@@ -230,6 +230,17 @@ export type LivePayload =
       nets?: Record<string, unknown>[];
       closureConfig?: Record<string, unknown>;
     }
+  | {
+      kind: 'hierarchicalLvs';
+      preset?:
+        | 'alu8_hierarchical'
+        | 'sky130a_fingered_reduction'
+        | 'sky130a_adversarial_width_mismatch'
+        | 'sky130a_multi_device_showcase'
+        | string;
+      bitWidth?: number;
+      reductionConfig?: Record<string, unknown>;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }

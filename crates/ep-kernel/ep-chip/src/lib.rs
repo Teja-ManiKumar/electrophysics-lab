@@ -177,10 +177,15 @@ pub use logic_capture::{
     CaptureReport, CaptureState, CapturedSample, OnChipTraceBuffer, SignalProbe, TriggerCondition,
 };
 pub use lvs::{
-    audit_layout_topology, extract_layout_netlist, run_lvs, schematic_and2, schematic_buf2,
-    schematic_inv1, schematic_inv3_chain, schematic_nand2, schematic_nor2, schematic_or2,
-    ExtractedNetlist, LayoutTopologyAudit, LvsDevice, LvsOptions, LvsReport, LvsSchematic,
-    MosChannelType,
+    audit_layout_topology, build_hierarchical_alu_lvs_design, build_multi_device_showcase_coupon,
+    extract_layout_netlist, extract_multi_device_netlist, foundry_lvs_device_families,
+    reduce_multi_device_netlist, run_hierarchical_lvs, run_lvs, run_multi_device_lvs,
+    schematic_and2, schematic_buf2, schematic_inv1, schematic_inv3_chain, schematic_nand2,
+    schematic_nor2, schematic_or2, DeviceMarker, ExtractedDeviceKind, ExtractedNetlist,
+    FoundryLvsFamilySpec, HierarchicalLvsCell, HierarchicalLvsDesign, HierarchicalLvsReport,
+    HierarchicalSubcellInst, LayoutTopologyAudit, LvsDevice, LvsMismatchDetail, LvsMismatchKind,
+    LvsOptions, LvsPrimitiveKind, LvsReductionConfig, LvsReport, LvsSchematic, MosChannelType,
+    MultiDevice, MultiDeviceLvsReport, MultiDeviceNetlist,
 };
 pub use pdn_ir::{
     build_spice_netlist_for_pdn_net, extract_single_net_pdn_graph, generate_uniform_cell_taps,

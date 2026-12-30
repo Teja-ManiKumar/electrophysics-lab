@@ -1606,3 +1606,19 @@ pub fn route_hierarchical_alu_multilayer(
     let (cfg, nets) = crate::asic_router::build_hierarchical_alu_routing_netlist(bit_width);
     crate::asic_router::route_asic(&nets, &cfg)
 }
+
+pub(crate) fn alu_std_cell_masters() -> (LayoutCell, LayoutCell, LayoutCell) {
+    (build_pm_inv1(), build_pm_nand2(), build_pm_nor2())
+}
+
+pub(crate) fn alu_cell_width_nm(kind: StdCellKind) -> i32 {
+    kind.width_nm()
+}
+
+pub(crate) const fn alu_cell_height_nm() -> i32 {
+    CELL_H_NM
+}
+
+pub(crate) fn alu_cell_pin_offsets(kind: StdCellKind) -> CellPinOffsets {
+    kind.pin_offsets()
+}
