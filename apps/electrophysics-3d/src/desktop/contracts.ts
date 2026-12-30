@@ -147,7 +147,16 @@ export type KernelAdmissionRequest =
 
 export type LivePayload =
   | {
-      kind: 'quantumFullStack';
+      kind: 'quantumFullStack'
+  | {
+      kind: "foundryFullDrc";
+      processNode?: "SKY130A" | "GF180MCU";
+      preset?: string;
+      met5TailLengthNm?: number;
+      includeAntennaDiode?: boolean;
+      options?: Record<string, unknown>;
+      cell?: Record<string, unknown>;
+    };
       modality:
         | 'superconducting_transmon'
         | 'fluxonium'

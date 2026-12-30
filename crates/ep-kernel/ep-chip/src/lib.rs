@@ -66,6 +66,7 @@ pub mod bus_fabric;
 pub mod cpu;
 pub mod custom;
 pub mod custom_arch;
+pub mod drc_geometry;
 pub mod elf_debugger;
 pub mod foundry_rules;
 pub mod freeform_layout;
@@ -105,13 +106,23 @@ pub use custom_arch::{
     run_custom_arch, BlankChipFloorplanSpec, CustomArchReport, CustomArchRequest, CustomIsaSpec,
     CustomOpDef, DieBlockSpec, OpSemantics,
 };
+pub use drc_geometry::{
+    check_enclosure, check_end_of_line_spacing, check_latchup_tap_distance, check_min_area,
+    check_min_enclosed_hole_area, check_min_width, check_sliding_window_density,
+    check_spacing_and_notch, check_wide_metal_slotting, check_wide_metal_spacing,
+    octilinear_boolean, BBoxNm, BoolOp, GeomViolationMarker, OctiBooleanResult, OctiTrapezoid2x,
+    OrthoRegion, OrthoSlab, PointNm, PolygonNm, RTreeNm,
+};
 pub use foundry_rules::{
-    build_sky130_foundry_5metal_coupon, extract_foundry_rcx, run_foundry_antenna_check,
-    run_foundry_drc, run_sky130a_foundry_signoff, verify_and_parse_foundry_rule_pack,
-    AntennaAreaMode, AntennaReport, AntennaRule, AntennaViolation, FoundryManifestEntry,
-    FoundryRcxTables, FoundryRuleManifest, FoundrySignoffReport, GdsLayerSpec, InterlayerCapEntry,
-    LayerEnclosureRule, LayerGeometryRule, Sky130FoundryRulePack, FOUNDRY_RULE_MANIFEST_FORMAT,
-    FOUNDRY_RULE_PACK_FORMAT,
+    build_sky130_foundry_5metal_coupon, extract_foundry_rcx, load_full_foundry_deck_from_dir,
+    run_cumulative_antenna_check, run_foundry_antenna_check, run_foundry_drc, run_full_foundry_drc,
+    run_sky130a_foundry_signoff, verify_and_parse_foundry_rule_pack,
+    verify_and_parse_full_foundry_deck, AntennaAreaMode, AntennaReport, AntennaRule,
+    AntennaViolation, CumulativeAntennaReport, CumulativeAntennaViolation, FoundryManifestEntry,
+    FoundryRcxTables, FoundryRuleEntry, FoundryRuleManifest, FoundrySignoffReport, FullDrcOptions,
+    FullDrcReport, FullDrcViolation, FullFoundryRuleDeck, GdsLayerSpec, InterlayerCapEntry,
+    LayerEnclosureRule, LayerGeometryRule, RuleSeverity, Sky130FoundryRulePack,
+    FOUNDRY_FULL_DRC_DECK_FORMAT, FOUNDRY_RULE_MANIFEST_FORMAT, FOUNDRY_RULE_PACK_FORMAT,
 };
 pub use freeform_layout::{
     compile_transistor_schematic_to_layout, run_freeform_layout, FreeformLayoutReport,

@@ -827,6 +827,20 @@ pub enum LivePayload {
         #[serde(default)]
         cell: Option<ep_chip::LayoutCell>,
     },
+    FoundryFullDrc {
+        #[serde(default = "default_foundry_process_node", rename = "processNode")]
+        process_node: String,
+        #[serde(default = "default_foundry_preset")]
+        preset: String,
+        #[serde(default, rename = "met5TailLengthNm")]
+        met5_tail_length_nm: i32,
+        #[serde(default, rename = "includeAntennaDiode")]
+        include_antenna_diode: bool,
+        #[serde(default)]
+        options: Option<ep_chip::FullDrcOptions>,
+        #[serde(default)]
+        cell: Option<ep_chip::LayoutCell>,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -1139,6 +1153,9 @@ fn default_hb_preset() -> String {
     "rf_diode_rectifier_100mhz".into()
 }
 
+fn default_foundry_process_node() -> String {
+    "SKY130A".to_string()
+}
 fn default_foundry_preset() -> String {
     "sky130a_5m_coupon".into()
 }
@@ -2325,6 +2342,98 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                 LiveResponse::refused(req, backend, reason, ProvenanceBadge::SimulatedPhysicsModel)
             }
         },
+        LivePayload::FoundryFullDrc {
+            process_node,
+            preset,
+            met5_tail_length_nm,
+            include_antenna_diode,
+            options,
+            cell,
+        } => {
+            let deck_res = match process_node.to_ascii_uppercase().as_str() {
+                "SKY130A" => ep_chip::FullFoundryRuleDeck::load_sky130a_verified(),
+                "GF180MCU" => ep_chip::FullFoundryRuleDeck::load_gf180mcu_verified(),
+                other => Err(format!(
+                    "unsupported foundryFullDrc processNode '{other}' (expected SKY130A or GF180MCU)"
+                )),
+            };
+            match deck_res {
+                Ok(deck) => {
+                    let owned_cell;
+                    let target_cell = match cell {
+                        Some(custom) => custom,
+                        None if preset == "sky130a_5m_coupon" => {
+                            owned_cell = ep_chip::build_sky130_foundry_5metal_coupon(
+                                *met5_tail_length_nm,
+                                *include_antenna_diode,
+                            );
+                            &owned_cell
+                        }
+                        None if preset == "sky130a_5m_coupon_tapped" => {
+                            let mut c = ep_chip::build_sky130_foundry_5metal_coupon(
+                                *met5_tail_length_nm,
+                                *include_antenna_diode,
+                            );
+                            c.add_rect(ep_chip::Sky130Layer::Tap, 400, 200, 1200, 600);
+                            owned_cell = c;
+                            &owned_cell
+                        }
+                        None if preset == "inv1" => {
+                            owned_cell = ep_chip::build_sky130_inv1(420, 840, 150);
+                            &owned_cell
+                        }
+                        None => {
+                            return LiveResponse::refused(
+                                req,
+                                backend,
+                                format!("unsupported foundryFullDrc preset '{preset}'"),
+                                ProvenanceBadge::SimulatedPhysicsModel,
+                            );
+                        }
+                    };
+                    let opts = options.clone().unwrap_or_default();
+                    let report = ep_chip::run_full_foundry_drc(target_cell, &deck, &opts);
+                    let overlays: Vec<serde_json::Value> = report
+                        .violations
+                        .iter()
+                        .map(|v| {
+                            serde_json::json!({
+                                "ruleId": v.rule_id,
+                                "layer": v.layer,
+                                "bboxNm": [
+                                    v.exact_bbox_nm.x0,
+                                    v.exact_bbox_nm.y0,
+                                    v.exact_bbox_nm.x1,
+                                    v.exact_bbox_nm.y1
+                                ],
+                                "measuredNm": v.measured_nm,
+                                "requiredNm": v.required_nm,
+                                "severity": v.severity,
+                                "detail": v.detail,
+                            })
+                        })
+                        .collect();
+                    let mut val = serde_json::to_value(&report).unwrap_or(serde_json::Value::Null);
+                    if let Some(obj) = val.as_object_mut() {
+                        obj.insert("drcOverlays".into(), serde_json::Value::Array(overlays));
+                    }
+                    LiveResponse::ok(
+                        req,
+                        backend,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                        "foundry-full-drc-v3",
+                        None,
+                        val,
+                    )
+                }
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
         LivePayload::HarmonicBalance { preset, circuit } => {
             let owned_spec;
             let target_spec = match circuit {
