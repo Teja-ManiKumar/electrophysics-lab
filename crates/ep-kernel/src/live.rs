@@ -1145,6 +1145,18 @@ pub enum LivePayload {
         #[serde(default, rename = "csvLog")]
         csv_log: Option<String>,
     },
+    QuantumPtmExtract {
+        #[serde(default = "default_ptm_mode")]
+        mode: String,
+        #[serde(default, rename = "gamma1")]
+        gamma_1: Option<f64>,
+        #[serde(default, rename = "gammaPhi")]
+        gamma_phi: Option<f64>,
+        #[serde(default, rename = "gammaLeak")]
+        gamma_leak: Option<f64>,
+        #[serde(default)]
+        duration: Option<f64>,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -1703,6 +1715,9 @@ fn default_rf_dsp_mode() -> String {
     "full_preset".to_string()
 }
 fn default_char_mode() -> String {
+    "full_preset".to_string()
+}
+fn default_ptm_mode() -> String {
     "full_preset".to_string()
 }
 fn default_mps_circuit() -> String {
@@ -6214,6 +6229,55 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "quantum-characterization-rb-xeb-gst",
+                    None,
+                    val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::QuantumPtmExtract {
+            mode,
+            gamma_1,
+            gamma_phi,
+            gamma_leak,
+            duration,
+        } => {
+            let res: Result<serde_json::Value, String> = match mode.as_str() {
+                "full_preset" => ep_quantum::extract_ptm_preset()
+                    .and_then(|r| serde_json::to_value(r).map_err(|e| e.to_string())),
+                "lindblad_d3" => ep_quantum::extract_lindblad_channel_ptm(
+                    3,
+                    0.0,
+                    gamma_1.unwrap_or(0.08),
+                    gamma_phi.unwrap_or(0.05),
+                    gamma_leak.unwrap_or(0.01),
+                    duration.unwrap_or(0.4),
+                )
+                .and_then(|r| serde_json::to_value(r).map_err(|e| e.to_string())),
+                "leakage_hook_qec" => ep_quantum::extract_lindblad_channel_ptm(
+                    3,
+                    0.0,
+                    gamma_1.unwrap_or(0.002),
+                    gamma_phi.unwrap_or(0.002),
+                    gamma_leak.unwrap_or(0.060),
+                    duration.unwrap_or(1.0),
+                )
+                .and_then(|ptm| ep_quantum::compile_to_qec_gate_noise(&ptm, 0.0, 0.002, 0.002))
+                .and_then(|cn| ep_quantum::evaluate_leakage_hook_qec(&cn, 5, 6, 2000, 7301))
+                .and_then(|r| serde_json::to_value(r).map_err(|e| e.to_string())),
+                other => Err(format!("unknown quantumPtmExtract mode '{other}'")),
+            };
+            match res {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "quantum-ptm-choi-leakage-extractor",
                     None,
                     val,
                 ),

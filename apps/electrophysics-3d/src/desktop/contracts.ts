@@ -404,6 +404,14 @@ export type LivePayload =
       mode?: 'full_preset' | 'fit_t1_csv';
       csvLog?: string;
     }
+  | {
+      kind: 'quantumPtmExtract';
+      mode?: 'full_preset' | 'lindblad_d3' | 'leakage_hook_qec';
+      gamma1?: number;
+      gammaPhi?: number;
+      gammaLeak?: number;
+      duration?: number;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }

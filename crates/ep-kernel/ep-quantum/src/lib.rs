@@ -54,6 +54,7 @@ pub mod open_system;
 pub mod openpulse;
 pub mod optimal_control;
 pub mod optimizer;
+pub mod ptm_extract;
 pub mod qasm;
 pub mod qec;
 pub mod qec_dem;
@@ -122,10 +123,10 @@ pub use ft_architecture::{
     LogicalCircuitWorkload, MagicStateCultivationEstimate, FT_RESOURCE_PROVENANCE,
 };
 pub use full_stack_physics::{
-    extract_gate_noise_channel, run_calibration_suite, simulate_dispersive_readout_iq,
-    simulate_qutrit_drag_gate, simulate_two_transmon_cz_gate, CalibrationReport,
-    ExtractedGateNoise, HardwareModalityKind, HardwareModalityProfile, Mat3, QutritPulseConfig,
-    ReadoutIqReport, TwoQubitCzReport, C3, PROVENANCE_LITERATURE_MODEL,
+    extract_gate_noise_channel, extract_qutrit_full_ptm, run_calibration_suite,
+    simulate_dispersive_readout_iq, simulate_qutrit_drag_gate, simulate_two_transmon_cz_gate,
+    CalibrationReport, ExtractedGateNoise, HardwareModalityKind, HardwareModalityProfile, Mat3,
+    QutritPulseConfig, ReadoutIqReport, TwoQubitCzReport, C3, PROVENANCE_LITERATURE_MODEL,
     PROVENANCE_VERIFIED_VAULT_MODEL,
 };
 pub use lindblad::ops;
@@ -165,6 +166,11 @@ pub use optimal_control::{
     TwoQubitTargetKind,
 };
 pub use optimizer::{lbfgs_b_minimize, LbfgsbOpts, LbfgsbOutcome};
+pub use ptm_extract::{
+    compile_to_qec_gate_noise, evaluate_leakage_hook_qec, extract_drag_pulse_ptm,
+    extract_lindblad_channel_ptm, extract_ptm_preset, CompiledQecGateNoise, LeakageHookQecReport,
+    PtmExtractionReport,
+};
 pub use qec::{
     admit_qec_frame, bench_frame_layers, esm_bit_flip_logical_error_rate, esm_run_bit_flip_trial,
     esm_run_surface_trial, esm_surface_logical_error_rate, qec_frame_working_set_bytes,

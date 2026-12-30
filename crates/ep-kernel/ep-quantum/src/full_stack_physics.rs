@@ -1394,3 +1394,12 @@ pub fn simulate_dispersive_readout_iq(
         iq_cloud_1,
     }
 }
+
+/// Cross-wire helper invoking the exact `V3-073` 3-level Choi/PTM/diamond-norm extractor
+/// on a `QutritPulseConfig`.
+pub fn extract_qutrit_full_ptm(
+    pulse_cfg: &QutritPulseConfig,
+    p_erasure: f64,
+) -> Result<crate::ptm_extract::PtmExtractionReport, String> {
+    crate::ptm_extract::extract_drag_pulse_ptm(pulse_cfg, p_erasure)
+}
