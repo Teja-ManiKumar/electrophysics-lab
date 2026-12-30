@@ -1139,6 +1139,12 @@ pub enum LivePayload {
         #[serde(default, rename = "freqHz")]
         freq_hz: Option<f64>,
     },
+    QuantumCharacterization {
+        #[serde(default = "default_char_mode")]
+        mode: String,
+        #[serde(default, rename = "csvLog")]
+        csv_log: Option<String>,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -1694,6 +1700,9 @@ fn default_qec_decoder() -> String {
     "mwpm".to_string()
 }
 fn default_rf_dsp_mode() -> String {
+    "full_preset".to_string()
+}
+fn default_char_mode() -> String {
     "full_preset".to_string()
 }
 fn default_mps_circuit() -> String {
@@ -6176,6 +6185,35 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "quantum-rf-control-pfb-dsp",
+                    None,
+                    val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::QuantumCharacterization { mode, csv_log } => {
+            let res: Result<serde_json::Value, String> = match mode.as_str() {
+                "full_preset" => ep_quantum::simulate_characterization_preset()
+                    .and_then(|r| serde_json::to_value(r).map_err(|e| e.to_string())),
+                "fit_t1_csv" => csv_log
+                    .as_deref()
+                    .ok_or_else(|| "fit_t1_csv requires csvLog".to_string())
+                    .and_then(ep_quantum::parse_xy_shot_log)
+                    .and_then(|(x, y)| ep_quantum::fit_t1_decay(&x, &y))
+                    .and_then(|r| serde_json::to_value(r).map_err(|e| e.to_string())),
+                other => Err(format!("unknown quantumCharacterization mode '{other}'")),
+            };
+            match res {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "quantum-characterization-rb-xeb-gst",
                     None,
                     val,
                 ),

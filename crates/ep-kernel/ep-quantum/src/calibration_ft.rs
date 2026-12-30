@@ -805,3 +805,17 @@ pub fn run_quantum_calibration_ft_preset(
         other => Err(format!("unsupported quantumCalibrationFt preset '{other}'")),
     }
 }
+
+/// Cross-wire helper delegating full correlated `2^n x 2^n` confusion-matrix calibration
+/// into `characterization::calibrate_correlated_confusion_matrix`.
+pub fn calibrate_and_mitigate_correlated_readout(
+    num_qubits: usize,
+    cal_counts: &[Vec<usize>],
+    measured_probs: &[f64],
+    reference_ideal_probs: Option<&[f64]>,
+) -> Result<(ReadoutConfusionMatrix, ReadoutMitigationReport), String> {
+    let cm =
+        crate::characterization::calibrate_correlated_confusion_matrix(num_qubits, cal_counts)?;
+    let report = mitigate_readout_distribution(&cm, measured_probs, reference_ideal_probs)?;
+    Ok((cm, report))
+}

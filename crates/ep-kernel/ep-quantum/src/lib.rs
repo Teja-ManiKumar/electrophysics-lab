@@ -39,6 +39,7 @@
 
 pub mod admission;
 pub mod calibration_ft;
+pub mod characterization;
 pub mod cryo_stack;
 pub mod dag_transpiler;
 pub mod dem_blossom;
@@ -65,12 +66,23 @@ pub mod trajectory_sim;
 
 pub use admission::{admit_offline, dense_working_set_bytes, offline_max_qubits};
 pub use calibration_ft::{
-    analyze_xeb_benchmark, estimate_hierarchical_ft_resources, evaluate_ft_build_success,
-    format_quantum_calibration_csv, mitigate_readout_distribution,
-    run_quantum_calibration_ft_preset, simulate_xeb_experiment, FtAlgorithmBlock,
-    FtBuildSuccessReport, HierarchicalFtProgram, HierarchicalFtResourceReport,
+    analyze_xeb_benchmark, calibrate_and_mitigate_correlated_readout,
+    estimate_hierarchical_ft_resources, evaluate_ft_build_success, format_quantum_calibration_csv,
+    mitigate_readout_distribution, run_quantum_calibration_ft_preset, simulate_xeb_experiment,
+    FtAlgorithmBlock, FtBuildSuccessReport, HierarchicalFtProgram, HierarchicalFtResourceReport,
     QuantumCalibrationFtPresetReport, ReadoutConfusionMatrix, ReadoutMitigationReport,
     XebBenchmarkReport, XebDepthResult, XebDepthSample,
+};
+pub use characterization::{
+    analyze_xeb_with_bootstrap, calibrate_correlated_confusion_matrix, fit_drag_beta_sweep,
+    fit_hahn_cpmg_t2, fit_over_rotation_amp, fit_qubit_spectroscopy, fit_rabi_oscillation,
+    fit_ramsey_t2_star, fit_resonator_notch, fit_t1_decay, generate_1q_clifford_group,
+    mle_state_tomography, parse_xy_shot_log, reconstruct_process_tomography,
+    run_gauge_invariant_gst, simulate_and_fit_1q_rb, simulate_and_fit_2q_rb,
+    simulate_characterization_preset, simulate_over_rotation_dataset, simulate_parallel_and_2q_xeb,
+    simulate_tuneup_dataset, CharacterizationPresetReport, DragBetaFit, GstReport, HahnCpmgFit,
+    MleQstReport, OverRotationFit, QptReport, QubitSpecFit, RabiFit, RamseyFit, RbBenchmarkReport,
+    ResonatorNotchFit, T1DecayFit, TuneupDataset, XebBootstrapReport,
 };
 pub use cryo_stack::{
     analyze_cryo_drive_line, analyze_full_cryo_stack, bose_einstein_photons,
