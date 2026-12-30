@@ -578,6 +578,12 @@ impl Atmega328p {
                 // Bit 4 (ADIF) is write-1-to-clear
                 let prev_adif = self.data[ADCSRA] & (1 << 4);
                 let new_adif = if (val & (1 << 4)) != 0 { 0 } else { prev_adif };
+                if (val & (1 << 7)) == 0 {
+                    // Disabling ADEN resets first-conversion 25-clock behavior per datasheet.
+                    self.adc.first_conversion_done = false;
+                    self.adc.converting = false;
+                    self.adc.cycles_remaining = 0;
+                }
                 let start = (val & (1 << 7)) != 0 && (val & (1 << 6)) != 0 && !self.adc.converting;
                 self.data[ADCSRA] = (val & !(1 << 4)) | new_adif;
                 if start {
@@ -952,6 +958,10 @@ impl Atmega328p {
         // Timer1
         let t1m = self.data[TIMSK1];
         let t1f = self.data[TIFR1];
+        if (t1m & (1 << 5)) != 0 && (t1f & (1 << 5)) != 0 {
+            self.data[TIFR1] &= !(1 << 5);
+            return Some(VEC_TIMER1_CAPT);
+        }
         if (t1m & 2) != 0 && (t1f & 2) != 0 {
             self.data[TIFR1] &= !2;
             return Some(VEC_TIMER1_COMPA);
@@ -1038,6 +1048,39 @@ impl Atmega328p {
                 self.data[PCIFR] |= 1 << port_idx;
             }
         }
+        // Timer1 Input Capture (ICP1 = PB0) with optional 4-cycle noise canceler (ICNC1) and edge select (ICES1).
+        let icp_raw = (curr_pins[0] & 1) != 0;
+        let tccr1b = self.data[TCCR1B];
+        let icnc1 = (tccr1b & (1 << 7)) != 0;
+        let ices1 = (tccr1b & (1 << 6)) != 0;
+        if icnc1 {
+            if icp_raw != self.timer1.icp1_filtered {
+                self.timer1.icp1_noise_cnt = self
+                    .timer1
+                    .icp1_noise_cnt
+                    .saturating_add(cycles.min(4) as u8);
+                if self.timer1.icp1_noise_cnt >= 4 {
+                    self.timer1.icp1_filtered = icp_raw;
+                    self.timer1.icp1_noise_cnt = 0;
+                }
+            } else {
+                self.timer1.icp1_noise_cnt = 0;
+            }
+        } else {
+            self.timer1.icp1_filtered = icp_raw;
+            self.timer1.icp1_noise_cnt = 0;
+        }
+        let icp_edge = if ices1 {
+            !self.timer1.icp1_prev && self.timer1.icp1_filtered
+        } else {
+            self.timer1.icp1_prev && !self.timer1.icp1_filtered
+        };
+        if icp_edge {
+            self.data[ICR1L] = self.data[TCNT1L];
+            self.data[ICR1H] = self.data[TCNT1H];
+            self.data[TIFR1] |= 1 << 5; // ICF1
+        }
+        self.timer1.icp1_prev = self.timer1.icp1_filtered;
         self.advance_timer0(cycles);
         self.advance_timer1(cycles);
         self.advance_timer2(cycles);
@@ -1144,11 +1187,17 @@ impl Atmega328p {
         let wgm = ((tccr_b & 0x18) >> 1) | (tccr_a & 0x03);
         let icr1 = ((self.data[ICR1H] as u16) << 8) | (self.data[ICR1L] as u16);
         let is_ctc = matches!(wgm, 4 | 12);
+        let is_phase_correct = matches!(wgm, 1 | 2 | 3 | 10 | 11);
         let top: u16 = match wgm {
+            1 => 0x00FF,
+            2 => 0x01FF,
+            3 => 0x03FF,
             4 => ocra,
             5 => 0x00FF,
             6 => 0x01FF,
             7 => 0x03FF,
+            10 => icr1.max(1),
+            11 => ocra.max(1),
             12 => icr1,
             14 => icr1.max(1),
             15 => ocra.max(1),
@@ -1156,7 +1205,25 @@ impl Atmega328p {
         };
 
         for _ in 0..ticks {
-            if is_ctc {
+            if is_phase_correct {
+                if self.timer1.counting_down {
+                    if tcnt == 0 {
+                        self.timer1.counting_down = false;
+                        tcnt = 1.min(top);
+                    } else {
+                        tcnt -= 1;
+                        if tcnt == 0 {
+                            self.data[TIFR1] |= 1 << 0; // TOV1 at BOTTOM
+                            self.timer1.counting_down = false;
+                        }
+                    }
+                } else if tcnt >= top {
+                    self.timer1.counting_down = true;
+                    tcnt = tcnt.saturating_sub(1);
+                } else {
+                    tcnt += 1;
+                }
+            } else if is_ctc {
                 if tcnt == top {
                     if tcnt == 0xFFFF {
                         self.data[TIFR1] |= 1 << 0;
@@ -1184,16 +1251,16 @@ impl Atmega328p {
         self.data[TCNT1L] = (tcnt & 0xFF) as u8;
         self.data[TCNT1H] = ((tcnt >> 8) & 0xFF) as u8;
 
-        if matches!(wgm, 5 | 6 | 7 | 14 | 15) {
+        if matches!(wgm, 1 | 2 | 3 | 5 | 6 | 7 | 10 | 11 | 14 | 15) {
             if com_a == 2 {
-                self.timer1.oc_a_out = tcnt <= ocra;
+                self.timer1.oc_a_out = tcnt < ocra;
             } else if com_a == 3 {
-                self.timer1.oc_a_out = tcnt > ocra;
+                self.timer1.oc_a_out = tcnt >= ocra;
             }
             if com_b == 2 {
-                self.timer1.oc_b_out = tcnt <= ocrb;
+                self.timer1.oc_b_out = tcnt < ocrb;
             } else if com_b == 3 {
-                self.timer1.oc_b_out = tcnt > ocrb;
+                self.timer1.oc_b_out = tcnt >= ocrb;
             }
         }
         self.pwm.oc1a_level = self.timer1.oc_a_out;

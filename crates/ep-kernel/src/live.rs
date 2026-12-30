@@ -986,6 +986,12 @@ pub enum LivePayload {
         #[serde(default = "default_dv_target", rename = "targetInstructions")]
         target_instructions: usize,
     },
+    McuPeripheralBench {
+        #[serde(default = "default_mcu_bench_dead_time", rename = "deadTimeCycles")]
+        dead_time_cycles: u32,
+        #[serde(default = "default_mcu_bench_can_bytes", rename = "canPayloadBytes")]
+        can_payload_bytes: usize,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -1396,6 +1402,14 @@ fn default_dv_seed() -> u64 {
 
 fn default_dv_target() -> usize {
     100_000
+}
+
+fn default_mcu_bench_dead_time() -> u32 {
+    4
+}
+
+fn default_mcu_bench_can_bytes() -> usize {
+    64
 }
 
 fn default_pdn_static_current_a() -> f64 {
@@ -3191,6 +3205,62 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                 serde_json::json!({
                     "campaign": rep,
                     "mutants": mutants,
+                }),
+            )
+        }
+        LivePayload::McuPeripheralBench {
+            dead_time_cycles,
+            can_payload_bytes,
+        } => {
+            let mut pwm = match ep_chip::ComplementaryPwmUnit::new(40, 20, *dead_time_cycles, true)
+            {
+                Ok(p) => p,
+                Err(reason) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedArchitecturalModel,
+                    );
+                }
+            };
+            for _ in 0..160 {
+                let _ = pwm.tick();
+            }
+            let payload: Vec<u8> = (0..*can_payload_bytes).map(|i| (i & 0xFF) as u8).collect();
+            let frame = match ep_chip::CanFdFrame::build(0x1AB, false, true, payload) {
+                Ok(f) => f,
+                Err(reason) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedArchitecturalModel,
+                    );
+                }
+            };
+            let mut can = ep_chip::CanFdController::new(0x1AB, 0x7FF);
+            let rx_ok = can.receive_wire(frame.clone());
+            let mut dac = ep_chip::Dac12Bit::new(3.3).unwrap();
+            dac.set_code(2048);
+            let mut adc = ep_chip::SarAdc12Bit::new(3.3, 4).unwrap();
+            adc.start_conversion(dac.voltage_v());
+            let _ = adc.tick(16);
+            let lsb_err = (i32::from(adc.last_code) - 2048).abs();
+
+            LiveResponse::ok(
+                req,
+                backend,
+                ProvenanceBadge::SimulatedArchitecturalModel,
+                "avr-hardened-rv32-pwm-qdec-dma-canfd-adc-dac-pio",
+                None,
+                serde_json::json!({
+                    "shootThroughEvents": pwm.shoot_through_events,
+                    "deadTimeCycles": dead_time_cycles,
+                    "canFdCrcBits": frame.crc_bits,
+                    "canFdCrc": frame.crc,
+                    "canFdRxOk": rx_ok,
+                    "adcDacLsbError": lsb_err,
                 }),
             )
         }

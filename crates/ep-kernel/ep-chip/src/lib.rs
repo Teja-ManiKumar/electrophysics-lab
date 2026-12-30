@@ -84,6 +84,7 @@ pub mod lef_def;
 pub mod lockstep_dv;
 pub mod logic_capture;
 pub mod lvs;
+pub mod mcu32_peripherals;
 pub mod mmu_cache;
 pub mod pdk_stats;
 pub mod pdn_ir;
@@ -216,6 +217,10 @@ pub use lvs::{
     HierarchicalSubcellInst, LayoutTopologyAudit, LvsDevice, LvsMismatchDetail, LvsMismatchKind,
     LvsOptions, LvsPrimitiveKind, LvsReductionConfig, LvsReport, LvsSchematic, MosChannelType,
     MultiDevice, MultiDeviceLvsReport, MultiDeviceNetlist,
+};
+pub use mcu32_peripherals::{
+    canfd_crc, run_scatter_gather_dma, CanFdController, CanFdFrame, ComplementaryPwmUnit, Dac12Bit,
+    DmaDescriptor, DmaTransferReport, PioInst, PioStateMachine, QuadratureEncoder, SarAdc12Bit,
 };
 pub use mmu_cache::{
     BranchPredictor, BranchPredictorStats, CacheConfig, CacheStats, Clint, CoherentCacheHierarchy,

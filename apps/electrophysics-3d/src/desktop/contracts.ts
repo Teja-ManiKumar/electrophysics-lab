@@ -286,6 +286,11 @@ export type LivePayload =
       seed?: number;
       targetInstructions?: number;
     }
+  | {
+      kind: 'mcuPeripheralBench';
+      deadTimeCycles?: number;
+      canPayloadBytes?: number;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }

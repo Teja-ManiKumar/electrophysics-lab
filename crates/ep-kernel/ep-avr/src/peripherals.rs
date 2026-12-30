@@ -192,6 +192,14 @@ pub struct Timer16State {
     pub oc_b_out: bool,
     /// Shared 8-bit TEMP register for atomic 16-bit Timer1 reads/writes (ATmega328P §16.3).
     pub temp_reg: u8,
+    /// Direction flag for dual-slope Phase-Correct PWM (`true` = counting down `TOP -> 0`).
+    pub counting_down: bool,
+    /// Previous filtered `ICP1` (PB0) input capture level.
+    pub icp1_prev: bool,
+    /// 4-cycle noise canceler (`ICNC1`) consecutive sample counter.
+    pub icp1_noise_cnt: u8,
+    /// Filtered `ICP1` level after optional `ICNC1` qualification.
+    pub icp1_filtered: bool,
 }
 
 #[derive(Debug, Clone, Default)]

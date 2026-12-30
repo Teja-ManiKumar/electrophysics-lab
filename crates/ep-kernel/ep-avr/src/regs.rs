@@ -130,6 +130,7 @@ pub const VEC_WDT: u16 = 0x000C;
 pub const VEC_TIMER2_COMPA: u16 = 0x000E;
 pub const VEC_TIMER2_COMPB: u16 = 0x0010;
 pub const VEC_TIMER2_OVF: u16 = 0x0012;
+pub const VEC_TIMER1_CAPT: u16 = 0x0014;
 pub const VEC_TIMER1_COMPA: u16 = 0x0016;
 pub const VEC_TIMER1_COMPB: u16 = 0x0018;
 pub const VEC_TIMER1_OVF: u16 = 0x001A;
