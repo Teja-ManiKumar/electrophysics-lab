@@ -14,6 +14,7 @@ pub mod hierarchical_system;
 pub mod kicad_io;
 pub mod kicad_sch;
 pub mod manufacturing;
+pub mod multilayer_stackup;
 pub mod parasitics;
 pub mod pdn_thermal;
 pub mod pns_router;
@@ -57,6 +58,13 @@ pub use manufacturing::{
     export_bom_csv, export_cpl_csv, export_jlcpcb_zip, export_manufacturing_bundle,
     run_assembly_drc, validate_excellon_drl, validate_gerber_rs274x, AssemblyDrcKind,
     AssemblyDrcReport, AssemblyDrcViolation, PcbAssembly, PcbManufacturingBundle,
+};
+pub use multilayer_stackup::{
+    analyze_via_stub, compute_copper_roughness, coupled_microstrip_zdiff, djordjevic_sarkar_eps,
+    microstrip_thick_z0, stripline_thick_z0, synthesize_diff_pair_width,
+    synthesize_single_ended_width, DispersiveEpsSample, ImpedanceSynthesisResult,
+    LayerMaterialKind, MultiLayerStackup, RoughnessSample, StackupLayerEntry, ViaSpanDef,
+    ViaSpanKind, ViaStubAnalysisReport, WarpageAuditReport, UM_PER_CU_OZ,
 };
 pub use parasitics::{
     copper_resistivity, extract_parallel_crosstalk, extract_trace_parasitics,

@@ -43,11 +43,31 @@ export function V3PcbEnginesPanel(): React.ReactElement {
   const [x2Mm, setX2Mm] = useState('28');
   const [rulesText, setRulesText] = useState(STARTER_DRC_RULES_SEXPR);
   const [traceWidthMm, setTraceWidthMm] = useState('0.25');
+  const [stackLayers, setStackLayers] = useState('8');
+  const [targetZ0, setTargetZ0] = useState('50');
+  const [targetZDiff, setTargetZDiff] = useState('100');
+  const [backdrillMm, setBackdrillMm] = useState('0.2');
 
   const [pnsResp, setPnsResp] = useState<LiveResponse | null>(null);
   const [pnsRefusal, setPnsRefusal] = useState<string | null>(null);
   const [drcResp, setDrcResp] = useState<LiveResponse | null>(null);
   const [drcRefusal, setDrcRefusal] = useState<string | null>(null);
+  const [stackResp, setStackResp] = useState<LiveResponse | null>(null);
+  const [stackRefusal, setStackRefusal] = useState<string | null>(null);
+
+  const runStackup = async () => {
+    setStackRefusal(null);
+    const res = await kernelClient.dispatch('board', {
+      kind: 'pcbStackupAnalyze',
+      copperLayers: Number(stackLayers),
+      highSpeed: true,
+      targetZ0Ohm: Number(targetZ0),
+      targetZDiffOhm: Number(targetZDiff),
+      backdrillStubMm: Number(backdrillMm),
+    });
+    setStackResp(res);
+    setStackRefusal(formatPanelRefusal('pcbStackupAnalyze', res));
+  };
 
   const runPns = async () => {
     setPnsRefusal(null);
@@ -131,6 +151,54 @@ export function V3PcbEnginesPanel(): React.ReactElement {
             {String((drcResp.data.report as Record<string, unknown> | undefined)?.violations
               ? ((drcResp.data.report as { violations: unknown[] }).violations.length)
               : 0)}
+          </div>
+        )}
+      </div>
+
+      <div style={boxStyle}>
+        <div style={{ fontSize: 10.5, fontWeight: 700, color: '#fcd34d', marginBottom: 6 }}>
+          MULTILAYER STACKUP, DISPERSION & VIA-STUB STUDIO (pcbStackupAnalyze)
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginBottom: 6 }}>
+          <label style={{ fontSize: 10, color: '#94a3b8' }}>
+            Copper Layers (2–16)
+            <select data-testid="v3-stackup-layers" style={inputStyle} value={stackLayers} onChange={(e) => setStackLayers(e.target.value)}>
+              <option value="2">2L</option>
+              <option value="4">4L</option>
+              <option value="6">6L</option>
+              <option value="8">8L</option>
+              <option value="12">12L</option>
+              <option value="16">16L</option>
+            </select>
+          </label>
+          <label style={{ fontSize: 10, color: '#94a3b8' }}>
+            Target Z0 (ohm)
+            <input data-testid="v3-stackup-z0" type="number" style={inputStyle} value={targetZ0} onChange={(e) => setTargetZ0(e.target.value)} />
+          </label>
+          <label style={{ fontSize: 10, color: '#94a3b8' }}>
+            Target Zdiff (ohm)
+            <input data-testid="v3-stackup-zdiff" type="number" style={inputStyle} value={targetZDiff} onChange={(e) => setTargetZDiff(e.target.value)} />
+          </label>
+          <label style={{ fontSize: 10, color: '#94a3b8' }}>
+            Back-Drill Stub (mm)
+            <input data-testid="v3-stackup-stub" type="number" step="0.05" style={inputStyle} value={backdrillMm} onChange={(e) => setBackdrillMm(e.target.value)} />
+          </label>
+        </div>
+        <button data-testid="v3-stackup-run-btn" style={runBtn} onClick={() => void runStackup()}>
+          Synthesize Stackup & Impedance
+        </button>
+        {stackRefusal && (
+          <div data-testid="v3-stackup-refusal" style={{ marginTop: 6, color: '#fca5a5', fontSize: 10.5, fontFamily: 'monospace' }}>
+            {stackRefusal}
+          </div>
+        )}
+        {stackResp?.admitted && stackResp.data && (
+          <div data-testid="v3-stackup-result" style={{ marginTop: 6, color: '#fde68a', fontSize: 10.5, fontFamily: 'monospace' }}>
+            {String(stackResp.data.stackupName ?? '')} · w50=
+            {Number((stackResp.data.singleEnded as { synthesizedWidthMm?: number } | undefined)?.synthesizedWidthMm ?? 0).toFixed(3)}mm ·
+            wDiff={Number((stackResp.data.differential as { synthesizedWidthMm?: number } | undefined)?.synthesizedWidthMm ?? 0).toFixed(3)}mm ·
+            huray10G={Number((stackResp.data.roughness10Ghz as { hurayFactor?: number } | undefined)?.hurayFactor ?? 1).toFixed(2)}x ·
+            fStub={Number((stackResp.data.viaStub as { fStubAnalyticGhz?: number } | undefined)?.fStubAnalyticGhz ?? 0).toFixed(1)}GHz
           </div>
         )}
       </div>

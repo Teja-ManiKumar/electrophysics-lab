@@ -28,6 +28,7 @@ struct CliArgs {
     va_compile_path: Option<String>,
     sv_compile_paths: Vec<String>,
     sv_top_module: Option<String>,
+    stackup_path: Option<String>,
     fmi_preset: String,
     sidecar_seal_exe: Option<String>,
     sidecar_verify_manifest: Option<String>,
@@ -52,6 +53,7 @@ fn parse_args() -> Result<CliArgs, String> {
         va_compile_path: None,
         sv_compile_paths: Vec::new(),
         sv_top_module: None,
+        stackup_path: None,
         fmi_preset: "electro_thermal_loop_tearing".into(),
         sidecar_seal_exe: None,
         sidecar_verify_manifest: None,
@@ -153,6 +155,12 @@ fn parse_args() -> Result<CliArgs, String> {
                     .ok_or_else(|| "missing module name after --sv-top".to_string())?;
                 cfg.sv_top_module = Some(val);
             }
+            "--stackup" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "missing JSON/S-expr path after --stackup".to_string())?;
+                cfg.stackup_path = Some(val);
+            }
             "--va-compile" => {
                 let val = args
                     .next()
@@ -197,6 +205,7 @@ fn print_usage() {
                --fmi-export <DIR>      Export FMI 2.0 modelDescription.xml + SHA-256 bundle to DIR\n\
                --fmi-import <XML>      Parse & verify FMI 2.0 modelDescription.xml and emit JSON summary\n\
                --fmi-preset <NAME>     Acausal model preset for --fmi-export (default: electro_thermal_loop_tearing)\n\
+               --stackup <FILE>        Analyze 2L-16L+ PCB stackup JSON or S-expr file\n\
                --sidecar-seal <EXE>    Compute SHA-256 & emit sealed SidecarSealManifest JSON for EXE\n\
                --sidecar-verify <JSON> Verify SidecarSealManifest seal & live binary SHA-256 on disk\n\
                --profile <PROFILE>     Execution profile: browser|desktop|signoff (default: desktop)\n\
@@ -568,6 +577,41 @@ fn main() -> ExitCode {
             }
             Err(e) => {
                 eprintln!("ep-kernel-cli sidecar seal error: {e}");
+                return ExitCode::from(1);
+            }
+        }
+    }
+
+    if let Some(ref stack_path) = cfg.stackup_path {
+        let raw = match fs::read_to_string(stack_path) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("ep-kernel-cli failed to read stackup '{stack_path}': {e}");
+                return ExitCode::from(2);
+            }
+        };
+        let parsed = if raw.trim_start().starts_with('(') {
+            ep_pcb::MultiLayerStackup::from_sexpr(&raw)
+        } else {
+            serde_json::from_str::<ep_pcb::MultiLayerStackup>(&raw)
+                .map_err(|e| format!("invalid stackup JSON: {e}"))
+                .and_then(|s| s.validate().map(|()| s))
+        };
+        match parsed {
+            Ok(stack) => {
+                let warpage = stack.audit_warpage();
+                let out = serde_json::json!({
+                    "stackupName": stack.name,
+                    "copperLayers": stack.copper_layer_count(),
+                    "laminationCycles": stack.lamination_cycles,
+                    "viaSpanCount": stack.via_spans.len(),
+                    "warpage": warpage,
+                });
+                println!("{out}");
+                return ExitCode::SUCCESS;
+            }
+            Err(e) => {
+                eprintln!("ep-kernel-cli --stackup validation refused: {e}");
                 return ExitCode::from(1);
             }
         }

@@ -1004,6 +1004,20 @@ pub enum LivePayload {
         #[serde(default)]
         config: Option<Box<crate::soc_thermal_cosim::SocThermalCosimConfig>>,
     },
+    PcbStackupAnalyze {
+        #[serde(default, rename = "copperLayers")]
+        copper_layers: Option<usize>,
+        #[serde(default, rename = "highSpeed")]
+        high_speed: Option<bool>,
+        #[serde(default, rename = "stackupSexpr")]
+        stackup_sexpr: Option<String>,
+        #[serde(default, rename = "targetZ0Ohm")]
+        target_z0_ohm: Option<f64>,
+        #[serde(default, rename = "targetZDiffOhm")]
+        target_z_diff_ohm: Option<f64>,
+        #[serde(default, rename = "backdrillStubMm")]
+        backdrill_stub_mm: Option<f64>,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -3336,6 +3350,148 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     ProvenanceBadge::SimulatedPhysicsModel,
                 ),
             }
+        }
+        LivePayload::PcbStackupAnalyze {
+            copper_layers,
+            high_speed,
+            stackup_sexpr,
+            target_z0_ohm,
+            target_z_diff_ohm,
+            backdrill_stub_mm,
+        } => {
+            let mut stack = if let Some(sexpr) = stackup_sexpr {
+                match ep_pcb::MultiLayerStackup::from_sexpr(sexpr) {
+                    Ok(s) => s,
+                    Err(reason) => {
+                        return LiveResponse::refused(
+                            req,
+                            backend,
+                            reason,
+                            ProvenanceBadge::SimulatedPhysicsModel,
+                        );
+                    }
+                }
+            } else {
+                let n = copper_layers.unwrap_or(8);
+                let hs = high_speed.unwrap_or(true);
+                match ep_pcb::MultiLayerStackup::symmetric_preset(n, hs) {
+                    Ok(s) => s,
+                    Err(reason) => {
+                        return LiveResponse::refused(
+                            req,
+                            backend,
+                            reason,
+                            ProvenanceBadge::SimulatedPhysicsModel,
+                        );
+                    }
+                }
+            };
+            if let Some(bd) = backdrill_stub_mm {
+                if let Some(vs) = stack.via_spans.first_mut() {
+                    vs.backdrill_remaining_stub_mm = Some(*bd);
+                }
+            }
+            if let Err(reason) = stack.validate() {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                );
+            }
+            let warpage = stack.audit_warpage();
+            let diel = stack
+                .layers
+                .iter()
+                .find(|l| {
+                    matches!(
+                        l.kind,
+                        ep_pcb::LayerMaterialKind::Prepreg | ep_pcb::LayerMaterialKind::Core
+                    )
+                })
+                .unwrap_or(&stack.layers[1]);
+            let cu_outer = &stack.layers[1];
+            let h_mm = (diel.thickness_um * 1e-3).max(0.05);
+            let t_mm = (cu_outer.thickness_um * 1e-3).max(0.01);
+            let z0_target = target_z0_ohm.unwrap_or(50.0);
+            let zd_target = target_z_diff_ohm.unwrap_or(100.0);
+            let se = match ep_pcb::synthesize_single_ended_width(
+                false,
+                z0_target,
+                h_mm,
+                t_mm,
+                diel.er_ref,
+            ) {
+                Ok(r) => r,
+                Err(reason) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+            let diff = match ep_pcb::synthesize_diff_pair_width(
+                zd_target,
+                0.15,
+                h_mm,
+                t_mm,
+                diel.er_ref,
+            ) {
+                Ok(r) => r,
+                Err(reason) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+            let disp_10g = ep_pcb::djordjevic_sarkar_eps(
+                diel.er_ref,
+                diel.tan_delta_ref,
+                diel.f_ref_ghz * 1e9,
+                10e9,
+            )
+            .unwrap();
+            let rough_10g = ep_pcb::compute_copper_roughness(
+                10e9,
+                25.0,
+                cu_outer.roughness_rq_um,
+                cu_outer.huray_radius_um,
+                cu_outer.huray_ratio_n_a,
+            )
+            .unwrap();
+            let exit_cu = (stack.copper_layer_count() / 2).max(1);
+            let via_rep = ep_pcb::analyze_via_stub(
+                &stack,
+                &stack.via_spans[0],
+                exit_cu,
+                z0_target,
+                diel.er_ref,
+                60.0,
+                240,
+            )
+            .ok();
+            LiveResponse::ok(
+                req,
+                backend,
+                ProvenanceBadge::SimulatedPhysicsModel,
+                "multilayer-stackup-ds-huray-via-stub",
+                None,
+                serde_json::json!({
+                    "stackupName": stack.name,
+                    "copperLayers": stack.copper_layer_count(),
+                    "warpage": warpage,
+                    "singleEnded": se,
+                    "differential": diff,
+                    "dispersion10Ghz": disp_10g,
+                    "roughness10Ghz": rough_10g,
+                    "viaStub": via_rep,
+                }),
+            )
         }
         LivePayload::HierarchicalAluSignoff { bit_width, arch } => {
             let carry_arch = match arch.to_ascii_lowercase().as_str() {

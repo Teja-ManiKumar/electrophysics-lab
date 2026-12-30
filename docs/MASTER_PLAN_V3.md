@@ -154,7 +154,7 @@
 
 *(Full math/physics spec: [TRACK_07_PCB_SIPI_PACKAGE_MIXED.md](./v3-specs/TRACK_07_PCB_SIPI_PACKAGE_MIXED.md))*
 
-- [ ] **TODO V3-058 (High-Layer 2L–16L+ Stackup, Dispersive Dielectrics & Via-Span Modeling):** Support arbitrary multi-layer PCB stackups with Djordjevic-Sarkar dispersive dielectrics, Huray/Hammerstad copper roughness, blind/buried/microvia definitions, back-drilled stubs, and single/differential impedance synthesis.
+- [x] **TODO V3-058 (High-Layer 2L–16L+ Stackup, Dispersive Dielectrics & Via-Span Modeling):** Support arbitrary multi-layer PCB stackups with Djordjevic-Sarkar dispersive dielectrics, Huray/Hammerstad copper roughness, blind/buried/microvia definitions, back-drilled stubs, and single/differential impedance synthesis.
 - [ ] **TODO V3-059 (Interactive Push-and-Shove, Diff-Pair Phase Tuning & Multi-Net Autorouter):** Upgrade `pns_router.rs` to full obstacle push-and-shove, walkaround, differential-pair coupled routing with intra-pair phase tuning, meander length-matching, teardrops, via stitching, and rip-up-and-reroute global autorouting.
 - [ ] **TODO V3-060 (Comprehensive PCB Constraint DRC & Manufacturing DFM Signoff Engine):** Enforce net-class clearances, high-voltage IPC-2221 creepage/clearance, differential-pair rules, acid traps, copper slivers, minimum annular rings, solder-mask web bridges, silkscreen-over-pad, drill-to-copper, and trace ampacity/fusing checks.
 - [ ] **TODO V3-061 (Coupled Multi-Aggressor Signal Integrity, IBIS Buffers & Eye-Diagram/BER Engine):** Extract frequency-dependent coupled RLGC/S-parameters from Track 3 EM, model nonlinear IBIS driver/receiver buffers, compute FEXT/NEXT crosstalk, TDR impedance reflections, and statistical eye-diagram / bathtub BER margins.
