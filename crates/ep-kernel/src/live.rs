@@ -1038,6 +1038,16 @@ pub enum LivePayload {
         #[serde(default)]
         rules: Option<Box<ep_pcb::SignoffRuleConfig>>,
     },
+    SiEyeIbisAnalyze {
+        #[serde(default)]
+        preset: Option<String>,
+        #[serde(default, rename = "bitRateGbps")]
+        bit_rate_gbps: Option<f64>,
+        #[serde(default, rename = "aggressorCount")]
+        aggressor_count: Option<usize>,
+        #[serde(default, rename = "mismatchOhm")]
+        mismatch_ohm: Option<f64>,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -5286,6 +5296,70 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "pcb-drc-dfm-ipc2152-signoff",
+                    None,
+                    val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::SiEyeIbisAnalyze {
+            preset,
+            bit_rate_gbps,
+            aggressor_count,
+            mismatch_ohm,
+        } => {
+            let outcome = (|| -> Result<serde_json::Value, String> {
+                let p = preset.as_deref().unwrap_or("coupled_channel_eye");
+                if p != "coupled_channel_eye" {
+                    return Err(format!("unsupported siEyeIbisAnalyze preset '{p}'"));
+                }
+                let br = bit_rate_gbps.unwrap_or(5.0);
+                let k = aggressor_count.unwrap_or(2);
+                let z_mid = mismatch_ohm.unwrap_or(65.0);
+                if !br.is_finite() || br <= 0.0 || !z_mid.is_finite() || z_mid <= 1.0 {
+                    return Err("bitRateGbps and mismatchOhm must be finite and positive".into());
+                }
+                let segs = vec![
+                    ep_pcb::CoupledLineSegment::single_ended(0.04, 50.0, 3.6, 4.0, 1.5e-4),
+                    ep_pcb::CoupledLineSegment::single_ended(0.03, z_mid, 3.6, 4.0, 1.5e-4),
+                    ep_pcb::CoupledLineSegment::single_ended(0.04, 50.0, 3.6, 4.0, 1.5e-4),
+                ];
+                let eye = ep_pcb::simulate_prbs_eye_and_bathtub(
+                    &segs,
+                    50.0,
+                    1.0,
+                    br,
+                    k,
+                    0.02,
+                    0.015,
+                    ep_pcb::PrbsKind::Prbs15,
+                )?;
+                let ibis = ep_packager::IbisBufferModel::cmos_reference(
+                    "LIVE_IO_50R",
+                    1.8,
+                    30.0,
+                    1.5e-12,
+                    120e-12,
+                    ep_packager::PackageFootprint::Qfn32.typical_parasitics(),
+                )?;
+                let kf = ibis.solve_ku_kd_from_vt(true)?;
+                Ok(serde_json::json!({
+                    "eye": eye,
+                    "ibisModel": ibis.model_name,
+                    "ibisKFactorSamples": kf.len(),
+                }))
+            })();
+            match outcome {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "si-telegrapher-tdr-eye-ibis",
                     None,
                     val,
                 ),

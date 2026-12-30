@@ -90,9 +90,12 @@ pub use schematic_erc::{
 };
 pub use sipi::{
     analyze_diff_pair, analyze_pdn_impedance, compute_channel_sparams_and_tdr,
-    coupled_microstrip_z_diff, run_pcb_sipi_signoff, ChannelSipiAnalysis, DecapSpec,
-    DiffPairAnalysis, DiffPairSpec, PcbSipiSignoffConfig, PcbSipiSignoffReport, PdnAnalysis,
-    PdnImpedancePoint, SParamPoint, TdrPoint,
+    coupled_microstrip_z_diff, evaluate_cascade_sparam, generate_prbs_bits, high_precision_erfc,
+    run_pcb_sipi_signoff, simulate_cascade_step_tdr, simulate_coupled_next_fext,
+    simulate_prbs_eye_and_bathtub, ChannelSipiAnalysis, ComplexSParamMatrix, CoupledLineSegment,
+    CrosstalkWaveReport, DecapSpec, DiffPairAnalysis, DiffPairSpec, EyeBathtubReport,
+    PcbSipiSignoffConfig, PcbSipiSignoffReport, PdnAnalysis, PdnImpedancePoint, PrbsKind,
+    SParamPoint, StepTdrProfileReport, TdrPoint,
 };
 pub use stackup::{CopperLayer, PcbBoard, PcbStackup, TraceSegment, Via};
 pub use zip_writer::{build_stored_zip, crc32_ieee, encode_base64};

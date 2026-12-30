@@ -116,7 +116,8 @@ pub use invention_engine::{
     Dim, DriveWaveformSpec, InventionComponentSpec, ParamDecl, StateDecl,
 };
 pub use ltra::{
-    bessel_i0e, bessel_i1e, build_ltra_companion, LossyTline, LtraCompanion, LtraHistoryState,
+    bessel_i0e, bessel_i1e, build_coupled_tline2_companion, build_ltra_companion, CoupledTline2,
+    CoupledTline2State, LossyTline, LtraCompanion, LtraHistoryState,
 };
 pub use monte_carlo::{
     inv_normal_cdf, run_monte_carlo, run_monte_carlo_range, CornerSweepMode, FailureBreakdown,

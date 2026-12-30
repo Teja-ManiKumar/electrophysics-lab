@@ -324,6 +324,13 @@ export type LivePayload =
       board?: Record<string, unknown>;
       rules?: Record<string, unknown>;
     }
+  | {
+      kind: 'siEyeIbisAnalyze';
+      preset?: string;
+      bitRateGbps?: number;
+      aggressorCount?: number;
+      mismatchOhm?: number;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }

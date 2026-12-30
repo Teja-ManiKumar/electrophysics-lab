@@ -341,3 +341,105 @@ pub fn build_ltra_companion(
         i_hist2: hist.i2_dc - g_eff * hist.v2_dc + dih2,
     }
 }
+
+/// Symmetric two-conductor coupled lossy RLC transmission line modeled via exact even/odd
+/// modal decomposition into two decoupled `LossyTline` channels (`V3-061`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CoupledTline2 {
+    pub label: String,
+    pub r_self_per_m: f64,
+    pub l_self_per_m: f64,
+    pub l_mutual_per_m: f64,
+    pub c_self_per_m: f64,
+    pub c_mutual_per_m: f64,
+    pub len_m: f64,
+}
+
+impl CoupledTline2 {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.r_self_per_m < 0.0
+            || self.l_self_per_m <= self.l_mutual_per_m.abs()
+            || self.c_self_per_m <= self.c_mutual_per_m.abs()
+            || self.len_m <= 0.0
+        {
+            return Err(format!(
+                "CoupledTline2 '{}': matrix must be symmetric positive-definite with len_m > 0",
+                self.label
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn even_mode(&self) -> LossyTline {
+        LossyTline {
+            label: format!("{}_even", self.label),
+            port1_pos: 1,
+            port1_neg: 0,
+            port2_pos: 2,
+            port2_neg: 0,
+            r_per_m: self.r_self_per_m,
+            l_per_m: self.l_self_per_m + self.l_mutual_per_m,
+            c_per_m: self.c_self_per_m - self.c_mutual_per_m,
+            len_m: self.len_m,
+        }
+    }
+
+    pub fn odd_mode(&self) -> LossyTline {
+        LossyTline {
+            label: format!("{}_odd", self.label),
+            port1_pos: 1,
+            port1_neg: 0,
+            port2_pos: 2,
+            port2_neg: 0,
+            r_per_m: self.r_self_per_m,
+            l_per_m: self.l_self_per_m - self.l_mutual_per_m,
+            c_per_m: self.c_self_per_m + self.c_mutual_per_m,
+            len_m: self.len_m,
+        }
+    }
+
+    /// Exact closed-form backward (NEXT) and forward (FEXT) coupling coefficients.
+    pub fn coupling_coefficients(&self) -> (f64, f64) {
+        let kc = self.c_mutual_per_m / self.c_self_per_m;
+        let kl = self.l_mutual_per_m / self.l_self_per_m;
+        (0.25 * (kc + kl), 0.5 * (kc - kl))
+    }
+}
+
+/// Decoupled modal state for a 2-conductor coupled transient line.
+#[derive(Debug, Clone)]
+pub struct CoupledTline2State {
+    pub even_hist: LtraHistoryState,
+    pub odd_hist: LtraHistoryState,
+}
+
+impl CoupledTline2State {
+    pub fn new_zero_dc() -> Self {
+        Self {
+            even_hist: LtraHistoryState::new_dc(0.0, 0.0, 0.0, 0.0),
+            odd_hist: LtraHistoryState::new_dc(0.0, 0.0, 0.0, 0.0),
+        }
+    }
+}
+
+/// Evaluate exact `2x2` coupled port conductances and history currents for `(aggressor, victim)`.
+pub fn build_coupled_tline2_companion(
+    line: &CoupledTline2,
+    state: &CoupledTline2State,
+    t_now: f64,
+    dt_s: f64,
+) -> ([[f64; 2]; 2], [f64; 2], [f64; 2]) {
+    let ev = build_ltra_companion(&line.even_mode(), &state.even_hist, t_now, dt_s);
+    let od = build_ltra_companion(&line.odd_mode(), &state.odd_hist, t_now, dt_s);
+    let g_self = 0.5 * (ev.g_eff + od.g_eff);
+    let g_mut = 0.5 * (ev.g_eff - od.g_eff);
+    let i_hist1 = [
+        0.5 * (ev.i_hist1 + od.i_hist1),
+        0.5 * (ev.i_hist1 - od.i_hist1),
+    ];
+    let i_hist2 = [
+        0.5 * (ev.i_hist2 + od.i_hist2),
+        0.5 * (ev.i_hist2 - od.i_hist2),
+    ];
+    ([[g_self, g_mut], [g_mut, g_self]], i_hist1, i_hist2)
+}

@@ -16,8 +16,8 @@ pub use alu_signoff::{
 };
 pub use epic::{EpicBundle, EPIC_FORMAT};
 pub use ibis::{
-    estimate_ground_bounce_v, IbisIvPoint, IbisPinModel, PackageFootprint, PackageParasitics,
-    PinRole,
+    estimate_ground_bounce_v, IbisBufferModel, IbisIvPoint, IbisKFactorPoint, IbisPinModel,
+    IbisRampSpec, IbisVtPoint, IbisWaveformTable, PackageFootprint, PackageParasitics, PinRole,
 };
 pub use nldm::{
     characterize_cmos_corner, corner_effective_r_on, simulate_stage_point, CornerName, NldmSample,
