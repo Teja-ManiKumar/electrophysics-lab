@@ -1,0 +1,6 @@
+create_clock -name clk -period 10.0 [get_ports clk]
+set_clock_uncertainty 0.12 [get_clocks clk]
+set_input_delay -clock clk -max 1.0 [get_ports {rst uart_start uart_tx_data uart_baud_div spi_start spi_tx_word spi_miso usb_valid usb_bit_in usb_token_data async_sof_in}]
+set_input_delay -clock clk -min 0.2 [get_ports {rst uart_start uart_tx_data uart_baud_div spi_start spi_tx_word spi_miso usb_valid usb_bit_in usb_token_data async_sof_in}]
+set_output_delay -clock clk -max 1.0 [get_ports {uart_tx uart_busy spi_sclk spi_mosi spi_cs_n spi_rx_word spi_done usb_nrzi_out usb_stuff_active usb_crc5 sof_sync_out}]
+set_output_delay -clock clk -min 0.1 [get_ports {uart_tx uart_busy spi_sclk spi_mosi spi_cs_n spi_rx_word spi_done usb_nrzi_out usb_stuff_active usb_crc5 sof_sync_out}]

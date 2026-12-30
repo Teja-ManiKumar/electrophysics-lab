@@ -1,0 +1,41 @@
+{
+  "suite": "TODO V3-040 Real Multi-Thousand-Gate Open-RTL Regression Suite",
+  "pdk": "sky130_fd_sc_hd",
+  "cores": [
+    {
+      "id": "serial_parallel_mul16",
+      "top": "serial_parallel_mul16",
+      "rtl": "serial_parallel_mul16.sv",
+      "sdc": "serial_parallel_mul16.sdc",
+      "category": "arithmetic_multiplier"
+    },
+    {
+      "id": "pipelined_div16",
+      "top": "pipelined_div16",
+      "rtl": "pipelined_div16.sv",
+      "sdc": "pipelined_div16.sdc",
+      "category": "arithmetic_divider"
+    },
+    {
+      "id": "xtea_aes_cipher",
+      "top": "xtea_aes_cipher",
+      "rtl": "xtea_aes_cipher.sv",
+      "sdc": "xtea_aes_cipher.sdc",
+      "category": "crypto_block_cipher"
+    },
+    {
+      "id": "comm_uart_spi_usb_cdc",
+      "top": "comm_uart_spi_usb_cdc",
+      "rtl": "comm_uart_spi_usb_cdc.sv",
+      "sdc": "comm_uart_spi_usb_cdc.sdc",
+      "category": "serial_usb_cdc_controller"
+    },
+    {
+      "id": "rv32i_core",
+      "top": "rv32i_core",
+      "rtl": "rv32i_core.sv",
+      "sdc": "rv32i_core.sdc",
+      "category": "riscv_32bit_cpu"
+    }
+  ]
+}

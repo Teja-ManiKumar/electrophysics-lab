@@ -921,29 +921,50 @@ impl SimNetlist {
                 })?;
                 let mut in_nets = vec![clk, d];
                 let mut in_pins = vec!["CLK".to_string(), "D".to_string()];
-                let (async_reset, rst_active_high) = if let Some(rstn) = cell.inputs.get("RESET_B")
-                {
-                    in_nets.push(rstn.clone());
-                    in_pins.push("RESET_B".into());
-                    (true, false)
-                } else if let Some(rstn) = cell.inputs.get("RN") {
-                    in_nets.push(rstn.clone());
-                    in_pins.push("RN".into());
-                    (true, false)
-                } else if let Some(rst) = cell.inputs.get("RESET") {
-                    in_nets.push(rst.clone());
-                    in_pins.push("RESET".into());
-                    (true, true)
-                } else {
-                    (false, true)
-                };
+                let (async_reset, rst_active_high, rst_val) =
+                    if let Some(rstn) = cell.inputs.get("RESET_B") {
+                        in_nets.push(rstn.clone());
+                        in_pins.push("RESET_B".into());
+                        (true, false, Logic4Vec::zero(1))
+                    } else if let Some(rstn) = cell.inputs.get("RN") {
+                        in_nets.push(rstn.clone());
+                        in_pins.push("RN".into());
+                        (true, false, Logic4Vec::zero(1))
+                    } else if let Some(rst) = cell.inputs.get("RESET") {
+                        in_nets.push(rst.clone());
+                        in_pins.push("RESET".into());
+                        (true, true, Logic4Vec::zero(1))
+                    } else if let Some(setn) = cell.inputs.get("SET_B") {
+                        in_nets.push(setn.clone());
+                        in_pins.push("SET_B".into());
+                        (true, false, Logic4Vec::ones(1))
+                    } else if let Some(setn) = cell.inputs.get("SN") {
+                        in_nets.push(setn.clone());
+                        in_pins.push("SN".into());
+                        (true, false, Logic4Vec::ones(1))
+                    } else if let Some(set) = cell.inputs.get("SET") {
+                        in_nets.push(set.clone());
+                        in_pins.push("SET".into());
+                        (true, true, Logic4Vec::ones(1))
+                    } else {
+                        let init_one = ct.contains("dfstp") || ct.contains("dffsnq");
+                        (
+                            false,
+                            true,
+                            if init_one {
+                                Logic4Vec::ones(1)
+                            } else {
+                                Logic4Vec::zero(1)
+                            },
+                        )
+                    };
                 gates.push(SimGate {
                     instance_name: cell.instance_name.clone(),
                     kind: SimGateKind::Dff {
                         posedge: true,
                         async_reset,
                         rst_active_high,
-                        rst_val: Logic4Vec::zero(1),
+                        rst_val,
                     },
                     inputs: in_nets,
                     input_pins: in_pins,
@@ -2166,6 +2187,14 @@ impl CompiledCycleSim {
         })
     }
 
+    /// Initialize every DFF output net to its reset/preset value (`dff.rst_val`)
+    /// for 2-state cycle-0 parity with RTL/gate simulators while keeping `compile()` 4-state `X`.
+    pub fn init_dffs_to_reset(&mut self) {
+        for dff in &self.dffs {
+            self.state[dff.out_net] = dff.rst_val;
+            self.prev_state[dff.out_net] = dff.rst_val;
+        }
+    }
     pub fn add_assertion(&mut self, spec: SimAssertionSpec) -> Result<(), String> {
         let idx = *self
             .net_index

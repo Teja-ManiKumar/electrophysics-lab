@@ -115,7 +115,7 @@
 - [x] **TODO V3-037 (Compiled High-Speed 4-State/7-State Event & Cycle HDL Simulator):** Build a compiled-IR digital simulator supporting IEEE 4-state (`0/1/X/Z`) and 7-state drive-strength resolution, SDF back-annotated gate-level timing simulation, assertion checking, and VCD/FST waveform export.
 - [x] **TODO V3-038 (Multi-Corner Multi-Mode Static Timing Analysis Engine):** Upgrade `ep-logic` STA with full Liberty NLDM & CCS table interpolation, Arnoldi/D2M RC interconnect delay from IEEE 1481 `.spef`, full SDC constraint parsing (generated clocks, false/multicycle paths, clock uncertainty), OCV/AOCV derating, and clock-domain-crossing (CDC) structural checks.
 - [x] **TODO V3-039 (Native CDCL SAT & SMT-LIB2/BTOR2 Formal Verification Engine):** Implement a clean-room CDCL SAT solver (watched literals, conflict-driven clause learning, VSIDS, restarts) driving combinational equivalence checking (CEC), sequential bounded model checking (BMC), k-induction, and minimal counterexample waveform generation.
-- [ ] **TODO V3-040 (Real Multi-Thousand-Gate Open-RTL Regression Suite):** Validate the entire Track 4 compiler/synthesis/STA/formal stack against real complex open-RTL cores (multipliers, cryptographic AES/SHA cores, UART/SPI/USB-CDC controllers, full 32-bit RISC-V processors) with zero-error equivalence proofs.
+- [x] **TODO V3-040 (Real Multi-Thousand-Gate Open-RTL Regression Suite):** Validate the entire Track 4 compiler/synthesis/STA/formal stack against real complex open-RTL cores (multipliers, cryptographic AES/SHA cores, UART/SPI/USB-CDC controllers, full 32-bit RISC-V processors) with zero-error equivalence proofs.
 
 ---
 

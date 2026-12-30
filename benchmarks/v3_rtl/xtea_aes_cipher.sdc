@@ -1,0 +1,6 @@
+create_clock -name clk -period 12.0 [get_ports clk]
+set_clock_uncertainty 0.15 [get_clocks clk]
+set_input_delay -clock clk -max 1.0 [get_ports {rst load step mode_aes din0 din1 key0 key1 key2 key3}]
+set_input_delay -clock clk -min 0.2 [get_ports {rst load step mode_aes din0 din1 key0 key1 key2 key3}]
+set_output_delay -clock clk -max 1.0 [get_ports {dout0 dout1 round_cnt}]
+set_output_delay -clock clk -min 0.1 [get_ports {dout0 dout1 round_cnt}]

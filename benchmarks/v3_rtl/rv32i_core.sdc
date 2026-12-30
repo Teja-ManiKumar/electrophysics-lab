@@ -1,0 +1,6 @@
+create_clock -name clk -period 20.0 [get_ports clk]
+set_clock_uncertainty 0.20 [get_clocks clk]
+set_input_delay -clock clk -max 1.5 [get_ports {rst imem_rdata dmem_rdata}]
+set_input_delay -clock clk -min 0.2 [get_ports {rst imem_rdata dmem_rdata}]
+set_output_delay -clock clk -max 1.5 [get_ports {imem_addr dmem_addr dmem_wdata dmem_we dbg_wb_data dbg_x1 dbg_x2 dbg_x3}]
+set_output_delay -clock clk -min 0.1 [get_ports {imem_addr dmem_addr dmem_wdata dmem_we dbg_wb_data dbg_x1 dbg_x2 dbg_x3}]

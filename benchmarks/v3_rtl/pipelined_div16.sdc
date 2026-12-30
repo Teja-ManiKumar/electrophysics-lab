@@ -1,0 +1,6 @@
+create_clock -name clk -period 15.0 [get_ports clk]
+set_clock_uncertainty 0.15 [get_clocks clk]
+set_input_delay -clock clk -max 1.0 [get_ports {rst valid_in dividend divisor}]
+set_input_delay -clock clk -min 0.2 [get_ports {rst valid_in dividend divisor}]
+set_output_delay -clock clk -max 1.0 [get_ports {quotient remainder div_by_zero valid_out}]
+set_output_delay -clock clk -min 0.1 [get_ports {quotient remainder div_by_zero valid_out}]
