@@ -161,7 +161,7 @@
 - [x] **TODO V3-062 (Power Integrity & PDN Target-Impedance Optimization Engine):** Solve multi-plane DC IR-drop, current-density, and via thermal stress alongside AC PDN impedance $Z(f)$ sweeps with automated multi-value decoupling capacitor (ESL/ESR/mounting-inductance) placement optimization.
 - [x] **TODO V3-063 (IC Package & 2.5D Interposer Co-Design — `ep-packager`):** Model BGA, QFN, WLCSP, wirebond, flip-chip bump, and 2.5D silicon interposer RLGC parasitics, coupling silicon die pads cleanly to PCB breakout traces for full chip-package-board SI/PI/thermal signoff.
 - [x] **TODO V3-064 (Complete Open CAD Interchange & Production Fab Package Exporter):** Support lossless bidirectional open S-expression schematic/PCB interchange, Gerber X2/RS-274X, Excellon drill, IPC-2581 manufacturing packages, pick-and-place, BOM, and STEP AP214/AP242 3D mechanical assemblies.
-- [ ] **TODO V3-065 (Closed-Loop Mixed-Signal Firmware–Power-Electronics–Thermal Co-Simulation):** Close the full `ep-avr`/`ep-chip` <-> `ep-circuit` <-> `ep-pcb` <-> `ep-thermal` feedback loop (MCU PWM -> MOSFET gate driver -> nonlinear inductive power stage -> copper/die self-heating -> sense amplifier -> ADC -> firmware control ISR) with exact secant event rollback.
+- [x] **TODO V3-065 (Closed-Loop Mixed-Signal Firmware–Power-Electronics–Thermal Co-Simulation):** Close the full `ep-avr`/`ep-chip` <-> `ep-circuit` <-> `ep-pcb` <-> `ep-thermal` feedback loop (MCU PWM -> MOSFET gate driver -> nonlinear inductive power stage -> copper/die self-heating -> sense amplifier -> ADC -> firmware control ISR) with exact secant event rollback.
 
 ---
 

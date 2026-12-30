@@ -210,6 +210,80 @@ impl AdcPinState {
     }
 }
 
+/// N-bit SAR ADC sample-and-hold stage with finite switch/source RC acquisition settling.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SarAdcSampler {
+    pub bits: u8,
+    pub v_ref_v: f64,
+    pub c_sh_f: f64,
+    pub r_mux_ohm: f64,
+    pub v_sh_held_v: f64,
+}
+
+impl SarAdcSampler {
+    pub fn new(bits: u8, v_ref_v: f64, c_sh_f: f64, r_mux_ohm: f64) -> Result<Self, String> {
+        if bits == 0 || bits > 16 || !v_ref_v.is_finite() || v_ref_v <= 0.0 || c_sh_f <= 0.0 {
+            return Err("invalid SAR ADC sampler parameters".into());
+        }
+        Ok(Self {
+            bits,
+            v_ref_v,
+            c_sh_f,
+            r_mux_ohm: r_mux_ohm.max(0.0),
+            v_sh_held_v: 0.0,
+        })
+    }
+
+    /// Track input voltage over `t_acq_s` through `r_src_ohm + r_mux_ohm` and quantize to integer code.
+    pub fn sample_code(&mut self, v_in_v: f64, r_src_ohm: f64, t_acq_s: f64) -> u16 {
+        let r_tot = (r_src_ohm.max(0.0) + self.r_mux_ohm).max(1.0);
+        let tau = r_tot * self.c_sh_f;
+        let frac = 1.0 - (-(t_acq_s.max(0.0) / tau).min(60.0)).exp();
+        self.v_sh_held_v += (v_in_v - self.v_sh_held_v) * frac;
+        let max_code = ((1u32 << self.bits) - 1) as f64;
+        ((self.v_sh_held_v / self.v_ref_v).clamp(0.0, 1.0) * max_code).round() as u16
+    }
+}
+
+/// Analog comparator threshold detector (OCP/OTP/UVLO) with hysteresis for `< 1 ps` rollback.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnalogComparatorThreshold {
+    pub threshold: f64,
+    pub hysteresis: f64,
+    pub tripped: bool,
+}
+
+impl AnalogComparatorThreshold {
+    pub fn new(threshold: f64, hysteresis: f64) -> Self {
+        Self {
+            threshold,
+            hysteresis: hysteresis.max(0.0),
+            tripped: false,
+        }
+    }
+
+    /// Signed crossing function `f(x)` for Brent/secant root finding (`f > 0` when crossing active trip).
+    pub fn eval_residual(&self, value: f64) -> f64 {
+        if self.tripped {
+            value - (self.threshold - self.hysteresis)
+        } else {
+            value - self.threshold
+        }
+    }
+
+    pub fn update(&mut self, value: f64) -> bool {
+        let prev = self.tripped;
+        if !self.tripped && value >= self.threshold {
+            self.tripped = true;
+        } else if self.tripped && value <= self.threshold - self.hysteresis {
+            self.tripped = false;
+        }
+        self.tripped != prev
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -504,9 +504,9 @@ impl MixedScheduler {
                 )
                 .map_err(MixedError::Circuit)?;
 
-            // 4. Secant threshold-crossing check across all ADC bridges.
-            let mut earliest_u: Option<f64> = None;
-            for adc in &self.adc_pins {
+            // 4. Exact < 1 ps Brent/secant threshold-crossing check across all ADC bridges.
+            let mut crossing_candidate: Option<(usize, f64, f64, f64)> = None;
+            for (a_idx, adc) in self.adc_pins.iter().enumerate() {
                 let c = &adc.config;
                 let v_prev = TransientCircuit::node_voltage(&prev_state, c.pin_node)
                     - TransientCircuit::node_voltage(&prev_state, c.vss_node);
@@ -515,31 +515,77 @@ impl MixedScheduler {
                 let span = TransientCircuit::node_voltage(&cand_state, c.vdd_node)
                     - TransientCircuit::node_voltage(&cand_state, c.vss_node);
                 if let Some(u) = adc.crossing_fraction(v_prev, v_curr, span) {
-                    earliest_u = Some(match earliest_u {
-                        Some(cur) => cur.min(u),
-                        None => u,
-                    });
+                    let (up, dn) = adc.active_thresholds(span);
+                    let th = if v_curr > v_prev { up } else { dn };
+                    let better = match crossing_candidate {
+                        Some((_, cur_u, _, _)) => u < cur_u,
+                        None => true,
+                    };
+                    if better {
+                        if let Some(th_v) = th {
+                            let sign = if v_curr > v_prev { 1.0 } else { -1.0 };
+                            crossing_candidate = Some((a_idx, u, th_v, sign));
+                        }
+                    }
                 }
             }
 
-            // Roll back and re-step accurately to `t_cross_ps` if crossing occurred mid-step.
-            let (final_ps, rolled_back) = if let Some(u) = earliest_u {
-                let offset_ps = ((u * (dt_ps as f64)).ceil() as u64).clamp(1, dt_ps);
-                let t_cross = self.now_ps + offset_ps;
-                if t_cross < target_ps {
-                    self.threshold_rollbacks += 1;
-                    let sub_dt_ps = t_cross - self.now_ps;
-                    let mut rolled = prev_state;
-                    self.circuit
-                        .step_with_stamps(
-                            &mut rolled,
-                            (sub_dt_ps as f64) * 1e-12,
-                            |offset_s| self.stamps_at_f64(start_ps + offset_s * 1e12),
-                            &self.opts,
+            // Roll back and converge onto exact crossing `t* in (t_n, t_{n+1})` to < 1 ps via Brent/secant.
+            let (final_ps, rolled_back) = if let Some((a_idx, _u, th_v, sign)) = crossing_candidate
+            {
+                if dt_ps > 1 {
+                    let adc_cfg = self.adc_pins[a_idx].config.clone();
+                    let eval_crossing =
+                        |offset_ps: f64| -> Result<(f64, TransientState), MixedError> {
+                            let clamped_s = (offset_ps * 1e-12).max(1e-15);
+                            let mut st_try = prev_state.clone();
+                            self.circuit
+                                .step_with_stamps(
+                                    &mut st_try,
+                                    clamped_s,
+                                    |os| self.stamps_at_f64(start_ps + os * 1e12),
+                                    &self.opts,
+                                )
+                                .map_err(MixedError::Circuit)?;
+                            let v_rel = TransientCircuit::node_voltage(&st_try, adc_cfg.pin_node)
+                                - TransientCircuit::node_voltage(&st_try, adc_cfg.vss_node);
+                            Ok((sign * (v_rel - th_v), st_try))
+                        };
+
+                    let f_a = sign
+                        * (TransientCircuit::node_voltage(&prev_state, adc_cfg.pin_node)
+                            - TransientCircuit::node_voltage(&prev_state, adc_cfg.vss_node)
+                            - th_v);
+                    let f_b = sign
+                        * (TransientCircuit::node_voltage(&cand_state, adc_cfg.pin_node)
+                            - TransientCircuit::node_voltage(&cand_state, adc_cfg.vss_node)
+                            - th_v);
+
+                    let root_res = if f_a * f_b <= 0.0 {
+                        find_threshold_crossing_brent_ps_with_eval(
+                            0.0,
+                            dt_ps as f64,
+                            f_a,
+                            f_b,
+                            |off_ps| eval_crossing(off_ps).ok().map(|(val, _)| val),
                         )
-                        .map_err(MixedError::Circuit)?;
-                    cand_state = rolled;
-                    (t_cross, true)
+                    } else {
+                        Err("no sign change".into())
+                    };
+
+                    let t_cross_off = match root_res {
+                        Ok(xc) => (xc.t_cross_f64_ps.ceil() as u64).clamp(1, dt_ps),
+                        Err(_) => ((_u * (dt_ps as f64)).ceil() as u64).clamp(1, dt_ps),
+                    };
+                    let t_cross = self.now_ps + t_cross_off;
+                    if t_cross < target_ps {
+                        let (_, exact_state) = eval_crossing(t_cross_off as f64)?;
+                        self.threshold_rollbacks += 1;
+                        cand_state = exact_state;
+                        (t_cross, true)
+                    } else {
+                        (target_ps, false)
+                    }
                 } else {
                     (target_ps, false)
                 }
@@ -753,6 +799,145 @@ impl MixedScheduler {
             dac_currents_a,
         });
     }
+}
+
+/// Result of exact `< 1 ps` Brent/secant analog threshold-crossing root finding.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThresholdCrossing {
+    pub t_cross_f64_ps: f64,
+    pub t_cross_u64_ps: u64,
+    pub iterations: usize,
+    pub residual: f64,
+}
+
+/// Bracketed Brent/secant root finder locating `f(t*) = 0` inside `[t_a_ps, t_b_ps]`
+/// to sub-picosecond (`<= 1e-4 ps`) tolerance.
+pub fn find_threshold_crossing_brent_ps<F>(
+    t_a_ps: f64,
+    t_b_ps: f64,
+    mut eval_f: F,
+) -> Result<ThresholdCrossing, String>
+where
+    F: FnMut(f64) -> f64,
+{
+    if !t_a_ps.is_finite() || !t_b_ps.is_finite() || t_b_ps <= t_a_ps {
+        return Err("invalid crossing bracket [t_a_ps, t_b_ps]".into());
+    }
+    let f_a = eval_f(t_a_ps);
+    let f_b = eval_f(t_b_ps);
+    find_threshold_crossing_brent_ps_with_eval(t_a_ps, t_b_ps, f_a, f_b, |t| Some(eval_f(t)))
+}
+
+fn find_threshold_crossing_brent_ps_with_eval<F>(
+    t_a_ps: f64,
+    t_b_ps: f64,
+    fa_in: f64,
+    fb_in: f64,
+    mut eval_f: F,
+) -> Result<ThresholdCrossing, String>
+where
+    F: FnMut(f64) -> Option<f64>,
+{
+    if !fa_in.is_finite() || !fb_in.is_finite() {
+        return Err("non-finite residual at crossing bracket endpoints".into());
+    }
+    if fa_in == 0.0 {
+        return Ok(ThresholdCrossing {
+            t_cross_f64_ps: t_a_ps,
+            t_cross_u64_ps: t_a_ps.max(0.0).round() as u64,
+            iterations: 0,
+            residual: 0.0,
+        });
+    }
+    if fb_in == 0.0 {
+        return Ok(ThresholdCrossing {
+            t_cross_f64_ps: t_b_ps,
+            t_cross_u64_ps: t_b_ps.max(0.0).round() as u64,
+            iterations: 0,
+            residual: 0.0,
+        });
+    }
+    if fa_in.signum() == fb_in.signum() {
+        return Err(format!(
+            "crossing bracket does not straddle zero: f({t_a_ps})={fa_in:.4e}, f({t_b_ps})={fb_in:.4e}"
+        ));
+    }
+
+    let mut a = t_a_ps;
+    let mut b = t_b_ps;
+    let mut fa = fa_in;
+    let mut fb = fb_in;
+    if fa.abs() < fb.abs() {
+        std::mem::swap(&mut a, &mut b);
+        std::mem::swap(&mut fa, &mut fb);
+    }
+    let mut c = a;
+    let mut fc = fa;
+    let mut d = b - a;
+    let mut mflag = true;
+
+    let tol_ps = 1.0e-4_f64;
+    let tol_f = 1.0e-15_f64;
+
+    for iter in 1..=64 {
+        if fb.abs() <= tol_f || (b - a).abs() <= tol_ps {
+            return Ok(ThresholdCrossing {
+                t_cross_f64_ps: b,
+                t_cross_u64_ps: b.max(0.0).round() as u64,
+                iterations: iter,
+                residual: fb,
+            });
+        }
+        let mut s = if (fa - fc).abs() > 1e-30 && (fb - fc).abs() > 1e-30 {
+            // Inverse quadratic interpolation.
+            a * fb * fc / ((fa - fb) * (fa - fc))
+                + b * fa * fc / ((fb - fa) * (fb - fc))
+                + c * fa * fb / ((fc - fa) * (fc - fb))
+        } else {
+            // Secant step.
+            b - fb * (b - a) / (fb - fa)
+        };
+
+        let lo_bound = (3.0 * a + b) * 0.25;
+        let cond1 = !((s > lo_bound.min(b)) && (s < lo_bound.max(b)));
+        let cond2 = mflag && (s - b).abs() >= (b - c).abs() * 0.5;
+        let cond3 = !mflag && (s - b).abs() >= (c - d).abs() * 0.5;
+        let cond4 = mflag && (b - c).abs() < tol_ps;
+        let cond5 = !mflag && (c - d).abs() < tol_ps;
+        if cond1 || cond2 || cond3 || cond4 || cond5 || !s.is_finite() {
+            s = 0.5 * (a + b);
+            mflag = true;
+        } else {
+            mflag = false;
+        }
+
+        let fs = eval_f(s).ok_or_else(|| "analog evaluation failed during rollback".to_string())?;
+        if !fs.is_finite() {
+            return Err("non-finite residual during Brent rollback".into());
+        }
+        d = c;
+        c = b;
+        fc = fb;
+        if fa.signum() != fs.signum() {
+            b = s;
+            fb = fs;
+        } else {
+            a = s;
+            fa = fs;
+        }
+        if fa.abs() < fb.abs() {
+            std::mem::swap(&mut a, &mut b);
+            std::mem::swap(&mut fa, &mut fb);
+        }
+    }
+
+    Ok(ThresholdCrossing {
+        t_cross_f64_ps: b,
+        t_cross_u64_ps: b.max(0.0).round() as u64,
+        iterations: 64,
+        residual: fb,
+    })
 }
 
 /// Deterministic SHA-256 fingerprint over canonical IEEE-754 little-endian waveform buffers.

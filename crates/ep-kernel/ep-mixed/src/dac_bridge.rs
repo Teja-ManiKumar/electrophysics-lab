@@ -230,3 +230,56 @@ impl DacPinState {
         self.stamp_at_f64(now_ps as f64)
     }
 }
+
+/// Half-bridge rail-referenced Norton gate-driver configuration with hardware dead-time guard.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GateDriverBridgeConfig {
+    pub v_drive_v: f64,
+    pub r_pullup_ohm: f64,
+    pub r_pulldown_ohm: f64,
+    pub dead_time_s: f64,
+}
+
+impl Default for GateDriverBridgeConfig {
+    fn default() -> Self {
+        Self {
+            v_drive_v: 10.0,
+            r_pullup_ohm: 2.5,
+            r_pulldown_ohm: 1.5,
+            dead_time_s: 40.0e-9,
+        }
+    }
+}
+
+/// Instantaneous complementary gate-drive command enforcing zero shoot-through dead-time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HalfBridgePhase {
+    HighSideOn,
+    DeadTimeFreewheel,
+    LowSideOn,
+}
+
+impl GateDriverBridgeConfig {
+    pub fn phase_at(&self, t_in_cycle_s: f64, period_s: f64, duty: f64) -> HalfBridgePhase {
+        let d = duty.clamp(0.0, 1.0);
+        if d <= 0.0 || period_s <= 0.0 {
+            return HalfBridgePhase::LowSideOn;
+        }
+        if d >= 1.0 {
+            return HalfBridgePhase::HighSideOn;
+        }
+        let t_on = d * period_s;
+        let dt = self.dead_time_s.clamp(0.0, 0.25 * period_s);
+        if t_in_cycle_s < t_on {
+            HalfBridgePhase::HighSideOn
+        } else if t_in_cycle_s < (t_on + dt).min(period_s)
+            || t_in_cycle_s >= (period_s - dt).max(t_on + dt)
+        {
+            HalfBridgePhase::DeadTimeFreewheel
+        } else {
+            HalfBridgePhase::LowSideOn
+        }
+    }
+}

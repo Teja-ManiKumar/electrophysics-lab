@@ -1080,6 +1080,10 @@ pub enum LivePayload {
         #[serde(default, rename = "stepAp242")]
         step_ap242: Option<bool>,
     },
+    ClosedLoopPowerCosim {
+        #[serde(default)]
+        config: Option<Box<live_mcu_cosim::ClosedLoopPowerCosimRequest>>,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -5642,6 +5646,38 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                         "fileCount": pkg.sha256_by_file.len(),
                         "manifestSha256": pkg.manifest_sha256_txt,
                     }),
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::ClosedLoopPowerCosim { config } => {
+            let req_cfg =
+                config
+                    .as_deref()
+                    .cloned()
+                    .unwrap_or(live_mcu_cosim::ClosedLoopPowerCosimRequest {
+                        v_in_v: 12.0,
+                        v_target_v: 3.30,
+                        r_load_initial_ohm: 3.30,
+                        pre_step_cycles: 240,
+                        post_step_cycles: 240,
+                        inject_short: false,
+                    });
+            match live_mcu_cosim::run_closed_loop_buck_firmware_cosim(&req_cfg)
+                .map(|r| serde_json::to_value(r).unwrap_or(serde_json::Value::Null))
+            {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "mixed-avr-buck-thermal-cosim",
+                    None,
+                    val,
                 ),
                 Err(reason) => LiveResponse::refused(
                     req,

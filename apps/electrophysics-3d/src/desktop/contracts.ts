@@ -353,6 +353,10 @@ export type LivePayload =
       allowUnverifiedDraft?: boolean;
       stepAp242?: boolean;
     }
+  | {
+      kind: 'closedLoopPowerCosim';
+      config?: Record<string, unknown>;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }
