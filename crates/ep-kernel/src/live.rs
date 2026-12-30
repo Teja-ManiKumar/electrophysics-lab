@@ -892,6 +892,18 @@ pub enum LivePayload {
         #[serde(default, rename = "ctsConfig")]
         cts_config: Option<ep_chip::CtsConfig>,
     },
+    AsicRoute {
+        #[serde(default = "default_asic_route_preset")]
+        preset: String,
+        #[serde(default, rename = "netCount")]
+        net_count: Option<usize>,
+        #[serde(default, rename = "bitWidth")]
+        bit_width: Option<usize>,
+        #[serde(default)]
+        nets: Option<Vec<ep_chip::RouteNet>>,
+        #[serde(default, rename = "routerConfig")]
+        router_config: Option<ep_chip::RouterConfig>,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -1210,6 +1222,10 @@ fn default_floorplan_pdn_preset() -> String {
 
 fn default_placement_cts_preset() -> String {
     "sky130a_demo_block".to_string()
+}
+
+fn default_asic_route_preset() -> String {
+    "alu8_multilayer".to_string()
 }
 
 fn default_pdn_static_current_a() -> f64 {
@@ -2499,6 +2515,149 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     ProvenanceBadge::SimulatedPhysicsModel,
                 ),
             }
+        }
+        LivePayload::AsicRoute {
+            preset,
+            net_count,
+            bit_width,
+            nets,
+            router_config,
+        } => {
+            let (cfg, route_nets, verify_full_drc) = match preset.as_str() {
+                "alu8_multilayer" => {
+                    let (c, ns) =
+                        ep_chip::build_hierarchical_alu_routing_netlist(bit_width.unwrap_or(8));
+                    (c, ns, false)
+                }
+                "sky130a_antenna_repair" => {
+                    let c = ep_chip::RouterConfig {
+                        routing_bbox_nm: ep_chip::BBoxNm::new(0, 0, 140_000, 18_000),
+                        enable_double_cut_vias: true,
+                        enable_antenna_repair: true,
+                        enable_shielding: true,
+                        ..ep_chip::RouterConfig::default()
+                    };
+                    let ns = vec![ep_chip::RouteNet {
+                        name: "LONG_GATE_ANT".into(),
+                        pins: vec![
+                            ep_chip::RoutePin {
+                                name: "DRV".into(),
+                                x_nm: 2_160,
+                                y_nm: 4_320,
+                                layer: ep_chip::RouteLayer::Met1,
+                                is_gate_sink: false,
+                                gate_area_um2: 0.0,
+                            },
+                            ep_chip::RoutePin {
+                                name: "SINK_GATE".into(),
+                                x_nm: 129_600,
+                                y_nm: 4_320,
+                                layer: ep_chip::RouteLayer::Met1,
+                                is_gate_sink: true,
+                                gate_area_um2: 0.063,
+                            },
+                        ],
+                        shielded: false,
+                        weight: 2.0,
+                    }];
+                    (c, ns, true)
+                }
+                "custom" => match (nets, router_config) {
+                    (Some(ns), Some(rc)) => (rc.clone(), ns.clone(), false),
+                    _ => {
+                        let (c, ns) = ep_chip::build_synthetic_routing_benchmark(
+                            net_count.unwrap_or(64).clamp(1, 3_000),
+                            0x0044_C057,
+                        );
+                        (c, ns, false)
+                    }
+                },
+                other => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        format!("unsupported asicRoute preset '{other}'"),
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+
+            let routed = match ep_chip::route_asic(&route_nets, &cfg) {
+                Ok(r) => r,
+                Err(reason) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                    );
+                }
+            };
+
+            let (full_drc_clean, cum_ant_clean, drc_error_count) = if verify_full_drc {
+                match ep_chip::FullFoundryRuleDeck::load_sky130a_verified() {
+                    Ok(deck) => {
+                        let cell = ep_chip::materialize_routed_layout(
+                            "asic_route_coupon",
+                            &route_nets,
+                            &routed,
+                        );
+                        let rep = ep_chip::run_full_foundry_drc(
+                            &cell,
+                            &deck,
+                            &ep_chip::FullDrcOptions {
+                                check_latchup: false,
+                                check_metal_density: false,
+                                check_metal_slotting: true,
+                                check_cumulative_antenna: true,
+                                check_hv_esd: true,
+                                die_bbox_nm: None,
+                            },
+                        );
+                        (rep.clean, rep.cumulative_antenna.clean, rep.error_count)
+                    }
+                    Err(reason) => {
+                        return LiveResponse::refused(
+                            req,
+                            backend,
+                            reason,
+                            ProvenanceBadge::SimulatedPhysicsModel,
+                        );
+                    }
+                }
+            } else {
+                (routed.drc_violations == 0, true, routed.drc_violations)
+            };
+
+            LiveResponse::ok(
+                req,
+                backend,
+                ProvenanceBadge::SimulatedPhysicsModel,
+                "rsmt-pathfinder+track-ripup-reroute+double-cut-via+antenna-repair",
+                None,
+                serde_json::json!({
+                    "preset": preset,
+                    "netsRouted": routed.nets_routed,
+                    "subnetsRouted": routed.subnets_routed,
+                    "totalWirelengthNm": routed.total_wirelength_nm,
+                    "globalOverflow": routed.global_overflow,
+                    "pathfinderIters": routed.pathfinder_iters,
+                    "ripupIters": routed.ripup_iters,
+                    "openCount": routed.open_count,
+                    "shortCount": routed.short_count,
+                    "drcViolations": routed.drc_violations,
+                    "totalViaCount": routed.total_via_count,
+                    "doubleCutViaCount": routed.double_cut_via_count,
+                    "doubleCutViaRate": routed.double_cut_via_rate,
+                    "shieldedNetsVerified": routed.shielded_nets_verified,
+                    "antennaViolationsBeforeRepair": routed.antenna_violations_before_repair,
+                    "jumpersInserted": routed.jumpers_inserted,
+                    "antennaDiodesInserted": routed.antenna_diodes_inserted,
+                    "fullDrcClean": full_drc_clean,
+                    "cumulativeAntennaClean": cum_ant_clean,
+                    "drcErrorCount": drc_error_count,
+                }),
+            )
         }
         LivePayload::PlacementCts {
             preset,

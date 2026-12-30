@@ -207,6 +207,14 @@ export type LivePayload =
       clockSinks?: Record<string, unknown>[];
       ctsConfig?: Record<string, unknown>;
     }
+  | {
+      kind: 'asicRoute';
+      preset?: 'alu8_multilayer' | 'sky130a_antenna_repair' | 'custom' | string;
+      netCount?: number;
+      bitWidth?: number;
+      nets?: Record<string, unknown>[];
+      routerConfig?: Record<string, unknown>;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }

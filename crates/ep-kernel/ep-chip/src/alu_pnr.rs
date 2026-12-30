@@ -1597,3 +1597,12 @@ pub fn place_and_cts_block(
     let cts = crate::cts::synthesize_clock_tree(&sinks, cts_cfg)?;
     Ok((placed, cts))
 }
+
+/// Route a hierarchical multi-bit ALU netlist through the multi-layer `asic_router` engine
+/// (`LI1`–`MET5`, RSMT + PathFinder, double-cut vias, shielding, and antenna repair) (TODO V3-044).
+pub fn route_hierarchical_alu_multilayer(
+    bit_width: usize,
+) -> Result<crate::asic_router::AsicRouteResult, String> {
+    let (cfg, nets) = crate::asic_router::build_hierarchical_alu_routing_netlist(bit_width);
+    crate::asic_router::route_asic(&nets, &cfg)
+}

@@ -62,6 +62,7 @@
 //! (never silently passes).
 
 pub mod alu_pnr;
+pub mod asic_router;
 pub mod bus_fabric;
 pub mod cpu;
 pub mod cts;
@@ -94,9 +95,15 @@ pub mod tpu_decoupled;
 pub mod twin;
 
 pub use alu_pnr::{
-    build_sky130_well_tap, compile_hierarchical_alu, place_and_cts_block, well_tap_width_nm,
-    AluCornerSta, AluMultiCornerStaReport, HierarchicalAluPnrSummary, HierarchicalAluRequest,
-    HierarchicalAluResult, StaCorner, StdCellKind,
+    build_sky130_well_tap, compile_hierarchical_alu, place_and_cts_block,
+    route_hierarchical_alu_multilayer, well_tap_width_nm, AluCornerSta, AluMultiCornerStaReport,
+    HierarchicalAluPnrSummary, HierarchicalAluRequest, HierarchicalAluResult, StaCorner,
+    StdCellKind,
+};
+pub use asic_router::{
+    build_hierarchical_alu_routing_netlist, build_synthetic_routing_benchmark,
+    materialize_routed_layout, route_asic, AsicRouteResult, InsertedAntennaDiode, RouteLayer,
+    RouteNet, RoutePin, RoutedVia, RouterConfig, WireSegment,
 };
 pub use bus_fabric::{
     audit_fabric_cdc, default_soc_fabric_spec, generate_fabric_rtl, BusFabricSim, BusFabricSpec,
