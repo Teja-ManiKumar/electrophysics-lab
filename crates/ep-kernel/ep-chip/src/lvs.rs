@@ -1431,61 +1431,6 @@ pub fn audit_layout_topology(
     }
 }
 
-#[cfg(test)]
-mod track4b_multicell_tests {
-    use super::*;
-    use crate::gdsii::{build_fabrication_bundle, read_gdsii};
-    use crate::layout::{
-        build_sky130_and2_library, build_sky130_inv3_chain_library, build_sky130_or2_library,
-    };
-
-    #[test]
-    fn multicell_and2_or2_inv3_pass_drc_lvs_rcx_and_gds_roundtrip() {
-        let cases = vec![
-            (
-                "sky130_and2",
-                build_sky130_and2_library(420, 840, 150),
-                schematic_and2(420, 840, 150),
-            ),
-            (
-                "sky130_or2",
-                build_sky130_or2_library(420, 840, 150),
-                schematic_or2(420, 840, 150),
-            ),
-            (
-                "sky130_inv3_chain",
-                build_sky130_inv3_chain_library(480, 960, 150),
-                schematic_inv3_chain(480, 960, 150),
-            ),
-        ];
-        for (top, lib, sch) in cases {
-            let bundle = build_fabrication_bundle(&lib, top, &sch).expect("bundle");
-            assert!(
-                bundle.drc.clean,
-                "{top} DRC failed: {:?}",
-                bundle.drc.violations
-            );
-            assert!(
-                bundle.lvs.clean,
-                "{top} LVS failed: {:?}",
-                bundle.lvs.mismatches
-            );
-            assert!(bundle.signoff_pass, "{top} signoff failed");
-            assert_eq!(
-                bundle.lvs.matched_devices, 6,
-                "{top} expected 6 matched FETs"
-            );
-            assert!(bundle.rcx.total_capacitance_ff > 0.0);
-            let parsed = read_gdsii(&bundle.gdsii_bytes).expect("gds roundtrip");
-            assert_eq!(
-                parsed.cells.len(),
-                lib.cells.len(),
-                "{top} cell count mismatch"
-            );
-        }
-    }
-}
-
 // ============================================================================
 // TODO V3-046 — Multi-Device Polygon-Connectivity Extractor, Series/Parallel
 // Reduction, Hierarchical Bottom-Up 1-WL + Backtracking LVS & Diagnostics
@@ -4943,4 +4888,59 @@ pub fn build_hierarchical_alu_lvs_design(
         top_cell: top_name,
         cells,
     })
+}
+
+#[cfg(test)]
+mod track4b_multicell_tests {
+    use super::*;
+    use crate::gdsii::{build_fabrication_bundle, read_gdsii};
+    use crate::layout::{
+        build_sky130_and2_library, build_sky130_inv3_chain_library, build_sky130_or2_library,
+    };
+
+    #[test]
+    fn multicell_and2_or2_inv3_pass_drc_lvs_rcx_and_gds_roundtrip() {
+        let cases = vec![
+            (
+                "sky130_and2",
+                build_sky130_and2_library(420, 840, 150),
+                schematic_and2(420, 840, 150),
+            ),
+            (
+                "sky130_or2",
+                build_sky130_or2_library(420, 840, 150),
+                schematic_or2(420, 840, 150),
+            ),
+            (
+                "sky130_inv3_chain",
+                build_sky130_inv3_chain_library(480, 960, 150),
+                schematic_inv3_chain(480, 960, 150),
+            ),
+        ];
+        for (top, lib, sch) in cases {
+            let bundle = build_fabrication_bundle(&lib, top, &sch).expect("bundle");
+            assert!(
+                bundle.drc.clean,
+                "{top} DRC failed: {:?}",
+                bundle.drc.violations
+            );
+            assert!(
+                bundle.lvs.clean,
+                "{top} LVS failed: {:?}",
+                bundle.lvs.mismatches
+            );
+            assert!(bundle.signoff_pass, "{top} signoff failed");
+            assert_eq!(
+                bundle.lvs.matched_devices, 6,
+                "{top} expected 6 matched FETs"
+            );
+            assert!(bundle.rcx.total_capacitance_ff > 0.0);
+            let parsed = read_gdsii(&bundle.gdsii_bytes).expect("gds roundtrip");
+            assert_eq!(
+                parsed.cells.len(),
+                lib.cells.len(),
+                "{top} cell count mismatch"
+            );
+        }
+    }
 }
