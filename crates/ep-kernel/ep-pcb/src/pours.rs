@@ -188,3 +188,77 @@ pub fn evaluate_copper_pour(
         plane_capacitance_pf,
     }
 }
+
+/// Perforated 2D finite-volume copper plane mesh extracted from a `CopperPour` with antipad
+/// voids carved around foreign-net via fields (`V3-062`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PerforatedPlaneMesh {
+    pub pour_id: String,
+    pub nx: usize,
+    pub ny: usize,
+    pub dx_mm: f64,
+    pub dy_mm: f64,
+    pub copper_thickness_um: f64,
+    pub r_sheet_ohm_per_sq: f64,
+    /// Active copper cells (`true` = copper present, `false` = antipad cutout void).
+    pub active_mask: Vec<bool>,
+    pub void_cell_count: usize,
+}
+
+/// Extract a perforated finite-volume plane mesh from `pour`, carving circular antipad voids
+/// for every circular cutout `(cx_mm, cy_mm, radius_mm)` and computing copper `R_sheet(T)`.
+pub fn extract_perforated_plane_mesh(
+    pour: &CopperPour,
+    nx: usize,
+    ny: usize,
+    copper_thickness_um: f64,
+    temp_c: f64,
+    antipad_voids_mm: &[(f64, f64, f64)],
+) -> Result<PerforatedPlaneMesh, String> {
+    if nx < 2 || ny < 2 {
+        return Err("perforated plane mesh requires nx >= 2 and ny >= 2".into());
+    }
+    if !copper_thickness_um.is_finite() || copper_thickness_um <= 0.0 || !temp_c.is_finite() {
+        return Err("copper_thickness_um must be > 0 and temp_c must be finite".into());
+    }
+    let w = (pour.x1_mm - pour.x0_mm).abs();
+    let h = (pour.y1_mm - pour.y0_mm).abs();
+    if !w.is_finite() || !h.is_finite() || w <= 0.0 || h <= 0.0 {
+        return Err(format!("pour '{}' has non-positive dimensions", pour.id));
+    }
+    let x0 = pour.x0_mm.min(pour.x1_mm);
+    let y0 = pour.y0_mm.min(pour.y1_mm);
+    let dx_mm = w / (nx as f64);
+    let dy_mm = h / (ny as f64);
+    let rho = crate::parasitics::copper_resistivity(temp_c);
+    let r_sheet = rho / (copper_thickness_um * 1e-6);
+
+    let mut active_mask = vec![true; nx * ny];
+    let mut void_cell_count = 0usize;
+    for gy in 0..ny {
+        let cy = y0 + (gy as f64 + 0.5) * dy_mm;
+        for gx in 0..nx {
+            let cx = x0 + (gx as f64 + 0.5) * dx_mm;
+            let in_void = antipad_voids_mm
+                .iter()
+                .any(|&(vx, vy, vr)| (cx - vx).hypot(cy - vy) <= vr);
+            if in_void {
+                active_mask[gy * nx + gx] = false;
+                void_cell_count += 1;
+            }
+        }
+    }
+
+    Ok(PerforatedPlaneMesh {
+        pour_id: pour.id.clone(),
+        nx,
+        ny,
+        dx_mm,
+        dy_mm,
+        copper_thickness_um,
+        r_sheet_ohm_per_sq: r_sheet,
+        active_mask,
+        void_cell_count,
+    })
+}

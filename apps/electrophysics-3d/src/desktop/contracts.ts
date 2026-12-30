@@ -331,6 +331,12 @@ export type LivePayload =
       aggressorCount?: number;
       mismatchOhm?: number;
     }
+  | {
+      kind: 'pcbPdnOptimize';
+      config?: Record<string, unknown>;
+      initialDecaps?: Record<string, unknown>[];
+      catalog?: Record<string, unknown>[];
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }

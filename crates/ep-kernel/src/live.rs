@@ -1048,6 +1048,14 @@ pub enum LivePayload {
         #[serde(default, rename = "mismatchOhm")]
         mismatch_ohm: Option<f64>,
     },
+    PcbPdnOptimize {
+        #[serde(default)]
+        config: Option<Box<ep_pcb::PdnAcConfig>>,
+        #[serde(default, rename = "initialDecaps")]
+        initial_decaps: Option<Vec<ep_pcb::PdnDecapCandidate>>,
+        #[serde(default)]
+        catalog: Option<Vec<ep_pcb::PdnDecapCandidate>>,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -5360,6 +5368,91 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "si-telegrapher-tdr-eye-ibis",
+                    None,
+                    val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::PcbPdnOptimize {
+            config,
+            initial_decaps,
+            catalog,
+        } => {
+            let cfg = config.as_deref().cloned().unwrap_or(ep_pcb::PdnAcConfig {
+                vdd_v: 1.0,
+                ripple_frac: 0.05,
+                i_transient_a: 0.5,
+                vrm_r_ohm: 0.015,
+                vrm_l_h: 5.0e-9,
+                plane_cap_f: 2.0e-9,
+                plane_spread_l_h: 0.15e-9,
+                plane_tan_delta: 0.02,
+                f_min_hz: 1.0e3,
+                f_max_hz: 200.0e6,
+                n_points: 180,
+            });
+            let init = initial_decaps.clone().unwrap_or_else(|| {
+                vec![
+                    ep_pcb::PdnDecapCandidate {
+                        part_id: "C_BULK_10u".into(),
+                        capacitance_f: 10e-6,
+                        esr_ohm: 0.008,
+                        esl_h: 1.0e-9,
+                        l_mount_h: 0.5e-9,
+                        unit_cost: 0.08,
+                    },
+                    ep_pcb::PdnDecapCandidate {
+                        part_id: "C_HF_10n".into(),
+                        capacitance_f: 10e-9,
+                        esr_ohm: 0.005,
+                        esl_h: 0.4e-9,
+                        l_mount_h: 0.3e-9,
+                        unit_cost: 0.02,
+                    },
+                ]
+            });
+            let cat = catalog.clone().unwrap_or_else(|| {
+                vec![
+                    ep_pcb::PdnDecapCandidate {
+                        part_id: "C_1u_DAMP".into(),
+                        capacitance_f: 1e-6,
+                        esr_ohm: 0.06,
+                        esl_h: 0.6e-9,
+                        l_mount_h: 0.3e-9,
+                        unit_cost: 0.04,
+                    },
+                    ep_pcb::PdnDecapCandidate {
+                        part_id: "C_100n_DAMP".into(),
+                        capacitance_f: 100e-9,
+                        esr_ohm: 0.06,
+                        esl_h: 0.5e-9,
+                        l_mount_h: 0.3e-9,
+                        unit_cost: 0.02,
+                    },
+                    ep_pcb::PdnDecapCandidate {
+                        part_id: "C_22n_DAMP".into(),
+                        capacitance_f: 22e-9,
+                        esr_ohm: 0.08,
+                        esl_h: 0.4e-9,
+                        l_mount_h: 0.2e-9,
+                        unit_cost: 0.02,
+                    },
+                ]
+            });
+            match ep_pcb::optimize_pdn_decaps(&cfg, &init, &cat, 16)
+                .map(|r| serde_json::to_value(r).unwrap_or(serde_json::Value::Null))
+            {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "pcb-pdn-fvm-ac-optimizer",
                     None,
                     val,
                 ),

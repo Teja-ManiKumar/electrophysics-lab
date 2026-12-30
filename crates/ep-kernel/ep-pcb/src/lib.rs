@@ -79,8 +79,16 @@ pub use parasitics::{
     trace_ac_resistance_ohm, trace_dc_resistance_ohm, CrosstalkPair, StampModel, TraceParasitics,
     ViaParasitics,
 };
-pub use pdn_thermal::{evaluate_trace_pdn_thermal, TraceThermalReport};
-pub use pours::{evaluate_copper_pour, AntiPadVoid, CopperPour, PourAnalysis, ThermalReliefSpec};
+pub use pdn_thermal::{
+    analyze_pdn_ac_sweep, decap_anti_resonance_hz, evaluate_trace_pdn_thermal,
+    export_plane_ir_spice_netlist, optimize_pdn_decaps, solve_plane_ir_drop, PdnAcConfig,
+    PdnAcSweepReport, PdnDecapCandidate, PdnOptimizationReport, PlaneCurrentSink, PlaneIrProblem,
+    PlaneIrReport, PlaneVerticalViaLink, PlaneViaTap, TraceThermalReport,
+};
+pub use pours::{
+    evaluate_copper_pour, extract_perforated_plane_mesh, AntiPadVoid, CopperPour,
+    PerforatedPlaneMesh, PourAnalysis, ThermalReliefSpec,
+};
 pub use router::{
     compute_ratsnest, route_octilinear_45, stitch_ground_vias, NetClass, RatsnestAirwire,
 };
