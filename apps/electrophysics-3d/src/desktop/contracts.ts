@@ -260,6 +260,11 @@ export type LivePayload =
       aluTrials?: number;
       seed?: number;
     }
+  | {
+      kind: 'socFabricCompose';
+      preset?: 'ep_v3_reference_soc' | 'overlap_negative_control' | string;
+      stressRounds?: number;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }

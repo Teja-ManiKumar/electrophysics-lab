@@ -110,10 +110,16 @@ pub use asic_router::{
     RouteNet, RoutePin, RoutedVia, RouterConfig, WireSegment,
 };
 pub use bus_fabric::{
-    audit_fabric_cdc, default_soc_fabric_spec, generate_fabric_rtl, BusFabricSim, BusFabricSpec,
-    BusMasterSpec, BusProtocol, BusSlaveSpec, BusTxnRecord, CdcAuditReport, CdcCrossingReport,
-    CdcSynchronizerKind, ClockDomainSpec, CsrAccessPolicy, CsrFieldSpec, GeneratedFabricArtifact,
-    StreamChannelSpec,
+    audit_fabric_cdc, audit_verilog_ready_valid_loops, axi4_next_addr, compile_csr_and_memory_map,
+    default_soc_fabric_spec, generate_fabric_rtl, run_multi_master_contention_stress,
+    simulate_wormhole_noc, verify_noc_cdg_deadlock_free, Axi4Interconnect, AxiBurstKind,
+    AxiReadBeat, AxiResp, AxiWriteResp, BusFabricSim, BusFabricSpec, BusMasterSpec, BusProtocol,
+    BusSlaveSpec, BusTxnRecord, CdcAuditReport, CdcCrossingReport, CdcSynchronizerKind,
+    ClockDomainSpec, CompiledCsrBundle, ContentionStressReport, CsrAccessPolicy, CsrBitAccess,
+    CsrBitFieldSpec, CsrFieldSpec, CsrRegisterBankSim, CsrRegisterSpec, FlitKind,
+    GeneratedFabricArtifact, MemoryRegionSpec, NocCdgAuditReport, NocFlit, NocSimReport,
+    NocTopology, ResolvedMemoryRegion, SocMasterRole, SocSlaveRole, StreamChannelSpec,
+    WishboneB4Bus, WishboneReq, WishboneResp,
 };
 pub use cpu::{Cpu, CpuError, CpuIsa, RunResult, StepOutcome, Trace, Trap};
 pub use cts::{
@@ -270,9 +276,9 @@ pub use elf_debugger::{
     RV32_MMIO_TIM_CTRL,
 };
 pub use soc_composer::{
-    compose_custom_soc, CustomSocReport, CustomSocSpec, HeterogeneousTileKind,
-    SocCornerThermalReport, SocFabricLink, SocThermalCorner, SocTileSpec, TileThermalTelemetry,
-    SOC_COMPOSER_PROVENANCE,
+    compose_custom_soc, compose_custom_soc_with_fabric, CustomSocReport, CustomSocSpec,
+    HeterogeneousTileKind, SocCornerThermalReport, SocFabricComposeSpec, SocFabricLink,
+    SocThermalCorner, SocTileSpec, TileThermalTelemetry, SOC_COMPOSER_PROVENANCE,
 };
 pub use timing_closure::{
     build_setup_plus_hold_benchmark, build_underbuffered_setup_benchmark, run_timing_closure,

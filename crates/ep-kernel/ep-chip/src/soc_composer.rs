@@ -6,6 +6,10 @@
 
 #![forbid(unsafe_code)]
 
+use crate::bus_fabric::{
+    compile_csr_and_memory_map, verify_noc_cdg_deadlock_free, BusProtocol, CompiledCsrBundle,
+    CsrRegisterSpec, MemoryRegionSpec, NocCdgAuditReport, NocTopology,
+};
 use ep_core::{
     aggregate_yield_report_for_lab, FailureDomain, LabScope, PhysicsBuildSuccessReport,
     TestedEnvelope, TrialDomainRecord, TrialFailureFlag, YieldReport,
@@ -234,6 +238,26 @@ pub struct CustomSocReport {
     pub corner_reports: Vec<SocCornerThermalReport>,
     pub yield_report: YieldReport,
     pub physics_build_success: PhysicsBuildSuccessReport,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fabric_protocol: Option<BusProtocol>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub noc_cdg_audit: Option<NocCdgAuditReport>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub csr_bundle: Option<CompiledCsrBundle>,
+}
+
+/// Optional declarative interconnect fabric, NoC topology, and CSR bank attachment
+/// composed alongside [`CustomSocSpec`] via [`compose_custom_soc_with_fabric`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SocFabricComposeSpec {
+    pub protocol: BusProtocol,
+    pub noc_topology: NocTopology,
+    pub csr_base_addr: u32,
+    #[serde(default)]
+    pub memory_regions: Vec<MemoryRegionSpec>,
+    #[serde(default)]
+    pub csr_registers: Vec<CsrRegisterSpec>,
 }
 
 fn validate_soc_spec(spec: &CustomSocSpec) -> Result<(), String> {
@@ -655,5 +679,41 @@ pub fn compose_custom_soc(spec: &CustomSocSpec, seed: u64) -> Result<CustomSocRe
         corner_reports,
         yield_report,
         physics_build_success,
+        fabric_protocol: None,
+        noc_cdg_audit: None,
+        csr_bundle: None,
     })
+}
+
+/// Compose a heterogeneous SoC together with a declarative interconnect fabric,
+/// formal NoC CDG deadlock audit, and auto-compiled CSR/memory-map bundle.
+/// Fails closed on any cyclic NoC topology or overlapping address/bitfield map.
+pub fn compose_custom_soc_with_fabric(
+    spec: &CustomSocSpec,
+    fabric: &SocFabricComposeSpec,
+    seed: u64,
+) -> Result<CustomSocReport, String> {
+    let cdg = verify_noc_cdg_deadlock_free(fabric.noc_topology);
+    if !cdg.deadlock_free {
+        return Err(format!(
+            "SoC fabric NoC topology '{}' rejected fail-closed: CDG cycle ({})",
+            cdg.topology,
+            cdg.cycle_witness.join(" -> ")
+        ));
+    }
+    let csr_bundle = if !fabric.memory_regions.is_empty() || !fabric.csr_registers.is_empty() {
+        Some(compile_csr_and_memory_map(
+            &spec.name,
+            &fabric.memory_regions,
+            fabric.csr_base_addr,
+            &fabric.csr_registers,
+        )?)
+    } else {
+        None
+    };
+    let mut report = compose_custom_soc(spec, seed)?;
+    report.fabric_protocol = Some(fabric.protocol);
+    report.noc_cdg_audit = Some(cdg);
+    report.csr_bundle = csr_bundle;
+    Ok(report)
 }

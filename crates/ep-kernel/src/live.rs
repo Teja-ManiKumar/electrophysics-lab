@@ -954,6 +954,12 @@ pub enum LivePayload {
         #[serde(default = "default_pdk_seed")]
         seed: u64,
     },
+    SocFabricCompose {
+        #[serde(default = "default_soc_fabric_preset")]
+        preset: String,
+        #[serde(default = "default_soc_stress_rounds", rename = "stressRounds")]
+        stress_rounds: usize,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -1320,6 +1326,14 @@ fn default_pdk_alu_trials() -> usize {
 
 fn default_pdk_seed() -> u64 {
     0x51A7_2026
+}
+
+fn default_soc_fabric_preset() -> String {
+    "ep_v3_reference_soc".to_string()
+}
+
+fn default_soc_stress_rounds() -> usize {
+    120
 }
 
 fn default_pdn_static_current_a() -> f64 {
@@ -2681,6 +2695,145 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     "sramSnmSigmaMv": rep.sram_snm_sigma_mv,
                     "aluDelayMeanPs": rep.alu_delay_mean_ps,
                     "aluDelaySigmaPs": rep.alu_delay_sigma_ps,
+                }),
+            )
+        }
+        LivePayload::SocFabricCompose {
+            preset,
+            stress_rounds,
+        } => {
+            let regs = vec![ep_chip::CsrRegisterSpec {
+                name: "CTRL".into(),
+                offset: 0x00,
+                description: "SoC control register".into(),
+                fields: vec![
+                    ep_chip::CsrBitFieldSpec {
+                        name: "EN".into(),
+                        bit_offset: 0,
+                        bit_width: 1,
+                        access: ep_chip::CsrBitAccess::Rw,
+                        reset_value: 1,
+                        description: "Enable".into(),
+                    },
+                    ep_chip::CsrBitFieldSpec {
+                        name: "IRQ_PEND".into(),
+                        bit_offset: 4,
+                        bit_width: 4,
+                        access: ep_chip::CsrBitAccess::W1c,
+                        reset_value: 0,
+                        description: "Pending IRQ W1C".into(),
+                    },
+                    ep_chip::CsrBitFieldSpec {
+                        name: "REV".into(),
+                        bit_offset: 24,
+                        bit_width: 8,
+                        access: ep_chip::CsrBitAccess::Ro,
+                        reset_value: 0x50,
+                        description: "Fabric revision".into(),
+                    },
+                ],
+            }];
+            let (soc_name, regions) = match preset.as_str() {
+                "ep_v3_reference_soc" => (
+                    "ep_v3_reference_soc",
+                    vec![
+                        ep_chip::MemoryRegionSpec {
+                            name: "flash_xip".into(),
+                            role: ep_chip::SocSlaveRole::FlashXip,
+                            base_addr: Some(0x0000_0000),
+                            size_bytes: 0x0004_0000,
+                        },
+                        ep_chip::MemoryRegionSpec {
+                            name: "sram0".into(),
+                            role: ep_chip::SocSlaveRole::Sram,
+                            base_addr: Some(0x0010_0000),
+                            size_bytes: 0x0001_0000,
+                        },
+                        ep_chip::MemoryRegionSpec {
+                            name: "csr_bank".into(),
+                            role: ep_chip::SocSlaveRole::CsrBank,
+                            base_addr: Some(0x1000_0000),
+                            size_bytes: 0x1000,
+                        },
+                    ],
+                ),
+                "overlap_negative_control" => (
+                    "ep_v3_overlap_bad",
+                    vec![
+                        ep_chip::MemoryRegionSpec {
+                            name: "sram_a".into(),
+                            role: ep_chip::SocSlaveRole::Sram,
+                            base_addr: Some(0x0000_1000),
+                            size_bytes: 0x2000,
+                        },
+                        ep_chip::MemoryRegionSpec {
+                            name: "mmio_b".into(),
+                            role: ep_chip::SocSlaveRole::MmioPeripheral,
+                            base_addr: Some(0x0000_2000),
+                            size_bytes: 0x1000,
+                        },
+                    ],
+                ),
+                other => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        format!("unsupported socFabricCompose preset '{other}'"),
+                        ProvenanceBadge::SimulatedArchitecturalModel,
+                    );
+                }
+            };
+            let bundle =
+                match ep_chip::compile_csr_and_memory_map(soc_name, &regions, 0x1000_0000, &regs) {
+                    Ok(b) => b,
+                    Err(reason) => {
+                        return LiveResponse::refused(
+                            req,
+                            backend,
+                            reason,
+                            ProvenanceBadge::SimulatedArchitecturalModel,
+                        );
+                    }
+                };
+            let mesh_cdg = ep_chip::verify_noc_cdg_deadlock_free(ep_chip::NocTopology::Mesh2dXy {
+                cols: 3,
+                rows: 3,
+            });
+            let ring_cdg =
+                ep_chip::verify_noc_cdg_deadlock_free(ep_chip::NocTopology::RingDateline2Vc {
+                    nodes: 8,
+                });
+            let stress = match ep_chip::run_multi_master_contention_stress(*stress_rounds) {
+                Ok(s) => s,
+                Err(reason) => {
+                    return LiveResponse::refused(
+                        req,
+                        backend,
+                        reason,
+                        ProvenanceBadge::SimulatedArchitecturalModel,
+                    );
+                }
+            };
+            LiveResponse::ok(
+                req,
+                backend,
+                ProvenanceBadge::SimulatedArchitecturalModel,
+                "wishbone-b4-axi4-wormhole-noc-cdg-csr-compiler",
+                None,
+                serde_json::json!({
+                    "socName": bundle.soc_name,
+                    "meshDeadlockFree": mesh_cdg.deadlock_free,
+                    "ringDeadlockFree": ring_cdg.deadlock_free,
+                    "readyValidLoopFree": bundle.ready_valid_loop_free,
+                    "byteCoherenceOk": stress.byte_coherence_ok,
+                    "lostTransactions": stress.lost_transactions,
+                    "totalTransactions": stress.total_transactions,
+                    "totalBeats": stress.total_beats,
+                    "cHeader": bundle.c_header,
+                    "svdXml": bundle.svd_xml,
+                    "jsonMap": bundle.json_map,
+                    "verilogInterconnect": bundle.verilog_interconnect,
+                    "verilogCsrBank": bundle.verilog_csr_bank,
                 }),
             )
         }
