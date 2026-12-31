@@ -1,0 +1,91 @@
+{
+  "version": "ep-kernel/public-calibration-manifest/1",
+  "description": "SHA-256-sealed public calibration benchmark suite across Silicon (130 nm wafer PCM + representative NMOS IV), RF/EM (VNA Touchstone 2.0 microstrip), and Quantum (XEB, readout confusion, surface-code memory, T1 relaxation). Provenance classes honestly distinguish real archived foundry measurements from published-literature reference curves.",
+  "datasets": [
+    {
+      "id": "sky130_kelvin_resistor_cal_mdm",
+      "domain": "silicon_pcm",
+      "originClass": "real_archived_foundry_measurement",
+      "path": "benchmarks/evidence/phase23/raw/specimen-6208-1-2.mdm",
+      "sha256": "8661a7a54edf089eee9c976963abd97e3fa95aa9ff4ec7155061a0e3693bfe82",
+      "sizeBytes": 3100,
+      "license": "Apache-2.0 (SkyWater PDK Authors / google/skywater-pdk-sky130-raw-data)",
+      "provenanceNote": "Real archived SkyWater 130 nm Kelvin resistor wafer specimen 6208-1-2 collected on SkyWater manufacturing test tile.",
+      "units": { "V1": "V", "I1": "A", "I2": "A" },
+      "calSplitRule": "All non-zero bias sweep points of specimen-6208-1-2.mdm (50 points) strictly for calibration.",
+      "holdoutSplitRule": "Cross-die evaluation strictly on untouched specimen-6208-1-3.mdm.",
+      "knownDivergenceRegimes": [
+        "Cross-die wafer sheet-resistance variation (~10% shift between specimen 6208-1-2 ~477 Ohm and 6208-1-3 ~527 Ohm)",
+        "Small zero-bias SMU current offset (~1.1e-7 A) and slight self-heating asymmetry between +/-0.25 V"
+      ]
+    },
+    {
+      "id": "sky130_kelvin_resistor_holdout_mdm",
+      "domain": "silicon_pcm",
+      "originClass": "real_archived_foundry_measurement",
+      "path": "benchmarks/evidence/phase23/raw/specimen-6208-1-3.mdm",
+      "sha256": "aef6ae6ebf8202bf93e8a33458c81e2c56b0697a52d6aae4fc8a178a87172e8e",
+      "sizeBytes": 3100,
+      "license": "Apache-2.0 (SkyWater PDK Authors / google/skywater-pdk-sky130-raw-data)",
+      "provenanceNote": "Real archived SkyWater 130 nm Kelvin resistor wafer specimen 6208-1-3 held out strictly for out-of-die evaluation.",
+      "units": { "V1": "V", "I1": "A", "I2": "A" },
+      "calSplitRule": "Never used during parameter fitting.",
+      "holdoutSplitRule": "All 50 non-zero bias sweep points evaluated untouched.",
+      "knownDivergenceRegimes": [
+        "Untouched cross-die holdout reveals unmodeled inter-die R_sheet gradient when calibrated on a single die"
+      ]
+    },
+    {
+      "id": "sky130_nmos_iv_pcm_csv",
+      "domain": "silicon_pcm",
+      "originClass": "published_literature_reference_curve",
+      "path": "benchmarks/calibration/sky130_nmos_iv_pcm.csv",
+      "sha256": "ba17996ed388853ed555c3819ee5100deca2758779ca9763219d47720f123875",
+      "sizeBytes": 3488,
+      "license": "CC-BY-4.0 / public-literature-reference",
+      "provenanceNote": "Published-literature representative 130 nm bulk NMOS IV curve (NOT a private lab tapeout). Includes high-field velocity-saturation roll-off above Vgs=1.55 V.",
+      "units": { "vgs_v": "V", "vds_v": "V", "id_a": "A", "sigma_a": "A" },
+      "calSplitRule": "split=cal (40 low/mid-field points, Vgs <= 1.38 V).",
+      "holdoutSplitRule": "split=holdout (22 high-field points, Vgs = 1.40..1.80 V).",
+      "knownDivergenceRegimes": [
+        "High-field velocity saturation and vertical-field mobility degradation above Vgs = 1.55 V cause square-law model over-prediction",
+        "Self-heating and short-channel DIBL not captured by the 2-parameter square-law baseline"
+      ]
+    },
+    {
+      "id": "microstrip_resonator_vna_s2p",
+      "domain": "rf_em_vna",
+      "originClass": "published_literature_reference_curve",
+      "path": "benchmarks/calibration/microstrip_resonator_vna.s2p",
+      "sha256": "afc26b5f3c2d3dc6204f551ba43d876214a9a9c5ebd0bf74c38249cfc45e2114",
+      "sizeBytes": 2672,
+      "license": "CC-BY-4.0 / public-literature-reference",
+      "provenanceNote": "Published-literature representative 50 mm FR-4 microstrip 2-port Touchstone 2.0 sweep (0.5-20 GHz, NOT a private VNA measurement).",
+      "units": { "freq": "GHz", "S": "RI", "Z0": "Ohm" },
+      "calSplitRule": "Frequencies f <= 12.0 GHz (24 points) strictly for eps_r_eff calibration.",
+      "holdoutSplitRule": "Frequencies f >= 13.0 GHz (7 points) held out to expose dispersion divergence.",
+      "knownDivergenceRegimes": [
+        "High-frequency dielectric dispersion and connector launch parasitics above 15 GHz shift effective permittivity upward",
+        "Frequency-dependent copper surface roughness and fiberglass weave skew absent from constant-eps_r delay model"
+      ]
+    },
+    {
+      "id": "superconducting_qpu_xeb_qec_json",
+      "domain": "quantum_qpu",
+      "originClass": "published_literature_reference_curve",
+      "path": "benchmarks/calibration/superconducting_qpu_xeb_qec.json",
+      "sha256": "528b3508780754d2abfe9b15a4d27c9d70eabe8d5f8b3ea26f4eba5ac1bfa841",
+      "sizeBytes": 3334,
+      "license": "CC-BY-4.0 / public-literature-reference",
+      "provenanceNote": "Published-literature representative superconducting transmon QPU benchmark log (XEB depth sweep, 2-qubit readout confusion matrix, rotated surface-code memory curve, T1 trace; NOT a private cryostat run).",
+      "units": { "delayUs": "us", "excitedProb": "dimensionless", "pPhys": "dimensionless" },
+      "calSplitRule": "t1Decay points with split=cal (12 points, 0..110 us).",
+      "holdoutSplitRule": "t1Decay points with split=holdout (8 points, 15..160 us) plus full XEB, readout, and surface-code distance checks.",
+      "knownDivergenceRegimes": [
+        "Non-Markovian two-level-system (TLS) frequency drift and quasiparticle bursts cause late-time T1 deviation",
+        "Correlated cosmic-ray error bursts flatten rotated surface-code logical-error suppression at distance d >= 9",
+        "Coherent gate over-rotation produces gap between speckle-purity fidelity and linear XEB fidelity"
+      ]
+    }
+  ]
+}

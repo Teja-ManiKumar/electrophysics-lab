@@ -13,6 +13,7 @@ pub mod job_stream;
 pub mod lab_importers;
 pub mod live;
 pub mod multiscale_handoff;
+pub mod public_calibration;
 pub mod rtl_to_gds;
 pub mod sidecar_gate;
 pub mod soc_thermal_cosim;
@@ -109,6 +110,13 @@ pub use lab_importers::{
 };
 pub use live::{
     dispatch, dispatch_json, LivePayload, LiveRequest, LiveResponse, KERNEL_PROTOCOL_VERSION,
+};
+pub use public_calibration::{
+    resolve_user_design_validation_tier, run_public_calibration_from_contents,
+    run_public_calibration_suite, verify_manifest_contents, CalibrationDomain, DatasetOriginClass,
+    DomainResidualScorecard, ManifestDatasetEntry, PublicCalibrationManifest,
+    PublicCalibrationScorecard, QuantumCalibrationBreakdown, PUBLIC_CALIBRATION_MANIFEST_VERSION,
+    PUBLIC_CALIBRATION_SCORECARD_VERSION,
 };
 pub use rtl_to_gds::{
     compile_custom_isa_to_silicon, compile_rtl_to_gds, compile_rtl_to_gds_with_timing_closure,

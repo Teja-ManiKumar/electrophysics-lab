@@ -1444,6 +1444,9 @@ export type LivePayload =
       config: Record<string, unknown>;
     }
   | {
+      kind: 'publicCalibrationScorecard';
+    }
+  | {
       kind: 'fmiCoSim';
       preset?: string;
       modelDescriptionXml?: string;

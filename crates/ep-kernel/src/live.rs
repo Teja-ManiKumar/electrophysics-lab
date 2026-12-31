@@ -1538,6 +1538,8 @@ pub enum LivePayload {
         #[serde(flatten)]
         request: Box<crate::calibration_fit::BayesianCalibrateRequest>,
     },
+    /// TODO V3-092: Public calibration benchmark suite & honest residual scorecards.
+    PublicCalibrationScorecard,
     FmiCoSim {
         #[serde(default = "default_fmi_cosim_preset")]
         preset: String,
@@ -8259,6 +8261,24 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     "ep-kernel::calibration_fit",
                     None,
                     serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::PublicCalibrationScorecard => {
+            match crate::public_calibration::run_public_calibration_suite() {
+                Ok(scorecard) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "ep-kernel::public_calibration",
+                    None,
+                    serde_json::to_value(scorecard).unwrap_or(serde_json::Value::Null),
                 ),
                 Err(reason) => LiveResponse::refused(
                     req,

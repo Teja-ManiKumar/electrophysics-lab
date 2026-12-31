@@ -206,3 +206,20 @@ All **6/6 hierarchical physical ALU configurations** spanning **8-bit, 16-bit, a
 | `alu32_prefix` | 32-bit | 0 | CLEAN | 96.4 / 333.8 / 492.0 | 0.0021 | 288 | 240.0 | EXACT |
 
 **Boundary (honesty preserved):** This closes **6/6 in-engine Track 5 hierarchical physical ALUs** in CI (`MODEL_PREDICTED_PRE_HARDWARE` / software EDA closure). Legacy Stage M external third-party receipts for `SIX_SKY130_ALUS` and **Level-2 physical fabricated silicon measurement** remain `UNQUALIFIED_NO_GO` until external silicon bench measurements are ingested.
+
+---
+
+## Sovereign Master Plan V3 — Public Real-Hardware Calibration Scorecard (TODO V3-092)
+
+**Updated:** 2026-12-31 on `main` (`benchmarks/calibration/MANIFEST.json`, `ep-kernel::public_calibration`, `v3_public_calibration`).
+
+Every dataset is pinned by exact SHA-256 and byte length in [`benchmarks/calibration/MANIFEST.json`](../benchmarks/calibration/MANIFEST.json). All held-out records are evaluated untouched (`evaluated_holdout_count == total_holdout_count`, zero dropped points). Provenance strictly separates real archived foundry `.mdm` measurements from published-literature reference curves.
+
+| Dataset ID | Domain | Origin Class | SHA-256 | Cal / Holdout | Fitted Parameters | Cal RMSE | Holdout RMSE | Max \|Residual\| | Systematic Bias | 95% Coverage | Known Divergence Regimes |
+| --- | --- | --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `sky130_kelvin_12_to_13` | Silicon PCM (`.mdm`) | **Real archived foundry measurement** (SkyWater Apache-2.0) | `8661a7a5...bfe82` (cal) / `aef6ae6e...2e8e` (holdout) | 50 / 50 | `R_kelvin = 484.10 Ω` | `3.0199e-6 A` | `2.7686e-5 A` | `4.3514e-5 A` | `+9.7301e-7 A` | `0.880` | ~10% cross-die `R_sheet` wafer shift (477 Ω vs 527 Ω); zero-bias SMU offset; slight self-heating asymmetry |
+| `sky130_nmos_iv_pcm_csv` | Silicon PCM (`.csv`) | Published-literature reference curve | `ba17996e...3875` | 40 / 22 | `V_th0 = 0.4500 V`, `μ_0 = 0.04204 m²/Vs` | `1.4229e-6 A` | `5.4545e-4 A` | `1.4397e-3 A` | `-3.4939e-4 A` | `0.091` | High-field velocity saturation & vertical-field mobility roll-off above `Vgs = 1.55 V` |
+| `microstrip_resonator_vna_s2p` | RF/EM VNA (`.s2p`) | Published-literature reference curve | `afc26b5f...e2114` | 24 / 7 | `ε_r,eff = 3.3500`, `t_d = 305.26 ps` | `1.4383e-16 s` | `5.3487e-11 s` | `9.6710e-11 s` | `-3.2665e-11 s` | `0.429` | High-frequency dielectric dispersion & launch parasitics above 13–15 GHz |
+| `superconducting_qpu_xeb_qec_json` | Quantum QPU (`.json`) | Published-literature reference curve | `528b3508...fa841` | 12 / 8 | `T1 = 64.16 μs`, `F_XEB = 0.98463`, `F_RO = 0.93798` | `2.7508e-3` | `6.4293e-3` | `1.2261e-2` | `-3.3035e-3` | `1.000` | Non-Markovian TLS drift; correlated cosmic-ray bursts flattening `d >= 9` surface-code scaling (`SC_max_err = 0.00283`) |
+
+**Hard Non-Extrapolation Guard:** Passing any subset of public benchmarks NEVER upgrades an unmeasured user-invented design. `resolve_user_design_validation_tier` enforces `unmeasured_user_design_tier = MODEL_PREDICTED_PRE_HARDWARE` unconditionally pending per-design SHA-256-sealed physical holdout ingestion.

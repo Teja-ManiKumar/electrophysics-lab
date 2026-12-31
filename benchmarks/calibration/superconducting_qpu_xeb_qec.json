@@ -1,0 +1,53 @@
+{
+  "provenance": "published_literature_reference_curve",
+  "description": "Representative superconducting transmon QPU calibration & QEC benchmark dataset (XEB fidelity-vs-depth, 2-qubit readout confusion errors, rotated surface-code memory logical error vs distance, and T1 relaxation trace). NOT a private cryostat run.",
+  "license": "CC-BY-4.0 / public-literature-reference",
+  "xeb": {
+    "numQubits": 2,
+    "samples": [
+      { "depth": 2,  "idealProbs": [0.62, 0.18, 0.12, 0.08], "measuredProbs": [0.602, 0.186, 0.125, 0.087] },
+      { "depth": 4,  "idealProbs": [0.10, 0.64, 0.15, 0.11], "measuredProbs": [0.110, 0.606, 0.160, 0.124] },
+      { "depth": 8,  "idealProbs": [0.14, 0.16, 0.58, 0.12], "measuredProbs": [0.158, 0.175, 0.528, 0.139] },
+      { "depth": 12, "idealProbs": [0.09, 0.13, 0.18, 0.60], "measuredProbs": [0.118, 0.152, 0.194, 0.536] },
+      { "depth": 16, "idealProbs": [0.66, 0.12, 0.14, 0.08], "measuredProbs": [0.562, 0.151, 0.166, 0.121] },
+      { "depth": 20, "idealProbs": [0.11, 0.62, 0.15, 0.12], "measuredProbs": [0.153, 0.514, 0.178, 0.155] }
+    ]
+  },
+  "readoutPerQubitErrors": [
+    [0.022, 0.035],
+    [0.028, 0.041]
+  ],
+  "surfaceCodeMemory": [
+    { "distance": 3, "pPhys": 0.0045, "measuredLogicalError": 0.0089, "shots": 20000 },
+    { "distance": 5, "pPhys": 0.0045, "measuredLogicalError": 0.0042, "shots": 20000 },
+    { "distance": 7, "pPhys": 0.0045, "measuredLogicalError": 0.0021, "shots": 20000 },
+    { "distance": 9, "pPhys": 0.0045, "measuredLogicalError": 0.0014, "shots": 20000 }
+  ],
+  "t1Decay": {
+    "amplitude": 0.94,
+    "offset": 0.03,
+    "sigmaProb": 0.015,
+    "points": [
+      { "id": "t1_c00", "delayUs": 0.0,   "excitedProb": 0.968, "split": "cal" },
+      { "id": "t1_c01", "delayUs": 10.0,  "excitedProb": 0.831, "split": "cal" },
+      { "id": "t1_c02", "delayUs": 20.0,  "excitedProb": 0.720, "split": "cal" },
+      { "id": "t1_c03", "delayUs": 30.0,  "excitedProb": 0.618, "split": "cal" },
+      { "id": "t1_c04", "delayUs": 40.0,  "excitedProb": 0.531, "split": "cal" },
+      { "id": "t1_c05", "delayUs": 50.0,  "excitedProb": 0.456, "split": "cal" },
+      { "id": "t1_c06", "delayUs": 60.0,  "excitedProb": 0.402, "split": "cal" },
+      { "id": "t1_c07", "delayUs": 70.0,  "excitedProb": 0.349, "split": "cal" },
+      { "id": "t1_c08", "delayUs": 80.0,  "excitedProb": 0.301, "split": "cal" },
+      { "id": "t1_c09", "delayUs": 90.0,  "excitedProb": 0.259, "split": "cal" },
+      { "id": "t1_c10", "delayUs": 100.0, "excitedProb": 0.231, "split": "cal" },
+      { "id": "t1_c11", "delayUs": 110.0, "excitedProb": 0.200, "split": "cal" },
+      { "id": "t1_h00", "delayUs": 15.0,  "excitedProb": 0.779, "split": "holdout" },
+      { "id": "t1_h01", "delayUs": 25.0,  "excitedProb": 0.665, "split": "holdout" },
+      { "id": "t1_h02", "delayUs": 45.0,  "excitedProb": 0.493, "split": "holdout" },
+      { "id": "t1_h03", "delayUs": 65.0,  "excitedProb": 0.371, "split": "holdout" },
+      { "id": "t1_h04", "delayUs": 85.0,  "excitedProb": 0.278, "split": "holdout" },
+      { "id": "t1_h05", "delayUs": 120.0, "excitedProb": 0.172, "split": "holdout" },
+      { "id": "t1_h06", "delayUs": 140.0, "excitedProb": 0.125, "split": "holdout" },
+      { "id": "t1_h07", "delayUs": 160.0, "excitedProb": 0.095, "split": "holdout" }
+    ]
+  }
+}
