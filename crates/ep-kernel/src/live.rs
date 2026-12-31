@@ -1188,6 +1188,18 @@ pub enum LivePayload {
         #[serde(default)]
         epsilon: Option<f64>,
     },
+    QuantumStatevectorHybrid {
+        #[serde(default = "default_sv_hybrid_mode")]
+        mode: String,
+        #[serde(default = "default_sv_hybrid_qubits", rename = "numQubits")]
+        num_qubits: usize,
+        #[serde(default = "default_sv_hybrid_depth")]
+        depth: usize,
+        #[serde(default = "default_sv_hybrid_fusion", rename = "maxFusionQubits")]
+        max_fusion_qubits: usize,
+        #[serde(default = "default_sv_hybrid_seed")]
+        seed: u64,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -1455,6 +1467,26 @@ fn default_transpile_synth_trials() -> usize {
 }
 
 fn default_transpile_synth_seed() -> u64 {
+    2026
+}
+
+fn default_sv_hybrid_mode() -> String {
+    "fused_porter_thomas".to_string()
+}
+
+fn default_sv_hybrid_qubits() -> usize {
+    10
+}
+
+fn default_sv_hybrid_depth() -> usize {
+    12
+}
+
+fn default_sv_hybrid_fusion() -> usize {
+    4
+}
+
+fn default_sv_hybrid_seed() -> u64 {
     2026
 }
 
@@ -6517,6 +6549,97 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "quantum-layout-routing-unitary-synth",
+                    None,
+                    val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::QuantumStatevectorHybrid {
+            mode,
+            num_qubits,
+            depth,
+            max_fusion_qubits,
+            seed,
+        } => {
+            let res: Result<serde_json::Value, String> = (|| match mode.as_str() {
+                "fused_porter_thomas" => {
+                    let ctrl = ep_core::admission::AdmissionController::for_profile(
+                        ep_core::admission::ExecutionProfile::NativeDesktop,
+                    )?;
+                    let dag = ep_quantum::build_deep_random_circuit(*num_qubits, *depth, *seed)?;
+                    let mut sv =
+                        ep_quantum::WideSoaStatevector::new_admitted(&ctrl, *num_qubits, None)?;
+                    let stats = sv.apply_dag_fused(&dag, *max_fusion_qubits)?;
+                    let norm_drift = (sv.norm_squared() - 1.0).abs();
+                    let probs = sv.probabilities();
+                    let pt = ep_quantum::analyze_porter_thomas(&probs)?;
+                    Ok(serde_json::json!({
+                        "numQubits": *num_qubits,
+                        "fusion": stats,
+                        "normDrift": norm_drift,
+                        "porterThomas": pt,
+                        "backend": sv.backend,
+                    }))
+                }
+                "hybrid_feynman_32q" => {
+                    let ctrl = ep_core::admission::AdmissionController::for_profile(
+                        ep_core::admission::ExecutionProfile::NativeDesktop,
+                    )?;
+                    let mut dag32 = ep_quantum::DagCircuit::new(32);
+                    dag32.add_op(ep_quantum::DagGateOp::H, vec![0])?;
+                    for q in 0..15 {
+                        dag32.add_op(ep_quantum::DagGateOp::Cx, vec![q, q + 1])?;
+                    }
+                    dag32.add_op(ep_quantum::DagGateOp::H, vec![16])?;
+                    for q in 16..31 {
+                        dag32.add_op(ep_quantum::DagGateOp::Cx, vec![q, q + 1])?;
+                    }
+                    dag32.add_op(ep_quantum::DagGateOp::Cz, vec![0, 16])?;
+                    dag32.add_op(ep_quantum::DagGateOp::Cx, vec![3, 19])?;
+                    dag32.add_op(ep_quantum::DagGateOp::Cz, vec![15, 31])?;
+                    let s_00 = 0u64;
+                    let s_01 = 0xFFFF_0000_u64;
+                    let s_10 = 0x0000_FFFF_u64 | (1u64 << 19);
+                    let s_11 = 0xFFFF_FFFF_u64 ^ (1u64 << 19);
+                    let rep = ep_quantum::hybrid_schrodinger_feynman_amplitudes(
+                        &ctrl,
+                        &dag32,
+                        &[s_00, s_01, s_10, s_11],
+                        &ep_quantum::HybridFeynmanConfig {
+                            split_qubit: Some(16),
+                            max_paths: 1024,
+                            num_threads: None,
+                        },
+                    )?;
+                    let expected = [0.5_f64, 0.5, 0.5, 0.5];
+                    let mut max_err = 0.0_f64;
+                    for (i, &(_, amp)) in rep.amplitudes.iter().enumerate() {
+                        let dr = amp.re - expected[i];
+                        let di = amp.im;
+                        max_err = max_err.max((dr * dr + di * di).sqrt());
+                    }
+                    Ok(serde_json::json!({
+                        "numQubits": rep.num_qubits,
+                        "cutGateCount": rep.cut_gate_count,
+                        "feynmanPathCount": rep.feynman_path_count,
+                        "halfStateBytesEach": rep.half_state_bytes_each,
+                        "maxError": max_err,
+                    }))
+                }
+                other => Err(format!("unknown quantumStatevectorHybrid mode '{other}'")),
+            })();
+            match res {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "quantum-statevector-simd-hybrid-feynman",
                     None,
                     val,
                 ),

@@ -64,6 +64,7 @@ pub mod qpu_design;
 pub mod qpu_yield;
 pub mod qudit_coupler;
 pub mod rf_control_dsp;
+pub mod statevector_simd;
 pub mod stochastic_me;
 pub mod trajectory_sim;
 pub mod unitary_synth;
@@ -227,6 +228,12 @@ pub use rf_control_dsp::{
     NyquistFilterReport, PfbChannelizerReport, PfbConfig, QuantizationReport, Readout3StateReport,
     ReadoutDurationPoint, ReadoutDurationSweepConfig, ReadoutDurationSweepReport, RfIqMixerConfig,
     RfReadoutDspPresetReport,
+};
+pub use statevector_simd::{
+    analyze_porter_thomas, build_24q_benchmark_circuit, build_deep_random_circuit,
+    fuse_dag_topological, hybrid_schrodinger_feynman_amplitudes, schmidt_decompose_2q,
+    FusedBlockSoa, FusionStats, HybridFeynmanConfig, HybridFeynmanReport, PorterThomasReport,
+    SchmidtTerm, SimdVectorBackend, WideSoaStatevector,
 };
 pub use stochastic_me::{
     simulate_1f_ramsey_and_hahn_echo, simulate_ito_taylor_sme, simulate_rouchon_sme,

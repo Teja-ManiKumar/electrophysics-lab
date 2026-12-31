@@ -1315,6 +1315,14 @@ export type LivePayload =
       simConfig?: Record<string, unknown>;
     }
   | {
+      kind: 'quantumStatevectorHybrid';
+      mode?: 'fused_porter_thomas' | 'hybrid_feynman_32q';
+      numQubits?: number;
+      depth?: number;
+      maxFusionQubits?: number;
+      seed?: number;
+    }
+  | {
       kind: 'qecDemDecode';
       preset?: string;
       circuitText?: string;

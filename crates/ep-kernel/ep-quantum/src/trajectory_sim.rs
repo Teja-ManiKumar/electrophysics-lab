@@ -784,6 +784,15 @@ pub fn simulate_noisy_trajectories(
     if cfg.num_trajectories == 0 {
         return Err("num_trajectories must be >= 1".into());
     }
+    if cfg.max_fusion_qubits > 6 {
+        return Err(format!(
+            "max_fusion_qubits must be in 1..=6, got {}",
+            cfg.max_fusion_qubits
+        ));
+    }
+    if cfg.max_fusion_qubits >= 5 {
+        return simulate_noisy_trajectories_prefused_6q(controller, dag, cfg);
+    }
     let bytes = statevector_working_set_bytes(dag.num_qubits).ok_or_else(|| {
         format!(
             "quantum trajectory: {} qubits exceeds shift ceiling",
@@ -983,4 +992,161 @@ pub fn run_quantum_trajectory_preset(
         }
         other => Err(format!("unsupported quantumTrajectory preset '{other}'")),
     }
+}
+
+/// Pre-fused 2Q–6Q Monte Carlo Kraus quantum-jump trajectory runner backed by
+/// [`crate::statevector_simd::WideSoaStatevector`]. Fuses unitary layers once and streams
+/// deterministic per-shot `SplitMix64` trajectories without re-fusing per shot.
+pub fn simulate_noisy_trajectories_prefused_6q(
+    controller: &AdmissionController,
+    dag: &DagCircuit,
+    cfg: &TrajectorySimConfig,
+) -> Result<TrajectorySimReport, String> {
+    if cfg.num_trajectories == 0 {
+        return Err("num_trajectories must be >= 1".into());
+    }
+    let bytes = statevector_working_set_bytes(dag.num_qubits).ok_or_else(|| {
+        format!(
+            "quantum trajectory: {} qubits exceeds shift ceiling",
+            dag.num_qubits
+        )
+    })?;
+    let (blocks, stats) =
+        crate::statevector_simd::fuse_dag_topological(dag, cfg.max_fusion_qubits)?;
+    let mut sv = crate::statevector_simd::WideSoaStatevector::new_admitted(
+        controller,
+        dag.num_qubits,
+        None,
+    )?;
+
+    let mut sum_p1 = vec![0.0_f64; dag.num_qubits];
+    let mut sum_z = vec![0.0_f64; dag.num_qubits];
+    let mut total_jumps = 0usize;
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut rng = SplitMix64::new(cfg.seed);
+
+    let prob_one = |re: &[f64], im: &[f64], q: usize| -> f64 {
+        let bit = 1usize << q;
+        let mut p1 = 0.0;
+        for i in 0..re.len() {
+            if (i & bit) != 0 {
+                p1 += re[i] * re[i] + im[i] * im[i];
+            }
+        }
+        p1
+    };
+
+    for _traj in 0..cfg.num_trajectories {
+        sv.reset_zero();
+        for blk in &blocks {
+            sv.apply_fused_block(blk);
+            for &q in &blk.qubits {
+                // Amplitude damping jump
+                let g = cfg.noise.amplitude_damping_gamma.clamp(0.0, 1.0);
+                if g > 0.0 {
+                    let p1 = prob_one(&sv.re, &sv.im, q);
+                    let p_jump = g * p1;
+                    let r = rng.next_f64();
+                    let bit = 1usize << q;
+                    if r < p_jump && p_jump > 1e-15 {
+                        let inv_norm = 1.0 / p1.sqrt().max(1e-15);
+                        for i in 0..sv.re.len() {
+                            if (i & bit) == 0 {
+                                let i1 = i | bit;
+                                sv.re[i] = sv.re[i1] * inv_norm;
+                                sv.im[i] = sv.im[i1] * inv_norm;
+                                sv.re[i1] = 0.0;
+                                sv.im[i1] = 0.0;
+                            }
+                        }
+                        total_jumps += 1;
+                    } else {
+                        let s1 = (1.0 - g).sqrt();
+                        let inv_norm = 1.0 / (1.0 - p_jump).sqrt().max(1e-15);
+                        let s0_n = inv_norm;
+                        let s1_n = s1 * inv_norm;
+                        for i in 0..sv.re.len() {
+                            let scale = if (i & bit) != 0 { s1_n } else { s0_n };
+                            sv.re[i] *= scale;
+                            sv.im[i] *= scale;
+                        }
+                    }
+                }
+                // Pure dephasing jump
+                let pz = cfg.noise.dephasing_prob.clamp(0.0, 0.5);
+                if pz > 0.0 && rng.next_f64() < pz {
+                    let bit = 1usize << q;
+                    for i in 0..sv.re.len() {
+                        if (i & bit) != 0 {
+                            sv.re[i] = -sv.re[i];
+                            sv.im[i] = -sv.im[i];
+                        }
+                    }
+                    total_jumps += 1;
+                }
+                // 1Q depolarizing jump
+                let pd = cfg.noise.depolarizing_1q.clamp(0.0, 0.75);
+                if pd > 0.0 {
+                    let r = rng.next_f64();
+                    if r < pd {
+                        let third = pd / 3.0;
+                        if r < third {
+                            sv.apply_1q(q, [0.0, 1.0, 1.0, 0.0], [0.0; 4]);
+                        } else if r < 2.0 * third {
+                            sv.apply_1q(q, [0.0; 4], [0.0, -1.0, 1.0, 0.0]);
+                        } else {
+                            sv.apply_1q(q, [1.0, 0.0, 0.0, -1.0], [0.0; 4]);
+                        }
+                        total_jumps += 1;
+                    }
+                }
+            }
+        }
+        for q in 0..dag.num_qubits {
+            let p1 = prob_one(&sv.re, &sv.im, q);
+            sum_p1[q] += p1;
+            sum_z[q] += 1.0 - 2.0 * p1;
+        }
+        let r = rng.next_f64();
+        let mut cdf = 0.0;
+        let mut chosen = sv.re.len().saturating_sub(1);
+        for i in 0..sv.re.len() {
+            cdf += sv.re[i] * sv.re[i] + sv.im[i] * sv.im[i];
+            if r <= cdf {
+                chosen = i;
+                break;
+            }
+        }
+        let mut s = String::with_capacity(dag.num_qubits);
+        for q in (0..dag.num_qubits).rev() {
+            s.push(if ((chosen >> q) & 1) != 0 { '1' } else { '0' });
+        }
+        *counts.entry(s).or_insert(0) += 1;
+    }
+
+    let inv_n = 1.0 / (cfg.num_trajectories as f64);
+    let mean_p1: Vec<f64> = sum_p1.into_iter().map(|v| v * inv_n).collect();
+    let mean_z: Vec<f64> = sum_z.into_iter().map(|v| v * inv_n).collect();
+    let mut pairs: Vec<(String, usize)> = counts.into_iter().collect();
+    pairs.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let top_bitstrings: BTreeMap<String, usize> = pairs.into_iter().take(8).collect();
+
+    Ok(TrajectorySimReport {
+        num_qubits: dag.num_qubits,
+        working_set_bytes: bytes,
+        backend: cfg.backend,
+        num_trajectories: cfg.num_trajectories,
+        fusion: GateFusionReport {
+            max_fusion_qubits: stats.max_fusion_qubits,
+            original_gate_count: stats.original_gate_count,
+            fused_block_count: stats.fused_block_count,
+            max_block_qubits: stats.max_block_qubits,
+            compression_ratio: stats.estimated_bandwidth_reduction,
+        },
+        mean_p1,
+        mean_z,
+        total_quantum_jumps: total_jumps,
+        mean_jumps_per_trajectory: (total_jumps as f64) * inv_n,
+        top_bitstrings,
+    })
 }
