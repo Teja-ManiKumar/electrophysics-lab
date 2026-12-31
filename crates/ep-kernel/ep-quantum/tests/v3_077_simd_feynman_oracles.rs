@@ -262,9 +262,14 @@ fn oracle2_hybrid_schrodinger_feynman_16q_exact_and_32q_cut() {
         rep32.feynman_path_count
     );
     assert!(max_err_32 < 1e-12, "32Q Hybrid Feynman error: {max_err_32}");
+    let feynman_budget_ms = if cfg!(debug_assertions) {
+        15_000.0
+    } else {
+        1_000.0
+    };
     assert!(
-        elapsed_ms < 1000.0,
-        "32Q Hybrid Feynman exceeded 1s budget: {elapsed_ms:.2} ms"
+        elapsed_ms < feynman_budget_ms,
+        "32Q Hybrid Feynman exceeded budget ({feynman_budget_ms} ms): {elapsed_ms:.2} ms"
     );
 }
 
@@ -302,9 +307,14 @@ fn oracle3_native_desktop_24q_28q_admission_24q_exec_and_porter_thomas_xeb() {
         norm_drift_24 < 1e-12,
         "24Q norm drift too large: {norm_drift_24}"
     );
+    let q24_budget_ms = if cfg!(debug_assertions) {
+        60_000.0
+    } else {
+        10_000.0
+    };
     assert!(
-        dt24_ms < 10_000.0,
-        "24Q debug execution unreasonably slow: {dt24_ms:.1} ms"
+        dt24_ms < q24_budget_ms,
+        "24Q execution exceeded budget ({q24_budget_ms} ms): {dt24_ms:.1} ms"
     );
 
     // Deep n=14 random circuit Porter-Thomas XEB verification (D=16384 -> std(m2) ~ 1.75%)
