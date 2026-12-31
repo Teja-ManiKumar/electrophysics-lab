@@ -630,3 +630,47 @@ pub fn ingest_heldout_hardware_calibration(
     verify_hardware_calibration_report(&report)?;
     Ok(report)
 }
+
+/// Apply a verified `BayesianCalibrationReport` (TODO V3-091) to a `YieldReport`, upgrading
+/// `MODEL_PREDICTED_PRE_HARDWARE` -> `HARDWARE_CALIBRATED` fail-closed only when the Bayesian
+/// fit report passed identifiability, held-out RMSE/overfit, coverage, MCMC convergence, and
+/// physical provenance verification.
+pub fn apply_bayesian_calibration_to_yield_report(
+    yield_report: &YieldReport,
+    dataset: &crate::calibration_fit::CalibrationDataset,
+    fit_report: &crate::calibration_fit::BayesianCalibrationReport,
+) -> Result<YieldReport, String> {
+    if yield_report.format != YIELD_REPORT_FORMAT {
+        return Err(format!(
+            "unsupported yieldReport format '{}' (expected '{YIELD_REPORT_FORMAT}')",
+            yield_report.format
+        ));
+    }
+    crate::calibration_fit::verify_bayesian_calibration_report(fit_report)?;
+    if fit_report.dataset_id != dataset.dataset_id
+        || fit_report.dataset_sha256 != dataset.dataset_sha256
+    {
+        return Err("BayesianCalibrationReport does not match provided CalibrationDataset".into());
+    }
+    let mut updated = yield_report.clone();
+    if fit_report.upgrade_granted
+        && dataset.source_origin == MeasurementOrigin::PhysicalBenchMeasurement
+        && fit_report.resulting_tier == ValidationTier::HardwareCalibrated
+    {
+        updated.physics_build_success.validation_tier = ValidationTier::HardwareCalibrated;
+        updated
+            .physical_hardware_qualification
+            .authenticated_measurement_sha256 = Some(dataset.dataset_sha256.clone());
+        updated.physical_hardware_qualification.status =
+            HardwareQualificationStatus::UnqualifiedNoGo;
+        updated.physical_hardware_qualification.note = format!(
+            "Bayesian nonlinear calibration '{}' (sha256={}, coverage95={:.1}%) passed identifiability & holdout checks; full fabrication release remains UNQUALIFIED_NO_GO until independent lot qualification.",
+            dataset.dataset_id,
+            &dataset.dataset_sha256[..16],
+            fit_report.empirical_95_coverage * 100.0
+        );
+    } else {
+        updated.physics_build_success.validation_tier = ValidationTier::ModelPredictedPreHardware;
+    }
+    Ok(updated)
+}

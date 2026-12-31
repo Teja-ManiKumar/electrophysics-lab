@@ -1533,6 +1533,11 @@ pub enum LivePayload {
         #[serde(default, rename = "nPorts")]
         n_ports: Option<usize>,
     },
+    /// TODO V3-091: Bayesian & constrained nonlinear parameter identification.
+    BayesianCalibrateFit {
+        #[serde(flatten)]
+        request: Box<crate::calibration_fit::BayesianCalibrateRequest>,
+    },
     FmiCoSim {
         #[serde(default = "default_fmi_cosim_preset")]
         preset: String,
@@ -8232,6 +8237,28 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     "ep-kernel::lab_importers",
                     None,
                     val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::BayesianCalibrateFit { request } => {
+            match crate::calibration_fit::run_bayesian_calibration(
+                &request.dataset,
+                &request.model,
+                &request.config,
+            ) {
+                Ok(report) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "ep-kernel::calibration_fit",
+                    None,
+                    serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
                 ),
                 Err(reason) => LiveResponse::refused(
                     req,

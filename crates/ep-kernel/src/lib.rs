@@ -3,6 +3,7 @@
 pub mod batch_runner;
 pub mod bench_protocol;
 pub mod binary_frame;
+pub mod calibration_fit;
 pub mod fab_export;
 pub mod flow_engine;
 pub mod fmi3;
@@ -30,6 +31,15 @@ pub use bench_protocol::{
 pub use binary_frame::{
     decode_epwf, dispatch_mixed_binary, encode_epwf, pack_mixed_samples, EpwfFrame, EPWF_MAGIC,
     EPWF_VERSION,
+};
+pub use calibration_fit::{
+    cholesky_solve, cholesky_spd, compute_calibration_dataset_sha256, invert_spd,
+    kelvin_dataset_from_mdm_pair, run_bayesian_calibration, symmetric_eigen_jacobi,
+    verify_bayesian_calibration_report, BayesianCalibrateRequest, BayesianCalibrationReport,
+    BuiltinCalibrationModel, CalibrationConfig, CalibrationDataset, CalibrationModel,
+    CalibrationRecord, CalibrationRefusalReason, HeldoutPredictionInterval, IdentifiabilityStatus,
+    McmcSamplerKind, ParameterPosteriorSummary, SplitMix64, BAYESIAN_CALIBRATION_VERSION,
+    DATA_LEAKAGE_OVERLAP_CODE, MAX_REPORTED_COND,
 };
 pub use ep_core::admission::{
     AdmissionBudgets, AdmissionController, AdmissionDecision, AdmissionRequest, ExecutionProfile,

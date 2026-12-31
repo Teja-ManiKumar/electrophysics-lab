@@ -1438,6 +1438,12 @@ export type LivePayload =
       nPorts?: number;
     }
   | {
+      kind: 'bayesianCalibrateFit';
+      dataset: Record<string, unknown>;
+      model: Record<string, unknown>;
+      config: Record<string, unknown>;
+    }
+  | {
       kind: 'fmiCoSim';
       preset?: string;
       modelDescriptionXml?: string;
