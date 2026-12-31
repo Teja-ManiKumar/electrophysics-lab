@@ -1366,6 +1366,18 @@ export type LivePayload =
       qromLambda?: number;
     }
   | {
+      kind: 'quantumFtArchOptimize';
+      workload?: 'chemistry_lih' | 'chemistry_h2' | 'factoring_256' | 'factoring_64';
+      pPhys?: number;
+      pTh?: number;
+      epsTotal?: number;
+      maxFactories?: number;
+      cycleTimeNs?: number;
+      maxMxcPowerUw?: number;
+      maxWallPlugWatts?: number;
+      trials?: number;
+    }
+  | {
       kind: 'qecDemDecode';
       preset?: string;
       circuitText?: string;

@@ -78,11 +78,12 @@ pub use admission::{admit_offline, dense_working_set_bytes, offline_max_qubits};
 pub use calibration_ft::{
     analyze_xeb_benchmark, calibrate_and_mitigate_correlated_readout,
     estimate_compiled_subroutine_ft_resources, estimate_hierarchical_ft_resources,
-    evaluate_ft_build_success, evaluate_qpu_yield_and_ft_signoff, format_quantum_calibration_csv,
-    mitigate_readout_distribution, run_quantum_calibration_ft_preset, simulate_xeb_experiment,
-    FtAlgorithmBlock, FtBuildSuccessReport, HierarchicalFtProgram, HierarchicalFtResourceReport,
-    QuantumCalibrationFtPresetReport, ReadoutConfusionMatrix, ReadoutMitigationReport,
-    XebBenchmarkReport, XebDepthResult, XebDepthSample,
+    evaluate_ft_build_success, evaluate_joint_ft_build_success, evaluate_qpu_yield_and_ft_signoff,
+    format_quantum_calibration_csv, mitigate_readout_distribution,
+    run_quantum_calibration_ft_preset, simulate_xeb_experiment, FtAlgorithmBlock,
+    FtBuildSuccessReport, HierarchicalFtProgram, HierarchicalFtResourceReport,
+    JointFtBuildSuccessReport, QuantumCalibrationFtPresetReport, ReadoutConfusionMatrix,
+    ReadoutMitigationReport, XebBenchmarkReport, XebDepthResult, XebDepthSample,
 };
 pub use characterization::{
     analyze_xeb_with_bootstrap, calibrate_correlated_confusion_matrix, fit_drag_beta_sweep,
@@ -143,8 +144,11 @@ pub use fermion_chem::{
     FermionHamiltonian, PauliString, QubitHamiltonian, ThcCompressionReport, TrotterErrorBounds,
 };
 pub use ft_architecture::{
-    estimate_full_stack_footprint, estimate_magic_state_cultivation, FullStackFootprintReport,
-    LogicalCircuitWorkload, MagicStateCultivationEstimate, FT_RESOURCE_PROVENANCE,
+    estimate_full_stack_footprint, estimate_magic_state_cultivation, optimize_ft_architecture,
+    CompiledFtWorkload, CryostatConstraint, DecoderLatencyModel, ErrorBudgetSplit,
+    FtArchDesignPoint, FtArchOptimizationReport, FtArchOptimizationRequest, FtDecoderKind,
+    FtFeasibilityStatus, FullStackFootprintReport, LogicalCircuitWorkload,
+    MagicStateCultivationEstimate, MagicStateFactoryKind, FT_RESOURCE_PROVENANCE,
 };
 pub use ft_subroutines::{
     compile_amplitude_amplification, compile_carry_lookahead_adder, compile_comparator,

@@ -193,7 +193,7 @@
 - [x] **TODO V3-080 (Production Sparse Blossom, Union-Find & BP+OSD QEC Decoder Suite):** Upgrade `dem_blossom.rs` with a radix-heap event queue, flooder/matcher separation, correlated & negative-weight edge support, scaling cleanly to $d \ge 50$ surface codes, plus Union-Find and BP+OSD decoders for color and qLDPC codes.
 - [x] **TODO V3-081 (Interactive Spacetime QEC Visualizer & Lattice-Surgery Compiler):** Build a spacetime detector-slice / error-mechanism inspector, automatic circuit-distance & hook-error verifier, and ZX-calculus / Pauli-based lattice-surgery compiler.
 - [x] **TODO V3-082 (Compiled Fault-Tolerant Subroutine Graph & Fermionic Hamiltonian Costing):** Replace formula-only FT resource estimates with a typed composable subroutine compiler (quantum adders/multipliers, unary-iteration/select-swap QROM, QSVT, Jordan-Wigner/Bravyi-Kitaev & double-factorized/THC fermionic chemistry Hamiltonians) counting actual compiled Clifford/T/Toffoli/ancilla resources with small-instance simulation verification.
-- [ ] **TODO V3-083 (Joint Physical-to-Logical Fault-Tolerant Architecture Optimizer):** Optimize physical qubit layout, code distance, magic-state cultivation vs. distillation factory geometry, decoder latency budget, cryostat footprint, and algorithm wall-clock time under joint physical constraints.
+- [x] **TODO V3-083 (Joint Physical-to-Logical Fault-Tolerant Architecture Optimizer):** Optimize physical qubit layout, code distance, magic-state cultivation vs. distillation factory geometry, decoder latency budget, cryostat footprint, and algorithm wall-clock time under joint physical constraints.
 
 ---
 

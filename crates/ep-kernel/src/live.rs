@@ -1266,6 +1266,26 @@ pub enum LivePayload {
         #[serde(default = "default_ft_chem_qrom_lambda", rename = "qromLambda")]
         qrom_lambda: usize,
     },
+    QuantumFtArchOptimize {
+        #[serde(default = "default_ft_arch_workload")]
+        workload: String,
+        #[serde(default = "default_ft_arch_p_phys", rename = "pPhys")]
+        p_phys: f64,
+        #[serde(default = "default_ft_arch_p_th", rename = "pTh")]
+        p_th: f64,
+        #[serde(default = "default_ft_arch_eps_total", rename = "epsTotal")]
+        eps_total: f64,
+        #[serde(default = "default_ft_arch_max_factories", rename = "maxFactories")]
+        max_factories: usize,
+        #[serde(default = "default_ft_arch_cycle_ns", rename = "cycleTimeNs")]
+        cycle_time_ns: f64,
+        #[serde(default, rename = "maxMxcPowerUw")]
+        max_mxc_power_uw: Option<f64>,
+        #[serde(default, rename = "maxWallPlugWatts")]
+        max_wall_plug_watts: Option<f64>,
+        #[serde(default = "default_ft_arch_trials")]
+        trials: usize,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -1634,6 +1654,34 @@ fn default_ft_chem_qrom_entries() -> usize {
 
 fn default_ft_chem_qrom_lambda() -> usize {
     8
+}
+
+fn default_ft_arch_workload() -> String {
+    "chemistry_lih".to_string()
+}
+
+fn default_ft_arch_p_phys() -> f64 {
+    1.0e-4
+}
+
+fn default_ft_arch_p_th() -> f64 {
+    0.01
+}
+
+fn default_ft_arch_eps_total() -> f64 {
+    1.0e-3
+}
+
+fn default_ft_arch_max_factories() -> usize {
+    16
+}
+
+fn default_ft_arch_cycle_ns() -> f64 {
+    1_000.0
+}
+
+fn default_ft_arch_trials() -> usize {
+    16
 }
 
 /// Cross-check exact hypergraph QEC distance using Track 4 `ep_logic::sat_cdcl::CdclSolver`
@@ -7409,6 +7457,77 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "ep-quantum::ft_subroutines+fermion_chem",
+                    None,
+                    val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::QuantumFtArchOptimize {
+            workload,
+            p_phys,
+            p_th,
+            eps_total,
+            max_factories,
+            cycle_time_ns,
+            max_mxc_power_uw,
+            max_wall_plug_watts,
+            trials,
+        } => {
+            let res: Result<serde_json::Value, String> = (|| {
+                let wl = match workload.as_str() {
+                    "chemistry_lih" => {
+                        ep_quantum::CompiledFtWorkload::compiled_chemistry_df_workload(
+                            true, 1.6e-3,
+                        )?
+                    }
+                    "chemistry_h2" => {
+                        ep_quantum::CompiledFtWorkload::compiled_chemistry_df_workload(
+                            false, 1.6e-3,
+                        )?
+                    }
+                    "factoring_256" => {
+                        ep_quantum::CompiledFtWorkload::compiled_factoring_modexp_workload(256)?
+                    }
+                    "factoring_64" => {
+                        ep_quantum::CompiledFtWorkload::compiled_factoring_modexp_workload(64)?
+                    }
+                    other => {
+                        return Err(format!("unknown quantumFtArchOptimize workload '{other}'"));
+                    }
+                };
+                let mut cryo = ep_quantum::CryostatConstraint::unbounded_xld400();
+                cryo.max_mxc_power_uw = *max_mxc_power_uw;
+                cryo.max_wall_plug_watts = *max_wall_plug_watts;
+                let opt_req = ep_quantum::FtArchOptimizationRequest {
+                    workload: wl,
+                    p_phys: *p_phys,
+                    ptm_noise: None,
+                    p_th: *p_th,
+                    erasure_fraction: 0.0,
+                    eps_total: *eps_total,
+                    decoder: ep_quantum::DecoderLatencyModel::default_sparse_blossom(
+                        *cycle_time_ns,
+                    ),
+                    cryostat: cryo,
+                    max_factories: *max_factories,
+                    max_distance: 61,
+                    reaction_time_us: 1.0,
+                };
+                let report = ep_quantum::evaluate_joint_ft_build_success(&opt_req, *trials, 8300)?;
+                serde_json::to_value(report).map_err(|e| e.to_string())
+            })();
+            match res {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "ep-quantum::ft_architecture+calibration_ft",
                     None,
                     val,
                 ),

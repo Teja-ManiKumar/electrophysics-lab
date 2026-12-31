@@ -859,3 +859,156 @@ pub fn estimate_compiled_subroutine_ft_resources(
     let footprint = estimate_full_stack_footprint(&workload, profile, noise)?;
     Ok((compiled, footprint))
 }
+
+// ---------------------------------------------------------------------------
+// 5. TODO V3-083 — Joint FT Architecture Optimizer -> PhysicsBuildSuccessReport
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JointFtBuildSuccessReport {
+    pub optimization: crate::ft_architecture::FtArchOptimizationReport,
+    pub yield_report: YieldReport,
+    pub physics_build_success: PhysicsBuildSuccessReport,
+}
+
+/// Wire the V3-083 joint physical-to-logical FT architecture optimizer directly into
+/// `ep_core::PhysicsBuildSuccessReport` (`LabScope::Quantum`, `MODEL_PREDICTED_PRE_HARDWARE`),
+/// failing closed to `predicted_build_success_pct == 0.0` on any infeasible status.
+pub fn evaluate_joint_ft_build_success(
+    req: &crate::ft_architecture::FtArchOptimizationRequest,
+    trials: usize,
+    seed: u64,
+) -> Result<JointFtBuildSuccessReport, String> {
+    use crate::ft_architecture::{optimize_ft_architecture, FtFeasibilityStatus};
+
+    if trials == 0 {
+        return Err("evaluate_joint_ft_build_success requires trials >= 1".into());
+    }
+    let optimization = optimize_ft_architecture(req)?;
+    let mut records = Vec::with_capacity(trials);
+
+    let required_domains = [
+        FailureDomain::QuantumQecLogicalThreshold,
+        FailureDomain::CryoQuench,
+        FailureDomain::TimingSetupViolation,
+    ];
+
+    if !optimization.feasible {
+        let (domain, component_id, node_id, unit) = match optimization.status {
+            FtFeasibilityStatus::CryostatThermalLimitExceeded => (
+                FailureDomain::CryoQuench,
+                "dilution_cryostat_fleet",
+                "mxc_15mK",
+                "uW",
+            ),
+            FtFeasibilityStatus::DecoderBacklogExceeded => (
+                FailureDomain::TimingSetupViolation,
+                "realtime_qec_decoder",
+                "decoder_backlog",
+                "ns",
+            ),
+            _ => (
+                FailureDomain::QuantumQecLogicalThreshold,
+                req.workload.name.as_str(),
+                "qec_threshold",
+                "p_err",
+            ),
+        };
+        for t in 0..trials {
+            records.push(TrialDomainRecord {
+                trial_index: t,
+                flags: vec![TrialFailureFlag {
+                    domain,
+                    component_id: component_id.to_string(),
+                    node_id: node_id.to_string(),
+                    corner: optimization.status_code.clone(),
+                    margin_shortfall: 1.0,
+                    unit: unit.to_string(),
+                }],
+                evaluated_domains: required_domains.to_vec(),
+            });
+        }
+    } else {
+        let mut rng = SplitMix64::new(seed);
+        for t in 0..trials {
+            // +/- 10% cooldown/fabrication variation in effective physical gate error
+            let jitter = 1.0 + 0.10 * (2.0 * rng.next_f64() - 1.0);
+            let mut trial_req = req.clone();
+            trial_req.p_phys = (req.p_phys * jitter).clamp(1e-8, 0.49);
+            if let Some(ref mut n) = trial_req.ptm_noise {
+                n.p_x = (n.p_x * jitter).clamp(0.0, 0.45);
+                n.p_y = (n.p_y * jitter).clamp(0.0, 0.45);
+                n.p_z = (n.p_z * jitter).clamp(0.0, 0.45);
+            }
+            let trial_opt = optimize_ft_architecture(&trial_req)?;
+            let mut flags = Vec::new();
+            if !trial_opt.feasible {
+                let (domain, comp, node, unit) = match trial_opt.status {
+                    FtFeasibilityStatus::CryostatThermalLimitExceeded => (
+                        FailureDomain::CryoQuench,
+                        "dilution_cryostat_fleet",
+                        "mxc_15mK",
+                        "uW",
+                    ),
+                    FtFeasibilityStatus::DecoderBacklogExceeded => (
+                        FailureDomain::TimingSetupViolation,
+                        "realtime_qec_decoder",
+                        "decoder_backlog",
+                        "ns",
+                    ),
+                    _ => (
+                        FailureDomain::QuantumQecLogicalThreshold,
+                        req.workload.name.as_str(),
+                        "qec_threshold",
+                        "p_err",
+                    ),
+                };
+                flags.push(TrialFailureFlag {
+                    domain,
+                    component_id: comp.to_string(),
+                    node_id: node.to_string(),
+                    corner: format!("trial_{t}"),
+                    margin_shortfall: 1.0,
+                    unit: unit.to_string(),
+                });
+            }
+            records.push(TrialDomainRecord {
+                trial_index: t,
+                flags,
+                evaluated_domains: required_domains.to_vec(),
+            });
+        }
+    }
+
+    let envelope = TestedEnvelope {
+        pdk: format!(
+            "FT_OPT_{}_p{:.1e}",
+            req.workload.name, optimization.effective_p_phys
+        ),
+        corners: vec![
+            "p_phys_jitter_pm10pct".into(),
+            optimization.status_code.clone(),
+        ],
+        temp_min_c: -273.135,
+        temp_max_c: -273.135,
+        vdd_nominal_v: 0.0,
+        supply_ripple_pct: 10.0,
+        seed,
+    };
+    let yield_report = aggregate_yield_report_for_lab(
+        trials,
+        &records,
+        &required_domains,
+        &[],
+        envelope,
+        LabScope::Quantum,
+    )?;
+    let physics_build_success = yield_report.physics_build_success.clone();
+
+    Ok(JointFtBuildSuccessReport {
+        optimization,
+        yield_report,
+        physics_build_success,
+    })
+}
