@@ -10,6 +10,7 @@ pub mod elf_dwarf;
 pub mod reference;
 pub mod schema_types;
 pub mod units;
+pub mod uq_sobol;
 pub mod yield_report;
 
 pub use admission::{
@@ -62,3 +63,10 @@ pub use compute::{
     ComputeError, CsrMatrixRef, DEFAULT_GEMM_TILE, DET_REDUCE_BLOCK,
 };
 pub use det_math::{det_exp, det_ln, det_powf, det_tanh};
+pub use uq_sobol::{
+    compute_pce_sobol, compute_sobol_indices, eval_orthonormal_hermite, eval_orthonormal_legendre,
+    gauss_hermite_prob_rule, gauss_legendre_prob_rule, generate_sobol_matrix, inv_normal_cdf_det,
+    ishigami_eval, ishigami_params, sample_lhs, sobol_direction_numbers, sobol_point_unit,
+    GlobalUqSobolRequest, InputDistribution, PceSobolReport, SobolParameterSensitivity,
+    SobolScrambleKind, SobolSensitivityReport, UqParameterSpec, MAX_SOBOL_DIM,
+};

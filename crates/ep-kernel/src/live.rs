@@ -1540,6 +1540,11 @@ pub enum LivePayload {
     },
     /// TODO V3-092: Public calibration benchmark suite & honest residual scorecards.
     PublicCalibrationScorecard,
+    /// TODO V3-093: Global uncertainty quantification & Sobol variance sensitivity attribution.
+    GlobalUqSobol {
+        #[serde(flatten)]
+        request: Box<ep_core::uq_sobol::GlobalUqSobolRequest>,
+    },
     FmiCoSim {
         #[serde(default = "default_fmi_cosim_preset")]
         preset: String,
@@ -8288,6 +8293,19 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                 ),
             }
         }
+        LivePayload::GlobalUqSobol { request } => match run_global_uq_sobol(request) {
+            Ok(report) => LiveResponse::ok(
+                req,
+                backend,
+                ProvenanceBadge::SimulatedPhysicsModel,
+                "ep-core::uq_sobol",
+                None,
+                serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
+            ),
+            Err(reason) => {
+                LiveResponse::refused(req, backend, reason, ProvenanceBadge::SimulatedPhysicsModel)
+            }
+        },
         LivePayload::FmiCoSim {
             preset,
             model_description_xml,
@@ -8411,6 +8429,141 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                 ),
             }
         }
+    }
+}
+
+/// Run Saltelli Owen-scrambled Sobol variance sensitivity over real multi-domain physics models
+/// (TODO V3-093: Ishigami, Analog Bandgap MNA, PCB Differential Channel, Transmon Frequency Spread).
+pub fn run_global_uq_sobol(
+    req: &ep_core::uq_sobol::GlobalUqSobolRequest,
+) -> Result<ep_core::uq_sobol::SobolSensitivityReport, String> {
+    use ep_core::uq_sobol::{
+        compute_sobol_indices, ishigami_eval, ishigami_params, InputDistribution, UqParameterSpec,
+    };
+    let n_base = req.n_base_samples.clamp(16, 4096);
+    let n_boot = req.n_bootstrap.min(200);
+    match req.benchmark.as_str() {
+        "ishigami" => {
+            let params = ishigami_params();
+            compute_sobol_indices(&params, n_base, req.seed, n_boot, |x| Ok(ishigami_eval(x)))
+        }
+        "bandgap_ptat" => {
+            // Real MNA DC solve for a CTAT+PTAT bandgap reference voltage divider.
+            let params = vec![
+                UqParameterSpec {
+                    name: "v_th_mismatch_v".into(),
+                    distribution: InputDistribution::Normal {
+                        mean: 0.0,
+                        std: 0.010,
+                    },
+                },
+                UqParameterSpec {
+                    name: "r_ratio_mult".into(),
+                    distribution: InputDistribution::Normal {
+                        mean: 1.0,
+                        std: 0.015,
+                    },
+                },
+                UqParameterSpec {
+                    name: "ambient_temp_c".into(),
+                    distribution: InputDistribution::Normal {
+                        mean: 27.0,
+                        std: 25.0,
+                    },
+                },
+            ];
+            let opts = SolveOptions::default();
+            let adm = AdmissionController::new();
+            compute_sobol_indices(&params, n_base, req.seed, n_boot, |x| {
+                let dvth = x[0];
+                let r_mult = x[1].clamp(0.5, 1.5);
+                let temp_c = x[2].clamp(-55.0, 150.0);
+                let t_k = temp_c + 273.15;
+                let v_ctat = 0.72 - 0.001_85 * (temp_c - 27.0) + dvth;
+                let k_ptat = 0.001_85; // temperature-compensation slope
+                let v_ptat = 0.51 + k_ptat * (t_k - 300.15);
+                let mut nl = Netlist::new(&["0", "n_ctat", "n_ptat", "v_ref"]);
+                nl.add_v_source("n_ctat", "0", v_ctat, "Vctat");
+                nl.add_v_source("n_ptat", "0", v_ptat, "Vptat");
+                nl.add_resistor("n_ctat", "v_ref", 10_000.0, "R1");
+                nl.add_resistor("n_ptat", "v_ref", 10_000.0 * r_mult, "R2");
+                nl.add_resistor("v_ref", "0", 1.0e7, "Rload");
+                let sol = solve_dc(&nl, &opts, &adm)
+                    .map_err(|e| format!("bandgap MNA error: {e:?}"))?;
+                // Return scaled bandgap voltage (2 * V_ref tracks V_ctat + V_ptat ~ 1.23 V)
+                Ok(2.0 * sol.node_voltages[3])
+            })
+        }
+        "pcb_zdiff" => {
+            let params = vec![
+                UqParameterSpec {
+                    name: "trace_width_mm".into(),
+                    distribution: InputDistribution::Normal {
+                        mean: 0.25,
+                        std: 0.015,
+                    },
+                },
+                UqParameterSpec {
+                    name: "dielectric_h_mm".into(),
+                    distribution: InputDistribution::Normal {
+                        mean: 0.20,
+                        std: 0.022,
+                    },
+                },
+                UqParameterSpec {
+                    name: "eps_r".into(),
+                    distribution: InputDistribution::Normal {
+                        mean: 4.30,
+                        std: 0.12,
+                    },
+                },
+            ];
+            compute_sobol_indices(&params, n_base, req.seed, n_boot, |x| {
+                let w_m = x[0].clamp(0.05, 1.0) * 1e-3;
+                let h_m = x[1].clamp(0.05, 1.0) * 1e-3;
+                let er = x[2].clamp(2.0, 12.0);
+                let s_m = 0.20e-3;
+                let (_, _, _, z_diff) = ep_pcb::sipi::coupled_microstrip_z_diff(w_m, s_m, h_m, er);
+                Ok(z_diff)
+            })
+        }
+        "transmon_f01" => {
+            // Ambegaokar-Baratoff Josephson energy E_J(R_n) & charging energy E_C(C_Sigma)
+            // E_J[GHz] = (Phi_0 / (2 pi))^2 / (h * L_J) where L_J = hbar * R_n / (pi * Delta_Al)
+            let params = vec![
+                UqParameterSpec {
+                    name: "jj_r_n_ohm".into(),
+                    distribution: InputDistribution::Normal {
+                        mean: 8_000.0,
+                        std: 240.0,
+                    },
+                },
+                UqParameterSpec {
+                    name: "c_sigma_ff".into(),
+                    distribution: InputDistribution::Normal {
+                        mean: 75.0,
+                        std: 0.75,
+                    },
+                },
+            ];
+            const H_PLANCK: f64 = 6.626_070_15e-34;
+            const E_CHARGE: f64 = 1.602_176_634e-19;
+            // Al superconducting gap Delta ~ 180 ueV -> I_c * R_n = pi * Delta / (2 e) ~ 282.7 uV
+            const IC_RN_VOLTS: f64 = 2.827_4e-4;
+            compute_sobol_indices(&params, n_base, req.seed, n_boot, |x| {
+                let r_n = x[0].clamp(1_000.0, 30_000.0);
+                let c_f = x[1].clamp(20.0, 200.0) * 1e-15;
+                let i_c = IC_RN_VOLTS / r_n;
+                let ej_j = i_c * (H_PLANCK / (4.0 * std::f64::consts::PI * E_CHARGE));
+                let ej_ghz = (ej_j / H_PLANCK) * 1e-9;
+                let ec_ghz = (E_CHARGE * E_CHARGE / (2.0 * c_f * H_PLANCK)) * 1e-9;
+                let f01_ghz = (8.0 * ej_ghz * ec_ghz).sqrt() - ec_ghz;
+                Ok(f01_ghz)
+            })
+        }
+        other => Err(format!(
+            "unsupported globalUqSobol benchmark '{other}' (expected 'ishigami', 'bandgap_ptat', 'pcb_zdiff', or 'transmon_f01')"
+        )),
     }
 }
 

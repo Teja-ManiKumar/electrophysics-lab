@@ -1005,66 +1005,16 @@ pub fn cholesky_spd(cov: &[Vec<f64>]) -> Result<Vec<Vec<f64>>, String> {
     Ok(l)
 }
 
-/// Deterministic Sobol quasi-random point in `(0, 1)` for `index >= 0`, `dim` in `0..16`,
-/// with Cranley-Patterson modulo-1 shift from `scramble`.
+/// Deterministic Sobol quasi-random point in `(0, 1)` for `index >= 0`, `dim` in `0..21`,
+/// delegated directly to the shared Joe–Kuo `ep_core::uq_sobol` engine with digital-shift scrambling.
 pub fn sobol_sample_unit(index: usize, dim: usize, scramble: u64) -> f64 {
-    // Primitive polynomials & initial direction numbers (Joe & Kuo) for dimensions 1..15; dim 0 = van der Corput.
-    const POLY_DEG: [(u32, u32); 15] = [
-        (0, 1),  // x + 1
-        (1, 2),  // x^2 + x + 1
-        (1, 3),  // x^3 + x + 1
-        (2, 3),  // x^3 + x^2 + 1
-        (1, 4),  // x^4 + x + 1
-        (4, 4),  // x^4 + x^3 + 1
-        (2, 5),  // x^5 + x^2 + 1
-        (4, 5),  // x^5 + x^3 + 1
-        (7, 5),  // x^5 + x^3 + x^2 + x + 1
-        (11, 5), // x^5 + x^4 + x^2 + x + 1
-        (13, 5), // x^5 + x^4 + x^3 + x + 1
-        (14, 5), // x^5 + x^4 + x^3 + x^2 + 1
-        (1, 6),  // x^6 + x + 1
-        (13, 6), // x^6 + x^4 + x^3 + x + 1
-        (16, 6), // x^6 + x^5 + 1
-    ];
-    let n = (index as u32).wrapping_add(1);
-    let mut v = [0u32; 32];
-    let d = dim % 16;
-    if d == 0 {
-        for (i, slot) in v.iter_mut().enumerate() {
-            *slot = 1u32 << (31 - i);
-        }
-    } else {
-        let (a, s) = POLY_DEG[d - 1];
-        let s_usize = s as usize;
-        for (i, slot) in v.iter_mut().take(s_usize).enumerate() {
-            let odd_m = (2 * i + 1) as u32;
-            *slot = odd_m << (31 - i);
-        }
-        for i in s_usize..32 {
-            let mut val = v[i - s_usize] ^ (v[i - s_usize] >> s);
-            for k in 1..s_usize {
-                if ((a >> (s_usize - 1 - k)) & 1) != 0 {
-                    val ^= v[i - k];
-                }
-            }
-            v[i] = val;
-        }
-    }
-    let mut res = 0u32;
-    let mut g = n ^ (n >> 1); // Gray-code Sobol ordering
-    let mut bit = 0usize;
-    while g != 0 && bit < 32 {
-        if (g & 1) != 0 {
-            res ^= v[bit];
-        }
-        g >>= 1;
-        bit += 1;
-    }
-    let base = (res as f64) / ((1u64 << 32) as f64);
-    let mut rng =
-        DeterministicSampler::new(scramble ^ ((dim as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)));
-    let shift = rng.next_f64_open();
-    ((base + shift) % 1.0).clamp(1e-9, 1.0 - 1e-9)
+    ep_core::uq_sobol::sobol_point_unit(
+        index,
+        dim % ep_core::uq_sobol::MAX_SOBOL_DIM,
+        ep_core::uq_sobol::SobolScrambleKind::DigitalShift,
+        scramble,
+    )
+    .clamp(1e-9, 1.0 - 1e-9)
 }
 
 /// Exact Pelgrom local threshold-voltage mismatch `sigma(Delta Vth) = A_Vth / sqrt(W * L * M)` (mV).

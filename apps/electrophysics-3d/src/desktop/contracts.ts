@@ -1447,6 +1447,13 @@ export type LivePayload =
       kind: 'publicCalibrationScorecard';
     }
   | {
+      kind: 'globalUqSobol';
+      benchmark: 'ishigami' | 'bandgap_ptat' | 'pcb_zdiff' | 'transmon_f01';
+      nBaseSamples?: number;
+      seed?: number;
+      nBootstrap?: number;
+    }
+  | {
       kind: 'fmiCoSim';
       preset?: string;
       modelDescriptionXml?: string;

@@ -60,6 +60,13 @@ export function BuildConfidencePanel({ onOpenCoInventor }: Props): React.ReactEl
 
   const [running, setRunning] = useState<boolean>(false);
   const [report, setReport] = useState<YieldReportData | null>(null);
+  const [sobolDrivers, setSobolDrivers] = useState<Array<{
+    name: string;
+    totalEffectSt: number;
+    firstOrderS: number;
+    failureAttributionPct: number;
+    rank: number;
+  }>>([]);
   const [backend, setBackend] = useState<string>('wasm');
   const [badge, setBadge] = useState<string>('SIMULATED_PHYSICS_MODEL');
   const [evaluatedSig, setEvaluatedSig] = useState<string | null>(null);
@@ -157,6 +164,28 @@ export function BuildConfidencePanel({ onOpenCoInventor }: Props): React.ReactEl
       const nextReport = resp.data as unknown as YieldReportData;
       setReport(nextReport);
       setEvaluatedSig(sigAtRun);
+      const uqBenchmark =
+        state.workspace === 'quantum'
+          ? 'transmon_f01'
+          : state.workspace === 'board'
+            ? 'pcb_zdiff'
+            : 'bandgap_ptat';
+      try {
+        const uqResp = await kernelClient.dispatch(state.workspace, {
+          kind: 'globalUqSobol',
+          benchmark: uqBenchmark,
+          nBaseSamples: 256,
+          seed: Math.max(1, Math.round(active.seed)),
+          nBootstrap: 40,
+        });
+        if (uqResp.admitted && uqResp.data && Array.isArray((uqResp.data as { parameters?: unknown }).parameters)) {
+          setSobolDrivers(
+            (uqResp.data as { parameters: typeof sobolDrivers }).parameters,
+          );
+        }
+      } catch {
+        // Non-blocking enrichment when Sobol dispatch is unavailable
+      }
       const pin = pinpointFromYieldReport(nextReport);
       if (pin.primaryFault && Array.isArray(nextReport.rankedFailures) && nextReport.rankedFailures.length > 0) {
         const topItem = [...nextReport.rankedFailures].sort((a, b) => b.failingTrials - a.failingTrials)[0];
@@ -643,6 +672,54 @@ export function BuildConfidencePanel({ onOpenCoInventor }: Props): React.ReactEl
             </tbody>
           </table>
         </div>
+
+        {sobolDrivers.length > 0 && !isStale && (
+          <div
+            data-testid="wp94-sobol-drivers"
+            style={{
+              marginTop: 6,
+              padding: '6px 8px',
+              borderRadius: 6,
+              background: 'rgba(13,19,30,0.85)',
+              border: '1px solid #28364a',
+              fontSize: 10.5,
+              fontFamily: 'monospace',
+              color: '#e2e8f0',
+            }}
+          >
+            <div style={{ color: '#93c5fd', fontWeight: 700, marginBottom: 4 }}>
+              Sobol Variance Drivers (Total Effect S_Ti Attribution)
+            </div>
+            {sobolDrivers.map((d) => (
+              <div
+                key={d.name}
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '110px 1fr 92px',
+                  gap: 6,
+                  alignItems: 'center',
+                  marginBottom: 3,
+                }}
+              >
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  #{d.rank} {d.name}
+                </span>
+                <div style={{ height: 6, borderRadius: 3, background: '#1e293b', overflow: 'hidden' }}>
+                  <div
+                    style={{
+                      width: `${Math.max(0, Math.min(100, d.failureAttributionPct)).toFixed(1)}%`,
+                      height: '100%',
+                      background: d.rank === 1 ? '#f59e0b' : '#38bdf8',
+                    }}
+                  />
+                </div>
+                <span style={{ textAlign: 'right', color: '#cbd5e1' }}>
+                  {d.failureAttributionPct.toFixed(1)}% (S_T={d.totalEffectSt.toFixed(2)})
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
