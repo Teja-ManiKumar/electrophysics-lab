@@ -9,6 +9,7 @@ pub mod fmi3;
 pub mod fmi_cosim;
 pub mod hardware_ingestion;
 pub mod job_stream;
+pub mod lab_importers;
 pub mod live;
 pub mod multiscale_handoff;
 pub mod rtl_to_gds;
@@ -82,6 +83,19 @@ pub use job_stream::{
     CancelToken, EpwfChunk, EpwfChunkHeader, JobCheckpoint, JobStatus, StreamedJobSummary,
     CHECKPOINT_PROTOCOL_VERSION, EPWF_CHUNK_HEADER_BYTES, EPWF_CHUNK_MAGIC, EPWF_CHUNK_VERSION,
     EPWF_FLAG_CANCELED, EPWF_FLAG_CHECKPOINT, EPWF_FLAG_FINAL,
+};
+pub use lab_importers::{
+    decode_binary_scope_frame, decode_qpu_b8_shots, encode_binary_scope_frame, encode_qpu_b8_shots,
+    evaluate_xeb_log_via_quantum, export_decay_trace_csv, export_iq_cloud_csv, export_iv_cv_csv,
+    export_mdm, export_oscilloscope_csv, export_qpu_shot_histogram_json, export_scpi_trace,
+    export_sr_archive, export_touchstone, export_xeb_log_json, mdm_to_sealed_pcm_dataset,
+    parse_decay_trace_csv, parse_iq_cloud_csv, parse_iv_cv_csv, parse_mdm, parse_oscilloscope_csv,
+    parse_qpu_shot_histogram_json, parse_scpi_trace, parse_sr_archive, parse_touchstone,
+    parse_xeb_log_json, replay_scpi_virtual_instrument, BinaryScopeFrame, ComplexPair,
+    DecayTracePoint, IqCloudPoint, IvCvCsvDataset, MdmDataset, MdmDbBlock, MdmInputSpec,
+    MdmOutputSpec, MeasurementMetadata, OscilloscopeWaveform, QpuXebLog, ScpiEntry, ScpiTraceLog,
+    SrLogicCapture, TouchstoneDataset, TouchstoneFormat, TouchstoneFreqUnit, TouchstoneParamKind,
+    TouchstoneVersion, SCOPE_BIN_MAGIC,
 };
 pub use live::{
     dispatch, dispatch_json, LivePayload, LiveRequest, LiveResponse, KERNEL_PROTOCOL_VERSION,

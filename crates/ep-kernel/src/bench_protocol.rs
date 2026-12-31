@@ -30,6 +30,20 @@ pub enum BenchInstrumentKind {
     CryoThermometerAndReadout,
 }
 
+impl BenchInstrumentKind {
+    /// Open interchange format imported by `crate::lab_importers` for this instrument class.
+    pub fn recommended_importer_format(self) -> &'static str {
+        match self {
+            Self::Oscilloscope => "oscilloscope_csv_or_bin",
+            Self::LogicAnalyzer => "sr_zip_archive",
+            Self::ThermalCamera => "iv_cv_or_csv",
+            Self::VectorNetworkAnalyzer => "touchstone_snp",
+            Self::FoundryShuttleTestStructure => "wafer_pcm_mdm",
+            Self::CryoThermometerAndReadout => "qpu_b8_iq_xeb_decay",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MeasurementStep {

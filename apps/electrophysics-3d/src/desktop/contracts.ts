@@ -1432,6 +1432,12 @@ export type LivePayload =
       mode?: 'manifest_seal_audit' | 'argument_guard_audit';
     }
   | {
+      kind: 'labMeasurementImport';
+      format: 'touchstone' | 'mdm' | 'oscilloscope_csv' | 'scpi_trace' | 'qpu_histogram';
+      payload: string;
+      nPorts?: number;
+    }
+  | {
       kind: 'fmiCoSim';
       preset?: string;
       modelDescriptionXml?: string;

@@ -59,6 +59,24 @@ fn default_max_holdout_bias_pct() -> f64 {
     3.0
 }
 
+impl SealedHardwareDataset {
+    /// Construct a SHA-256-sealed dataset directly from verified lab-importer metadata.
+    pub fn from_lab_measurement(
+        dataset_id: impl Into<String>,
+        record_kind: HardwareRecordKind,
+        calibration_cert_id: impl Into<String>,
+        metadata: &crate::lab_importers::MeasurementMetadata,
+        raw_payload_utf8: String,
+    ) -> Result<Self, String> {
+        metadata.to_sealed_hardware_dataset(
+            dataset_id,
+            record_kind,
+            calibration_cert_id,
+            raw_payload_utf8,
+        )
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HardwareCalibrationRequest {

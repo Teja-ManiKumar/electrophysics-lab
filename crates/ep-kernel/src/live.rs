@@ -1527,6 +1527,12 @@ pub enum LivePayload {
         #[serde(default = "default_adapter_audit_mode")]
         mode: String,
     },
+    LabMeasurementImport {
+        format: String,
+        payload: String,
+        #[serde(default, rename = "nPorts")]
+        n_ports: Option<usize>,
+    },
     FmiCoSim {
         #[serde(default = "default_fmi_cosim_preset")]
         preset: String,
@@ -8167,6 +8173,63 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "ep-kernel::sidecar_gate",
+                    None,
+                    val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::LabMeasurementImport {
+            format,
+            payload,
+            n_ports,
+        } => {
+            let res: Result<serde_json::Value, String> = (|| {
+                let mut units = BTreeMap::new();
+                units.insert("default".into(), "SI".into());
+                let meta = crate::lab_importers::MeasurementMetadata::new(
+                    "LIVE-IPC-IMPORT",
+                    "2026-12-31",
+                    300.0,
+                    1e-4,
+                    units,
+                    payload.as_bytes(),
+                )?;
+                match format.as_str() {
+                    "touchstone" => {
+                        let ds = crate::lab_importers::parse_touchstone(payload, *n_ports, meta)?;
+                        serde_json::to_value(ds).map_err(|e| e.to_string())
+                    }
+                    "mdm" => {
+                        let ds = crate::lab_importers::parse_mdm(payload, meta)?;
+                        serde_json::to_value(ds).map_err(|e| e.to_string())
+                    }
+                    "oscilloscope_csv" => {
+                        let wf = crate::lab_importers::parse_oscilloscope_csv(payload, meta)?;
+                        serde_json::to_value(wf).map_err(|e| e.to_string())
+                    }
+                    "scpi_trace" => {
+                        let log = crate::lab_importers::parse_scpi_trace(payload, meta)?;
+                        serde_json::to_value(log).map_err(|e| e.to_string())
+                    }
+                    "qpu_histogram" => {
+                        let h = crate::lab_importers::parse_qpu_shot_histogram_json(payload)?;
+                        Ok(serde_json::json!({ "histogram": h, "sha256": meta.sha256 }))
+                    }
+                    other => Err(format!("unsupported labMeasurementImport format '{other}'")),
+                }
+            })();
+            match res {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "ep-kernel::lab_importers",
                     None,
                     val,
                 ),
