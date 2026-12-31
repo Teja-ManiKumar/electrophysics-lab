@@ -45,7 +45,9 @@ pub mod cryo_stack;
 pub mod dag_transpiler;
 pub mod dem_blossom;
 pub mod devices;
+pub mod fermion_chem;
 pub mod ft_architecture;
+pub mod ft_subroutines;
 pub mod full_stack_physics;
 pub mod hybrid;
 pub mod lattice_surgery;
@@ -75,8 +77,8 @@ pub mod unitary_synth;
 pub use admission::{admit_offline, dense_working_set_bytes, offline_max_qubits};
 pub use calibration_ft::{
     analyze_xeb_benchmark, calibrate_and_mitigate_correlated_readout,
-    estimate_hierarchical_ft_resources, evaluate_ft_build_success,
-    evaluate_qpu_yield_and_ft_signoff, format_quantum_calibration_csv,
+    estimate_compiled_subroutine_ft_resources, estimate_hierarchical_ft_resources,
+    evaluate_ft_build_success, evaluate_qpu_yield_and_ft_signoff, format_quantum_calibration_csv,
     mitigate_readout_distribution, run_quantum_calibration_ft_preset, simulate_xeb_experiment,
     FtAlgorithmBlock, FtBuildSuccessReport, HierarchicalFtProgram, HierarchicalFtResourceReport,
     QuantumCalibrationFtPresetReport, ReadoutConfusionMatrix, ReadoutMitigationReport,
@@ -135,9 +137,21 @@ pub use devices::{
     GaussianSymplecticState, ModalityParams, NeutralAtomDevice, PhotonicDevice, Pulse,
     TransmonDevice,
 };
+pub use fermion_chem::{
+    build_h2_sto3g_hamiltonian, build_lih_sto3g_active_hamiltonian, compute_double_factorization,
+    compute_tensor_hypercontraction, compute_trotter_commutator_bounds, DoubleFactorizationReport,
+    FermionHamiltonian, PauliString, QubitHamiltonian, ThcCompressionReport, TrotterErrorBounds,
+};
 pub use ft_architecture::{
     estimate_full_stack_footprint, estimate_magic_state_cultivation, FullStackFootprintReport,
     LogicalCircuitWorkload, MagicStateCultivationEstimate, FT_RESOURCE_PROVENANCE,
+};
+pub use ft_subroutines::{
+    compile_amplitude_amplification, compile_carry_lookahead_adder, compile_comparator,
+    compile_cuccaro_adder, compile_gidney_adder, compile_modular_adder,
+    compile_out_of_place_multiplier, compile_qsvt_polynomial, compile_select_swap_qrom,
+    compile_unary_qrom, verify_all_subroutines_small, CompiledFtResources, FtCallGraph, FtGateOp,
+    FtSubroutineNode, SmallVerificationResult, SubroutineId,
 };
 pub use full_stack_physics::{
     extract_gate_noise_channel, extract_qutrit_full_ptm, run_calibration_suite,

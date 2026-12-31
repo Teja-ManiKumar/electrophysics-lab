@@ -826,3 +826,36 @@ pub fn evaluate_qpu_yield_and_ft_signoff(
 ) -> Result<crate::qpu_yield::QpuYieldSignoffReport, String> {
     crate::qpu_yield::run_qpu_yield_signoff(cfg)
 }
+
+/// V3-082 bridge: convert a compiled composable `FtCallGraph` into a full physical-qubit,
+/// factory, runtime, and dilution-refrigerator `FullStackFootprintReport`.
+pub fn estimate_compiled_subroutine_ft_resources(
+    graph: &crate::ft_subroutines::FtCallGraph,
+    target_algorithm_error: f64,
+    num_magic_factories: usize,
+    profile: &HardwareModalityProfile,
+    noise: &ExtractedGateNoise,
+) -> Result<
+    (
+        crate::ft_subroutines::CompiledFtResources,
+        FullStackFootprintReport,
+    ),
+    String,
+> {
+    let compiled = graph.aggregate_resources()?;
+    let total_logical = (compiled.logical_qubits
+        + compiled.clean_ancillas
+        + compiled.borrowed_ancillas
+        + compiled.dirty_ancillas)
+        .max(1) as u32;
+    let workload = LogicalCircuitWorkload {
+        name: compiled.root_name.clone(),
+        logical_qubits: total_logical,
+        toffoli_equivalent: (compiled.t_count as f64) * 0.25,
+        reaction_depth: compiled.t_depth.max(1),
+        target_algorithm_error,
+        num_magic_factories: num_magic_factories.max(1),
+    };
+    let footprint = estimate_full_stack_footprint(&workload, profile, noise)?;
+    Ok((compiled, footprint))
+}

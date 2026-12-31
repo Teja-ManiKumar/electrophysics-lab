@@ -1359,6 +1359,13 @@ export type LivePayload =
       maxWeight?: number;
     }
   | {
+      kind: 'quantumFtChemCompile';
+      mode?: 'subroutine_scaling' | 'molecular_h2_lih' | 'full_ft_bridge';
+      bitWidth?: number;
+      qromEntries?: number;
+      qromLambda?: number;
+    }
+  | {
       kind: 'qecDemDecode';
       preset?: string;
       circuitText?: string;

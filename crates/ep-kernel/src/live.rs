@@ -1256,6 +1256,16 @@ pub enum LivePayload {
         #[serde(default = "default_ls_max_weight", rename = "maxWeight")]
         max_weight: usize,
     },
+    QuantumFtChemCompile {
+        #[serde(default = "default_ft_chem_mode")]
+        mode: String,
+        #[serde(default = "default_ft_chem_width", rename = "bitWidth")]
+        bit_width: usize,
+        #[serde(default = "default_ft_chem_qrom_entries", rename = "qromEntries")]
+        qrom_entries: usize,
+        #[serde(default = "default_ft_chem_qrom_lambda", rename = "qromLambda")]
+        qrom_lambda: usize,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -1608,6 +1618,22 @@ fn default_ls_rounds() -> usize {
 
 fn default_ls_max_weight() -> usize {
     6
+}
+
+fn default_ft_chem_mode() -> String {
+    "subroutine_scaling".to_string()
+}
+
+fn default_ft_chem_width() -> usize {
+    2048
+}
+
+fn default_ft_chem_qrom_entries() -> usize {
+    64
+}
+
+fn default_ft_chem_qrom_lambda() -> usize {
+    8
 }
 
 /// Cross-check exact hypergraph QEC distance using Track 4 `ep_logic::sat_cdcl::CdclSolver`
@@ -7278,6 +7304,119 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     reason,
                     ProvenanceBadge::SimulatedNoisyQuantum,
+                ),
+            }
+        }
+        LivePayload::QuantumFtChemCompile {
+            mode,
+            bit_width,
+            qrom_entries,
+            qrom_lambda,
+        } => {
+            let res: Result<serde_json::Value, String> = (|| match mode.as_str() {
+                "subroutine_scaling" => {
+                    let small_ver = ep_quantum::verify_all_subroutines_small()?;
+                    let all_exact = small_ver.iter().all(|v| v.exact_match);
+                    let gidney =
+                        ep_quantum::compile_gidney_adder(*bit_width)?.aggregate_resources()?;
+                    let unary =
+                        ep_quantum::compile_unary_qrom(*qrom_entries, 1)?.aggregate_resources()?;
+                    let sswap =
+                        ep_quantum::compile_select_swap_qrom(*qrom_entries, 1, *qrom_lambda)?
+                            .aggregate_resources()?;
+                    Ok(serde_json::json!({
+                        "allSmallVerified": all_exact,
+                        "smallChecksCount": small_ver.len(),
+                        "gidneyAdder": gidney,
+                        "unaryQrom": unary,
+                        "selectSwapQrom": sswap,
+                    }))
+                }
+                "molecular_h2_lih" => {
+                    let h2 = ep_quantum::build_h2_sto3g_hamiltonian()?;
+                    let h2_fci = h2.exact_fci_ground_energy()?;
+                    let h2_jw = h2.to_jordan_wigner()?;
+                    let h2_bk = h2.to_bravyi_kitaev()?;
+                    let h2_ejw = h2_jw.ground_state_energy()?;
+                    let h2_ebk = h2_bk.ground_state_energy()?;
+                    let h2_df = ep_quantum::compute_double_factorization(&h2, 1e-6)?;
+                    let h2_thc = ep_quantum::compute_tensor_hypercontraction(&h2, 1e-6)?;
+                    let h2_trot = ep_quantum::compute_trotter_commutator_bounds(&h2_jw);
+
+                    let lih = ep_quantum::build_lih_sto3g_active_hamiltonian()?;
+                    let lih_fci = lih.exact_fci_ground_energy()?;
+                    let lih_jw = lih.to_jordan_wigner()?;
+                    let lih_bk = lih.to_bravyi_kitaev()?;
+                    let lih_ejw = lih_jw.ground_state_energy()?;
+                    let lih_ebk = lih_bk.ground_state_energy()?;
+                    let lih_df = ep_quantum::compute_double_factorization(&lih, 1e-6)?;
+                    let lih_thc = ep_quantum::compute_tensor_hypercontraction(&lih, 1e-6)?;
+                    let lih_trot = ep_quantum::compute_trotter_commutator_bounds(&lih_jw);
+
+                    Ok(serde_json::json!({
+                        "h2": {
+                            "eFci": h2_fci,
+                            "eJw": h2_ejw,
+                            "eBk": h2_ebk,
+                            "errJw": (h2_ejw - h2_fci).abs(),
+                            "errBk": (h2_ebk - h2_fci).abs(),
+                            "lambdaJw": h2_jw.one_norm_lambda(),
+                            "lambdaBk": h2_bk.one_norm_lambda(),
+                            "df": h2_df,
+                            "thc": h2_thc,
+                            "trotter": h2_trot,
+                        },
+                        "lih": {
+                            "eFci": lih_fci,
+                            "eJw": lih_ejw,
+                            "eBk": lih_ebk,
+                            "errJw": (lih_ejw - lih_fci).abs(),
+                            "errBk": (lih_ebk - lih_fci).abs(),
+                            "lambdaJw": lih_jw.one_norm_lambda(),
+                            "lambdaBk": lih_bk.one_norm_lambda(),
+                            "df": lih_df,
+                            "thc": lih_thc,
+                            "trotter": lih_trot,
+                        }
+                    }))
+                }
+                "full_ft_bridge" => {
+                    let profile = ep_quantum::HardwareModalityProfile::from_kind(
+                        ep_quantum::HardwareModalityKind::SuperconductingTransmon,
+                    )?;
+                    let cal = ep_quantum::run_calibration_suite(&profile)?;
+                    let graph = ep_quantum::compile_gidney_adder(*bit_width)?;
+                    let (compiled, footprint) =
+                        ep_quantum::estimate_compiled_subroutine_ft_resources(
+                            &graph,
+                            1e-3,
+                            2,
+                            &profile,
+                            &cal.extracted_noise,
+                        )?;
+                    Ok(serde_json::json!({
+                        "compiled": compiled,
+                        "feasible": footprint.feasible,
+                        "surfaceCodeDistance": footprint.surface_code_distance,
+                        "totalPhysicalQubits": footprint.total_physical_qubits,
+                    }))
+                }
+                other => Err(format!("unknown quantumFtChemCompile mode '{other}'")),
+            })();
+            match res {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "ep-quantum::ft_subroutines+fermion_chem",
+                    None,
+                    val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
                 ),
             }
         }
