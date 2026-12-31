@@ -92,9 +92,13 @@ pub use rtl_to_gds::{
     RtlTimingClosureResult, SixAluFullSignoffItem, SixAluFullSignoffReport, SystolicSiliconReport,
 };
 pub use sidecar_gate::{
-    run_sealed_sidecar, seal_sidecar_manifest, sha256_file_hex, verify_sidecar_binaries_on_disk,
-    verify_sidecar_manifest, SidecarExecReport, SidecarExecRequest, SidecarSealEntry,
-    SidecarSealManifest, SidecarToolKind, SIDECAR_GATE_VERSION, SIDECAR_PROVENANCE,
+    run_sealed_adapter, run_sealed_sidecar, seal_adapter_manifest, seal_sidecar_manifest,
+    sha256_file_hex, validate_adapter_args, verify_adapter_binaries_on_disk,
+    verify_adapter_manifest, verify_sidecar_binaries_on_disk, verify_sidecar_manifest,
+    AdapterExecReport, AdapterExecRequest, AdapterInputFile, AdapterManifest, InterchangeFormat,
+    SidecarExecReport, SidecarExecRequest, SidecarSealEntry, SidecarSealManifest, SidecarToolKind,
+    VerificationAdapterSpec, ADAPTER_MANIFEST_VERSION, ADAPTER_PROVENANCE, SIDECAR_GATE_VERSION,
+    SIDECAR_PROVENANCE,
 };
 pub use soc_thermal_cosim::{
     run_soc_thermal_cosim, SocThermalCosimConfig, SocThermalCosimReport, SocThermalStepTelemetry,

@@ -206,7 +206,7 @@
 - [x] **TODO V3-086 (Stiff Hybrid DAE & Consistent Initialization Runtime — Variable-Order BDF & Radau IIA):** Upgrade the DAE runtime with implicit Radau IIA and variable-order BDF solvers, nonlinear consistent initialization for Index-1/2/3 systems, and exact root-finding event iteration.
 - [x] **TODO V3-087 (Full FMI 2.0 & FMI 3.0 Co-Simulation + Model Exchange Bridge):** Extend `fmi_cosim.rs` to full FMI 2.0 and FMI 3.0 XML/runtime support (Model Exchange + Co-Simulation, multi-FMU Jacobian-assisted Gauss-Seidel/Jacobi master with rollback and variable communication step sizes).
 - [x] **TODO V3-088 (Resumable Multi-Domain Flow & Artifact-Caching Engine):** Build a typed DAG step/state/metrics workflow orchestrator in `ep-kernel` spanning all 6 labs with SHA-256 artifact caching, automatic metric-regression diffing, and reproducible batch sweeps.
-- [ ] **TODO V3-089 (Hardened SHA-256-Sealed Local Verification Adapter Framework):** Generalize `sidecar_gate.rs` so desktop users can optionally attach SHA-256-sealed locally installed open-source verification binaries over standard interchange files (SPICE, GDSII, Verilog, Touchstone, FMI) for independent cross-checks without any runtime dependency or vendor lock-in.
+- [x] **TODO V3-089 (Hardened SHA-256-Sealed Local Verification Adapter Framework):** Generalize `sidecar_gate.rs` so desktop users can optionally attach SHA-256-sealed locally installed open-source verification binaries over standard interchange files (SPICE, GDSII, Verilog, Touchstone, FMI) for independent cross-checks without any runtime dependency or vendor lock-in.
 
 ---
 

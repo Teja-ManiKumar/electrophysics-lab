@@ -1523,6 +1523,10 @@ pub enum LivePayload {
         #[serde(default, rename = "clockPeriodNs")]
         clock_period_ns: Option<f64>,
     },
+    VerificationAdapterAudit {
+        #[serde(default = "default_adapter_audit_mode")]
+        mode: String,
+    },
     FmiCoSim {
         #[serde(default = "default_fmi_cosim_preset")]
         preset: String,
@@ -1869,6 +1873,10 @@ fn default_fmi3_mode() -> String {
 
 fn default_flow_mode() -> String {
     "silicon_replay".into()
+}
+
+fn default_adapter_audit_mode() -> String {
+    "manifest_seal_audit".into()
 }
 
 fn default_techmap_preset() -> String {
@@ -8065,6 +8073,100 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "ep-kernel::flow_engine",
+                    None,
+                    val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::VerificationAdapterAudit { mode } => {
+            let res: Result<serde_json::Value, String> = (|| {
+                use crate::sidecar_gate::{
+                    seal_adapter_manifest, validate_adapter_args, verify_adapter_manifest,
+                    InterchangeFormat, SidecarToolKind, VerificationAdapterSpec,
+                };
+                match mode.as_str() {
+                    "manifest_seal_audit" => {
+                        let entry = VerificationAdapterSpec {
+                            adapter_id: "local_spice_check".into(),
+                            format: InterchangeFormat::SpiceCir,
+                            tool_kind: SidecarToolKind::SpiceSolver,
+                            executable_path: "local-verifier".into(),
+                            executable_sha256: "a".repeat(64),
+                            allowed_arg_prefix: vec!["--batch".into()],
+                            allowed_extra_flags: vec!["-o".into()],
+                            timeout_ms: 5_000,
+                            description: "Sealed local interchange verifier".into(),
+                        };
+                        let manifest = seal_adapter_manifest("ep-kernel-audit", vec![entry])?;
+                        let valid_ok = verify_adapter_manifest(&manifest).is_ok();
+                        let mut tampered = manifest.clone();
+                        tampered.adapters[0].timeout_ms = 999_999;
+                        let tamper_refused = verify_adapter_manifest(&tampered).is_err();
+                        Ok(serde_json::json!({
+                            "manifestVersion": manifest.version,
+                            "manifestSha256": manifest.manifest_sha256,
+                            "validSealVerified": valid_ok,
+                            "tamperedSealRefused": tamper_refused,
+                            "formats": InterchangeFormat::all().iter().map(|f| f.as_str()).collect::<Vec<_>>(),
+                        }))
+                    }
+                    "argument_guard_audit" => {
+                        let entry = VerificationAdapterSpec {
+                            adapter_id: "guard_audit".into(),
+                            format: InterchangeFormat::VerilogV,
+                            tool_kind: SidecarToolKind::HdlSimulator,
+                            executable_path: "local-verifier".into(),
+                            executable_sha256: "c".repeat(64),
+                            allowed_arg_prefix: vec!["--check".into()],
+                            allowed_extra_flags: vec!["-o".into()],
+                            timeout_ms: 2_000,
+                            description: "Argument guard self-audit".into(),
+                        };
+                        let ok = validate_adapter_args(
+                            &entry,
+                            &[
+                                "--check".into(),
+                                "top.v".into(),
+                                "-o".into(),
+                                "out.json".into(),
+                            ],
+                        )
+                        .is_ok();
+                        let bad_flag =
+                            validate_adapter_args(&entry, &["--check".into(), "--evil".into()])
+                                .is_err();
+                        let bad_meta = validate_adapter_args(
+                            &entry,
+                            &["--check".into(), "top.v; whoami".into()],
+                        )
+                        .is_err();
+                        let bad_trav = validate_adapter_args(
+                            &entry,
+                            &["--check".into(), "../escape.v".into()],
+                        )
+                        .is_err();
+                        Ok(serde_json::json!({
+                            "validArgsAccepted": ok,
+                            "disallowedFlagRefused": bad_flag,
+                            "metacharacterRefused": bad_meta,
+                            "pathTraversalRefused": bad_trav,
+                        }))
+                    }
+                    other => Err(format!("unknown verificationAdapterAudit mode '{other}'")),
+                }
+            })();
+            match res {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "ep-kernel::sidecar_gate",
                     None,
                     val,
                 ),

@@ -9,8 +9,9 @@ use ep_kernel::fmi3::{
 };
 use ep_kernel::fmi_cosim::{build_fmi2_bundle, parse_fmi2_model_description_xml, FMI_VERSION_2_0};
 use ep_kernel::sidecar_gate::{
-    seal_sidecar_manifest, sha256_file_hex, verify_sidecar_binaries_on_disk, SidecarSealEntry,
-    SidecarSealManifest, SidecarToolKind, SIDECAR_GATE_VERSION,
+    seal_sidecar_manifest, sha256_file_hex, verify_adapter_binaries_on_disk,
+    verify_sidecar_binaries_on_disk, AdapterManifest, SidecarSealEntry, SidecarSealManifest,
+    SidecarToolKind, SIDECAR_GATE_VERSION,
 };
 use ep_kernel::KERNEL_PROTOCOL_VERSION;
 use ep_kernel::{
@@ -40,6 +41,9 @@ struct CliArgs {
     fmi_preset: String,
     sidecar_seal_exe: Option<String>,
     sidecar_verify_manifest: Option<String>,
+    verify_adapter_manifest: Option<String>,
+    adapter_self_test_input: Option<String>,
+    sleep_ms: Option<u64>,
     profile: ExecutionProfile,
     threads: Option<usize>,
     checkpoint_path: Option<String>,
@@ -69,6 +73,9 @@ fn parse_args() -> Result<CliArgs, String> {
         fmi_preset: "electro_thermal_loop_tearing".into(),
         sidecar_seal_exe: None,
         sidecar_verify_manifest: None,
+        verify_adapter_manifest: None,
+        adapter_self_test_input: None,
+        sleep_ms: None,
         profile: ExecutionProfile::NativeDesktop,
         threads: None,
         checkpoint_path: None,
@@ -216,6 +223,27 @@ fn parse_args() -> Result<CliArgs, String> {
                     .ok_or_else(|| "missing manifest path after --sidecar-verify".to_string())?;
                 cfg.sidecar_verify_manifest = Some(val);
             }
+            "--verify-adapter" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "missing manifest path after --verify-adapter".to_string())?;
+                cfg.verify_adapter_manifest = Some(val);
+            }
+            "--adapter-self-test" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "missing input path after --adapter-self-test".to_string())?;
+                cfg.adapter_self_test_input = Some(val);
+            }
+            "--sleep-ms" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "missing integer milliseconds after --sleep-ms".to_string())?;
+                let ms = val
+                    .parse::<u64>()
+                    .map_err(|_| format!("invalid --sleep-ms value '{val}'"))?;
+                cfg.sleep_ms = Some(ms);
+            }
             other => return Err(format!("unknown argument: {other}")),
         }
     }
@@ -243,6 +271,8 @@ fn print_usage() {
                --acausal <FILE>        Compile, SI-check & simulate sovereign acausal multiphysics model\n\
                --sidecar-seal <EXE>    Compute SHA-256 & emit sealed SidecarSealManifest JSON for EXE\n\
                --sidecar-verify <JSON> Verify SidecarSealManifest seal & live binary SHA-256 on disk\n\
+               --verify-adapter <JSON> Verify AdapterManifest seal & live binary SHA-256 on disk\n\
+               --adapter-self-test <F> Deterministic sandboxed input hash & output emitter\n\
                --profile <PROFILE>     Execution profile: browser|desktop|signoff (default: desktop)\n\
                --threads <N>           Native parallel compute threads (default: host CPU count)\n\
                --checkpoint <FILE>     Write SHA-256-sealed deterministic checkpoint JSON to FILE\n\
@@ -760,6 +790,74 @@ fn main() -> ExitCode {
             }
             Err(e) => {
                 eprintln!("ep-kernel-cli --stackup validation refused: {e}");
+                return ExitCode::from(1);
+            }
+        }
+    }
+
+    if let Some(ms) = cfg.sleep_ms {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+        println!("{}", serde_json::json!({ "status": "slept", "ms": ms }));
+        return ExitCode::SUCCESS;
+    }
+
+    if let Some(ref in_file) = cfg.adapter_self_test_input {
+        let in_path = Path::new(in_file);
+        let sha = match sha256_file_hex(in_path) {
+            Ok(h) => h,
+            Err(e) => {
+                eprintln!("ep-kernel-cli --adapter-self-test failed reading '{in_file}': {e}");
+                return ExitCode::from(1);
+            }
+        };
+        let payload = serde_json::json!({
+            "status": "adapter_self_test_ok",
+            "inputFile": in_file,
+            "inputSha256": sha,
+        });
+        let rendered = serde_json::to_string_pretty(&payload).unwrap_or_default();
+        let out_path = cfg
+            .output_path
+            .as_deref()
+            .unwrap_or("adapter_verified.json");
+        if let Err(e) = fs::write(out_path, &rendered) {
+            eprintln!("ep-kernel-cli --adapter-self-test failed writing '{out_path}': {e}");
+            return ExitCode::from(1);
+        }
+        println!("{rendered}");
+        return ExitCode::SUCCESS;
+    }
+
+    if let Some(ref man_path) = cfg.verify_adapter_manifest {
+        let raw = match fs::read_to_string(man_path) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("ep-kernel-cli failed reading adapter manifest '{man_path}': {e}");
+                return ExitCode::from(1);
+            }
+        };
+        let manifest: AdapterManifest = match serde_json::from_str(&raw) {
+            Ok(m) => m,
+            Err(e) => {
+                eprintln!("ep-kernel-cli invalid adapter manifest JSON: {e}");
+                return ExitCode::from(1);
+            }
+        };
+        match verify_adapter_binaries_on_disk(&manifest) {
+            Ok(count) => {
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "status": "verified",
+                        "version": manifest.version,
+                        "verifiedAdapters": count,
+                        "manifestSha256": manifest.manifest_sha256,
+                    })
+                );
+                return ExitCode::SUCCESS;
+            }
+            Err(e) => {
+                eprintln!("ep-kernel-cli --verify-adapter refused: {e}");
                 return ExitCode::from(1);
             }
         }

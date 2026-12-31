@@ -1428,6 +1428,10 @@ export type LivePayload =
       clockPeriodNs?: number;
     }
   | {
+      kind: 'verificationAdapterAudit';
+      mode?: 'manifest_seal_audit' | 'argument_guard_audit';
+    }
+  | {
       kind: 'fmiCoSim';
       preset?: string;
       modelDescriptionXml?: string;
