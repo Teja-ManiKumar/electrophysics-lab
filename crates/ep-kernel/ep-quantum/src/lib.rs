@@ -148,9 +148,11 @@ pub use lindblad::{
     Mulberry32, NoiseModel, Op2, ZzPair, DENSITY_MATRIX_MAX_QUBITS,
 };
 pub use mps::{
-    admit_mps, apply_two_qubit_to_density, mps_working_set_bytes, op2_to_mat, svd_complex,
-    svd_truncate, Gate2, MpsSim, TruncationTelemetry, C64, MPS_MAX_QUBITS, MPS_PROVENANCE_EXACT,
-    MPS_PROVENANCE_TRUNCATED,
+    admit_mps, apply_two_qubit_to_density, find_optimal_contraction_path, kraus_amplitude_damping,
+    kraus_dephasing, kraus_depolarizing_1q, mps_working_set_bytes, op2_to_mat, svd_complex,
+    svd_truncate, svd_truncate_with_cutoff, ContractionPathReport, ContractionStep, Gate2, MpdoSim,
+    Mpo, MpoTensor, MpsSim, PepoSim, TruncationTelemetry, C64, MPS_MAX_QUBITS,
+    MPS_PROVENANCE_EXACT, MPS_PROVENANCE_TRUNCATED,
 };
 pub use non_markovian::{
     bloch_redfield_evolve, compute_floquet_modes, floquet_markov_evolve, heom_bosonic_evolve,

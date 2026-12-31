@@ -1323,6 +1323,14 @@ export type LivePayload =
       seed?: number;
     }
   | {
+      kind: 'quantumTensorNetwork';
+      mode?: 'ghz_cluster_ising_64q' | 'mpdo_noisy_4q';
+      numQubits?: number;
+      seed?: number;
+      gamma?: number;
+      depolarizing?: number;
+    }
+  | {
       kind: 'qecDemDecode';
       preset?: string;
       circuitText?: string;

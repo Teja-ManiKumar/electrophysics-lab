@@ -1200,6 +1200,18 @@ pub enum LivePayload {
         #[serde(default = "default_sv_hybrid_seed")]
         seed: u64,
     },
+    QuantumTensorNetwork {
+        #[serde(default = "default_tn_mode")]
+        mode: String,
+        #[serde(default = "default_tn_qubits", rename = "numQubits")]
+        num_qubits: usize,
+        #[serde(default = "default_tn_seed")]
+        seed: u64,
+        #[serde(default)]
+        gamma: Option<f64>,
+        #[serde(default)]
+        depolarizing: Option<f64>,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -1487,6 +1499,18 @@ fn default_sv_hybrid_fusion() -> usize {
 }
 
 fn default_sv_hybrid_seed() -> u64 {
+    2026
+}
+
+fn default_tn_mode() -> String {
+    "ghz_cluster_ising_64q".to_string()
+}
+
+fn default_tn_qubits() -> usize {
+    64
+}
+
+fn default_tn_seed() -> u64 {
     2026
 }
 
@@ -6640,6 +6664,101 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "quantum-statevector-simd-hybrid-feynman",
+                    None,
+                    val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::QuantumTensorNetwork {
+            mode,
+            num_qubits,
+            seed,
+            gamma,
+            depolarizing,
+        } => {
+            let res: Result<serde_json::Value, String> = (|| match mode.as_str() {
+                "ghz_cluster_ising_64q" => {
+                    let ctrl = ep_core::admission::AdmissionController::for_profile(
+                        ep_core::admission::ExecutionProfile::NativeDesktop,
+                    )?;
+                    let n = (*num_qubits).max(4);
+                    let mut ghz =
+                        ep_quantum::MpsSim::new_admitted(n, 4, &ctrl).map_err(|d| d.reason)?;
+                    ghz.apply_one_qubit(0, &ep_quantum::ops::H);
+                    for i in 0..(n - 1) {
+                        ghz.apply_two_qubit_nn(i, &ep_quantum::Gate2::cnot());
+                    }
+                    let ghz_z0_zlast = ghz.expectation_pauli_string(&[(0, 'Z'), (n - 1, 'Z')])?.re;
+                    let _shots = ghz.sample_bitstrings(64, *seed);
+
+                    let mut cl =
+                        ep_quantum::MpsSim::new_admitted(n, 4, &ctrl).map_err(|d| d.reason)?;
+                    for i in 0..n {
+                        cl.apply_one_qubit(i, &ep_quantum::ops::H);
+                    }
+                    for i in 0..(n - 1) {
+                        cl.apply_two_qubit_nn(i, &ep_quantum::Gate2::cz());
+                    }
+                    let mid = n / 2;
+                    let cluster_mid = cl
+                        .expectation_pauli_string(&[(mid - 1, 'Z'), (mid, 'X'), (mid + 1, 'Z')])?
+                        .re;
+
+                    let mut ising =
+                        ep_quantum::MpsSim::new_admitted(n, 8, &ctrl).map_err(|d| d.reason)?;
+                    for i in 0..n {
+                        ising.apply_one_qubit(i, &ep_quantum::ops::H);
+                    }
+                    let energies = ising.evolve_tebd_ising(1.0, 0.5, 0.05, 3)?;
+                    Ok(serde_json::json!({
+                        "numQubits": n,
+                        "ghzExact": ghz.is_exact(),
+                        "ghzZ0ZLast": ghz_z0_zlast,
+                        "clusterExact": cl.is_exact(),
+                        "clusterMidStab": cluster_mid,
+                        "isingFidelityLowerBound": ising.fidelity_lower_bound(),
+                        "isingEnergies": energies,
+                    }))
+                }
+                "mpdo_noisy_4q" => {
+                    let ctrl = ep_core::admission::AdmissionController::for_profile(
+                        ep_core::admission::ExecutionProfile::NativeDesktop,
+                    )?;
+                    let g = gamma.unwrap_or(0.15);
+                    let dep = depolarizing.unwrap_or(0.08);
+                    let ad = ep_quantum::kraus_amplitude_damping(g)?;
+                    let dp = ep_quantum::kraus_depolarizing_1q(dep)?;
+                    let mut mpdo = ep_quantum::MpdoSim::new_admitted(4, 32, &ctrl)?;
+                    for q in 0..4 {
+                        mpdo.apply_1q_unitary(q, &ep_quantum::ops::H)?;
+                    }
+                    mpdo.apply_2q_unitary(0, 1, &ep_quantum::Gate2::cnot())?;
+                    mpdo.apply_2q_unitary(2, 3, &ep_quantum::Gate2::cnot())?;
+                    for q in 0..4 {
+                        mpdo.apply_1q_kraus(q, &ad)?;
+                        mpdo.apply_1q_kraus(q, &dp)?;
+                    }
+                    Ok(serde_json::json!({
+                        "trace": mpdo.trace().re,
+                        "purity": mpdo.purity(),
+                        "isExact": mpdo.is_exact(),
+                        "fidelityLowerBound": mpdo.fidelity_lower_bound(),
+                    }))
+                }
+                other => Err(format!("unknown quantumTensorNetwork mode '{other}'")),
+            })();
+            match res {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "quantum-tensor-network-mps-mpo-mpdo",
                     None,
                     val,
                 ),
