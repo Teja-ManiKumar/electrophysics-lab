@@ -13,6 +13,7 @@
 //! `packages/physics-engine/src/mna.mjs`.
 
 pub mod acausal_dae;
+pub mod acausal_lang;
 pub mod analysis;
 pub mod bjt_vbic;
 pub mod bsim;
@@ -51,7 +52,13 @@ pub use acausal_dae::{
     build_index3_pendulum_spec, compile_acausal_dae, run_acausal_dae_preset, AcausalCompileReport,
     AcausalEquationSpec, AcausalIntegratorKind, AcausalSimOptions, AcausalSimReport,
     AcausalSimSample, AcausalSystemSpec, BltBlockSummary, CompiledAcausalDae, ConnectorDomain,
-    ConnectorTerminal, ConservationNode,
+    ConnectorTerminal, ConservationNode, HybridAcausalSystem, HybridEventSpec,
+};
+pub use acausal_lang::{
+    compile_acausal_language, connector_domain_dims, preset_acausal_bouncing_ball_src,
+    preset_acausal_dc_motor_src, preset_acausal_hydraulic_actuator_src, simulate_acausal_language,
+    AcausalDiagnostic, AcausalLangSample, AcausalLangSimOptions, AcausalLangSimReport,
+    CompiledAcausalLangModel, FlattenedConnector,
 };
 pub use analysis::{
     run_spice_ac_bode, run_spice_dc_sweep, run_spice_op, run_spice_tran, run_spice_tran_adaptive,

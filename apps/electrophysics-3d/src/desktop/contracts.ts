@@ -1404,6 +1404,9 @@ export type LivePayload =
       preset?: string;
       spec?: Record<string, unknown>;
       options?: Record<string, unknown>;
+      sourceText?: string;
+      tEndS?: number;
+      dtS?: number;
     }
   | {
       kind: 'fmiCoSim';

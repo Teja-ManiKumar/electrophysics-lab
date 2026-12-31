@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 // Conservation Connectors & Acausal System Specification
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConnectorDomain {
     Electrical,
@@ -24,6 +24,31 @@ pub enum ConnectorDomain {
     MechanicalTranslational,
     MechanicalRotational,
     Hydraulic,
+    Magnetic,
+    Optical,
+}
+
+/// Hybrid discrete-continuous event descriptor (`when <condition> then reinit(<state_var>, <reinit_expr>)`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HybridEventSpec {
+    pub label: String,
+    /// Boolean zero-crossing expression (e.g. `"y <= 0"`).
+    pub condition: String,
+    /// Flattened variable name to re-initialize when `condition` becomes true.
+    pub state_var: String,
+    /// Re-initialization expression supporting `pre(var)` references.
+    pub reinit_expr: String,
+}
+
+/// Acausal DAE specification extended with hybrid `when`/`reinit` events while keeping
+/// `AcausalSystemSpec` 100% backward-compatible for existing callers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HybridAcausalSystem {
+    pub system: AcausalSystemSpec,
+    #[serde(default)]
+    pub events: Vec<HybridEventSpec>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

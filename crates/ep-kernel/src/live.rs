@@ -1494,6 +1494,12 @@ pub enum LivePayload {
         spec: Option<Box<ep_circuit::AcausalSystemSpec>>,
         #[serde(default)]
         options: Option<ep_circuit::AcausalSimOptions>,
+        #[serde(default, rename = "sourceText")]
+        source_text: Option<String>,
+        #[serde(default, rename = "tEndS")]
+        t_end_s: Option<f64>,
+        #[serde(default, rename = "dtS")]
+        dt_s: Option<f64>,
     },
     FmiCoSim {
         #[serde(default = "default_fmi_cosim_preset")]
@@ -7710,12 +7716,74 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             preset,
             spec,
             options,
+            source_text,
+            t_end_s,
+            dt_s,
         } => {
-            let res = if let Some(custom_spec) = spec {
+            let res = if let Some(src) = source_text {
+                ep_circuit::compile_acausal_language(src)
+                    .map_err(|d| d.to_string())
+                    .and_then(|compiled| {
+                        let sim_opts = ep_circuit::AcausalLangSimOptions {
+                            t_end_s: t_end_s.unwrap_or(1.0),
+                            dt_s: dt_s.unwrap_or(1.0e-3),
+                            event_tol_s: 1.0e-12,
+                        };
+                        ep_circuit::simulate_acausal_language(&compiled, &sim_opts)
+                    })
+                    .map(|r| serde_json::to_value(r).unwrap_or(serde_json::Value::Null))
+            } else if let Some(custom_spec) = spec {
                 live_v3_arbitrary::handle_custom_acausal_dae(custom_spec, options.as_ref())
             } else {
-                ep_circuit::run_acausal_dae_preset(preset.as_str())
-                    .map(|r| serde_json::to_value(r).unwrap_or(serde_json::Value::Null))
+                match preset.as_str() {
+                    "dc_motor_lang" => ep_circuit::compile_acausal_language(
+                        &ep_circuit::preset_acausal_dc_motor_src(),
+                    )
+                    .map_err(|d| d.to_string())
+                    .and_then(|c| {
+                        ep_circuit::simulate_acausal_language(
+                            &c,
+                            &ep_circuit::AcausalLangSimOptions {
+                                t_end_s: t_end_s.unwrap_or(0.5),
+                                dt_s: dt_s.unwrap_or(1.0e-3),
+                                event_tol_s: 1.0e-12,
+                            },
+                        )
+                    })
+                    .map(|r| serde_json::to_value(r).unwrap_or(serde_json::Value::Null)),
+                    "bouncing_ball_lang" => ep_circuit::compile_acausal_language(
+                        &ep_circuit::preset_acausal_bouncing_ball_src(),
+                    )
+                    .map_err(|d| d.to_string())
+                    .and_then(|c| {
+                        ep_circuit::simulate_acausal_language(
+                            &c,
+                            &ep_circuit::AcausalLangSimOptions {
+                                t_end_s: t_end_s.unwrap_or(5.0),
+                                dt_s: dt_s.unwrap_or(2.0e-3),
+                                event_tol_s: 1.0e-12,
+                            },
+                        )
+                    })
+                    .map(|r| serde_json::to_value(r).unwrap_or(serde_json::Value::Null)),
+                    "hydraulic_actuator_lang" => ep_circuit::compile_acausal_language(
+                        &ep_circuit::preset_acausal_hydraulic_actuator_src(),
+                    )
+                    .map_err(|d| d.to_string())
+                    .and_then(|c| {
+                        ep_circuit::simulate_acausal_language(
+                            &c,
+                            &ep_circuit::AcausalLangSimOptions {
+                                t_end_s: t_end_s.unwrap_or(0.2),
+                                dt_s: dt_s.unwrap_or(2.0e-4),
+                                event_tol_s: 1.0e-12,
+                            },
+                        )
+                    })
+                    .map(|r| serde_json::to_value(r).unwrap_or(serde_json::Value::Null)),
+                    _ => ep_circuit::run_acausal_dae_preset(preset.as_str())
+                        .map(|r| serde_json::to_value(r).unwrap_or(serde_json::Value::Null)),
+                }
             };
             match res {
                 Ok(val) => LiveResponse::ok(

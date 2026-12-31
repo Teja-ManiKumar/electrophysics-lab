@@ -37,7 +37,7 @@ pub use schema_types::{
     IcTimingArc, ProjectComponent, ProjectIntegrity, ProjectWire, ProjectWorkspace,
     ProvenanceBadge, ProvenanceFrame, SolverFrame, ThermalFrame,
 };
-pub use units::{Ampere, Celsius, Kelvin, Meter, Ohm, Second, Volt, Watt};
+pub use units::{Ampere, Celsius, Kelvin, Meter, Ohm, Second, SiDim, Volt, Watt};
 pub use yield_report::{
     aggregate_yield_report, aggregate_yield_report_for_lab,
     aggregate_yield_report_with_required_domains, ipc2221_copper_ampacity_a,

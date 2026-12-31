@@ -26,6 +26,7 @@ struct CliArgs {
     fmi_export_dir: Option<String>,
     fmi_import_xml: Option<String>,
     va_compile_path: Option<String>,
+    acausal_path: Option<String>,
     sv_compile_paths: Vec<String>,
     sv_top_module: Option<String>,
     stackup_path: Option<String>,
@@ -51,6 +52,7 @@ fn parse_args() -> Result<CliArgs, String> {
         fmi_export_dir: None,
         fmi_import_xml: None,
         va_compile_path: None,
+        acausal_path: None,
         sv_compile_paths: Vec::new(),
         sv_top_module: None,
         stackup_path: None,
@@ -167,6 +169,12 @@ fn parse_args() -> Result<CliArgs, String> {
                     .ok_or_else(|| "missing .va file path after --va-compile".to_string())?;
                 cfg.va_compile_path = Some(val);
             }
+            "--acausal" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "missing acausal model file path after --acausal".to_string())?;
+                cfg.acausal_path = Some(val);
+            }
             "--fmi-preset" => {
                 let val = args
                     .next()
@@ -206,6 +214,7 @@ fn print_usage() {
                --fmi-import <XML>      Parse & verify FMI 2.0 modelDescription.xml and emit JSON summary\n\
                --fmi-preset <NAME>     Acausal model preset for --fmi-export (default: electro_thermal_loop_tearing)\n\
                --stackup <FILE>        Analyze 2L-16L+ PCB stackup JSON or S-expr file\n\
+               --acausal <FILE>        Compile, SI-check & simulate sovereign acausal multiphysics model\n\
                --sidecar-seal <EXE>    Compute SHA-256 & emit sealed SidecarSealManifest JSON for EXE\n\
                --sidecar-verify <JSON> Verify SidecarSealManifest seal & live binary SHA-256 on disk\n\
                --profile <PROFILE>     Execution profile: browser|desktop|signoff (default: desktop)\n\
@@ -577,6 +586,41 @@ fn main() -> ExitCode {
             }
             Err(e) => {
                 eprintln!("ep-kernel-cli sidecar seal error: {e}");
+                return ExitCode::from(1);
+            }
+        }
+    }
+
+    if let Some(ref acausal_path) = cfg.acausal_path {
+        let src = match fs::read_to_string(acausal_path) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("ep-kernel-cli failed reading acausal file '{acausal_path}': {e}");
+                return ExitCode::from(2);
+            }
+        };
+        match ep_circuit::compile_acausal_language(&src)
+            .map_err(|d| d.to_string())
+            .and_then(|m| {
+                ep_circuit::simulate_acausal_language(
+                    &m,
+                    &ep_circuit::AcausalLangSimOptions::default(),
+                )
+            }) {
+            Ok(rep) => {
+                let out_json = serde_json::to_string_pretty(&rep).unwrap_or_default();
+                if let Some(ref out_p) = cfg.output_path {
+                    if let Err(e) = fs::write(out_p, &out_json) {
+                        eprintln!("ep-kernel-cli failed writing '{out_p}': {e}");
+                        return ExitCode::from(1);
+                    }
+                } else {
+                    println!("{out_json}");
+                }
+                return ExitCode::SUCCESS;
+            }
+            Err(e) => {
+                eprintln!("ep-kernel-cli --acausal refused: {e}");
                 return ExitCode::from(1);
             }
         }
