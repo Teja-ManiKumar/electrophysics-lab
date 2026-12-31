@@ -139,7 +139,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
           {stages.map((s) => (
             <div key={s} style={{ color: '#eceff4', fontSize: 12.5, display: 'flex', justifyContent: 'space-between' }}>
               <span>{s}</span>
-              <span style={{ color: '#4e5d70', fontFamily: 'monospace' }}>
+              <span className="ep-mono-num" style={{ color: 'var(--ep-text-muted)' }}>
                 {s === '15 mK' ? 'Q_max 12 mW' : s === '100 mK' ? 'Q_max 100 mW' : s === '4 K' ? 'Q_max 1.5 W' : 'ambient'}
               </span>
             </div>
@@ -151,7 +151,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
             return (
               <div
                 data-testid="cryo-mxc-readout"
-                style={{ color: quenched ? '#ff9d7a' : '#9fd8ff', fontSize: 12.5, marginTop: 6, fontFamily: 'monospace' }}
+                style={{ color: quenched ? 'var(--ep-warn-text)' : 'var(--ep-accent-text)', fontSize: 12.5, marginTop: 6, fontFamily: 'var(--ep-font-mono)', fontVariantNumeric: 'tabular-nums' }}
               >
                 mixing chamber: {tempLabel}{quenched ? ` · QUENCH (${state.drivePowerMW} mW > 12 mW)` : ''}
               </div>
@@ -174,7 +174,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
               dispatch({ drivePowerMW: mw });
               physicsClient.setParams({ drivePowerW: mw / 1000 });
             }}
-            style={{ width: '100%', accentColor: '#3b82f6' }}
+            style={{ width: '100%', accentColor: 'var(--ep-accent)' }}
           />
           <div style={{ color: '#8fa0b4', fontSize: 11, marginTop: 6, lineHeight: 1.5 }}>
             Overdrive the 15 mK stage to trigger a real thermal quench — T₁/T₂ collapse across the die. Physical
@@ -188,7 +188,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
             {TRANSMON.zz_crosstalk_khz.typical} kHz · readout {TRANSMON.readout_fidelity.typical}
           </div>
           {state.quantum && (
-            <div style={{ color: '#9fd8ff', fontSize: 11.5, marginTop: 6, fontFamily: 'monospace' }}>
+            <div className="ep-mono-num" style={{ color: 'var(--ep-accent-text)', fontSize: 11.5, marginTop: 6 }}>
               {state.quantum.bloch.slice(0, 2).map((b, i) => (
                 <div key={i}>
                   q{i}: ⟨Z⟩ {b.z.toFixed(3)} · purity {b.purity.toFixed(3)}
@@ -223,7 +223,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
               dispatch({ pulseParams: { ...state.pulseParams, amplitude } });
               quantumClient.setParams({ pulse: { amplitude } });
             }}
-            style={{ width: '100%', accentColor: '#3b82f6' }}
+            style={{ width: '100%', accentColor: 'var(--ep-accent)' }}
           />
           <div style={{ color: '#aeb9c8', fontSize: 11 }}>σ {state.pulseParams.sigmaNs} ns · DRAG β {state.pulseParams.beta.toFixed(2)}</div>
           <input
@@ -237,7 +237,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
               dispatch({ pulseParams: { ...state.pulseParams, sigmaNs } });
               quantumClient.setParams({ pulse: { sigmaNs } });
             }}
-            style={{ width: '100%', accentColor: '#3b82f6' }}
+            style={{ width: '100%', accentColor: 'var(--ep-accent)' }}
           />
           <input
             type="range"
@@ -250,7 +250,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
               dispatch({ pulseParams: { ...state.pulseParams, beta } });
               quantumClient.setParams({ pulse: { beta } });
             }}
-            style={{ width: '100%', accentColor: '#3b82f6' }}
+            style={{ width: '100%', accentColor: 'var(--ep-accent)' }}
           />
           <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
             <button
@@ -286,7 +286,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
               {state.quantumExp.running ? `Optimizing… ${state.quantumExp.k}/${state.quantumExp.total}` : 'Run AI Discovery Experiment'}
             </button>
             {state.quantumExp.finalError !== null && (
-              <div style={{ color: '#8ef0b2', fontSize: 11.5, marginTop: 6, fontFamily: 'monospace' }}>
+              <div className="ep-mono-num" style={{ color: 'var(--ep-ok)', fontSize: 11.5, marginTop: 6 }}>
                 final error {(state.quantumExp.finalError * 100).toFixed(2)}% ·{' '}
                 {state.quantumExp.bundle
                   ? `fidelity ${(((state.quantumExp.bundle as BreakthroughBundle).optimizedFidelity ?? 0) * 100).toFixed(1)}%`
@@ -340,7 +340,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
             Run QEC sweep
           </button>
           {state.qecCurve && (
-            <div style={{ color: '#a9b8cc', fontSize: 10.5, marginTop: 6, fontFamily: 'monospace', lineHeight: 1.6 }}>
+            <div className="ep-mono-num" style={{ color: 'var(--ep-text-secondary)', fontSize: 10.5, marginTop: 6, lineHeight: 1.6 }}>
               {state.qecCurve.map((r) => (
                 <div key={r.p}>
                   p {(r.p * 100).toFixed(0)}% → logical {(r.logical * 100).toFixed(2)}% (code) · {(r.bitflip * 100).toFixed(2)}% (d2)
@@ -383,7 +383,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
         </InspectorSection>
         <div style={sectionStyle}>
           <div style={labelStyle}>LIVE ELECTRO-THERMAL BENCH (MNA + HEAT PDE)</div>
-          <div style={{ color: '#eceff4', fontSize: 12, fontFamily: 'monospace', lineHeight: 1.7 }}>
+          <div className="ep-mono-num" style={{ color: 'var(--ep-text-primary)', fontSize: 12, lineHeight: 1.7 }}>
             VDD {ph ? ph.vdd.toFixed(2) : '1.80'} V · V_out(Q4) {ph ? ph.voutQ4.toFixed(2) : '—'} V
             <br />
             I_rail {ph ? Math.abs(ph.iRail * 1000).toFixed(1) : '—'} mA · T_trace {ph ? ph.traceC.toFixed(0) : '27'} °C
@@ -404,7 +404,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
               dispatch({ vddSlider: v });
               physicsClient.setParams({ vdd: v });
             }}
-            style={{ width: '100%', accentColor: '#3b82f6' }}
+            style={{ width: '100%', accentColor: 'var(--ep-accent)' }}
           />
           <div style={{ color: '#aeb9c8', fontSize: 11, marginTop: 8, marginBottom: 4 }}>Q4 gate drive level</div>
           {[0, 0.6, 1.2, 1.8].map((lvl) => (
@@ -490,7 +490,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
                 Placed: {state.sandboxComponents.length}
               </div>
               {state.sandboxComponents.map((c) => (
-                <div key={c.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, fontFamily: 'monospace', color: '#eceff4' }}>
+                <div key={c.id} className="ep-mono-num" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--ep-text-primary)' }}>
                   <span>{c.id} · {c.kind}</span>
                   <button
                     style={{ background: 'none', border: '1px solid #4a3028', color: '#c9a29a', borderRadius: 5, cursor: 'pointer', fontSize: 10 }}
@@ -545,7 +545,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
                   setLayerOpacity(next);
                   worldRef.current?.bay2.setLayerOpacity(k, v);
                 }}
-                style={{ width: 110, accentColor: '#3b82f6' }}
+                style={{ width: 110, accentColor: 'var(--ep-accent)' }}
               />
             </div>
           ))}
@@ -564,15 +564,15 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
             step={1}
             value={state.peelDepth}
             onChange={(e) => dispatch({ peelDepth: parseInt(e.target.value) })}
-            style={{ width: '100%', accentColor: '#3b82f6' }}
+            style={{ width: '100%', accentColor: 'var(--ep-accent)' }}
           />
         </InspectorSection>
         <InspectorSection title="Verified SKY130A Q4 Primitives" defaultOpen={false}>
           {Q4_PRIMITIVES.map((p) => (
             <div key={p.cell_name} style={{ marginBottom: 8 }}>
-              <div style={{ color: '#ffd98a', fontSize: 12.5, fontFamily: 'monospace' }}>{p.cell_name}</div>
-              <div style={{ color: '#aeb9c8', fontSize: 11 }}>{p.function}</div>
-              <div style={{ color: '#5fd48a', fontSize: 10.5, fontFamily: 'monospace' }}>
+              <div className="ep-mono-num" style={{ color: 'var(--ep-warn-text)', fontSize: 12.5 }}>{p.cell_name}</div>
+              <div style={{ color: 'var(--ep-text-secondary)', fontSize: 11 }}>{p.function}</div>
+              <div className="ep-mono-num" style={{ color: 'var(--ep-ok)', fontSize: 10.5 }}>
                 {p.gate_count} gates · DRC=0 · LVS ✓ · PEX ✓
               </div>
             </div>
@@ -604,7 +604,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
         </div>
         <div style={sectionStyle}>
           <div style={labelStyle}>TILE THERMAL ZONES (LIVE HEAT PDE)</div>
-          <div style={{ color: '#eceff4', fontSize: 12, fontFamily: 'monospace', lineHeight: 1.7 }}>
+          <div className="ep-mono-num" style={{ color: 'var(--ep-text-primary)', fontSize: 12, lineHeight: 1.7 }}>
             {ph && ph.pcbC !== undefined
               ? `board max ${ph.pcbC.toFixed(0)} °C (FR-4 delam 260 °C)`
               : 'waiting for solver…'}
@@ -627,7 +627,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
         </div>
         <div style={sectionStyle}>
           <div style={labelStyle}>LIVE EXECUTION — SOC DIGITAL TWIN</div>
-          <div style={{ color: '#aeb9c8', fontSize: 10.5, fontFamily: 'monospace', marginBottom: 6 }}>
+          <div className="ep-mono-num" style={{ color: 'var(--ep-text-secondary)', fontSize: 10.5, marginBottom: 6 }}>
             badge: SIMULATED_ARCHITECTURAL_MODEL
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -664,7 +664,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
             flashToast('SoC workload executed — tiles heating via the Fourier solver');
           }}>Run quantized workload</button>
           {state.soc.result && (
-            <div style={{ color: '#eceff4', fontSize: 11, fontFamily: 'monospace', lineHeight: 1.7, marginTop: 6 }}>
+            <div className="ep-mono-num" style={{ color: 'var(--ep-text-primary)', fontSize: 11, lineHeight: 1.7, marginTop: 6 }}>
               <div>TPU cycles {String(state.soc.result.cycles)} · util {Number(state.soc.result.utilization).toFixed(3)}</div>
               <div>MAC ops {String(state.soc.result.macOps)} · P = {Number(state.soc.result.dynamicPowerW).toFixed(2)} W</div>
               <div>{String(state.soc.result.arch)} · {String(state.soc.result.radix)}: {String(state.soc.result.archCycles)} cycles · {Number(state.soc.result.bandwidthGBps).toFixed(1)} GB/s</div>
@@ -751,7 +751,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
         </div>
         <div style={sectionStyle}>
           <div style={labelStyle}>PROVENANCE</div>
-          <div style={{ color: '#8fa0b4', fontSize: 11, lineHeight: 1.6, fontFamily: 'monospace' }}>
+          <div className="ep-mono-num" style={{ color: 'var(--ep-text-secondary)', fontSize: 11, lineHeight: 1.6 }}>
             manifest {REFERENCE.manifest.format}
             <br />
             generated {REFERENCE.manifest.generatedAt.slice(0, 10)}
@@ -821,7 +821,7 @@ const SocLiveRunnerPanel = React.memo(function SocLiveRunnerPanel(): React.React
   return (
     <div style={sectionStyle}>
       <div style={labelStyle}>LIVE PROGRAM RUNNER — RV32IM · FORTH · C-BINARY</div>
-      <div style={{ color: '#aeb9c8', fontSize: 10.5, fontFamily: 'monospace', marginBottom: 6 }}>
+      <div className="ep-mono-num" style={{ color: 'var(--ep-text-secondary)', fontSize: 10.5, marginBottom: 6 }}>
         badge: SIMULATED_ARCHITECTURAL_MODEL · executed instructions drive the 3D interposer packets
       </div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', width: '100%', minWidth: 0 }}>
@@ -840,18 +840,18 @@ const SocLiveRunnerPanel = React.memo(function SocLiveRunnerPanel(): React.React
         <button data-testid="soc-step" style={btnStyle(false, '#62d0ff')} onClick={() => { runnerOf()?.step(); refresh(); }}>Step 1 inst</button>
         <button data-testid="soc-reset" style={btnStyle(false, '#ff9d5c')} onClick={() => { runnerOf()?.reset(); setPlaying(false); refresh(); }}>Reset</button>
       </div>
-      <pre data-testid="soc-source" style={{ margin: '8px 0 0', padding: 8, background: 'rgba(16,22,30,0.8)', borderRadius: 6, color: '#9fc4e8', fontSize: 10, fontFamily: 'monospace', whiteSpace: 'pre-wrap', maxWidth: '100%', overflowX: 'hidden' }}>
+      <pre data-testid="soc-source" className="ep-mono-num" style={{ margin: '8px 0 0', padding: 8, background: 'var(--ep-bg-input)', border: '1px solid var(--ep-border-hairline)', borderRadius: 6, color: 'var(--ep-accent-text)', fontSize: 10, whiteSpace: 'pre-wrap', maxWidth: '100%', overflowX: 'hidden' }}>
         {kind === 'cbinary' ? PROGRAMS.cbinary.cSource.join('\n') : PROGRAMS[kind].source.join('\n')}
       </pre>
       {rv && (
-        <div data-testid="soc-readout" style={{ color: '#eceff4', fontSize: 11, fontFamily: 'monospace', lineHeight: 1.7, marginTop: 6 }}>
+        <div data-testid="soc-readout" className="ep-mono-num" style={{ color: 'var(--ep-text-primary)', fontSize: 11, lineHeight: 1.7, marginTop: 6 }}>
           <div>PC {String(rv.pc)} · cycles {String(rv.cycles)} · retired {String(rv.retired)}{rv.halted ? ' · HALTED' : playing ? ' · RUNNING' : ' · PAUSED'}</div>
           <div>x5 {String(rv.x5)} · x6 {String(rv.x6)} · x7 {String(rv.x7)}</div>
           <div>packets {String(rv.packetsEmitted)} · lw {String((rv.stats as Record<string, unknown>)?.loads ?? 0)} · sw {String((rv.stats as Record<string, unknown>)?.stores ?? 0)} · alu {String((rv.stats as Record<string, unknown>)?.alu ?? 0)} · mul {String((rv.stats as Record<string, unknown>)?.mul ?? 0)}</div>
         </div>
       )}
       {forth && (
-        <div data-testid="soc-readout" style={{ color: '#eceff4', fontSize: 11, fontFamily: 'monospace', lineHeight: 1.7, marginTop: 6 }}>
+        <div data-testid="soc-readout" className="ep-mono-num" style={{ color: 'var(--ep-text-primary)', fontSize: 11, lineHeight: 1.7, marginTop: 6 }}>
           <div>cycles {String(forth.cycles)} · stack [{(forth.stack as number[]).join(', ')}] · depth {String(forth.stackDepth)}</div>
           <div>output: [{(forth.output as number[]).join(', ')}]</div>
           <div>packets {String(forth.packetsEmitted)} · halted {String(Boolean(forth.halted))}</div>

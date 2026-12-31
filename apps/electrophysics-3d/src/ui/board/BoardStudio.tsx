@@ -493,6 +493,25 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
   };
   const [stageLayout, setStageLayout] = useState<'split' | 'full'>('split');
   const activeViewMeta = netlist.views[board.viewMode];
+  const centerStageVisible = board.viewMode === 'pcb' || board.viewMode === 'schematic';
+
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent('ep:board-stage-layout', {
+        detail: { visible: centerStageVisible, layout: stageLayout },
+      }),
+    );
+  }, [centerStageVisible, stageLayout]);
+
+  useEffect(() => {
+    return () => {
+      window.dispatchEvent(
+        new CustomEvent('ep:board-stage-layout', {
+          detail: { visible: false, layout: 'split' },
+        }),
+      );
+    };
+  }, []);
 
   return (
     <div
@@ -864,12 +883,13 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
         </div>
         <div
           data-testid="wp101-multimeter-readout"
-          style={{ fontFamily: 'monospace', fontSize: 12, color: '#86efac', marginBottom: 4 }}
+          className="ep-mono-num"
+          style={{ fontSize: 12, color: 'var(--ep-ok)', marginBottom: 4 }}
         >
           V({probeNet}) = <b>{probedV.toFixed(3)} V</b>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span style={{ fontSize: 10.5, color: '#94a3b8', fontFamily: 'monospace' }}>
+          <span className="ep-mono-num" style={{ fontSize: 10.5, color: 'var(--ep-text-secondary)' }}>
             {Object.values(branches)
               .slice(0, 3)
               .map((b) => `${b.label}:${b.currentMa.toFixed(2)}mA`)
@@ -892,7 +912,7 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
       <div data-testid="board-3d-interact-bar" style={{ ...boxStyle, borderColor: '#2e6ea6' }}>
         <div style={{ ...hdrStyle, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <span>3D VIEWPORT SNAP TOOLS</span>
-          <span style={{ color: '#38bdf8', fontFamily: 'monospace', fontSize: 10.5 }}>
+          <span className="ep-mono-num" style={{ color: 'var(--ep-accent)', fontSize: 10.5 }}>
             {interact3d.pending
               ? `Pin A: ${interact3d.pending.holeId} → click Pin B (Esc cancel)`
               : interact3d.hovered
@@ -1064,7 +1084,7 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
             data-testid="wp102-run-mcu-btn"
             disabled={mcuRunning}
             onClick={() => void handleRunMcuFirmware()}
-            style={{ ...miniBtn, flex: 1, background: '#0284c7', borderColor: '#38bdf8', color: '#fff', fontWeight: 700 }}
+            style={{ ...miniBtn, flex: 1, background: 'var(--ep-accent)', borderColor: 'var(--ep-accent)', color: '#081018', fontWeight: 700, fontFamily: 'var(--ep-font-sans)' }}
           >
             {mcuRunning ? 'Running RV32IM…' : 'Upload & Run Firmware'}
           </button>
@@ -1077,21 +1097,21 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
           </button>
         </div>
         {mcuError && (
-          <div data-testid="wp102-mcu-error" style={{ color: '#fca5a5', fontSize: 10.5, fontFamily: 'monospace', marginBottom: 5 }}>
+          <div data-testid="wp102-mcu-error" className="ep-mono-num" style={{ color: 'var(--ep-err)', fontSize: 10.5, marginBottom: 5 }}>
             {mcuError}
           </div>
         )}
         {mcuReport && mcuReport.faults.length > 0 && (
           <div
             data-testid="wp102-ov-fault"
+            className="ep-mono-num"
             style={{
-              background: 'rgba(239,68,68,0.18)',
-              border: '1px solid rgba(239,68,68,0.6)',
-              color: '#fca5a5',
+              background: 'var(--ep-err-soft)',
+              border: '1px solid var(--ep-err-border)',
+              color: 'var(--ep-err)',
               borderRadius: 5,
-              padding: '4px 6px',
+              padding: '5px 7px',
               fontSize: 10.5,
-              fontFamily: 'monospace',
               marginBottom: 5,
             }}
           >
@@ -1099,7 +1119,7 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
           </div>
         )}
         {mcuReport && (
-          <div style={{ fontFamily: 'monospace', fontSize: 10.5 }}>
+          <div className="ep-mono-num" style={{ fontSize: 10.5 }}>
             <div data-testid="wp102-mcu-telemetry" style={{ color: '#93c5fd', marginBottom: 4 }}>
               ADC0={mcuReport.adcCodes[0]} · PWM0={(mcuReport.pwmChannels[0].dutyRatio * 100).toFixed(0)}% ·
               Echo={mcuReport.timerEchoUs}µs · 1W=0x{mcuReport.onewireLastRx.toString(16).padStart(2, '0')} ·
@@ -1165,12 +1185,12 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
           data-testid="wp104-run-automation-btn"
           disabled={autoRunning}
           onClick={() => void handleRunEndToEndAutomation()}
-          style={{ ...miniBtn, width: '100%', background: '#0f766e', borderColor: '#2dd4bf', color: '#fff', fontWeight: 700, marginBottom: 5 }}
+          style={{ ...miniBtn, width: '100%', background: 'var(--ep-ok-soft)', borderColor: 'var(--ep-ok-border)', color: 'var(--ep-ok)', fontWeight: 600, fontFamily: 'var(--ep-font-sans)', marginBottom: 5 }}
         >
           {autoRunning ? 'Running E2E + Monte Carlo Sweep…' : 'Run Sensor -> MCU -> Output + Build-Success %'}
         </button>
         {autoResult && (
-          <div data-testid="wp104-automation-result" style={{ fontFamily: 'monospace', fontSize: 10.5, lineHeight: 1.45 }}>
+          <div data-testid="wp104-automation-result" className="ep-mono-num" style={{ fontSize: 10.5, lineHeight: 1.45 }}>
             <div style={{ color: '#bae6fd' }}>1. Sensor: {autoResult.sensorReadout}</div>
             <div style={{ color: '#86efac' }}>2. MCU Logic: {autoResult.mcuSerial}</div>
             <div style={{ color: '#fde68a' }}>3. Output: {autoResult.actuatorReadout}</div>
@@ -1202,9 +1222,10 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
-                borderTop: '1px solid #1e293b',
+                borderTop: '1px solid var(--ep-border-hairline)',
                 padding: '3px 0',
-                fontFamily: 'monospace',
+                fontFamily: 'var(--ep-font-mono)',
+                fontVariantNumeric: 'tabular-nums',
                 fontSize: 10.5,
               }}
             >

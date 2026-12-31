@@ -532,7 +532,8 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
             borderRadius: 6,
             padding: '6px 8px',
             fontSize: 11,
-            fontFamily: 'monospace',
+            fontFamily: 'var(--ep-font-mono)',
+            fontVariantNumeric: 'tabular-nums',
           }}
         >
           {logic.lastRefusal}
@@ -611,7 +612,7 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
                 />
               </label>
               {logic.customAlphabet && (
-                <span style={{ fontSize: 10.5, color: '#8ef0b2', fontFamily: 'monospace' }}>
+                <span className="ep-mono-num" style={{ fontSize: 10.5, color: 'var(--ep-ok)' }}>
                   Alphabet: {logic.customAlphabet.name}
                 </span>
               )}
@@ -670,7 +671,8 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
                 border: '1px solid #2b3340',
                 borderRadius: 6,
                 padding: 8,
-                fontFamily: 'monospace',
+                fontFamily: 'var(--ep-font-mono)',
+                fontVariantNumeric: 'tabular-nums',
                 fontSize: 11,
                 display: 'flex',
                 flexDirection: 'column',
@@ -772,7 +774,8 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
                     display: 'flex',
                     justifyContent: 'space-between',
                     alignItems: 'center',
-                    fontFamily: 'monospace',
+                    fontFamily: 'var(--ep-font-mono)',
+                    fontVariantNumeric: 'tabular-nums',
                     fontSize: 11,
                   }}
                 >
@@ -824,7 +827,7 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
               onChange={(e) => setImportText(e.target.value)}
               rows={7}
               placeholder='Paste "invention-lab/custom-ic/1" JSON here...'
-              style={{ ...selectStyle, fontFamily: 'monospace', fontSize: 10.5, resize: 'vertical' }}
+              style={{ ...selectStyle, fontFamily: 'var(--ep-font-mono)', fontVariantNumeric: 'tabular-nums', fontSize: 10.5, resize: 'vertical' }}
             />
           </label>
           <button data-testid="import-custom-ic-btn" onClick={() => { void handleImportIc(); }} style={miniBtn}>
@@ -926,7 +929,8 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
               border: '1px solid #2b3340',
               borderRadius: 6,
               padding: 10,
-              fontFamily: 'monospace',
+              fontFamily: 'var(--ep-font-mono)',
+              fontVariantNumeric: 'tabular-nums',
               fontSize: 11.5,
               display: 'flex',
               flexDirection: 'column',
@@ -974,12 +978,13 @@ const miniBtn: React.CSSProperties = {
 };
 
 const primaryBtn: React.CSSProperties = {
-  background: 'var(--ep-accent-soft)',
-  color: 'var(--ep-accent-text)',
-  border: '1px solid var(--ep-accent-border)',
+  background: 'var(--ep-accent)',
+  color: '#081018',
+  border: '1px solid var(--ep-accent)',
   borderRadius: 5,
   padding: '5px 10px',
   cursor: 'pointer',
-  fontWeight: 600,
+  fontFamily: 'var(--ep-font-sans)',
+  fontWeight: 700,
   fontSize: 11.5,
 };

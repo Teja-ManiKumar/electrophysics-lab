@@ -11,40 +11,56 @@ import * as chipEngine from '@chip/index.mjs';
 type StudioTab = 'cpu' | 'gpu' | 'tpu' | 'noc' | 'tapeout' | 'custom_isa' | 'freeform_layout' | 'v3_engines';
 
 const panelBox: React.CSSProperties = {
-  background: 'rgba(14, 21, 31, 0.88)',
-  border: '1px solid rgba(98, 208, 255, 0.24)',
-  borderRadius: 4,
+  background: 'var(--ep-bg-elevated)',
+  border: '1px solid var(--ep-border-hairline)',
+  borderRadius: 'var(--ep-radius-md)',
   padding: 10,
   marginBottom: 12,
+  fontFamily: 'var(--ep-font-sans)',
 };
 
 const labelStyle: React.CSSProperties = {
-  color: '#94a3b8',
-  fontSize: 10.5,
+  color: 'var(--ep-text-secondary)',
+  fontSize: 10,
   fontWeight: 600,
-  letterSpacing: 0.7,
+  letterSpacing: '0.06em',
   marginBottom: 6,
+  fontFamily: 'var(--ep-font-sans)',
 };
 
-const smallBtn = (active: boolean, _color = '#3b82f6'): React.CSSProperties => ({
-  background: active ? '#2563eb' : '#262831',
-  color: active ? '#ffffff' : '#d1d5db',
-  border: active ? '1px solid #3b82f6' : '1px solid rgba(255, 255, 255, 0.1)',
-  borderRadius: 4,
+const smallBtn = (active: boolean, _color = '#38bdf8'): React.CSSProperties => ({
+  background: active ? 'rgba(56, 189, 248, 0.14)' : 'var(--ep-bg-panel)',
+  color: active ? '#e0f2fe' : 'var(--ep-text-secondary)',
+  border: active ? '1px solid rgba(56, 189, 248, 0.55)' : '1px solid var(--ep-border-hairline)',
+  borderRadius: 'var(--ep-radius-sm)',
   padding: '4px 8px',
   fontSize: 11,
+  fontFamily: 'var(--ep-font-sans)',
   fontWeight: active ? 600 : 500,
   cursor: 'pointer',
 });
 
+const primaryCtaBtn: React.CSSProperties = {
+  background: 'var(--ep-accent)',
+  color: '#081018',
+  border: '1px solid var(--ep-accent)',
+  borderRadius: 'var(--ep-radius-sm)',
+  padding: '4px 10px',
+  fontSize: 11,
+  fontFamily: 'var(--ep-font-sans)',
+  fontWeight: 700,
+  cursor: 'pointer',
+};
+
 const inputStyle: React.CSSProperties = {
-  background: '#101114',
-  color: '#eef5fc',
-  border: '1px solid rgba(130, 165, 195, 0.35)',
-  borderRadius: 4,
+  background: 'var(--ep-bg-input)',
+  color: 'var(--ep-text-primary)',
+  border: '1px solid var(--ep-border-strong)',
+  borderRadius: 'var(--ep-radius-sm)',
   padding: '3px 6px',
   fontSize: 11,
-  fontFamily: 'monospace',
+  fontFamily: 'var(--ep-font-mono)',
+  fontVariantNumeric: 'tabular-nums',
   width: 66,
 };
 
@@ -406,32 +422,33 @@ export const ChipStudio = React.memo(function ChipStudio(): React.ReactElement {
   return (
     <div data-testid="chip-studio-panel" style={panelBox}>
       <div style={labelStyle}>SOC ARCHITECTURE STUDIO</div>
-      <div style={{ color: '#9eb2c7', fontSize: 10.5, fontFamily: 'monospace', marginBottom: 8 }}>
+      <div className="ep-mono-num" style={{ color: 'var(--ep-text-secondary)', fontSize: 10.5, marginBottom: 8 }}>
         badge: SIMULATED_ARCHITECTURAL_MODEL · run #{runCounter}
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4, marginBottom: 8 }}>
-        <button data-testid="chip-tab-cpu" style={smallBtn(tab === 'cpu', '#3b82f6')} onClick={() => setTab('cpu')}>RV32IM CPU</button>
-        <button data-testid="chip-tab-gpu" style={smallBtn(tab === 'gpu', '#3b82f6')} onClick={() => setTab('gpu')}>SIMT GPU</button>
-        <button data-testid="chip-tab-tpu" style={smallBtn(tab === 'tpu', '#3b82f6')} onClick={() => setTab('tpu')}>Systolic TPU</button>
-        <button data-testid="chip-tab-noc" style={smallBtn(tab === 'noc', '#3b82f6')} onClick={() => setTab('noc')}>NoC &amp; DVFS</button>
-        <button data-testid="chip-tab-tapeout" style={smallBtn(tab === 'tapeout', '#3b82f6')} onClick={() => setTab('tapeout')}>SKY130A</button>
-        <button data-testid="chip-tab-custom-isa" style={smallBtn(tab === 'custom_isa', '#3b82f6')} onClick={() => setTab('custom_isa')}>Custom ISA</button>
-        <button data-testid="chip-tab-freeform-layout" style={smallBtn(tab === 'freeform_layout', '#3b82f6')} onClick={() => setTab('freeform_layout')}>Freeform SKY130A Layout</button>
-        <button data-testid="chip-tab-v3-engines" style={smallBtn(tab === 'v3_engines', '#6366f1')} onClick={() => setTab('v3_engines')}>V3 Accel &amp; Fabric</button>
+        <button data-testid="chip-tab-cpu" style={smallBtn(tab === 'cpu')} onClick={() => setTab('cpu')}>RV32IM CPU</button>
+        <button data-testid="chip-tab-gpu" style={smallBtn(tab === 'gpu')} onClick={() => setTab('gpu')}>SIMT GPU</button>
+        <button data-testid="chip-tab-tpu" style={smallBtn(tab === 'tpu')} onClick={() => setTab('tpu')}>Systolic TPU</button>
+        <button data-testid="chip-tab-noc" style={smallBtn(tab === 'noc')} onClick={() => setTab('noc')}>NoC &amp; DVFS</button>
+        <button data-testid="chip-tab-tapeout" style={smallBtn(tab === 'tapeout')} onClick={() => setTab('tapeout')}>SKY130A</button>
+        <button data-testid="chip-tab-custom-isa" style={smallBtn(tab === 'custom_isa')} onClick={() => setTab('custom_isa')}>Custom ISA</button>
+        <button data-testid="chip-tab-freeform-layout" style={smallBtn(tab === 'freeform_layout')} onClick={() => setTab('freeform_layout')}>Freeform SKY130A Layout</button>
+        <button data-testid="chip-tab-v3-engines" style={smallBtn(tab === 'v3_engines')} onClick={() => setTab('v3_engines')}>V3 Accel &amp; Fabric</button>
       </div>
 
       {refusal && (
         <div
           data-testid="chip-refusal-banner"
           style={{
-            background: 'rgba(130, 26, 36, 0.36)',
-            border: '1px solid #ff6b7a',
+            background: 'var(--ep-err-soft)',
+            border: '1px solid var(--ep-err-border)',
             borderRadius: 6,
-            padding: '6px 8px',
-            color: '#ffd0d6',
+            padding: '7px 9px',
+            color: 'var(--ep-err)',
             fontSize: 11,
-            fontFamily: 'monospace',
+            fontFamily: 'var(--ep-font-mono)',
+            fontVariantNumeric: 'tabular-nums',
             marginBottom: 8,
           }}
         >
@@ -461,12 +478,12 @@ export const ChipStudio = React.memo(function ChipStudio(): React.ReactElement {
                 style={inputStyle}
               />
             </label>
-            <button data-testid="chip-cpu-run-btn" style={smallBtn(true, '#62d0ff')} onClick={() => void runCpuKernel()}>
+            <button data-testid="chip-cpu-run-btn" style={primaryCtaBtn} onClick={() => void runCpuKernel()}>
               Run in ep-chip
             </button>
           </div>
           {cpuRun && (
-            <div data-testid="chip-cpu-readout" style={{ color: '#e6eff8', fontSize: 11, fontFamily: 'monospace', lineHeight: 1.65 }}>
+            <div data-testid="chip-cpu-readout" className="ep-mono-num" style={{ color: 'var(--ep-text-primary)', fontSize: 11, lineHeight: 1.65 }}>
               <div>run #{cpuRun.runId} · prog={cpuRun.program} · steps={cpuRun.stepsExecuted} · PC={cpuRun.pc} · cycles={cpuRun.cycles}</div>
               <div>
                 x5={cpuRun.regs[5] ?? 0} · x6={cpuRun.regs[6] ?? 0} · x7={cpuRun.regs[7] ?? 0} · x0={cpuRun.regs[0] ?? 0}
@@ -506,12 +523,12 @@ export const ChipStudio = React.memo(function ChipStudio(): React.ReactElement {
                 <option value="4">4 (25% Div)</option>
               </select>
             </label>
-            <button data-testid="chip-gpu-run-btn" style={smallBtn(true, '#4ee1a0')} onClick={() => void runGpuKernel()}>
+            <button data-testid="chip-gpu-run-btn" style={primaryCtaBtn} onClick={() => void runGpuKernel()}>
               Launch Warps
             </button>
           </div>
           {gpuRun && (
-            <div data-testid="chip-gpu-readout" style={{ color: '#e6eff8', fontSize: 11, fontFamily: 'monospace', lineHeight: 1.65 }}>
+            <div data-testid="chip-gpu-readout" className="ep-mono-num" style={{ color: 'var(--ep-text-primary)', fontSize: 11, lineHeight: 1.65 }}>
               <div>run #{gpuRun.runId} · lanes={gpuRun.lanes} · warp={gpuRun.warpWidth} · seed={gpuRun.seed}</div>
               <div>cycles={gpuRun.cycles} · divergenceEvents={gpuRun.divergenceEvents} · occupancy={gpuRun.occupancy.toFixed(3)}</div>
               <div>switchingEvents={gpuRun.switchingEvents} · P_dyn={gpuRun.dynamicPowerW.toFixed(4)} W</div>
@@ -542,12 +559,12 @@ export const ChipStudio = React.memo(function ChipStudio(): React.ReactElement {
               <option value="4">P=4</option>
               <option value="8">P=8</option>
             </select>
-            <button data-testid="chip-tpu-run-btn" style={smallBtn(true, '#b08cff')} onClick={() => void runTpuKernel()}>
+            <button data-testid="chip-tpu-run-btn" style={primaryCtaBtn} onClick={() => void runTpuKernel()}>
               Run Systolic GEMM
             </button>
           </div>
           {tpuRun && (
-            <div data-testid="chip-tpu-readout" style={{ color: '#e6eff8', fontSize: 11, fontFamily: 'monospace', lineHeight: 1.65 }}>
+            <div data-testid="chip-tpu-readout" className="ep-mono-num" style={{ color: 'var(--ep-text-primary)', fontSize: 11, lineHeight: 1.65 }}>
               <div>run #{tpuRun.runId} · mode={tpuRun.mode.toUpperCase()} · {tpuRun.m}×{tpuRun.n}×{tpuRun.k}</div>
               <div>
                 cycles={tpuRun.cycles}
@@ -580,12 +597,12 @@ export const ChipStudio = React.memo(function ChipStudio(): React.ReactElement {
               T_j (°C){' '}
               <input data-testid="chip-dvfs-temp" type="number" value={dvfsTempC} onChange={(e) => setDvfsTempC(e.target.value)} style={{ ...inputStyle, width: 58 }} />
             </label>
-            <button data-testid="chip-noc-run-btn" style={smallBtn(true, '#ffbe55')} onClick={() => void runNocDvfs()}>
+            <button data-testid="chip-noc-run-btn" style={primaryCtaBtn} onClick={() => void runNocDvfs()}>
               Evaluate NoC + DVFS
             </button>
           </div>
           {nocRun && (
-            <div data-testid="chip-noc-readout" style={{ color: '#e6eff8', fontSize: 11, fontFamily: 'monospace', lineHeight: 1.65 }}>
+            <div data-testid="chip-noc-readout" className="ep-mono-num" style={{ color: 'var(--ep-text-primary)', fontSize: 11, lineHeight: 1.65 }}>
               <div>run #{nocRun.runId} · arch={nocRun.arch} · unified={nocRun.unifiedInt8Cycles} cyc vs discrete={nocRun.discreteInt8Cycles} cyc</div>
               <div>
                 delta: -{nocRun.cycleReductionPct.toFixed(1)}% cycles · -{nocRun.energyReductionPct.toFixed(1)}% energy · BW={nocRun.arch === 'unified' ? nocRun.unifiedBandwidthGBps.toFixed(1) : nocRun.discreteBandwidthGBps.toFixed(1)} GB/s

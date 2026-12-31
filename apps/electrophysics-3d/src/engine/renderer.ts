@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { frameStore } from './solverFrame.mjs';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { mountStudioEnvironment } from './studioEnv.js';
-import { applyGraphicsMaterialTier } from '../bays/materials.js';
+import { applyGraphicsMaterialTier, configureMaterialAnisotropy } from '../bays/materials.js';
 import {
   computePresetPixelRatio,
   getGraphicsPresetConfig,
@@ -32,6 +33,9 @@ export interface EpViewportStatsBridge {
     pixelRatio: number;
     shadows: boolean;
     bloom: boolean;
+    ao: boolean;
+    msaaSamples: number;
+    shadowMapSize: number;
     lodDistanceScale: number;
     streamlineDensity: number;
     shaderDetail: number;
@@ -65,6 +69,7 @@ export interface RendererBundle {
   useOrtho: boolean;
   activeCamera: THREE.PerspectiveCamera | THREE.OrthographicCamera;
   composer: EffectComposer;
+  gtaoPass: GTAOPass | null;
   bloomPass: UnrealBloomPass;
   fieldController: MultiphysicsFieldController;
   setQuality: (level: QualityLevel) => void;
@@ -74,60 +79,121 @@ export interface RendererBundle {
   dispose: () => void;
 }
 
+function findStudioKeyLight(scene: THREE.Scene): THREE.DirectionalLight | null {
+  const studio = scene.getObjectByName('studio-cyclorama');
+  if (!studio) return null;
+  for (const child of studio.children) {
+    if (child instanceof THREE.DirectionalLight && child.castShadow) return child;
+  }
+  return null;
+}
+
 /**
- * Studio-grade PBR renderer tuned for Intel integrated graphics:
- *  - procedural softbox PMREM and a bounded studio cyclorama
- *  - subtle selective bloom (UnrealBloomPass, half resolution, low strength)
- *  - automatic quality degradation: pixel ratio → bloom → shadow maps
+ * Desktop-first studio PBR renderer with MSAA HalfFloat composer, GTAO
+ * crevice shading, calibrated AgX exposure, and selective emissive bloom:
+ *  - procedural high-contrast softbox PMREM and obsidian studio cyclorama
+ *  - multisampled HalfFloat render target (4x MSAA on WebGL2)
+ *  - GTAOPass crevice shading on High/Ultra (guarded on minimal WebGL contexts)
+ *  - high-threshold UnrealBloomPass so only true emissives glow
  */
 export function createRenderer(container: HTMLElement): RendererBundle {
+  const width = Math.max(1, container.clientWidth);
+  const height = Math.max(1, container.clientHeight);
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   const initialPixelRatio = computePresetPixelRatio('high', window.devicePixelRatio);
   renderer.setPixelRatio(initialPixelRatio);
-  renderer.setSize(container.clientWidth, container.clientHeight);
+  renderer.setSize(width, height);
   renderer.toneMapping = THREE.AgXToneMapping;
-  renderer.toneMappingExposure = 1.2;
+  renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.domElement.style.display = 'block';
   container.appendChild(renderer.domElement);
 
+  // Maximize anisotropic texture filtering across cached procedural and canvas maps.
+  configureMaterialAnisotropy(renderer.capabilities.getMaxAnisotropy());
+
   const scene = new THREE.Scene();
   scene.userData.toneMapping = renderer.toneMapping;
   const disposeStudio = mountStudioEnvironment(THREE, renderer, scene);
+  const keyLight = findStudioKeyLight(scene);
+  let activeShadowMapSize = keyLight ? keyLight.shadow.mapSize.x : 2048;
 
-  const camera = new THREE.PerspectiveCamera(
-    55,
-    container.clientWidth / container.clientHeight,
-    0.1,
-    140
-  );
+  const camera = new THREE.PerspectiveCamera(55, width / height, 0.1, 140);
   camera.position.set(0, 5.2, 16);
   camera.lookAt(0, 1.2, 0);
 
-  const composer = new EffectComposer(renderer);
-  const renderPass = new RenderPass(scene, camera);
-  composer.addPass(renderPass);
-  const bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(container.clientWidth * 0.5, container.clientHeight * 0.5),
-    0.28, // low strength — HUD text is DOM, 3D labels stay crisp
-    0.45,
-    0.85
-  );
-  composer.addPass(bloomPass);
-  const outputPass = new OutputPass();
-  composer.addPass(outputPass);
-
   // Orthographic camera for CAD ortho views (O key toggle).
-  const aspect = container.clientWidth / container.clientHeight;
+  const aspect = width / height;
   const orthoHeight = 14;
   const orthoCamera = new THREE.OrthographicCamera(
-    (-orthoHeight * aspect) / 2, (orthoHeight * aspect) / 2,
-    orthoHeight / 2, -orthoHeight / 2, 0.1, 140
+    (-orthoHeight * aspect) / 2,
+    (orthoHeight * aspect) / 2,
+    orthoHeight / 2,
+    -orthoHeight / 2,
+    0.1,
+    140
   );
   orthoCamera.position.set(0, 5.2, 16);
   orthoCamera.lookAt(0, 1.2, 0);
   let useOrtho = false;
+
+  // Explicit multisampled HalfFloat target preserves crisp geometry edges through composer passes.
+  const gl = renderer.getContext();
+  const isWebGL2 = renderer.capabilities.isWebGL2;
+  const hasDepthTexture = isWebGL2 || Boolean(gl.getExtension('WEBGL_depth_texture'));
+  const msaaSamples = isWebGL2 ? Math.min(4, renderer.capabilities.maxSamples ?? 4) : 0;
+  const composerTarget = new THREE.WebGLRenderTarget(
+    Math.max(1, Math.floor(width * initialPixelRatio)),
+    Math.max(1, Math.floor(height * initialPixelRatio)),
+    {
+      type: THREE.HalfFloatType,
+      samples: msaaSamples,
+    }
+  );
+  const composer = new EffectComposer(renderer, composerTarget);
+  composer.setPixelRatio(initialPixelRatio);
+  composer.setSize(width, height);
+
+  const renderPass = new RenderPass(scene, camera);
+  composer.addPass(renderPass);
+
+  let gtaoPass: GTAOPass | null = null;
+  if (hasDepthTexture) {
+    try {
+      const ao = new GTAOPass(scene, camera, width, height);
+      ao.output = GTAOPass.OUTPUT.Default;
+      ao.blendIntensity = 0.65;
+      ao.updateGtaoMaterial({
+        radius: 0.42,
+        distanceExponent: 1.8,
+        thickness: 1.2,
+        samples: 12,
+      });
+      ao.updatePdMaterial({
+        lumaPhi: 10,
+        depthPhi: 2,
+        normalPhi: 3,
+      });
+      ao.enabled = isWebGL2;
+      composer.addPass(ao);
+      gtaoPass = ao;
+    } catch {
+      gtaoPass = null;
+    }
+  }
+
+  // Threshold > 1.0 keeps specular metal highlights sharp while blooming true emissives only.
+  const bloomPass = new UnrealBloomPass(
+    new THREE.Vector2(Math.max(1, Math.floor(width * 0.5)), Math.max(1, Math.floor(height * 0.5))),
+    0.18,
+    0.35,
+    1.15
+  );
+  composer.addPass(bloomPass);
+
+  const outputPass = new OutputPass();
+  composer.addPass(outputPass);
 
   let quality: QualityLevel = 'high';
   let stressBatcher: InstancedCadBatcher | null = null;
@@ -135,21 +201,45 @@ export function createRenderer(container: HTMLElement): RendererBundle {
   let lastRenderCalls = 0;
   let lastRenderTriangles = 0;
 
+  function updateShadowResolution(level: QualityLevel): void {
+    if (!keyLight) return;
+    const targetSize = level === 'ultra'
+      ? Math.min(4096, renderer.capabilities.maxTextureSize || 4096)
+      : 2048;
+    if (activeShadowMapSize !== targetSize) {
+      activeShadowMapSize = targetSize;
+      keyLight.shadow.mapSize.set(targetSize, targetSize);
+      if (keyLight.shadow.map) {
+        keyLight.shadow.map.dispose();
+        keyLight.shadow.map = null;
+      }
+      renderer.shadowMap.needsUpdate = true;
+    }
+  }
+
   function applyQuality(level: QualityLevel): void {
     const cfg = getGraphicsPresetConfig(level);
     quality = level;
     const dpr = computePresetPixelRatio(level, window.devicePixelRatio);
     renderer.setPixelRatio(dpr);
     bloomPass.enabled = cfg.bloom;
+    if (gtaoPass) {
+      const enableAo = isWebGL2 && (level === 'ultra' || level === 'high');
+      gtaoPass.enabled = enableAo;
+      if (enableAo) {
+        gtaoPass.updateGtaoMaterial({ samples: level === 'ultra' ? 16 : 12 });
+      }
+    }
     renderer.shadowMap.enabled = cfg.shadows;
+    updateShadowResolution(level);
     renderer.shadowMap.needsUpdate = true;
     composer.setPixelRatio(dpr);
+    composer.setSize(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
     fieldController.emMat.uniforms.uDensity.value = cfg.streamlineDensity;
     if (stressBatcher) {
       stressBatcher.updateVisibility(useOrtho ? orthoCamera : camera, cfg.lodDistanceScale);
     }
     applyGraphicsMaterialTier(level, scene);
-    // WP-1.5 / WP-7.2: publish active graphics preset & DPR on the frame surface.
     frameStore.setQuality(level, dpr);
   }
 
@@ -161,8 +251,9 @@ export function createRenderer(container: HTMLElement): RendererBundle {
       stressBatcher.updateVisibility(view, cfg.lodDistanceScale);
     }
     renderer.info.reset();
-    if (bloomPass.enabled) {
+    if (bloomPass.enabled || gtaoPass?.enabled) {
       renderPass.camera = view;
+      if (gtaoPass) gtaoPass.camera = view;
       composer.render(delta);
     } else {
       renderer.render(scene, view);
@@ -196,8 +287,13 @@ export function createRenderer(container: HTMLElement): RendererBundle {
     fieldController.dispose();
     sizeObserver.disconnect();
     disposeStudio();
+    if (gtaoPass) {
+      gtaoPass.dispose();
+      gtaoPass = null;
+    }
     bloomPass.dispose();
     outputPass.dispose();
+    composerTarget.dispose();
     composer.dispose();
     renderer.dispose();
     if (renderer.domElement.parentElement === container) {
@@ -219,6 +315,9 @@ export function createRenderer(container: HTMLElement): RendererBundle {
           pixelRatio: renderer.getPixelRatio(),
           shadows: renderer.shadowMap.enabled,
           bloom: bloomPass.enabled,
+          ao: Boolean(gtaoPass?.enabled),
+          msaaSamples,
+          shadowMapSize: activeShadowMapSize,
           lodDistanceScale: cfg.lodDistanceScale,
           streamlineDensity: cfg.streamlineDensity,
           shaderDetail: cfg.shaderDetail,
@@ -300,6 +399,7 @@ export function createRenderer(container: HTMLElement): RendererBundle {
       return useOrtho ? orthoCamera : camera;
     },
     composer,
+    gtaoPass,
     bloomPass,
     fieldController,
     get quality() {

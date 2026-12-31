@@ -1037,6 +1037,23 @@ export function App() {
 
   const [inspectorWidth, setInspectorWidth] = useState(364);
   const [resizingInspector, setResizingInspector] = useState(false);
+  const [boardStage, setBoardStage] = useState<{ visible: boolean; layout: 'split' | 'full' }>({
+    visible: false,
+    layout: 'split',
+  });
+
+  useEffect(() => {
+    const onBoardStage = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ visible?: boolean; layout?: 'split' | 'full' }>).detail;
+      if (!detail) return;
+      setBoardStage({
+        visible: Boolean(detail.visible),
+        layout: detail.layout === 'full' ? 'full' : 'split',
+      });
+    };
+    window.addEventListener('ep:board-stage-layout', onBoardStage);
+    return () => window.removeEventListener('ep:board-stage-layout', onBoardStage);
+  }, []);
 
   const startInspectorResize = (e: React.PointerEvent) => {
     e.preventDefault();
@@ -1207,11 +1224,17 @@ export function App() {
         <div ref={mountRef} data-testid="cad-viewport" style={{ position: 'absolute', inset: 0, overflow: 'hidden' }} />
         <div id="ep-center-stage-host" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 88 }} />
 
-        {state.workspace !== 'library' && (
+        {state.workspace !== 'library' && !(state.workspace === 'board' && boardStage.visible && boardStage.layout === 'full') && (
           <MultiScaleBreadcrumbBar
             activeWorkspace={state.workspace}
             drilldown={state.drilldown}
+            leftOffsetCss={
+              state.workspace === 'board' && boardStage.visible && boardStage.layout === 'split'
+                ? 'calc(100% - 348px - 34% + 8px)'
+                : '12px'
+            }
             rightOffsetPx={activeRightPanelWidth}
+            compact={state.workspace === 'board' && boardStage.visible && boardStage.layout === 'split'}
             onNavigateLevel={(level, opts) => applyMultiScaleTransition(level, opts)}
             onStepUp={() => {
               const up = stepScaleUp(store.get().drilldown, { railVoltageV: store.get().vddSlider, scratchpad: store.get().scratchpad });
@@ -1397,7 +1420,8 @@ export function App() {
         <span style={{ color: 'var(--ep-text-muted)' }}>
           tool: <span className="ep-mono-num" style={{ color: 'var(--ep-text-secondary)' }}>{state.activeTool}</span>
         </span>
-        <span className="ep-mono-num"><LiveStatusTelemetry fallback={ph} /></span>
+        <span style={{ color: 'var(--ep-border-strong)' }}>|</span>
+        <LiveStatusTelemetry fallback={ph} />
         <div style={{ flex: 1 }} />
         {/* WP-1.6 — admission refusals surface in the status bar too. */}
         {kernelStatus.lastRefusalReason && (

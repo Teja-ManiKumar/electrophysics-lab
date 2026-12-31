@@ -62,17 +62,41 @@ export function LiveStatusTelemetry({
   const tempC = live ? live.tempC : fallback!.traceC;
   const fault = live ? live.fault : Boolean(fallback?.shorted || fallback?.melted);
 
+  const sep = <span style={{ color: 'var(--ep-border-strong)', userSelect: 'none' }}>|</span>;
+
   return (
-    <>
+    <span
+      className="ep-mono-num"
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 10,
+        whiteSpace: 'nowrap',
+      }}
+    >
       {live && (
-        <span style={{ color: '#38bdf8', fontWeight: 600 }}>[{live.source}]</span>
+        <span style={{ color: 'var(--ep-accent)', fontWeight: 600 }}>[{live.source}]</span>
       )}
-      <span>VDD {vdd.toFixed(2)} V</span>
-      <span>I_rail {iMa.toFixed(1)} mA</span>
-      <span style={{ color: tempC > 105 ? '#f07a4f' : '#8fa0b4' }}>
-        T_trace {tempC.toFixed(1)} °C
+      <span>
+        <span style={{ color: 'var(--ep-text-muted)' }}>VDD </span>
+        <span style={{ color: 'var(--ep-text-primary)' }}>{vdd.toFixed(2)} V</span>
       </span>
-      {fault && <span style={{ color: '#f07a4f', fontWeight: 700 }}>FAULT</span>}
-    </>
+      {sep}
+      <span>
+        <span style={{ color: 'var(--ep-text-muted)' }}>I_rail </span>
+        <span style={{ color: 'var(--ep-text-primary)' }}>{iMa.toFixed(1)} mA</span>
+      </span>
+      {sep}
+      <span style={{ color: tempC > 105 ? 'var(--ep-err)' : 'var(--ep-text-secondary)' }}>
+        <span style={{ color: tempC > 105 ? 'var(--ep-err)' : 'var(--ep-text-muted)' }}>T_trace </span>
+        <span>{tempC.toFixed(1)} °C</span>
+      </span>
+      {fault && (
+        <>
+          {sep}
+          <span style={{ color: 'var(--ep-err)', fontWeight: 700 }}>FAULT</span>
+        </>
+      )}
+    </span>
   );
 }

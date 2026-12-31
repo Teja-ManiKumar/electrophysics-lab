@@ -71,40 +71,44 @@ const QASM_PRESETS: Record<string, { label: string; qasm: string; seed: number; 
 };
 
 const panelBox: React.CSSProperties = {
-  background: '#1f2128',
-  border: '1px solid rgba(255, 255, 255, 0.08)',
-  borderRadius: 4,
+  background: 'var(--ep-bg-elevated)',
+  border: '1px solid var(--ep-border-hairline)',
+  borderRadius: 'var(--ep-radius-md)',
   padding: 10,
   marginBottom: 12,
+  fontFamily: 'var(--ep-font-sans)',
 };
 
 const labelStyle: React.CSSProperties = {
-  color: '#94a3b8',
-  fontSize: 10.5,
+  color: 'var(--ep-text-secondary)',
+  fontSize: 10,
   fontWeight: 600,
-  letterSpacing: 0.7,
+  letterSpacing: '0.06em',
   marginBottom: 6,
+  fontFamily: 'var(--ep-font-sans)',
 };
 
-const smallBtn = (active: boolean, _color = '#3b82f6'): React.CSSProperties => ({
-  background: active ? '#2563eb' : '#262831',
-  color: active ? '#ffffff' : '#d1d5db',
-  border: active ? '1px solid #3b82f6' : '1px solid rgba(255, 255, 255, 0.1)',
-  borderRadius: 4,
+const smallBtn = (active: boolean, _color = '#38bdf8'): React.CSSProperties => ({
+  background: active ? 'rgba(56, 189, 248, 0.14)' : 'var(--ep-bg-panel)',
+  color: active ? '#e0f2fe' : 'var(--ep-text-secondary)',
+  border: active ? '1px solid rgba(56, 189, 248, 0.55)' : '1px solid var(--ep-border-hairline)',
+  borderRadius: 'var(--ep-radius-sm)',
   padding: '4px 7px',
   fontSize: 10.5,
+  fontFamily: 'var(--ep-font-sans)',
   fontWeight: active ? 600 : 500,
   cursor: 'pointer',
 });
 
 const inputStyle: React.CSSProperties = {
-  background: '#101114',
-  color: '#eef5fc',
-  border: '1px solid rgba(130, 165, 195, 0.35)',
-  borderRadius: 4,
+  background: 'var(--ep-bg-input)',
+  color: 'var(--ep-text-primary)',
+  border: '1px solid var(--ep-border-strong)',
+  borderRadius: 'var(--ep-radius-sm)',
   padding: '3px 6px',
   fontSize: 11,
-  fontFamily: 'monospace',
+  fontFamily: 'var(--ep-font-mono)',
+  fontVariantNumeric: 'tabular-nums',
   width: 68,
 };
 
@@ -390,12 +394,13 @@ export function QuantumStudio() {
           data-testid="quantum-studio-backend-badge"
           style={{
             fontSize: 9.5,
-            fontFamily: 'monospace',
+            fontFamily: 'var(--ep-font-mono)',
+            fontVariantNumeric: 'tabular-nums',
             padding: '2px 6px',
             borderRadius: 4,
-            background: kernelStatus.state === 'ready' ? 'rgba(98, 208, 255, 0.16)' : 'rgba(255, 110, 110, 0.2)',
-            color: kernelStatus.state === 'ready' ? '#8de0ff' : '#ff9c9c',
-            border: '1px solid rgba(98, 208, 255, 0.3)',
+            background: kernelStatus.state === 'ready' ? 'var(--ep-accent-soft)' : 'var(--ep-err-soft)',
+            color: kernelStatus.state === 'ready' ? 'var(--ep-accent-text)' : 'var(--ep-err)',
+            border: kernelStatus.state === 'ready' ? '1px solid var(--ep-accent-border)' : '1px solid var(--ep-err-border)',
           }}
         >
           {kernelStatus.label}
@@ -403,16 +408,16 @@ export function QuantumStudio() {
       </div>
 
       {/* Modality selector */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 3, padding: 3, background: '#101114', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 6, marginBottom: 8 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 3, padding: 3, background: 'var(--ep-bg-void)', border: '1px solid var(--ep-border-hairline)', borderRadius: 6, marginBottom: 8 }}>
         {(['fridge', 'mzi', 'tweezer'] as QuantumModality[]).map((m) => (
           <button
             key={m}
             data-testid={`quantum-modality-${m}`}
             style={{
-              ...smallBtn(modality === m, '#3b82f6'),
-              background: modality === m ? '#2563eb' : 'transparent',
-              color: modality === m ? '#f8fafc' : '#94a3b8',
-              border: modality === m ? '1px solid #3b82f6' : '1px solid transparent',
+              ...smallBtn(modality === m),
+              background: modality === m ? 'rgba(56, 189, 248, 0.14)' : 'transparent',
+              color: modality === m ? '#e0f2fe' : 'var(--ep-text-secondary)',
+              border: modality === m ? '1px solid rgba(56, 189, 248, 0.55)' : '1px solid transparent',
               fontSize: 10.5,
               padding: '4px 4px',
             }}
@@ -456,10 +461,11 @@ export function QuantumStudio() {
         data-testid="quantum-studio-status"
         style={{
           fontSize: 10,
-          fontFamily: 'monospace',
-          color: activeResp && !activeResp.admitted ? '#ff9c9c' : '#9fd8ff',
-          background: '#101114',
-          border: `1px solid ${activeResp && !activeResp.admitted ? 'rgba(255, 110, 110, 0.45)' : 'rgba(98, 208, 255, 0.2)'}`,
+          fontFamily: 'var(--ep-font-mono)',
+          fontVariantNumeric: 'tabular-nums',
+          color: activeResp && !activeResp.admitted ? 'var(--ep-err)' : 'var(--ep-accent-text)',
+          background: 'var(--ep-bg-input)',
+          border: `1px solid ${activeResp && !activeResp.admitted ? 'var(--ep-err-border)' : 'var(--ep-border-hairline)'}`,
           borderRadius: 5,
           padding: '5px 7px',
           marginBottom: 8,
@@ -518,7 +524,8 @@ export function QuantumStudio() {
               borderRadius: 5,
               padding: 6,
               fontSize: 10.5,
-              fontFamily: 'monospace',
+              fontFamily: 'var(--ep-font-mono)',
+              fontVariantNumeric: 'tabular-nums',
               resize: 'vertical',
             }}
           />
@@ -546,14 +553,14 @@ export function QuantumStudio() {
                 style={inputStyle}
               />
             </label>
-            <button data-testid="qasm-run-btn" style={{ background: '#2563eb', color: '#f8fafc', border: '1px solid #3b82f6', borderRadius: 5, padding: '5px 12px', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }} disabled={qasmBusy} onClick={() => void runQasm()}>
+            <button data-testid="qasm-run-btn" style={{ background: 'var(--ep-accent)', color: '#081018', border: '1px solid var(--ep-accent)', borderRadius: 5, padding: '5px 12px', fontSize: 11.5, fontFamily: 'var(--ep-font-sans)', fontWeight: 700, cursor: 'pointer' }} disabled={qasmBusy} onClick={() => void runQasm()}>
               {qasmBusy ? 'Running…' : 'Compile & Run'}
             </button>
           </div>
           {qasmResp?.admitted && qasmResp.data && (
             <div
               data-testid="qasm-result"
-              style={{ marginTop: 8, fontSize: 10.5, fontFamily: 'monospace', color: '#cde8ff', lineHeight: 1.55 }}
+              style={{ marginTop: 8, fontSize: 10.5, fontFamily: 'var(--ep-font-mono)', fontVariantNumeric: 'tabular-nums', color: 'var(--ep-accent-text)', lineHeight: 1.55 }}
             >
               <div>
                 qubits: {String(qasmResp.data.nQubits)} · stmts: {String(qasmResp.data.statementCount)} · cycles:{' '}
@@ -677,7 +684,7 @@ export function QuantumStudio() {
           {hybridResp?.admitted && hybridResp.data && (
             <div
               data-testid="hybrid-result"
-              style={{ marginTop: 8, fontSize: 10.5, fontFamily: 'monospace', color: '#cde8ff', lineHeight: 1.55 }}
+              style={{ marginTop: 8, fontSize: 10.5, fontFamily: 'var(--ep-font-mono)', fontVariantNumeric: 'tabular-nums', color: 'var(--ep-accent-text)', lineHeight: 1.55 }}
             >
               <div data-testid="hybrid-outcome">
                 bits: [
@@ -795,7 +802,7 @@ export function QuantumStudio() {
           </button>
 
           {qecResp?.admitted && qecResp.data && (
-            <div data-testid="qec-result" style={{ marginTop: 8, fontSize: 10.5, fontFamily: 'monospace', color: '#cde8ff' }}>
+            <div data-testid="qec-result" style={{ marginTop: 8, fontSize: 10.5, fontFamily: 'var(--ep-font-mono)', fontVariantNumeric: 'tabular-nums', color: 'var(--ep-accent-text)' }}>
               <div data-testid="qec-frame-summary">
                 frame: {String(qecResp.data.frameQubits)}q ({formatBytes(Number(qecResp.data.workingSetBytes ?? 0))}) ·
                 denseAllocated: {String(qecResp.data.denseAllocated)}
@@ -958,7 +965,7 @@ export function QuantumStudio() {
           </div>
 
           {mpsProgress && (
-            <div data-testid="mps-progress" style={{ marginTop: 6, fontSize: 10, fontFamily: 'monospace', color: '#d8b4fe' }}>
+            <div data-testid="mps-progress" style={{ marginTop: 6, fontSize: 10, fontFamily: 'var(--ep-font-mono)', fontVariantNumeric: 'tabular-nums', color: '#d8b4fe' }}>
               job #{mpsProgress.jobId}: <strong>{mpsProgress.status.toUpperCase()}</strong> ({mpsProgress.completedSteps}/
               {mpsProgress.totalSteps} layers)
             </div>
@@ -967,7 +974,7 @@ export function QuantumStudio() {
           {mpsResp?.admitted && mpsResp.data && (
             <div
               data-testid="mps-result"
-              style={{ marginTop: 6, fontSize: 10.5, fontFamily: 'monospace', color: '#cde8ff', lineHeight: 1.55 }}
+              style={{ marginTop: 6, fontSize: 10.5, fontFamily: 'var(--ep-font-mono)', fontVariantNumeric: 'tabular-nums', color: 'var(--ep-accent-text)', lineHeight: 1.55 }}
             >
               <div>
                 {String(mpsResp.data.nQubits)}q · χ_max={String(mpsResp.data.chiMax)} · maxBond=

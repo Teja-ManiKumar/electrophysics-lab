@@ -13,7 +13,9 @@ import {
 interface Props {
   activeWorkspace: string;
   drilldown: MultiScaleDrilldownState;
+  leftOffsetCss?: string;
   rightOffsetPx?: number;
+  compact?: boolean;
   onNavigateLevel: (level: ScaleLevel, opts?: { branch?: ScaleBranch; deviceTrack?: DeviceTrack }) => void;
   onStepUp: () => void;
   onStepDown: () => void;
@@ -31,7 +33,9 @@ const WORKSPACE_DOMAIN_BADGES: Record<string, { path: string; scale: string; sol
 export function MultiScaleBreadcrumbBar({
   activeWorkspace,
   drilldown,
+  leftOffsetCss = '12px',
   rightOffsetPx = 0,
+  compact = false,
   onNavigateLevel,
   onStepUp,
   onStepDown,
@@ -69,11 +73,12 @@ export function MultiScaleBreadcrumbBar({
       style={{
         position: 'absolute',
         top: 12,
-        left: 12,
-        right: Math.max(12, rightOffsetPx + 126),
+        left: leftOffsetCss,
+        right: Math.max(12, rightOffsetPx + 122),
         display: 'flex',
-        justifyContent: 'center',
+        justifyContent: compact ? 'flex-start' : 'center',
         pointerEvents: 'none',
+        overflow: 'hidden',
         zIndex: 82,
       }}
     >
@@ -84,13 +89,15 @@ export function MultiScaleBreadcrumbBar({
           pointerEvents: 'auto',
           display: 'flex',
           alignItems: 'center',
-          gap: 4,
-          padding: '4px 9px',
+          gap: compact ? 3 : 4,
+          padding: compact ? '4px 7px' : '4px 9px',
           borderRadius: 8,
           userSelect: 'none',
           maxWidth: '100%',
           overflowX: 'auto',
+          overflowY: 'hidden',
           flexWrap: 'nowrap',
+          boxSizing: 'border-box',
         }}
       >
         <span
@@ -100,7 +107,7 @@ export function MultiScaleBreadcrumbBar({
             alignItems: 'center',
             gap: 6,
             padding: '2px 8px',
-            marginRight: 4,
+            marginRight: compact ? 2 : 4,
             borderRadius: 5,
             background: 'var(--ep-accent-soft)',
             border: '1px solid var(--ep-accent-border)',
@@ -111,10 +118,12 @@ export function MultiScaleBreadcrumbBar({
             flexShrink: 0,
           }}
         >
-          <span>{wsContext.path}</span>
-          <span className="ep-mono-num" style={{ color: 'var(--ep-text-secondary)', fontSize: 9.5, fontWeight: 500 }}>
-            {wsContext.scale}
-          </span>
+          <span>{compact ? wsContext.path.split(' / ')[0] : wsContext.path}</span>
+          {!compact && (
+            <span className="ep-mono-num" style={{ color: 'var(--ep-text-secondary)', fontSize: 9.5, fontWeight: 500 }}>
+              {wsContext.scale}
+            </span>
+          )}
         </span>
 
         <button

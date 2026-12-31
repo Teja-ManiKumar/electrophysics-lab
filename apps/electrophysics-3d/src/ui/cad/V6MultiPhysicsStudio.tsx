@@ -127,13 +127,14 @@ const inputStyle: React.CSSProperties = {
 };
 
 const runBtnStyle: React.CSSProperties = {
-  background: 'var(--ep-accent-soft)',
-  color: 'var(--ep-accent-text)',
-  border: '1px solid var(--ep-accent-border)',
+  background: 'var(--ep-accent)',
+  color: '#081018',
+  border: '1px solid var(--ep-accent)',
   borderRadius: 5,
   padding: '5px 11px',
   fontSize: 11.5,
-  fontWeight: 600,
+  fontFamily: 'var(--ep-font-sans)',
+  fontWeight: 700,
   cursor: 'pointer',
 };
 
@@ -480,13 +481,13 @@ export function V6MultiPhysicsStudio({ hideTransparencyCard = false }: { hideTra
               <span style={{ fontSize: 11, fontWeight: 700, color: '#7dd3fc' }}>ARDUINO C/C++ SKETCH EDITOR (ATmega328P)</span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 {avrCompileNote && (
-                  <span style={{ fontSize: 10.5, fontFamily: 'monospace', color: '#86efac' }}>{avrCompileNote}</span>
+                  <span className="ep-mono-num" style={{ fontSize: 10.5, color: 'var(--ep-ok)' }}>{avrCompileNote}</span>
                 )}
                 <button
                   data-testid="v6-compile-run-sketch"
                   disabled={busy}
                   onClick={compileAndRunSketch}
-                  style={{ ...runBtnStyle, background: '#15803d', borderColor: '#22c55e' }}
+                  style={{ ...runBtnStyle, background: 'var(--ep-ok-soft)', borderColor: 'var(--ep-ok-border)', color: 'var(--ep-ok)', fontWeight: 600 }}
                 >
                   {busy ? 'Compiling...' : 'Compile & Run Sketch'}
                 </button>
@@ -501,7 +502,8 @@ export function V6MultiPhysicsStudio({ hideTransparencyCard = false }: { hideTra
               style={{
                 ...inputStyle,
                 width: '100%',
-                fontFamily: 'monospace',
+                fontFamily: 'var(--ep-font-mono)',
+                fontVariantNumeric: 'tabular-nums',
                 fontSize: 11.5,
                 lineHeight: 1.4,
                 background: '#070a0f',
