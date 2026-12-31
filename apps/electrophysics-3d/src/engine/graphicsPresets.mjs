@@ -15,6 +15,9 @@ export const GRAPHICS_PRESET_CONFIG = Object.freeze({
     clearcoatScale: 1.0,
     iridescenceScale: 1.0,
     normalScaleFactor: 1.0,
+    lodDistanceScale: 1.6,
+    streamlineDensity: 1.0,
+    shaderDetail: 1.0,
   }),
   high: Object.freeze({
     id: 'high',
@@ -27,6 +30,9 @@ export const GRAPHICS_PRESET_CONFIG = Object.freeze({
     clearcoatScale: 1.0,
     iridescenceScale: 1.0,
     normalScaleFactor: 1.0,
+    lodDistanceScale: 1.2,
+    streamlineDensity: 0.75,
+    shaderDetail: 0.85,
   }),
   medium: Object.freeze({
     id: 'medium',
@@ -39,6 +45,9 @@ export const GRAPHICS_PRESET_CONFIG = Object.freeze({
     clearcoatScale: 0.5,
     iridescenceScale: 0.0,
     normalScaleFactor: 0.65,
+    lodDistanceScale: 0.85,
+    streamlineDensity: 0.45,
+    shaderDetail: 0.6,
   }),
   low: Object.freeze({
     id: 'low',
@@ -51,6 +60,9 @@ export const GRAPHICS_PRESET_CONFIG = Object.freeze({
     clearcoatScale: 0.0,
     iridescenceScale: 0.0,
     normalScaleFactor: 0.35,
+    lodDistanceScale: 0.55,
+    streamlineDensity: 0.25,
+    shaderDetail: 0.35,
   }),
 });
 

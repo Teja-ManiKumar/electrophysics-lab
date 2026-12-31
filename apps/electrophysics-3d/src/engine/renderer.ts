@@ -12,8 +12,50 @@ import {
   nextLowerPreset,
 } from './graphicsPresets.mjs';
 import { GOVERNOR_DEFAULTS, evaluateGovernorWindow } from './qualityGovernorPolicy.mjs';
+import {
+  InstancedCadBatcher,
+  generateSiliconPcbStressScene,
+  type BatchStatsSummary,
+} from './instancedCadMesh.js';
+import {
+  MultiphysicsFieldController,
+  type ColormapKind,
+  type FieldLegendMetadata,
+  type FieldShaderMode,
+} from '../physics/thermalVisuals.js';
 
 export type QualityLevel = 'ultra' | 'high' | 'medium' | 'low';
+
+export interface EpViewportStatsBridge {
+  getStats: () => {
+    quality: QualityLevel;
+    pixelRatio: number;
+    shadows: boolean;
+    bloom: boolean;
+    lodDistanceScale: number;
+    streamlineDensity: number;
+    shaderDetail: number;
+    webglDrawCalls: number;
+    webglTriangles: number;
+    batchStats: BatchStatsSummary | null;
+    activeFieldMode: FieldShaderMode;
+    activeColormap: ColormapKind;
+    uniforms: { uMinVal: number; uMaxVal: number; uColormap: number };
+    legend: FieldLegendMetadata;
+  };
+  setQualityTier: (level: QualityLevel) => void;
+  ingestStressScene: (totalPolygons?: number) => BatchStatsSummary;
+  applyEpwfFrame: (bytes: number[], mode?: FieldShaderMode, colormap?: ColormapKind) => FieldLegendMetadata;
+  setFieldMode: (mode: FieldShaderMode, colormap?: ColormapKind) => FieldLegendMetadata;
+  clearStressScene: () => void;
+  renderNow: () => void;
+}
+
+declare global {
+  interface Window {
+    __epViewportStats?: EpViewportStatsBridge;
+  }
+}
 
 export interface RendererBundle {
   renderer: THREE.WebGLRenderer;
@@ -24,6 +66,7 @@ export interface RendererBundle {
   activeCamera: THREE.PerspectiveCamera | THREE.OrthographicCamera;
   composer: EffectComposer;
   bloomPass: UnrealBloomPass;
+  fieldController: MultiphysicsFieldController;
   setQuality: (level: QualityLevel) => void;
   quality: QualityLevel;
   render: (delta: number) => void;
@@ -87,6 +130,10 @@ export function createRenderer(container: HTMLElement): RendererBundle {
   let useOrtho = false;
 
   let quality: QualityLevel = 'high';
+  let stressBatcher: InstancedCadBatcher | null = null;
+  const fieldController = new MultiphysicsFieldController();
+  let lastRenderCalls = 0;
+  let lastRenderTriangles = 0;
 
   function applyQuality(level: QualityLevel): void {
     const cfg = getGraphicsPresetConfig(level);
@@ -97,19 +144,31 @@ export function createRenderer(container: HTMLElement): RendererBundle {
     renderer.shadowMap.enabled = cfg.shadows;
     renderer.shadowMap.needsUpdate = true;
     composer.setPixelRatio(dpr);
+    fieldController.emMat.uniforms.uDensity.value = cfg.streamlineDensity;
+    if (stressBatcher) {
+      stressBatcher.updateVisibility(useOrtho ? orthoCamera : camera, cfg.lodDistanceScale);
+    }
     applyGraphicsMaterialTier(level, scene);
     // WP-1.5 / WP-7.2: publish active graphics preset & DPR on the frame surface.
     frameStore.setQuality(level, dpr);
   }
 
   function render(delta: number): void {
+    fieldController.tick(performance.now() * 0.001);
     const view = useOrtho ? orthoCamera : camera;
+    if (stressBatcher) {
+      const cfg = getGraphicsPresetConfig(quality);
+      stressBatcher.updateVisibility(view, cfg.lodDistanceScale);
+    }
+    renderer.info.reset();
     if (bloomPass.enabled) {
       renderPass.camera = view;
       composer.render(delta);
     } else {
       renderer.render(scene, view);
     }
+    lastRenderCalls = renderer.info.render.calls;
+    lastRenderTriangles = renderer.info.render.triangles;
   }
 
   function resize(): void {
@@ -126,6 +185,15 @@ export function createRenderer(container: HTMLElement): RendererBundle {
   }
 
   function dispose(): void {
+    if (typeof window !== 'undefined' && window.__epViewportStats) {
+      delete window.__epViewportStats;
+    }
+    if (stressBatcher) {
+      scene.remove(stressBatcher.group);
+      stressBatcher.dispose();
+      stressBatcher = null;
+    }
+    fieldController.dispose();
     sizeObserver.disconnect();
     disposeStudio();
     bloomPass.dispose();
@@ -140,6 +208,82 @@ export function createRenderer(container: HTMLElement): RendererBundle {
   const sizeObserver = new ResizeObserver(resize);
   sizeObserver.observe(container);
   frameStore.setQuality(quality, renderer.getPixelRatio());
+
+  if (typeof window !== 'undefined') {
+    window.__epViewportStats = {
+      getStats() {
+        const cfg = getGraphicsPresetConfig(quality);
+        const mat = fieldController.activeMaterial();
+        return {
+          quality,
+          pixelRatio: renderer.getPixelRatio(),
+          shadows: renderer.shadowMap.enabled,
+          bloom: bloomPass.enabled,
+          lodDistanceScale: cfg.lodDistanceScale,
+          streamlineDensity: cfg.streamlineDensity,
+          shaderDetail: cfg.shaderDetail,
+          webglDrawCalls: lastRenderCalls,
+          webglTriangles: lastRenderTriangles,
+          batchStats: stressBatcher ? stressBatcher.getStats() : null,
+          activeFieldMode: fieldController.activeMode,
+          activeColormap: fieldController.activeColormap,
+          uniforms: {
+            uMinVal: Number(mat.uniforms.uMinVal?.value ?? 0),
+            uMaxVal: Number(mat.uniforms.uMaxVal?.value ?? 0),
+            uColormap: Number(mat.uniforms.uColormap?.value ?? 0),
+          },
+          legend: fieldController.legend,
+        };
+      },
+      setQualityTier: applyQuality,
+      ingestStressScene(totalPolygons = 100_000) {
+        if (!stressBatcher) {
+          stressBatcher = new InstancedCadBatcher('v3-097-stress-scene');
+          scene.add(stressBatcher.group);
+        }
+        const records = generateSiliconPcbStressScene(totalPolygons);
+        const stats = stressBatcher.ingest(records, fieldController.activeMaterial());
+        const cfg = getGraphicsPresetConfig(quality);
+        stressBatcher.updateVisibility(useOrtho ? orthoCamera : camera, cfg.lodDistanceScale);
+        render(0.016);
+        return stats;
+      },
+      applyEpwfFrame(bytes, mode = 'thermal', colormap = 'inferno') {
+        const buf = new Uint8Array(bytes).buffer;
+        const legend = fieldController.applyEpwfFrame(buf, mode, colormap, 0);
+        if (stressBatcher) {
+          stressBatcher.setMaterial(fieldController.activeMaterial());
+          stressBatcher.applyFieldScalarRange(legend.minVal, legend.maxVal);
+        }
+        render(0.016);
+        return legend;
+      },
+      setFieldMode(mode, colormap = fieldController.activeColormap) {
+        fieldController.activeMode = mode;
+        fieldController.activeColormap = colormap;
+        const mat = fieldController.activeMaterial();
+        if (mode === 'thermal' || mode === 'em_streamlines' || mode === 'pdn_ir_drop') {
+          mat.uniforms.uColormap.value = colormap === 'inferno' ? 0.0 : 1.0;
+        }
+        if (stressBatcher) {
+          stressBatcher.setMaterial(mat);
+        }
+        render(0.016);
+        return fieldController.legend;
+      },
+      clearStressScene() {
+        if (stressBatcher) {
+          scene.remove(stressBatcher.group);
+          stressBatcher.dispose();
+          stressBatcher = null;
+        }
+        render(0.016);
+      },
+      renderNow() {
+        render(0.016);
+      },
+    };
+  }
 
   const bundle: RendererBundle = {
     renderer,
@@ -157,6 +301,7 @@ export function createRenderer(container: HTMLElement): RendererBundle {
     },
     composer,
     bloomPass,
+    fieldController,
     get quality() {
       return quality;
     },
