@@ -108,4 +108,219 @@ theorem admitMonteCarlo_fail_closed (trials nodes voltageSources arenaBytes : Na
   simp only [admitMonteCarlo, decide_eq_false_iff_not]
   omega
 
+-- ---------------------------------------------------------------------------
+-- TODO V3-002 / V3-095: Tiered ExecutionProfile Monotonicity & Overflow Safety
+-- ---------------------------------------------------------------------------
+
+def QUANTUM_STATEVECTOR_BROWSER_MAX_QUBITS : Nat := 16
+
+def NATIVE_DESKTOP_QUANTUM_DM_MAX_QUBITS : Nat := 12
+def NATIVE_DESKTOP_QUANTUM_SV_MAX_QUBITS : Nat := 26
+def NATIVE_DESKTOP_MNA_MAX_NODES : Nat := 100000
+def NATIVE_DESKTOP_MNA_MAX_VOLTAGE_SOURCES : Nat := 16384
+def NATIVE_DESKTOP_THERMAL_MAX_COLS : Nat := 2048
+def NATIVE_DESKTOP_THERMAL_MAX_ROWS : Nat := 2048
+def NATIVE_DESKTOP_ARENA_MAX_BYTES : Nat := 8 * 1024 * 1024 * 1024
+def NATIVE_DESKTOP_MONTE_CARLO_MAX_TRIALS : Nat := 1000000
+
+def NATIVE_SIGNOFF_QUANTUM_DM_MAX_QUBITS : Nat := 16
+def NATIVE_SIGNOFF_QUANTUM_SV_MAX_QUBITS : Nat := 32
+def NATIVE_SIGNOFF_MNA_MAX_NODES : Nat := 10000000
+def NATIVE_SIGNOFF_MNA_MAX_VOLTAGE_SOURCES : Nat := 1000000
+def NATIVE_SIGNOFF_THERMAL_MAX_COLS : Nat := 16384
+def NATIVE_SIGNOFF_THERMAL_MAX_ROWS : Nat := 16384
+def NATIVE_SIGNOFF_ARENA_MAX_BYTES : Nat := 64 * 1024 * 1024 * 1024
+def NATIVE_SIGNOFF_MONTE_CARLO_MAX_TRIALS : Nat := 100000000
+
+def MEMORY_SAFETY_NUMERATOR : Nat := 85
+def MEMORY_SAFETY_DENOMINATOR : Nat := 100
+
+/-- Mirrors `ExecutionProfile` in `ep-core/src/admission.rs`. -/
+inductive ExecutionProfile where
+  | browserInteractive
+  | nativeDesktop
+  | nativeSignoff
+  deriving DecidableEq, Repr
+
+def profileRank : ExecutionProfile → Nat
+  | .browserInteractive => 0
+  | .nativeDesktop => 1
+  | .nativeSignoff => 2
+
+/-- Mirrors `AdmissionBudgets` in `ep-core/src/admission.rs`. -/
+structure ProfileBudgets where
+  quantumDmMaxQubits : Nat
+  quantumSvMaxQubits : Nat
+  mnaMaxNodes : Nat
+  mnaMaxVoltageSources : Nat
+  thermalMaxCols : Nat
+  thermalMaxRows : Nat
+  arenaMaxBytes : Nat
+  monteCarloMaxTrials : Nat
+  deriving DecidableEq, Repr
+
+def budgetsForProfile : ExecutionProfile → ProfileBudgets
+  | .browserInteractive =>
+    { quantumDmMaxQubits := QUANTUM_INTERACTIVE_MAX_QUBITS
+      quantumSvMaxQubits := QUANTUM_STATEVECTOR_BROWSER_MAX_QUBITS
+      mnaMaxNodes := MNA_MAX_NODES
+      mnaMaxVoltageSources := MNA_MAX_VOLTAGE_SOURCES
+      thermalMaxCols := THERMAL_MAX_COLS
+      thermalMaxRows := THERMAL_MAX_ROWS
+      arenaMaxBytes := ARENA_MAX_BYTES
+      monteCarloMaxTrials := MONTE_CARLO_MAX_TRIALS }
+  | .nativeDesktop =>
+    { quantumDmMaxQubits := NATIVE_DESKTOP_QUANTUM_DM_MAX_QUBITS
+      quantumSvMaxQubits := NATIVE_DESKTOP_QUANTUM_SV_MAX_QUBITS
+      mnaMaxNodes := NATIVE_DESKTOP_MNA_MAX_NODES
+      mnaMaxVoltageSources := NATIVE_DESKTOP_MNA_MAX_VOLTAGE_SOURCES
+      thermalMaxCols := NATIVE_DESKTOP_THERMAL_MAX_COLS
+      thermalMaxRows := NATIVE_DESKTOP_THERMAL_MAX_ROWS
+      arenaMaxBytes := NATIVE_DESKTOP_ARENA_MAX_BYTES
+      monteCarloMaxTrials := NATIVE_DESKTOP_MONTE_CARLO_MAX_TRIALS }
+  | .nativeSignoff =>
+    { quantumDmMaxQubits := NATIVE_SIGNOFF_QUANTUM_DM_MAX_QUBITS
+      quantumSvMaxQubits := NATIVE_SIGNOFF_QUANTUM_SV_MAX_QUBITS
+      mnaMaxNodes := NATIVE_SIGNOFF_MNA_MAX_NODES
+      mnaMaxVoltageSources := NATIVE_SIGNOFF_MNA_MAX_VOLTAGE_SOURCES
+      thermalMaxCols := NATIVE_SIGNOFF_THERMAL_MAX_COLS
+      thermalMaxRows := NATIVE_SIGNOFF_THERMAL_MAX_ROWS
+      arenaMaxBytes := NATIVE_SIGNOFF_ARENA_MAX_BYTES
+      monteCarloMaxTrials := NATIVE_SIGNOFF_MONTE_CARLO_MAX_TRIALS }
+
+/-- Exact overflow-free 85% arena safety budget (`safe_memory_budget_bytes`). -/
+def safeMemoryBudgetBytes (arenaMaxBytes : Nat) : Nat :=
+  (arenaMaxBytes / MEMORY_SAFETY_DENOMINATOR) * MEMORY_SAFETY_NUMERATOR +
+  ((arenaMaxBytes % MEMORY_SAFETY_DENOMINATOR) * MEMORY_SAFETY_NUMERATOR) / MEMORY_SAFETY_DENOMINATOR
+
+/-- Mirrors `estimate_quantum_statevector_bytes` (`16 * 2^n`, failing closed at `n >= 60`). -/
+def checkedStatevectorBytes (n : Nat) : Option Nat :=
+  if n < 60 then some (16 * 2 ^ n) else none
+
+/-- Checked statevector admission guard mirroring `AdmissionController::admit`. -/
+def admitStatevectorChecked (b : ProfileBudgets) (n : Nat) : Bool :=
+  match checkedStatevectorBytes n with
+  | none => false
+  | some bytes =>
+    decide (1 ≤ n ∧ n ≤ b.quantumSvMaxQubits ∧ bytes ≤ safeMemoryBudgetBytes b.arenaMaxBytes)
+
+/-- Workload dimensions covered by tiered `ExecutionProfile` admission monotonicity. -/
+structure WorkloadRequest where
+  quantumDmQubits : Nat
+  quantumSvQubits : Nat
+  mnaNodes : Nat
+  mnaVoltageSources : Nat
+  thermalCols : Nat
+  thermalRows : Nat
+  arenaBytes : Nat
+  monteCarloTrials : Nat
+  deriving DecidableEq, Repr
+
+def admitProfile (p : ExecutionProfile) (r : WorkloadRequest) : Bool :=
+  let b := budgetsForProfile p
+  admitStatevectorChecked b r.quantumSvQubits &&
+  decide (
+    1 ≤ r.quantumDmQubits ∧ r.quantumDmQubits ≤ b.quantumDmMaxQubits ∧
+    1 ≤ r.mnaNodes ∧ r.mnaNodes ≤ b.mnaMaxNodes ∧
+    r.mnaVoltageSources ≤ b.mnaMaxVoltageSources ∧
+    1 ≤ r.thermalCols ∧ r.thermalCols ≤ b.thermalMaxCols ∧
+    1 ≤ r.thermalRows ∧ r.thermalRows ≤ b.thermalMaxRows ∧
+    1 ≤ r.arenaBytes ∧ r.arenaBytes ≤ b.arenaMaxBytes ∧
+    1 ≤ r.monteCarloTrials ∧ r.monteCarloTrials ≤ b.monteCarloMaxTrials
+  )
+
+/-- Every budget dimension grows monotonically along
+    `BrowserInteractive ≤ NativeDesktop ≤ NativeSignoff`. -/
+theorem profileBudgets_monotonic (p1 p2 : ExecutionProfile)
+    (h : profileRank p1 ≤ profileRank p2) :
+    let b1 := budgetsForProfile p1
+    let b2 := budgetsForProfile p2
+    b1.quantumDmMaxQubits ≤ b2.quantumDmMaxQubits ∧
+    b1.quantumSvMaxQubits ≤ b2.quantumSvMaxQubits ∧
+    b1.mnaMaxNodes ≤ b2.mnaMaxNodes ∧
+    b1.mnaMaxVoltageSources ≤ b2.mnaMaxVoltageSources ∧
+    b1.thermalMaxCols ≤ b2.thermalMaxCols ∧
+    b1.thermalMaxRows ≤ b2.thermalMaxRows ∧
+    b1.arenaMaxBytes ≤ b2.arenaMaxBytes ∧
+    b1.monteCarloMaxTrials ≤ b2.monteCarloMaxTrials := by
+  cases p1 <;> cases p2 <;> simp [profileRank] at h <;> decide
+
+private theorem safeMemoryBudgetBytes_mono {a b : Nat} (h : a ≤ b) :
+    safeMemoryBudgetBytes a ≤ safeMemoryBudgetBytes b := by
+  unfold safeMemoryBudgetBytes MEMORY_SAFETY_NUMERATOR MEMORY_SAFETY_DENOMINATOR
+  omega
+
+/-- Admission monotonicity: any workload admitted under a stricter execution
+    profile is admitted under every higher-tier execution profile. -/
+theorem admitProfile_mono (p1 p2 : ExecutionProfile) (r : WorkloadRequest)
+    (h : profileRank p1 ≤ profileRank p2)
+    (hadm : admitProfile p1 r = true) :
+    admitProfile p2 r = true := by
+  have hbud := profileBudgets_monotonic p1 p2 h
+  rcases hbud with ⟨hdm, hsv, hmna, hvsrc, hcols, hrows, harena, hmc⟩
+  have hsafe : safeMemoryBudgetBytes (budgetsForProfile p1).arenaMaxBytes ≤
+               safeMemoryBudgetBytes (budgetsForProfile p2).arenaMaxBytes :=
+    safeMemoryBudgetBytes_mono harena
+  simp only [admitProfile, Bool.and_eq_true, decide_eq_true_eq] at hadm ⊢
+  refine ⟨?_, ?_⟩
+  · have hsv1 := hadm.1
+    unfold admitStatevectorChecked at hsv1 ⊢
+    cases hck : checkedStatevectorBytes r.quantumSvQubits with
+    | none => simp [hck] at hsv1
+    | some bytes =>
+      simp only [hck, decide_eq_true_eq] at hsv1 ⊢
+      exact ⟨hsv1.1, Nat.le_trans hsv1.2.1 hsv, Nat.le_trans hsv1.2.2 hsafe⟩
+  · rcases hadm.2 with ⟨hd1, hd2, hn1, hn2, hvs, hc1, hc2, hr1, hr2, ha1, ha2, hm1, hm2⟩
+    exact ⟨hd1, Nat.le_trans hd2 hdm, hn1, Nat.le_trans hn2 hmna, Nat.le_trans hvs hvsrc,
+           hc1, Nat.le_trans hc2 hcols, hr1, Nat.le_trans hr2 hrows,
+           ha1, Nat.le_trans ha2 harena, hm1, Nat.le_trans hm2 hmc⟩
+
+/-- Explicit monotonicity chain `BrowserInteractive → NativeDesktop → NativeSignoff`. -/
+theorem admitProfile_browser_to_desktop_to_signoff (r : WorkloadRequest)
+    (h : admitProfile .browserInteractive r = true) :
+    admitProfile .nativeDesktop r = true ∧ admitProfile .nativeSignoff r = true :=
+  ⟨admitProfile_mono .browserInteractive .nativeDesktop r (by decide) h,
+   admitProfile_mono .browserInteractive .nativeSignoff r (by decide) h⟩
+
+/-- Overflow guard fails closed (`none`) iff `n ≥ 60`. -/
+theorem checkedStatevectorBytes_none_iff (n : Nat) :
+    checkedStatevectorBytes n = none ↔ 60 ≤ n := by
+  unfold checkedStatevectorBytes
+  split <;> simp <;> omega
+
+/-- Every admitted byte estimate equals `16 * 2^n` and strictly fits in `u64` (`< 2^64`). -/
+theorem checkedStatevectorBytes_some_lt_u64 (n bytes : Nat)
+    (h : checkedStatevectorBytes n = some bytes) :
+    bytes = 16 * 2 ^ n ∧ bytes < 2 ^ 64 := by
+  unfold checkedStatevectorBytes at h
+  split at h
+  · next hlt =>
+    injection h with heq
+    subst heq
+    refine ⟨rfl, ?_⟩
+    have hp : 2 ^ n < 2 ^ 60 := by
+      have : 2 ^ n ≤ 2 ^ 59 := pow2_mono (by omega)
+      have h59 : 2 ^ 59 < 2 ^ 60 := by decide
+      omega
+    have h64 : 16 * 2 ^ 60 = 2 ^ 64 := by decide
+    omega
+  · cases h
+
+/-- Combined overflow-free memory soundness: passing `admitStatevectorChecked`
+    guarantees positive qubits, profile ceiling compliance, safe 85% arena bound,
+    and strict non-wrapping `u64` fit (`< 2^64`). -/
+theorem checkedStatevectorBytes_admit_sound (b : ProfileBudgets) (n : Nat)
+    (h : admitStatevectorChecked b n = true) :
+    1 ≤ n ∧ n ≤ b.quantumSvMaxQubits ∧
+    16 * 2 ^ n ≤ safeMemoryBudgetBytes b.arenaMaxBytes ∧
+    16 * 2 ^ n < 2 ^ 64 := by
+  unfold admitStatevectorChecked at h
+  cases hck : checkedStatevectorBytes n with
+  | none => simp [hck] at h
+  | some bytes =>
+    simp only [hck, decide_eq_true_eq] at h
+    have ⟨heq, hlt⟩ := checkedStatevectorBytes_some_lt_u64 n bytes hck
+    subst heq
+    exact ⟨h.1, h.2.1, h.2.2, hlt⟩
+
 end EpFormal.Admission

@@ -20,13 +20,22 @@ import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ALLOWED_AXIOMS = new Set(['propext', 'Classical.choice', 'Quot.sound']);
+export const MIN_EXPECTED_THEOREMS = 35;
 
 export const EXPECTED_THEOREMS = [
+  // Admission (11)
   'EpFormal.Admission.admitQuantumInteractive_iff',
   'EpFormal.Admission.admitOffline_iff',
   'EpFormal.Admission.admitMna_fail_closed',
   'EpFormal.Admission.admitThermalGrid_fail_closed',
   'EpFormal.Admission.admitMonteCarlo_fail_closed',
+  'EpFormal.Admission.profileBudgets_monotonic',
+  'EpFormal.Admission.admitProfile_mono',
+  'EpFormal.Admission.admitProfile_browser_to_desktop_to_signoff',
+  'EpFormal.Admission.checkedStatevectorBytes_none_iff',
+  'EpFormal.Admission.checkedStatevectorBytes_some_lt_u64',
+  'EpFormal.Admission.checkedStatevectorBytes_admit_sound',
+  // Clifford Symplectic Algebra (10)
   'EpFormal.CliffordSymplectic.hadamard1_involutive',
   'EpFormal.CliffordSymplectic.phase1_involutive_unsigned_frame',
   'EpFormal.CliffordSymplectic.cnot01_involutive',
@@ -37,15 +46,40 @@ export const EXPECTED_THEOREMS = [
   'EpFormal.CliffordSymplectic.phase1_preserves_symp1',
   'EpFormal.CliffordSymplectic.cnot01_preserves_symp2',
   'EpFormal.CliffordSymplectic.cz01_preserves_symp2',
+  // QEC Repetition Codes (5)
   'EpFormal.QecRepetition.syndromeDecode3_eq_majority3',
   'EpFormal.QecRepetition.decode3_corrects_all_weight_le_1',
   'EpFormal.QecRepetition.decode3_fails_all_weight_ge_2',
   'EpFormal.QecRepetition.decode5_corrects_all_weight_le_2',
   'EpFormal.QecRepetition.decode5_fails_all_weight_ge_3',
-
+  // AVR Opcode Disjointness (3)
   'EpFormal.OpcodeDisjoint.avrCoreRules_count',
   'EpFormal.OpcodeDisjoint.avrCoreRules_all_canonical',
   'EpFormal.OpcodeDisjoint.avrCoreRules_pairwise_disjoint',
+  // MNA KCL & Ward-Dutton Charge Conservation (5)
+  'EpFormal.KirchhoffCharge.kcl_single_branch_zero',
+  'EpFormal.KirchhoffCharge.kcl_global_current_conservation',
+  'EpFormal.KirchhoffCharge.ward_dutton_column_sum_zero',
+  'EpFormal.KirchhoffCharge.ward_dutton_row_sum_zero',
+  'EpFormal.KirchhoffCharge.ward_dutton_row_and_col_sum_zero',
+  // Multi-Radix Noise-Margin Positivity (4)
+  'EpFormal.MultiRadixMargin.perturbed_output_stays_in_input_band',
+  'EpFormal.MultiRadixMargin.separated_bands_input_disjoint',
+  'EpFormal.MultiRadixMargin.multi_radix_gap_positive',
+  'EpFormal.MultiRadixMargin.multi_radix_no_symbol_aliasing',
+  // Pantelides / BLT Alias Elimination Rank Conservation (5)
+  'EpFormal.DaeAliasRank.alias_elim_preserves_counts',
+  'EpFormal.DaeAliasRank.alias_elim_preserves_squareness',
+  'EpFormal.DaeAliasRank.alias_elim_matching_rank_drop_one',
+  'EpFormal.DaeAliasRank.alias_elim_lift_matching',
+  'EpFormal.DaeAliasRank.alias_elim_preserves_nonsingularity',
+  // Exact Wilson Score Confidence-Interval Bounds (6)
+  'EpFormal.WilsonBounds.wilson_D_pos',
+  'EpFormal.WilsonBounds.wilson_center_in_unit',
+  'EpFormal.WilsonBounds.wilson_discriminant_pos',
+  'EpFormal.WilsonBounds.wilson_lo_nonneg',
+  'EpFormal.WilsonBounds.wilson_hi_le_one',
+  'EpFormal.WilsonBounds.wilson_interval_bounds',
 ];
 
 const FORBIDDEN_PATTERNS = [
@@ -77,21 +111,16 @@ export function auditLeanSourceText(filename, source) {
 
 export function parsePrintAxiomsOutput(stdout) {
   const found = new Map();
-  for (const rawLine of stdout.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    const noAx = line.match(/^'([^']+)' does not depend on any axioms$/);
-    if (noAx) {
-      found.set(noAx[1], []);
-      continue;
-    }
-    const withAx = line.match(/^'([^']+)' depends on axioms:\s*\[([^\]]*)\]$/);
-    if (withAx) {
-      const axioms = withAx[2]
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
-      found.set(withAx[1], axioms);
-    }
+  const normalized = stdout.replace(/\r?\n/g, '\n');
+  for (const noAx of normalized.matchAll(/^'([^']+)' does not depend on any axioms$/gm)) {
+    found.set(noAx[1], []);
+  }
+  for (const withAx of normalized.matchAll(/^'([^']+)' depends on axioms:\s*\[([^\]]*)\]/gm)) {
+    const axioms = withAx[2]
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    found.set(withAx[1], axioms);
   }
   return found;
 }
@@ -152,12 +181,31 @@ export function verifyRustLeanConstantParity(repoRoot) {
   );
   const names = [
     'QUANTUM_INTERACTIVE_MAX_QUBITS',
+    'QUANTUM_STATEVECTOR_BROWSER_MAX_QUBITS',
     'MNA_MAX_NODES',
     'MNA_MAX_VOLTAGE_SOURCES',
     'THERMAL_MAX_COLS',
     'THERMAL_MAX_ROWS',
     'ARENA_MAX_BYTES',
     'MONTE_CARLO_MAX_TRIALS',
+    'NATIVE_DESKTOP_QUANTUM_DM_MAX_QUBITS',
+    'NATIVE_DESKTOP_QUANTUM_SV_MAX_QUBITS',
+    'NATIVE_DESKTOP_MNA_MAX_NODES',
+    'NATIVE_DESKTOP_MNA_MAX_VOLTAGE_SOURCES',
+    'NATIVE_DESKTOP_THERMAL_MAX_COLS',
+    'NATIVE_DESKTOP_THERMAL_MAX_ROWS',
+    'NATIVE_DESKTOP_ARENA_MAX_BYTES',
+    'NATIVE_DESKTOP_MONTE_CARLO_MAX_TRIALS',
+    'NATIVE_SIGNOFF_QUANTUM_DM_MAX_QUBITS',
+    'NATIVE_SIGNOFF_QUANTUM_SV_MAX_QUBITS',
+    'NATIVE_SIGNOFF_MNA_MAX_NODES',
+    'NATIVE_SIGNOFF_MNA_MAX_VOLTAGE_SOURCES',
+    'NATIVE_SIGNOFF_THERMAL_MAX_COLS',
+    'NATIVE_SIGNOFF_THERMAL_MAX_ROWS',
+    'NATIVE_SIGNOFF_ARENA_MAX_BYTES',
+    'NATIVE_SIGNOFF_MONTE_CARLO_MAX_TRIALS',
+    'MEMORY_SAFETY_NUMERATOR',
+    'MEMORY_SAFETY_DENOMINATOR',
   ];
   const parseExpr = (expr) => {
     const cleaned = expr.replace(/_/g, '').trim();
@@ -209,7 +257,13 @@ export function runTrack7Audit({ leanDir, requireLive = false }) {
   if (!parity.ok) {
     throw new Error(`Rust-to-Lean admission constant drift:\n  - ${parity.mismatches.join('\n  - ')}`);
   }
-  console.log(`[LEAN4-RUST-PARITY PASS=true] ${parity.checked}/7 admission constants match Rust ep-core`);
+  console.log(`[LEAN4-RUST-PARITY PASS=true] ${parity.checked}/${parity.checked} admission constants match Rust ep-core`);
+
+  if (EXPECTED_THEOREMS.length < MIN_EXPECTED_THEOREMS) {
+    throw new Error(
+      `Expected >= ${MIN_EXPECTED_THEOREMS} audited theorems, got ${EXPECTED_THEOREMS.length}`,
+    );
+  }
 
   const lakeVer = detectLake(root);
   if (!lakeVer) {

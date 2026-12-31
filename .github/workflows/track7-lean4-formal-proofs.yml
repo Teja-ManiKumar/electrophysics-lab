@@ -1,9 +1,12 @@
 # Track 7 — Live Lean 4 Formal Verification (`formal/lean/`)
 #
-# Machine-checks 25 universal kernel theorems across ep-core admission,
-# ep-quantum Clifford/QEC algebra, ep-mech discrete implicit-midpoint energy
-# conservation, and ep-avr 16-bit opcode disjointness (zero Mathlib, zero sorry,
-# zero custom axioms, zero native_decide).
+# Machine-checks 49 universal kernel theorems (>= 35 required by TODO V3-095)
+# across ep-core admission (including tiered ExecutionProfile monotonicity &
+# overflow-free memory bounds), ep-quantum Clifford/QEC algebra, ep-avr 16-bit
+# opcode disjointness, MNA KCL & Ward-Dutton charge conservation, multi-radix
+# noise-margin positivity, Pantelides/BLT alias elimination structural rank
+# conservation, and exact Wilson score confidence-interval bounds (zero Mathlib,
+# zero sorry, zero custom axioms, zero native_decide).
 name: Track 7 Lean 4 machine-checked kernel invariant proofs
 
 on:
@@ -38,6 +41,16 @@ jobs:
 
       - name: Build Lean 4 proofs & audit zero-sorry / zero-custom-axiom integrity (fail-closed)
         run: node scripts/v4-oracles/track7-lean4-audit.mjs --dir formal/lean --require-live
+
+      - name: Enforce >= 35 verified theorem count & clean axiom list
+        run: |
+          node --input-type=module -e "
+            import { EXPECTED_THEOREMS, MIN_EXPECTED_THEOREMS } from './scripts/v4-oracles/track7-lean4-audit.mjs';
+            if (EXPECTED_THEOREMS.length < MIN_EXPECTED_THEOREMS || MIN_EXPECTED_THEOREMS < 35) {
+              throw new Error('Theorem count guard failed: ' + EXPECTED_THEOREMS.length);
+            }
+            console.log('TRACK7_THEOREM_COUNT=' + EXPECTED_THEOREMS.length + ' (>= 35)');
+          "
 
       - name: Run Track 7 Lean 4 auditor unit tests
         run: node --test tests/track7-lean4-audit.test.mjs
