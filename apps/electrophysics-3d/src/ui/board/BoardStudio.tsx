@@ -15,6 +15,8 @@ import { MixedSignalCosimPanel } from './MixedSignalCosimPanel.js';
 import { Wave6McuInstrumentsPanel } from './Wave6McuInstrumentsPanel.js';
 import { HierarchicalPcbSystemPanel } from './HierarchicalPcbSystemPanel.js';
 import { V3PcbEnginesPanel } from './V3PcbEnginesPanel.js';
+import { PhysicsTransparencyCard } from '../cad/PhysicsTransparencyCard.js';
+import { getPhysicsTransparencySpec } from '../cad/physicsTransparencyModel.mjs';
 import {
   attachLogicStream,
   publishLogicEvents,
@@ -596,6 +598,15 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
         {activeViewMeta.netCount} nets · {activeViewMeta.componentCount} parts · ep-kernel/{backend}
       </div>
 
+      <PhysicsTransparencyCard
+        labId="board"
+        telemetry={{
+          pcbC: state.physics?.pcbC,
+          traceC: state.physics?.traceC,
+          supplyV: board.supplyV,
+        }}
+      />
+
       {solveError && (
         <div
           data-testid="wp101-fault-banner"
@@ -1163,7 +1174,9 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
             <div style={{ color: '#86efac' }}>2. MCU Logic: {autoResult.mcuSerial}</div>
             <div style={{ color: '#fde68a' }}>3. Output: {autoResult.actuatorReadout}</div>
             <div data-testid="wp104-build-success" style={{ color: '#5eead4', fontWeight: 700, marginTop: 2 }}>
-              4. Build-Success: {autoResult.buildSuccessPct.toFixed(1)}% [95% CI {autoResult.wilsonLowerPct.toFixed(1)}%–{autoResult.wilsonUpperPct.toFixed(1)}%, n={autoResult.totalTrials}]
+              <div data-testid="build-success-epistemic-bundle">
+                4. Build-Success: {autoResult.buildSuccessPct.toFixed(1)}% [Wilson 95% CI {autoResult.wilsonLowerPct.toFixed(1)}%–{autoResult.wilsonUpperPct.toFixed(1)}%, n={autoResult.totalTrials}] · MODEL_PREDICTED_PRE_HARDWARE · {getPhysicsTransparencySpec('board').unmodeledRisks.length} unmodeled risk(s)
+              </div>
             </div>
           </div>
         )}

@@ -2,6 +2,40 @@ import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { CONTROLS, launchMission, loadAcademy, runMission, setMissionControl, type Curriculum, type Mission } from '../../academy/curriculum.js';
 import { gradeMission } from '../../academy/missionGrader.js';
 import type { AcademyProgress } from '../../academy/progress.js';
+import {
+  STUDIO_LAB_IDS,
+  WORKFLOW_STAGE_KEYS,
+  getPhysicsTransparencySpec,
+} from '../cad/physicsTransparencyModel.mjs';
+
+const WORKFLOW_STORAGE_KEY = 'ep.guidedWorkflow.v1';
+
+interface GuidedWorkflowEntry {
+  paramValue: string;
+  notes: string;
+  completedStages: string[];
+}
+
+function loadWorkflowState(): Record<string, GuidedWorkflowEntry> {
+  try {
+    const raw = typeof window !== 'undefined' ? window.localStorage.getItem(WORKFLOW_STORAGE_KEY) : null;
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, GuidedWorkflowEntry>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveWorkflowState(state: Record<string, GuidedWorkflowEntry>): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(WORKFLOW_STORAGE_KEY, JSON.stringify(state));
+    }
+  } catch {
+    // Non-fatal in private/restricted browser storage environments
+  }
+}
 
 const GROUPS = [
   { title: 'Transistors', layers: [1] },
@@ -44,6 +78,8 @@ export function AcademyDrawer({ progress, buttonStyle }: { progress: AcademyProg
   const [packageFile, setPackageFile] = useState<object | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [workflowLab, setWorkflowLab] = useState<string>('silicon');
+  const [workflowState, setWorkflowState] = useState<Record<string, GuidedWorkflowEntry>>(() => loadWorkflowState());
   const completed = useSyncExternalStore(progress.subscribe, progress.get);
   const button = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -125,6 +161,36 @@ export function AcademyDrawer({ progress, buttonStyle }: { progress: AcademyProg
   const setting = input.trim() ? Number(input) : Number.NaN;
   const invalidInput = !!control && (!Number.isFinite(setting) || setting < control.min || setting > control.max);
   const passed = completed.seal === curriculum?.seal ? completed.passed : [];
+  const activeSpec = getPhysicsTransparencySpec(workflowLab);
+  const activeEntry: GuidedWorkflowEntry = workflowState[workflowLab] ?? {
+    paramValue: activeSpec.workflow.defaultParam,
+    notes: '',
+    completedStages: [],
+  };
+  const updateWorkflowEntry = (patch: Partial<GuidedWorkflowEntry>) => {
+    setWorkflowState((prev) => {
+      const next = {
+        ...prev,
+        [workflowLab]: {
+          ...(prev[workflowLab] ?? {
+            paramValue: activeSpec.workflow.defaultParam,
+            notes: '',
+            completedStages: [],
+          }),
+          ...patch,
+        },
+      };
+      saveWorkflowState(next);
+      return next;
+    });
+  };
+  const toggleWorkflowStage = (stageKey: string) => {
+    const has = activeEntry.completedStages.includes(stageKey);
+    const nextStages = has
+      ? activeEntry.completedStages.filter((k) => k !== stageKey)
+      : [...activeEntry.completedStages, stageKey];
+    updateWorkflowEntry({ completedStages: nextStages });
+  };
   return (
     <>
       <button ref={button} type="button" style={buttonStyle} aria-expanded={open}
@@ -197,6 +263,80 @@ export function AcademyDrawer({ progress, buttonStyle }: { progress: AcademyProg
                 </ul>
               </section>
             ))}
+            <section
+              data-testid="academy-guided-workflow"
+              aria-label="Guided Invent to Export Workflow"
+              style={{ marginTop: 14, paddingTop: 10, borderTop: '1px solid #34455b' }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                <h3 style={{ margin: 0, fontSize: 12.5, color: '#93c5fd' }}>
+                  Invent → Simulate → Stress → Export
+                </h3>
+                <span data-testid="workflow-progress-count" style={{ fontSize: 11, fontFamily: 'monospace', color: '#86efac' }}>
+                  {activeEntry.completedStages.length}/{WORKFLOW_STAGE_KEYS.length} stages
+                </span>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 8 }}>
+                {STUDIO_LAB_IDS.map((lab) => (
+                  <button
+                    key={lab}
+                    type="button"
+                    data-testid={`workflow-lab-${lab}`}
+                    style={{
+                      ...actionStyle,
+                      padding: '2px 7px',
+                      fontSize: 10.5,
+                      background: workflowLab === lab ? '#2563eb' : '#1b2636',
+                      borderColor: workflowLab === lab ? '#60a5fa' : '#40536d',
+                    }}
+                    onClick={() => setWorkflowLab(lab)}
+                  >
+                    {lab}
+                  </button>
+                ))}
+              </div>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, color: '#cbd5e1', marginBottom: 6 }}>
+                {activeSpec.workflow.paramLabel} (freeform editable)
+                <input
+                  data-testid="workflow-param-input"
+                  type="text"
+                  value={activeEntry.paramValue}
+                  style={{ ...actionStyle, width: '100%', boxSizing: 'border-box', cursor: 'text', fontFamily: 'monospace', fontSize: 11 }}
+                  onChange={(e) => updateWorkflowEntry({ paramValue: e.currentTarget.value })}
+                />
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, color: '#cbd5e1', marginBottom: 8 }}>
+                Design &amp; Verification Notes
+                <textarea
+                  data-testid="workflow-notes-input"
+                  rows={2}
+                  value={activeEntry.notes}
+                  placeholder="Record custom topology, corner assumptions, or next edit..."
+                  style={{ ...actionStyle, width: '100%', boxSizing: 'border-box', cursor: 'text', fontSize: 11, resize: 'vertical' }}
+                  onChange={(e) => updateWorkflowEntry({ notes: e.currentTarget.value })}
+                />
+              </label>
+              <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                {activeSpec.workflow.stages.map((st: { key: string; title: string; task: string }) => {
+                  const checked = activeEntry.completedStages.includes(st.key);
+                  return (
+                    <li key={st.key}>
+                      <label style={{ display: 'flex', gap: 7, alignItems: 'flex-start', cursor: 'pointer', fontSize: 11.5, color: checked ? '#bbf7d0' : '#dbe4f0' }}>
+                        <input
+                          data-testid={`workflow-stage-${st.key}`}
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleWorkflowStage(st.key)}
+                        />
+                        <span>
+                          <b>{st.title}:</b> {st.task}
+                        </span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
           </div>
         </aside>
       )}

@@ -423,16 +423,23 @@ export function BuildConfidencePanel({ onOpenCoInventor }: Props): React.ReactEl
               lineHeight: 1.4,
             }}
           >
-            <div>
-              Physics Build Success:{' '}
-              <b>
-                {isCalibrated
-                  ? `${pbs.predictedBuildSuccessPct.toFixed(1)}% +/- ${pbs.wilson95HalfWidthPct.toFixed(1)}%`
-                  : 'UNKNOWN (INSUFFICIENT_MODEL_DATA)'}
-              </b>
-            </div>
-            <div data-testid="physics-validation-tier" style={{ color: '#93c5fd' }}>
-              Tier: <b>{pbs.validationTier}</b> ({pbs.labScope})
+            <div data-testid="build-success-epistemic-bundle">
+              <div>
+                Physics Build Success:{' '}
+                <b>
+                  {isCalibrated
+                    ? `${pbs.predictedBuildSuccessPct.toFixed(1)}% +/- ${pbs.wilson95HalfWidthPct.toFixed(1)}%`
+                    : 'UNKNOWN (INSUFFICIENT_MODEL_DATA)'}
+                </b>{' '}
+                (n={pbs.totalTrials})
+              </div>
+              <div>
+                Wilson 95% CI: [{pbs.wilson95LowerPct.toFixed(1)}%, {pbs.wilson95UpperPct.toFixed(1)}%] ·{' '}
+                {pbs.unmodeledRiskDisclosures.length} unmodeled risk(s)
+              </div>
+              <div data-testid="physics-validation-tier" style={{ color: '#93c5fd' }}>
+                Tier: <b>{pbs.validationTier}</b> ({pbs.labScope})
+              </div>
             </div>
             {pbs.unmodeledRiskDisclosures.length > 0 && (
               <div data-testid="physics-unmodeled-risks" style={{ color: '#cbd5e1', marginTop: 2 }}>

@@ -5,6 +5,7 @@ import type { LiveResponse } from '../../desktop/contracts.js';
 import { V6Instruments } from './V6Instruments.js';
 import { ComponentInventionStudioPanel } from './ComponentInventionStudioPanel.js';
 import { V3AcausalFmiPanel } from './V3AcausalFmiPanel.js';
+import { PhysicsTransparencyCard } from './PhysicsTransparencyCard.js';
 import { desktopBridge } from '../../desktop/bridge.js';
 import { DEFAULT_ARDUINO_SKETCH, compileArduinoSketchToHex } from '../../bays/board/arduinoSketchCompiler.mjs';
 import { worldRef } from '../../worldRef.js';
@@ -415,6 +416,7 @@ export function V6MultiPhysicsStudio(): React.ReactElement {
 
   return (
     <div data-testid="v6-multiphysics-studio" style={{ marginTop: 8, color: '#eceff4', fontSize: 12 }}>
+      <PhysicsTransparencyCard labId="multiphysics" defaultOpen={true} />
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
         {TOOLS.map((t) => (
           <button

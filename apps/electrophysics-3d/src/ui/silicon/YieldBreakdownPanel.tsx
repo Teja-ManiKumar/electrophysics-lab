@@ -117,21 +117,28 @@ export function YieldBreakdownPanel({ btnStyle }: Props) {
             lineHeight: 1.55,
           }}
         >
-          <div data-testid="wp93-yield-status">
-            Simulated Build Success:{' '}
-            {sim.status === 'CALIBRATED' && sim.buildSuccessPct !== null ? (
-              <b>{sim.buildSuccessPct.toFixed(1)}%</b>
-            ) : (
-              <b style={{ color: '#fbbf24' }}>UNKNOWN</b>
-            )}
+          <div data-testid="build-success-epistemic-bundle">
+            <div data-testid="wp93-yield-status">
+              Simulated Build Success:{' '}
+              {sim.status === 'CALIBRATED' && sim.buildSuccessPct !== null ? (
+                <b>{sim.buildSuccessPct.toFixed(1)}%</b>
+              ) : (
+                <b style={{ color: '#fbbf24' }}>UNKNOWN</b>
+              )}{' '}
+              (n={sim.totalTrials})
+            </div>
+            {sim.status === 'CALIBRATED' &&
+              sim.wilson95LowerPct !== null &&
+              sim.wilson95UpperPct !== null && (
+                <div data-testid="wp93-wilson-ci" style={{ color: '#93c5fd' }}>
+                  Wilson 95% CI: [{sim.wilson95LowerPct.toFixed(1)}%, {sim.wilson95UpperPct.toFixed(1)}%] ({sim.passedTrials}/{sim.totalTrials})
+                </div>
+              )}
+            <div style={{ color: '#fcd34d', fontSize: 10 }}>
+              Tier: <b>{report.physicsBuildSuccess?.validationTier ?? 'MODEL_PREDICTED_PRE_HARDWARE'}</b> ·{' '}
+              {(report.physicsBuildSuccess?.unmodeledRiskDisclosures?.length ?? 2)} unmodeled risk(s)
+            </div>
           </div>
-          {sim.status === 'CALIBRATED' &&
-            sim.wilson95LowerPct !== null &&
-            sim.wilson95UpperPct !== null && (
-              <div data-testid="wp93-wilson-ci" style={{ color: '#93c5fd' }}>
-                Wilson 95% CI: [{sim.wilson95LowerPct.toFixed(1)}%, {sim.wilson95UpperPct.toFixed(1)}%] ({sim.passedTrials}/{sim.totalTrials})
-              </div>
-            )}
           {sim.unknownReason && (
             <div data-testid="wp93-unknown-reason" style={{ color: '#fcd34d', fontSize: 10.5 }}>
               {sim.unknownReason}

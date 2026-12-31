@@ -39,6 +39,8 @@ interface QpuYieldSignoffData {
     predictedBuildSuccessPct: number;
     wilson95LowerPct: number;
     wilson95UpperPct: number;
+    totalTrials?: number;
+    unmodeledRiskDisclosures?: string[];
     quantumYieldAttribution?: {
       logicalSurvivalPct: number;
       collisionFreeYieldPct: number;
@@ -446,14 +448,16 @@ export function PhysicalQpuAndHamiltonianPanel({
           </div>
           {yieldReport?.physicsBuildSuccess.quantumYieldAttribution && (
             <div data-testid="v3-074-qpu-yield-summary" style={{ fontSize: 10, fontFamily: 'monospace', display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, color: '#a5d6ff' }}>
+              <div data-testid="build-success-epistemic-bundle" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, color: '#a5d6ff' }}>
                 <span style={{ color: '#fbbf24', fontWeight: 700 }}>
                   {yieldReport.physicsBuildSuccess.quantumYieldAttribution.qualificationStatus}
                 </span>
                 <span>
-                  Yield={yieldReport.physicsBuildSuccess.predictedBuildSuccessPct.toFixed(1)}% [
+                  Yield={yieldReport.physicsBuildSuccess.predictedBuildSuccessPct.toFixed(1)}% [Wilson 95%{' '}
                   {yieldReport.physicsBuildSuccess.wilson95LowerPct.toFixed(1)}%,{' '}
-                  {yieldReport.physicsBuildSuccess.wilson95UpperPct.toFixed(1)}%]
+                  {yieldReport.physicsBuildSuccess.wilson95UpperPct.toFixed(1)}%] · n={yieldReport.physicsBuildSuccess.totalTrials ?? 1} ·{' '}
+                  {yieldReport.physicsBuildSuccess.validationTier} ·{' '}
+                  {yieldReport.physicsBuildSuccess.unmodeledRiskDisclosures?.length ?? 2} unmodeled risk(s)
                 </span>
                 <span>
                   LogicalSurv={yieldReport.physicsBuildSuccess.quantumYieldAttribution.logicalSurvivalPct.toFixed(1)}%

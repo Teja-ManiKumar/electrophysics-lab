@@ -1,4 +1,5 @@
 import { SiliconTapeoutPanel } from './soc/SiliconTapeoutPanel.js';
+import { PhysicsTransparencyCard } from './cad/PhysicsTransparencyCard.js';
 import React, { useEffect, useRef, useState } from 'react';
 import type { SandboxComponent } from '../state/store.js';
 import { PackageViewControl } from './soc/PackageViewControl.js';
@@ -108,6 +109,13 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
     const stages = ['300 K', '4 K', '100 mK', '15 mK'];
     return (
       <div>
+        <PhysicsTransparencyCard
+          labId="quantum"
+          telemetry={{
+            drivePowerMW: state.drivePowerMW,
+            cryoK: ph?.cryoK,
+          }}
+        />
         <div style={sectionStyle}>
           <div style={labelStyle}>BAY 1 MODE</div>
           {(['fridge', 'mzi', 'tweezer'] as const).map((m) => (
@@ -340,6 +348,14 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
   if (bay === 2) {
     return (
       <div>
+        <PhysicsTransparencyCard
+          labId="silicon"
+          telemetry={{
+            vddV: state.vddSlider,
+            junctionC: ph?.junctionC,
+            traceC: ph?.traceC,
+          }}
+        />
         <div style={sectionStyle}>
           <div style={labelStyle}>INSPECTION SCALE MODE</div>
           <WaferModeControl getBay2={() => worldRef.current?.bay2} btnStyle={btnStyle} />
@@ -561,6 +577,13 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
   if (bay === 3) {
     return (
       <div>
+        <PhysicsTransparencyCard
+          labId="soc"
+          telemetry={{
+            junctionC: ph?.junctionC,
+            pcbC: ph?.pcbC,
+          }}
+        />
         <ChipStudio />
         <FreeformScratchpadPanel workspace={state.workspace} state={state} />
         <SocTileDrilldownPanel verified={state.integrity.allVerified} />
@@ -658,6 +681,13 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
   if (bay === 4) {
     return (
       <div>
+        <PhysicsTransparencyCard
+          labId="multiphysics"
+          telemetry={{
+            junctionC: ph?.junctionC,
+            pcbC: ph?.pcbC,
+          }}
+        />
         <div style={sectionStyle}>
           <div style={labelStyle}>SOA BREAKDOWN BENCH</div>
           <div style={{ color: '#eceff4', fontSize: 12.5, lineHeight: 1.7 }}>

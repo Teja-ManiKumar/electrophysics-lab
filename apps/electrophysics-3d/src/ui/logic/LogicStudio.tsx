@@ -6,6 +6,7 @@ import { LogicHdlTimingPanel } from './LogicHdlTimingPanel.js';
 import { Wave5LogicPanel } from './Wave5LogicPanel.js';
 import { V3RtlCompilerPanel } from './V3RtlCompilerPanel.js';
 import { LogicHazardSynthPanel } from './LogicHazardSynthPanel.js';
+import { PhysicsTransparencyCard } from '../cad/PhysicsTransparencyCard.js';
 import { placeCustomIcOnPcb } from '../../bays/board/pcbLayoutModel.mjs';
 import {
   RADIX_CONFIGS,
@@ -480,6 +481,13 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
       </div>
 
       {/* Studio mode tabs */}
+      <PhysicsTransparencyCard
+        labId="logic"
+        telemetry={{
+          radix: spec.radix,
+          vddV: snap.vddSlider,
+        }}
+      />
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 3, padding: 3, background: '#101114', border: '1px solid rgba(148,163,184,0.16)', borderRadius: 6 }}>
         {(
           [
