@@ -801,3 +801,81 @@ pub fn run_json_document_with_profile(
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// TODO V3-088 — Cached Reproducible Parameter Sweep (via `flow_engine`)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CachedSweepPoint {
+    pub point_id: String,
+    pub clock_period_ns: f64,
+    pub wns_ps: f64,
+    pub area_um2: f64,
+    pub cache_hits: usize,
+    pub executed_steps: usize,
+    pub timing_met: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CachedSweepReport {
+    pub points: Vec<CachedSweepPoint>,
+    pub total_cache_hits: usize,
+    pub total_executed_steps: usize,
+    pub best_passing_period_ns: Option<f64>,
+    pub sweep_sha256: String,
+}
+
+/// Sweep `clock_period_ns` values over the real 6-step Silicon RTL-to-GDS+PEX+STA flow,
+/// reusing the content-addressed artifact cache so upstream steps 1–5 execute only once.
+pub fn run_cached_silicon_sweep(
+    verilog_source: &str,
+    clock_periods_ns: &[f64],
+    cache: &mut crate::flow_engine::ContentAddressedCache,
+) -> Result<CachedSweepReport, String> {
+    if clock_periods_ns.is_empty() {
+        return Err("cached silicon sweep requires at least one clock_period_ns".into());
+    }
+    let mut points = Vec::with_capacity(clock_periods_ns.len());
+    let mut total_cache_hits = 0usize;
+    let mut total_executed_steps = 0usize;
+    let mut best_passing_period_ns: Option<f64> = None;
+
+    for (idx, &period_ns) in clock_periods_ns.iter().enumerate() {
+        let rep =
+            crate::flow_engine::run_silicon_rtl_to_gds_flow(verilog_source, period_ns, cache)?;
+        let wns_ps = rep.final_metrics.get("wns_ps").copied().unwrap_or(f64::NAN);
+        let area_um2 = rep.final_metrics.get("area_um2").copied().unwrap_or(0.0);
+        let timing_met = rep.final_metrics.get("timing_met").copied().unwrap_or(0.0) >= 0.5;
+        if timing_met {
+            best_passing_period_ns = Some(
+                best_passing_period_ns
+                    .map(|cur| cur.min(period_ns))
+                    .unwrap_or(period_ns),
+            );
+        }
+        total_cache_hits += rep.cache_hits;
+        total_executed_steps += rep.executed_count;
+        points.push(CachedSweepPoint {
+            point_id: format!("pt_{idx}_{period_ns:.3}ns"),
+            clock_period_ns: period_ns,
+            wns_ps,
+            area_um2,
+            cache_hits: rep.cache_hits,
+            executed_steps: rep.executed_count,
+            timing_met,
+        });
+    }
+
+    let seal = serde_json::to_vec(&points).unwrap_or_default();
+    let sweep_sha256 = sha256_hex(&seal);
+    Ok(CachedSweepReport {
+        points,
+        total_cache_hits,
+        total_executed_steps,
+        best_passing_period_ns,
+        sweep_sha256,
+    })
+}

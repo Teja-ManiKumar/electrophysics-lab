@@ -1517,6 +1517,12 @@ pub enum LivePayload {
         #[serde(default = "default_fmi3_mode")]
         mode: String,
     },
+    FlowEngineRun {
+        #[serde(default = "default_flow_mode")]
+        mode: String,
+        #[serde(default, rename = "clockPeriodNs")]
+        clock_period_ns: Option<f64>,
+    },
     FmiCoSim {
         #[serde(default = "default_fmi_cosim_preset")]
         preset: String,
@@ -1859,6 +1865,10 @@ fn default_true_flag() -> bool {
 
 fn default_fmi3_mode() -> String {
     "coupled_3fmu".into()
+}
+
+fn default_flow_mode() -> String {
+    "silicon_replay".into()
 }
 
 fn default_techmap_preset() -> String {
@@ -7996,6 +8006,65 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "ep-kernel::fmi3",
+                    None,
+                    val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::FlowEngineRun {
+            mode,
+            clock_period_ns,
+        } => {
+            let res: Result<serde_json::Value, String> = (|| match mode.as_str() {
+                "silicon_replay" => {
+                    let mut cache = crate::flow_engine::ContentAddressedCache::new();
+                    let p = clock_period_ns.unwrap_or(2.5);
+                    let r1 = crate::flow_engine::run_silicon_rtl_to_gds_flow(
+                        crate::flow_engine::DEFAULT_FLOW_VERILOG,
+                        p,
+                        &mut cache,
+                    )?;
+                    let r2 = crate::flow_engine::run_silicon_rtl_to_gds_flow(
+                        crate::flow_engine::DEFAULT_FLOW_VERILOG,
+                        p,
+                        &mut cache,
+                    )?;
+                    Ok(serde_json::json!({
+                        "coldExecuted": r1.executed_count,
+                        "warmCacheHits": r2.cache_hits,
+                        "warmExecuted": r2.executed_count,
+                        "warmElapsedMs": r2.elapsed_ms,
+                        "finalMetrics": r2.final_metrics,
+                    }))
+                }
+                "cached_sweep" => {
+                    let mut cache = crate::flow_engine::ContentAddressedCache::new();
+                    let rep = crate::batch_runner::run_cached_silicon_sweep(
+                        crate::flow_engine::DEFAULT_FLOW_VERILOG,
+                        &[2.5, 2.0, 1.5],
+                        &mut cache,
+                    )?;
+                    serde_json::to_value(rep).map_err(|e| e.to_string())
+                }
+                "six_domain" => {
+                    let mut cache = crate::flow_engine::ContentAddressedCache::new();
+                    let rep = crate::flow_engine::run_six_domain_flow(&mut cache, None)?;
+                    serde_json::to_value(rep).map_err(|e| e.to_string())
+                }
+                other => Err(format!("unknown flowEngineRun mode '{other}'")),
+            })();
+            match res {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "ep-kernel::flow_engine",
                     None,
                     val,
                 ),

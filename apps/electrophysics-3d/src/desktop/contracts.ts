@@ -1423,6 +1423,11 @@ export type LivePayload =
       mode?: 'coupled_3fmu' | 'compare_schemes' | 'xml_roundtrip' | 'model_exchange_clocked';
     }
   | {
+      kind: 'flowEngineRun';
+      mode?: 'silicon_replay' | 'cached_sweep' | 'six_domain';
+      clockPeriodNs?: number;
+    }
+  | {
       kind: 'fmiCoSim';
       preset?: string;
       modelDescriptionXml?: string;

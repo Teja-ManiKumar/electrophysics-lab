@@ -4,6 +4,7 @@ pub mod batch_runner;
 pub mod bench_protocol;
 pub mod binary_frame;
 pub mod fab_export;
+pub mod flow_engine;
 pub mod fmi3;
 pub mod fmi_cosim;
 pub mod hardware_ingestion;
@@ -16,9 +17,10 @@ pub mod soc_thermal_cosim;
 pub mod topology_coinventor;
 
 pub use batch_runner::{
-    run_batch, run_batch_cancelable, run_json_document, run_json_document_with_profile,
-    BatchCandidate, BatchProgressEvent, BatchRequest, BatchResponse, CandidateResult,
-    Counterexample, BATCH_PROTOCOL_VERSION,
+    run_batch, run_batch_cancelable, run_cached_silicon_sweep, run_json_document,
+    run_json_document_with_profile, BatchCandidate, BatchProgressEvent, BatchRequest,
+    BatchResponse, CachedSweepPoint, CachedSweepReport, CandidateResult, Counterexample,
+    BATCH_PROTOCOL_VERSION,
 };
 pub use bench_protocol::{
     generate_bench_protocol, verify_bench_protocol, BenchInstrumentKind, BenchProtocolPlan,
@@ -41,6 +43,14 @@ pub use fab_export::{
     decode_and_verify_artifact, export_and_verify_fpga_bundle, export_coinventor_fabrication,
     verify_fab_manifest, FabArtifact, FabExportRequest, FabExportTarget, FabFormat, FabManifest,
     FpgaBundleExport, FAB_MANIFEST_VERSION,
+};
+pub use flow_engine::{
+    build_silicon_rtl_to_gds_graph, canonical_json_string, compute_step_cache_key,
+    diff_metric_regression, execute_flow, run_silicon_rtl_to_gds_flow, run_six_domain_flow,
+    validate_and_sort_dag, BaselineMetricPolicy, ContentAddressedCache, DiagnosticStateSnapshot,
+    FlowDomain, FlowGraph, FlowRunReport, FlowStepSpec, MetricDiffEntry, MetricDirection,
+    MetricPolicyEntry, MetricRegressionReport, StepExecutionRecord, StepOutput, StepStatus,
+    DEFAULT_FLOW_VERILOG, FLOW_ENGINE_VERSION,
 };
 pub use fmi3::{
     build_electrical_fmu3_md, build_mechanical_fmu3_md, build_motor_3fmu_links,

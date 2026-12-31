@@ -1526,6 +1526,36 @@ pub struct RtlTimingClosureResult {
 /// Execute full Verilog-2005 RTL-to-GDSII compilation coupled with Track 5 iterative physical
 /// timing closure (`ep_chip::run_timing_closure`), Track 4 MCMM STA (`ep_logic::timing::analyze_mcmm_sta`
 /// across `SS`/`TT`/`FF`), and Track 4 formal equivalence verification (`cec_verify_aig_vs_mapped`).
+pub fn format_rcx_spef_from_result(res: &RtlToGdsResult) -> String {
+    let mut out = String::with_capacity(2048);
+    out.push_str("*SPEF \"IEEE 1481-1998\"\n");
+    out.push_str(&format!("*DESIGN \"{}\"\n", res.module_name));
+    out.push_str("*DATE \"2026-12-31\"\n");
+    out.push_str("*VENDOR \"Electrophysics Lab\"\n");
+    out.push_str("*PROGRAM \"ep-kernel rtl_to_gds\"\n");
+    out.push_str("*VERSION \"3.0\"\n");
+    out.push_str("*DIVIDER /\n*DELIMITER :\n*BUS_DELIMITER [ ]\n");
+    out.push_str("*T_UNIT 1 NS\n*C_UNIT 1 FF\n*R_UNIT 1 OHM\n*L_UNIT 1 HENRY\n\n");
+    let mut idx = 1usize;
+    for (net_name, np) in &res.rcx.nets {
+        if matches!(net_name.as_str(), "VDD" | "VSS" | "GND") {
+            continue;
+        }
+        let c_ff = np.wire_cap_ff.max(0.01);
+        let r_ohm = np.resistance_ohm.max(0.01);
+        out.push_str(&format!("*D_NET {net_name} {c_ff:.4}\n"));
+        out.push_str("*CONN\n");
+        out.push_str(&format!("*I n{idx}:Y O\n*I n{idx}_sink:A I\n"));
+        out.push_str("*CAP\n");
+        out.push_str(&format!("1 n{idx}:Y {c_ff:.4}\n"));
+        out.push_str("*RES\n");
+        out.push_str(&format!("1 n{idx}:Y n{idx}_sink:A {r_ohm:.4}\n"));
+        out.push_str("*END\n\n");
+        idx += 1;
+    }
+    out
+}
+
 pub fn compile_rtl_to_gds_with_timing_closure(
     verilog_source: &str,
     clock_period_ps: u64,
