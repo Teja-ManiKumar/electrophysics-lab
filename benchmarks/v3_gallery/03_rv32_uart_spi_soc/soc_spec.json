@@ -1,0 +1,112 @@
+{
+  "board": {
+    "archFamily": "generic_lut6_sram_fpga",
+    "boardName": "ep_generic_proto_board",
+    "inputOscMhz": 100.0,
+    "pins": [
+      {
+        "bitIndex": null,
+        "ioStandard": "LVCMOS33",
+        "packagePin": "P10",
+        "portName": "clk"
+      },
+      {
+        "bitIndex": null,
+        "ioStandard": "LVCMOS33",
+        "packagePin": "P11",
+        "portName": "rst_n"
+      },
+      {
+        "bitIndex": null,
+        "ioStandard": "LVCMOS33",
+        "packagePin": "A12",
+        "portName": "uart_rx"
+      },
+      {
+        "bitIndex": null,
+        "ioStandard": "LVCMOS33",
+        "packagePin": "A13",
+        "portName": "uart_tx"
+      },
+      {
+        "bitIndex": null,
+        "ioStandard": "LVCMOS33",
+        "packagePin": "B14",
+        "portName": "spi_sck"
+      },
+      {
+        "bitIndex": null,
+        "ioStandard": "LVCMOS33",
+        "packagePin": "B15",
+        "portName": "spi_mosi"
+      },
+      {
+        "bitIndex": null,
+        "ioStandard": "LVCMOS33",
+        "packagePin": "B16",
+        "portName": "spi_miso"
+      },
+      {
+        "bitIndex": 0,
+        "ioStandard": "LVCMOS33",
+        "packagePin": "C1",
+        "portName": "status_leds"
+      },
+      {
+        "bitIndex": 1,
+        "ioStandard": "LVCMOS33",
+        "packagePin": "C2",
+        "portName": "status_leds"
+      }
+    ],
+    "targetSocClkMhz": 25.0
+  },
+  "soc": {
+    "clkPort": "clk",
+    "moduleName": "ep_rv32_uart_spi_soc",
+    "ports": [
+      {
+        "direction": "input",
+        "name": "clk",
+        "widthBits": 1
+      },
+      {
+        "direction": "input",
+        "name": "rst_n",
+        "widthBits": 1
+      },
+      {
+        "direction": "input",
+        "name": "uart_rx",
+        "widthBits": 1
+      },
+      {
+        "direction": "output",
+        "name": "uart_tx",
+        "widthBits": 1
+      },
+      {
+        "direction": "output",
+        "name": "spi_sck",
+        "widthBits": 1
+      },
+      {
+        "direction": "output",
+        "name": "spi_mosi",
+        "widthBits": 1
+      },
+      {
+        "direction": "input",
+        "name": "spi_miso",
+        "widthBits": 1
+      },
+      {
+        "direction": "output",
+        "name": "status_leds",
+        "widthBits": 2
+      }
+    ],
+    "rstNPort": "rst_n"
+  },
+  "socRtl": "module ep_rv32_uart_spi_soc(\ninput clk,\ninput rst_n,\ninput uart_rx,\noutput reg uart_tx,\noutput reg spi_sck,\noutput reg spi_mosi,\ninput spi_miso,\noutput reg [1:0] status_leds\n);\nalways @(posedge clk or negedge rst_n) begin\nif (!rst_n) begin\nuart_tx <= 1'b1;\nspi_sck <= 1'b0;\nspi_mosi <= 1'b0;\nstatus_leds <= 2'b01;\nend else begin\nuart_tx <= uart_rx;\nspi_sck <= ~spi_sck;\nspi_mosi <= spi_miso;\nstatus_leds <= {status_leds[0], uart_rx};\nend\nend\nendmodule\n"
+}

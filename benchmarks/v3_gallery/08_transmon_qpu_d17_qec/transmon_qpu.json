@@ -1,0 +1,44 @@
+{
+  "name": "transmon_qpu_d17_gallery",
+  "dieWidthMm": 6.0,
+  "dieHeightMm": 6.0,
+  "epr": {
+    "nodeCapMatrixFf": [
+      [85.0, -5.0],
+      [-5.0, 260.0]
+    ],
+    "linearInductors": [
+      [1, null, 2.2]
+    ],
+    "junctions": [
+      {
+        "name": "J0_Q0",
+        "lJNh": 11.4,
+        "nodeA": 0,
+        "nodeB": null
+      }
+    ],
+    "dielectricTanDelta": [
+      [0.92, 1.0e-5]
+    ],
+    "conductorLossQC": 2.0e6
+  },
+  "lom": {
+    "ljNh": 11.4,
+    "lResNh": 2.2,
+    "nTransmonLevels": 6,
+    "nResLevels": 5
+  },
+  "qec": {
+    "distance": 17,
+    "rounds": 5,
+    "pData": 0.002,
+    "pMeas": 0.002,
+    "weightScale": 100.0
+  },
+  "yield": {
+    "sigmaRn": 0.015,
+    "nTrials": 120,
+    "seed": 9608
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "highspeed_8l_diff_bus",
+  "targetZdiffOhm": 100.0,
+  "substrateEr": 3.65,
+  "tanDelta": 0.006,
+  "copperRoughnessUm": 0.8,
+  "traceHeightMm": 0.12,
+  "traceThicknessMm": 0.035,
+  "spacingMm": 0.15,
+  "freqStartGhz": 0.5,
+  "freqStopGhz": 16.0,
+  "viaTotalLenMm": 1.6,
+  "viaStubRawMm": 1.1,
+  "viaStubBackdrillMm": 0.15,
+  "bitRateGbps": 10.0,
+  "pdnZTargetOhm": 0.08
+}

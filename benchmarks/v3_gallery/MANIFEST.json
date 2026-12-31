@@ -1,0 +1,97 @@
+{
+  "format": "electrophysics-lab/v3-gallery-manifest/1",
+  "invention_count": 10,
+  "provenance_status": "real_user_format_reference_inputs",
+  "files": [
+    {
+      "file": "01_sky130_alu16/alu16.sdc",
+      "sha256": "0f4a76ba0d6da16a6e4ab4e7ff3064ca3a12d8b7c2b75f7263fcbc5b557d3c08",
+      "size_bytes": 285
+    },
+    {
+      "file": "01_sky130_alu16/alu16.v",
+      "sha256": "196048454be09c1e56b3a79d2901a2d5b7384e11787aae222bc9759f45e34c88",
+      "size_bytes": 2162
+    },
+    {
+      "file": "02_sky130_bandgap_ldo/bandgap_ldo.cir",
+      "sha256": "3c471a8237080e7be58a93fc2ee5ed0138829c58e1d45266af2bf06e2c35621d",
+      "size_bytes": 737
+    },
+    {
+      "file": "03_rv32_uart_spi_soc/firmware.hex",
+      "sha256": "1007dfcf4bd8a4ded56b0978748292779a4a30eaf194e2509b8d3c1630fef8a2",
+      "size_bytes": 99
+    },
+    {
+      "file": "03_rv32_uart_spi_soc/soc_spec.json",
+      "sha256": "7580d2dbfee9ef4c0b7291c6f3c4092c0ee8e0d96cae82e0ab301a7f74b83b0d",
+      "size_bytes": 2799
+    },
+    {
+      "file": "04_sync_buck_mcu_pcb/buck_4l.eppcb",
+      "sha256": "7d28d66f990de37b697ad2ff33b88562c1616106db0a8794bdf25412fd903bb5",
+      "size_bytes": 1892
+    },
+    {
+      "file": "04_sync_buck_mcu_pcb/buck_config.json",
+      "sha256": "ff7dcd1c4d7bcfe7b20a13193700def09508386bdd48ea4762c66643c9a10f3c",
+      "size_bytes": 223
+    },
+    {
+      "file": "04_sync_buck_mcu_pcb/buck_pid.hex",
+      "sha256": "0ac4162e4fe4c368a7ceff7a9897165acfea52cad271bb4b300e36b8c59a24d2",
+      "size_bytes": 884
+    },
+    {
+      "file": "05_highspeed_8l_diff_pcb/bus_8l.json",
+      "sha256": "fdc6cc418bc564ee3aa515cd3fd81aa11e8a5c29ebbe782495b072f5ff16e771",
+      "size_bytes": 383
+    },
+    {
+      "file": "05_highspeed_8l_diff_pcb/stackup_8l.sexpr",
+      "sha256": "468e5e2e5d65c09c3ed59fbc5759b8b36bfd18be7d7b0da2fe372883ce4789a8",
+      "size_bytes": 2026
+    },
+    {
+      "file": "06_rf_2p4ghz_lna_mixer/lna_mixer_2p4g.cir",
+      "sha256": "b21253789a78f21ebc429df0167fd17d070e6fbbf69a5ab37edcbd3388a135dc",
+      "size_bytes": 438
+    },
+    {
+      "file": "06_rf_2p4ghz_lna_mixer/microstrip_match.json",
+      "sha256": "c7a660a25bf43579dc0e75f5db33e89cfce52b9464433c06dcf6820080018312",
+      "size_bytes": 706
+    },
+    {
+      "file": "07_tcad_mosfet_to_circuit/inverter_stage.cir",
+      "sha256": "01bdea18369a81f4318bfa2a70363a889d3779a5fc9e1b02091f82cf798acb39",
+      "size_bytes": 244
+    },
+    {
+      "file": "07_tcad_mosfet_to_circuit/nmos_tcad.json",
+      "sha256": "ef4c1e028484ecbbc1ab3f671f0a604dc977e3210d2544ea8ead3ce7c1bd34a2",
+      "size_bytes": 341
+    },
+    {
+      "file": "08_transmon_qpu_d17_qec/transmon_qpu.json",
+      "sha256": "02c68cf2407b2282debf15ffe5de5401d560f723e16ab10807b33fb561ba15b9",
+      "size_bytes": 735
+    },
+    {
+      "file": "09_ft_quantum_chemistry/h2_lih_integrals.json",
+      "sha256": "a338f6a5d24f7de1d6e0761e4bb24aadff2d947805807c5d7f4eead51b23cf5a",
+      "size_bytes": 31384
+    },
+    {
+      "file": "10_acausal_fmi_actuator/actuator.epm",
+      "sha256": "737828a6f1de7d0f5ce34c753e32681efae074e851d874772ef8549483974014",
+      "size_bytes": 986
+    },
+    {
+      "file": "10_acausal_fmi_actuator/fmi3_actuator_params.json",
+      "sha256": "48e14f3ae879fdab9d1ba8dda4c353fb2d1597bbc2a0f062ee4d2dd52c8b77b0",
+      "size_bytes": 383
+    }
+  ]
+}

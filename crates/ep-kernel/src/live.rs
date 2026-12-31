@@ -48,7 +48,12 @@ mod live_logic_silicon;
 #[path = "live_logic_wave5.rs"]
 mod live_logic_wave5;
 #[path = "live_mcu_cosim.rs"]
-mod live_mcu_cosim;
+pub mod live_mcu_cosim;
+pub use live_mcu_cosim::{
+    assemble_buck_pid_firmware_words, run_closed_loop_buck_firmware_cosim,
+    run_closed_loop_buck_firmware_from_hex, ClosedLoopPowerCosimReport,
+    ClosedLoopPowerCosimRequest,
+};
 #[path = "live_spice.rs"]
 mod live_spice;
 #[path = "live_track12.rs"]

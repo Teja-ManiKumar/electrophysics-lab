@@ -1,0 +1,35 @@
+{
+  "name": "rf_2p4ghz_lna_mixer",
+  "targetFreqGhz": 2.4,
+  "microstrip": {
+    "kind": "Microstrip",
+    "traceWidthMm": 0.36,
+    "copperThicknessMm": 0.035,
+    "substrateHeightMm": 0.20,
+    "upperHeightMm": 0.20,
+    "spacingMm": 0.50,
+    "substrateEr": 3.55,
+    "tanDelta": 0.0027,
+    "lengthMm": 18.0,
+    "freqGhz": 2.4,
+    "gridNx": 64,
+    "gridNy": 48
+  },
+  "twoToneMixer": {
+    "f1Hz": 2400000000.0,
+    "f2Hz": 2405000000.0,
+    "amp1V": 0.05,
+    "amp2V": 0.05,
+    "gLoadS": 0.02,
+    "cLoadF": 1e-12,
+    "alpha2APerV2": 0.018,
+    "alpha3APerV3": 0.12,
+    "rRefOhm": 50.0
+  },
+  "sParamSweepGhz": {
+    "startGhz": 2.0,
+    "stopGhz": 2.8,
+    "points": 9,
+    "z0Ohm": 50.0
+  }
+}

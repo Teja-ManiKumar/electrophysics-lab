@@ -1,0 +1,17 @@
+{
+  "name": "custom_planar_nmos_2d",
+  "nx": 19,
+  "ny": 9,
+  "lengthCm": 1.2e-4,
+  "depthCm": 4.0e-5,
+  "xSrcEndCm": 3.0e-5,
+  "xDrnStartCm": 9.0e-5,
+  "yJunctionCm": 1.2e-5,
+  "naSubCm3": 5.0e16,
+  "ndSdCm3": 5.0e18,
+  "tOxCm": 4.0e-7,
+  "vFbV": -0.75,
+  "widthZCm": 1.0e-3,
+  "vdsSweepV": 0.8,
+  "vgsPointsV": [0.0, 0.4, 0.8, 1.2, 1.6]
+}

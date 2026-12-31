@@ -654,6 +654,27 @@ pub struct ClosedLoopPowerCosimReport {
 pub fn run_closed_loop_buck_firmware_cosim(
     req: &ClosedLoopPowerCosimRequest,
 ) -> Result<ClosedLoopPowerCosimReport, String> {
+    let init_duty_frac = (req.v_target_v / req.v_in_v.max(0.1)).clamp(0.05, 0.90);
+    let init_ocr = (init_duty_frac * 255.0).round() as u8;
+    let prog = assemble_buck_pid_firmware_words(req.v_target_v, 5.0, init_ocr);
+    run_closed_loop_buck_firmware_from_words(req, &prog)
+}
+
+/// Run the closed-loop synchronous buck co-simulation directly from user-supplied Intel HEX
+/// firmware parsed fail-closed by `ep_avr::hex_loader::parse_intel_hex` (zero preset shortcuts).
+pub fn run_closed_loop_buck_firmware_from_hex(
+    req: &ClosedLoopPowerCosimRequest,
+    intel_hex: &str,
+) -> Result<ClosedLoopPowerCosimReport, String> {
+    let image = ep_avr::hex_loader::parse_intel_hex(intel_hex)
+        .map_err(|e| format!("invalid buck PID Intel HEX: {e}"))?;
+    run_closed_loop_buck_firmware_from_words(req, &image.words)
+}
+
+fn run_closed_loop_buck_firmware_from_words(
+    req: &ClosedLoopPowerCosimRequest,
+    prog: &[u16],
+) -> Result<ClosedLoopPowerCosimReport, String> {
     let mut params = ep_mixed::SyncBuckParams::buck_12v_to_3v3_200khz();
     params.v_in_v = req.v_in_v;
     params.v_target_v = req.v_target_v;
@@ -666,11 +687,9 @@ pub fn run_closed_loop_buck_firmware_cosim(
     }
 
     let init_duty_frac = (params.v_target_v / params.v_in_v).clamp(0.05, 0.90);
-    let init_ocr = (init_duty_frac * 255.0).round() as u8;
-    let prog = assemble_buck_pid_firmware_words(params.v_target_v, 5.0, init_ocr);
 
     let mut mcu = Atmega328p::new(16_000_000);
-    mcu.load_words(0, &prog);
+    mcu.load_words(0, prog);
     // Boot MCU through init sequence into main loop.
     mcu.set_external_pin_voltage(PortId::D, 2, Some(0.0));
     mcu.run_cycles(200)

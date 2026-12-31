@@ -220,7 +220,7 @@
 - [x] **TODO V3-093 (Global Uncertainty Quantification & Sobol Variance Sensitivity Engine):** Add Sobol quasi-Monte Carlo, Latin Hypercube, and Polynomial Chaos Expansion (PCE) engines computing first-order and total-effect Sobol indices that attribute predicted build failure directly to specific physical tolerances.
 - [x] **TODO V3-094 (Authentic Physics-Driven Multi-Objective Yield & Tolerance-Centering Optimizer):** Replace all synthetic yield surrogates in Co-Inventor with authentic Pareto optimization (Nelder-Mead, SPSA, Bayesian surrogate-assisted search verified by exact physics) over real MNA, EM, STA, thermal, and QEC evaluators.
 - [x] **TODO V3-095 (Expanded Machine-Checked Formal Proofs):** Expand the formal proof suite in `formal/` to verify Kirchhoff/charge conservation, sparse LU pivoting invariants, Pantelides structural rank, multi-radix noise-margin bounds, and admission fail-closed safety.
-- [ ] **TODO V3-096 (End-to-End Real-Scale Reference Invention Regression Gallery):** Ship and continuously test 10+ complete real-scale inventions in CI (switched-mode buck converter PCB, closed-loop MCU motor controller, 16-bit SKY130 ALU, RV32 SoC, 2.4 GHz RF amplifier, coupled transmon QPU + $d=17$ QEC, acausal electro-thermal actuator).
+- [x] **TODO V3-096 (End-to-End Real-Scale Reference Invention Regression Gallery):** Ship and continuously test 10+ complete real-scale inventions in CI (switched-mode buck converter PCB, closed-loop MCU motor controller, 16-bit SKY130 ALU, RV32 SoC, 2.4 GHz RF amplifier, coupled transmon QPU + $d=17$ QEC, acausal electro-thermal actuator).
 
 ---
 

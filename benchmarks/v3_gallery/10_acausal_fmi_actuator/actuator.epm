@@ -1,0 +1,44 @@
+model ElecDrive(param Vs: V = 24.0) {
+  connector p: Electrical;
+  equation {
+    p.e = Vs;
+  }
+}
+
+model ElectroThermalRotActuator(
+  param R0: Ohm = 2.0,
+  param alpha: 1/K = 0.004,
+  param L: H = 0.05,
+  param Ke: V*s = 0.1,
+  param Kt: N*m/A = 0.1,
+  param J: kg*m^2 = 0.01,
+  param b: N*m*s = 0.02,
+  param Cth: J/K = 5.0,
+  param Rth: K/W = 10.0,
+  param Tamb: K = 300.0
+) {
+  sub src: ElecDrive(Vs = 24.0);
+  connector pe: Electrical;
+  connector pr: Rotational;
+  connector pt: Thermal;
+  var i: A = 0.0;
+  var omega: rad/s = 0.0;
+  var T: K = 300.0;
+  var R_eff: Ohm = 2.0;
+  var p_loss: W = 0.0;
+  var tau_m: N*m = 0.0;
+  connect(src.p, pe);
+  equation {
+    R_eff = R0 * (1.0 + alpha * (T - Tamb));
+    pe.f = -i;
+    src.p.e - R_eff * i - Ke * omega = L * der(i);
+    tau_m = Kt * i;
+    pr.e = omega;
+    pr.f = -tau_m;
+    J * der(omega) + b * omega = tau_m;
+    p_loss = i * i * R_eff;
+    pt.e = T;
+    pt.f = -p_loss;
+    Cth * der(T) + (T - Tamb) / Rth = p_loss;
+  }
+}

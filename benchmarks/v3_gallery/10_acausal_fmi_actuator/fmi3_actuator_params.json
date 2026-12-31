@@ -1,0 +1,19 @@
+{
+  "name": "electro_thermal_mechanical_actuator",
+  "vSupplyV": 24.0,
+  "r0Ohm": 2.0,
+  "alphaPerK": 0.004,
+  "t0K": 300.0,
+  "tAmbK": 300.0,
+  "kEVsPerRad": 0.1,
+  "kTNmPerA": 0.1,
+  "inertiaKgM2": 0.01,
+  "dampingNmsPerRad": 0.02,
+  "loadTorqueNm": 0.0,
+  "cThJPerK": 5.0,
+  "rThKPerW": 10.0,
+  "overcurrentLimitA": 15.0,
+  "clockPeriodS": 0.01,
+  "tEndS": 0.08,
+  "dtS": 0.002
+}

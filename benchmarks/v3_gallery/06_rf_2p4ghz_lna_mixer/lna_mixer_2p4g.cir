@@ -1,0 +1,16 @@
+* 2.4 GHz RF Low-Noise Amplifier / Down-Conversion Mixer Input Stage (TODO V3-096)
+.model D_MIX D IS=2e-14 N=1.05 RS=5.0
+.model NMOS_LNA NMOS VTO=0.45 KP=240e-6 LAMBDA=0.025
+
+VDD vdd 0 1.8
+VRF rf_in 0 0.0
+R_src rf_in n_match 50
+L_match n_match n_gate 2.7n
+C_match n_gate 0 1.5p
+R_bias vdd n_gate 10k
+M_lna n_drain n_gate 0 0 NMOS_LNA W=20u L=0.18u
+R_load vdd n_drain 50
+C_out n_drain if_out 10p
+D_mix if_out 0 D_MIX
+R_if if_out 0 50
+.end

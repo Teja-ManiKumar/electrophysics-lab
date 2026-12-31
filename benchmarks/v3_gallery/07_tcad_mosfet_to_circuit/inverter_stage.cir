@@ -1,0 +1,7 @@
+* CMOS Inverter / Common-Source Stage Driven by TCAD-Extracted Compact Model (TODO V3-096)
+.model NMOS_TCAD NMOS VTO=__VTO__ KP=__KP__ LAMBDA=0.02
+VDD vdd 0 1.8
+VIN vin 0 __VIN__
+R_pull vdd vout 12k
+M_n vout vin 0 0 NMOS_TCAD W=10u L=0.6u
+.end

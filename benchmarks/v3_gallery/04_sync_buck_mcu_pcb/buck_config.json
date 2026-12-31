@@ -1,0 +1,10 @@
+{
+  "name": "sync_buck_4l_mcu_pid",
+  "vInV": 12.0,
+  "vTargetV": 3.30,
+  "rLoadInitialOhm": 3.30,
+  "preStepCycles": 300,
+  "postStepCycles": 300,
+  "injectShort": false,
+  "layers": ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"]
+}

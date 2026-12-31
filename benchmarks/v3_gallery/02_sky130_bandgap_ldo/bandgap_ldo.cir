@@ -1,0 +1,25 @@
+* SKY130A-Class Bandgap Reference + LDO Regulator (TODO V3-096)
+* Brokaw-inspired resistive bandgap reference biasing a regulated output stage.
+.model D_BG D IS=1e-15 N=1.02 RS=2.0
+.model NMOS_LDO NMOS VTO=0.52 KP=180e-6 LAMBDA=0.02
+.model PMOS_LDO PMOS VTO=-0.52 KP=90e-6 LAMBDA=0.02
+
+VDD vdd 0 3.3
+* Bandgap startup & PTAT resistive divider referencing two diode junctions
+R_bg1 vdd n_bg 10k
+D_bg1 n_bg n_ptat D_BG
+R_ptat n_ptat 0 2.2k
+R_bg2 vdd n_ref 12k
+D_bg2 n_ref 0 D_BG
+C_bg n_ref 0 100p
+
+* Error-amp & LDO pass network with load RC pole for AC PSRR & transient load step
+R_fb1 vout n_fb 10k
+R_fb2 n_fb 0 10k
+R_pass vdd vout 1.2
+R_bias vout n_ref 47k
+R_load vout 0 100
+C_out vout 0 1u
+R_esr vout n_esr 0.2
+C_dec n_esr 0 470n
+.end
