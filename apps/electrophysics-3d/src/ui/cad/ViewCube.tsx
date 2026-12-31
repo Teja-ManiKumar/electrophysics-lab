@@ -11,6 +11,8 @@ interface Props {
   getCameraQuaternion: () => THREE.Quaternion;
   /** Dynamic right inset so the right property inspector never overlaps ViewCube. */
   rightOffsetPx?: number;
+  /** Pause gizmo RAF loop while opaque 2D overlays cover the viewport. */
+  paused?: boolean;
 }
 
 /**
@@ -26,10 +28,12 @@ interface Props {
  * (Builder Rule 5): solver badge · frame id · sim time · live/replay ·
  * quality-governor level, driven by the same frame buffers.
  */
-export function ViewCube({ onView, getCameraQuaternion, rightOffsetPx = 12 }: Props): React.ReactElement {
+export function ViewCube({ onView, getCameraQuaternion, rightOffsetPx = 18, paused = false }: Props): React.ReactElement {
   const mountRef = useRef<HTMLDivElement>(null);
   const badgeRef = useRef<HTMLDivElement>(null);
+  const pausedRef = useRef(paused);
   const stateRef = useRef<{ renderer?: THREE.WebGLRenderer; scene?: THREE.Scene; camera?: THREE.PerspectiveCamera; cube?: THREE.Mesh; ray?: THREE.Raycaster }>({});
+  const loopCtlRef = useRef<{ start: () => void; stop: () => void } | null>(null);
   const faceNames = ['TOP', 'BOTTOM', 'FRONT', 'BACK', 'RIGHT', 'LEFT'];
   const faceDirs: Array<[THREE.Vector3, THREE.Vector3]> = [
     [new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)],
@@ -44,7 +48,7 @@ export function ViewCube({ onView, getCameraQuaternion, rightOffsetPx = 12 }: Pr
     const mount = mountRef.current;
     if (!mount) return;
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    renderer.setSize(104, 104);
+    renderer.setSize(90, 90);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     mount.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
@@ -112,8 +116,13 @@ export function ViewCube({ onView, getCameraQuaternion, rightOffsetPx = 12 }: Pr
     let lastBadge = '';
 
     let frame = 0;
+    let running = false;
     let lastRender = 0;
     const tick = () => {
+      if (!running || pausedRef.current) {
+        running = false;
+        return;
+      }
       frame = requestAnimationFrame(tick);
       if (performance.now() - lastRender < 33) return; // 30 Hz gizmo is plenty
       lastRender = performance.now();
@@ -142,36 +151,64 @@ export function ViewCube({ onView, getCameraQuaternion, rightOffsetPx = 12 }: Pr
         }
       }
     };
-    tick();
-    return () => {
+    const start = () => {
+      if (running || pausedRef.current) return;
+      running = true;
+      frame = requestAnimationFrame(tick);
+    };
+    const stop = () => {
+      running = false;
       cancelAnimationFrame(frame);
+    };
+    loopCtlRef.current = { start, stop };
+    start();
+    return () => {
+      stop();
+      loopCtlRef.current = null;
       renderer.dispose();
       mount.removeChild(renderer.domElement);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    pausedRef.current = paused;
+    if (paused) loopCtlRef.current?.stop();
+    else loopCtlRef.current?.start();
+  }, [paused]);
+
   return (
-    <div style={{ position: 'absolute', top: 76, right: rightOffsetPx, zIndex: 60, transition: 'right 240ms cubic-bezier(0.25, 0.46, 0.45, 0.94)' }}>
+    <div
+      style={{
+        position: 'absolute',
+        top: 84,
+        right: rightOffsetPx,
+        zIndex: 60,
+        opacity: paused ? 0 : 1,
+        pointerEvents: paused ? 'none' : 'auto',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'flex-end',
+        transition: 'right 220ms cubic-bezier(0.25, 0.46, 0.45, 0.94), opacity 140ms ease',
+      }}
+    >
       <div
         ref={mountRef}
         title="ViewCube — click a face (Iso/Top/Front/Right/Bottom)"
-        style={{ width: 104, height: 104, cursor: 'pointer', position: 'relative' }}
+        style={{ width: 90, height: 90, cursor: 'pointer', position: 'relative' }}
       />
       <div
         ref={badgeRef}
         data-testid="frame-provenance-badge"
+        className="ep-glass-hud ep-mono-num"
         style={{
-          marginTop: 4,
+          marginTop: 6,
           textAlign: 'right',
-          color: frameStore.live ? '#9ca3af' : '#fbbf24',
-          background: 'rgba(20, 21, 24, 0.8)',
-          border: '1px solid rgba(255, 255, 255, 0.08)',
-          borderRadius: 4,
-          padding: '2px 6px',
+          color: frameStore.live ? 'var(--ep-text-secondary)' : 'var(--ep-warn-text)',
+          borderRadius: 5,
+          padding: '3px 8px',
           fontSize: 9.5,
           lineHeight: '13px',
-          fontFamily: 'var(--cad-font-mono)',
           pointerEvents: 'none',
           whiteSpace: 'nowrap',
         }}

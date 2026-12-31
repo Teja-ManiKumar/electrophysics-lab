@@ -94,6 +94,8 @@ export function formatHoverLabel(rawName, workspace = '') {
         ? 'SKY130A Silicon Stack'
         : workspace === 'soc'
           ? '2.5D Interposer SoC'
-          : null;
+          : workspace === 'multiphysics'
+            ? 'Coupled DAE / FMI 3.0'
+            : null;
   return { name: clean || 'CAD Assembly', detail: wsHint };
 }

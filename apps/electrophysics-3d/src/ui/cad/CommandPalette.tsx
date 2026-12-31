@@ -53,6 +53,13 @@ export function CommandPalette(): React.ReactElement | null {
         run: () => store.set({ workspace: 'board', inspectorOpen: false }),
       },
       {
+        id: 'ws-multiphysics',
+        label: 'Switch to Multiphysics Studio',
+        category: 'Workspace',
+        hint: 'Acausal DAE / FMI 3.0',
+        run: () => store.set({ workspace: 'multiphysics', inspectorOpen: true }),
+      },
+      {
         id: 'ws-library',
         label: 'Open Engineering Reference Library',
         category: 'Workspace',
@@ -157,14 +164,14 @@ export function CommandPalette(): React.ReactElement | null {
         style={{
           width: 480,
           maxWidth: 'calc(100vw - 32px)',
-          background: '#191a1f',
-          border: '1px solid rgba(148, 163, 184, 0.28)',
+          background: 'var(--ep-bg-panel)',
+          border: '1px solid var(--ep-border-strong)',
           borderRadius: 8,
-          boxShadow: '0 18px 48px rgba(0, 0, 0, 0.62)',
+          boxShadow: '0 18px 48px rgba(0, 0, 0, 0.65)',
           overflow: 'hidden',
         }}
       >
-        <div style={{ padding: '10px 12px', borderBottom: '1px solid rgba(148, 163, 184, 0.16)' }}>
+        <div style={{ padding: '10px 12px', borderBottom: '1px solid var(--ep-border-hairline)' }}>
           <input
             ref={inputRef}
             data-testid="command-palette-input"
@@ -186,9 +193,9 @@ export function CommandPalette(): React.ReactElement | null {
             }}
             style={{
               width: '100%',
-              background: '#101114',
-              color: '#f1f5f9',
-              border: '1px solid rgba(148, 163, 184, 0.24)',
+              background: 'var(--ep-bg-input)',
+              color: 'var(--ep-text-primary)',
+              border: '1px solid var(--ep-border-strong)',
               borderRadius: 5,
               padding: '7px 10px',
               fontSize: 12.5,
@@ -196,9 +203,9 @@ export function CommandPalette(): React.ReactElement | null {
             }}
           />
         </div>
-        <div style={{ maxHeight: 310, overflowY: 'auto', padding: 6 }}>
+        <div className="ep-scroll" style={{ maxHeight: 310, overflowY: 'auto', padding: 6 }}>
           {filtered.length === 0 ? (
-            <div style={{ padding: '14px 10px', textAlign: 'center', color: '#64748b', fontSize: 12 }}>
+            <div style={{ padding: '14px 10px', textAlign: 'center', color: 'var(--ep-text-muted)', fontSize: 12 }}>
               No matching commands
             </div>
           ) : (
@@ -216,9 +223,9 @@ export function CommandPalette(): React.ReactElement | null {
                     justifyContent: 'space-between',
                     padding: '7px 10px',
                     borderRadius: 5,
-                    border: active ? '1px solid rgba(59, 130, 246, 0.5)' : '1px solid transparent',
-                    background: active ? 'rgba(37, 99, 235, 0.24)' : 'transparent',
-                    color: active ? '#f8fafc' : '#cbd5e1',
+                    border: active ? '1px solid var(--ep-accent-border)' : '1px solid transparent',
+                    background: active ? 'var(--ep-accent-soft)' : 'transparent',
+                    color: active ? 'var(--ep-text-primary)' : 'var(--ep-text-secondary)',
                     fontSize: 12,
                     cursor: 'pointer',
                     textAlign: 'left',
@@ -227,13 +234,13 @@ export function CommandPalette(): React.ReactElement | null {
                   }}
                 >
                   <span>
-                    <span style={{ color: '#64748b', fontSize: 10.5, marginRight: 8, textTransform: 'uppercase' }}>
+                    <span style={{ color: 'var(--ep-text-muted)', fontSize: 10.5, marginRight: 8, textTransform: 'uppercase' }}>
                       {item.category}
                     </span>
                     {item.label}
                   </span>
                   {item.hint && (
-                    <span style={{ color: '#94a3b8', fontSize: 10.5, fontFamily: 'monospace' }}>{item.hint}</span>
+                    <span style={{ color: 'var(--ep-text-secondary)', fontSize: 10.5, fontFamily: 'var(--ep-font-mono)' }}>{item.hint}</span>
                   )}
                 </button>
               );

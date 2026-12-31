@@ -427,31 +427,32 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
   return (
     <div
       data-testid="logic-studio-panel"
+      className="ep-scroll"
       style={{
         position: 'absolute',
         top: 0,
-        left: 0,
+        right: 0,
         bottom: 0,
         width: 404,
         maxWidth: 'calc(100vw - 48px)',
-        background: '#191a1f',
-        borderRight: '1px solid rgba(255,255,255,0.09)',
+        background: 'var(--ep-bg-panel)',
+        borderLeft: '1px solid var(--ep-border-hairline)',
         borderRadius: 0,
         padding: '12px 12px 16px',
-        zIndex: 85,
+        zIndex: 90,
         display: 'flex',
         flexDirection: 'column',
         gap: 10,
-        color: '#e6edf3',
+        color: 'var(--ep-text-primary)',
         fontSize: 12,
         overflowY: 'auto',
-        boxShadow: '8px 0 28px rgba(0,0,0,0.38)',
+        boxShadow: 'var(--ep-shadow-panel)',
       }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 8, borderBottom: '1px solid rgba(148,163,184,0.16)' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 8, borderBottom: '1px solid var(--ep-border-hairline)' }}>
         <div>
-          <div style={{ fontWeight: 600, fontSize: 13.5, color: '#f1f5f9' }}>Logic &amp; Custom ICs Studio</div>
-          <div style={{ fontSize: 11, color: '#8fa0b4', fontFamily: 'monospace' }}>
+          <div style={{ fontWeight: 600, fontSize: 13.5, color: 'var(--ep-text-primary)' }}>Logic &amp; Custom ICs Studio</div>
+          <div className="ep-mono-num" style={{ fontSize: 11, color: 'var(--ep-text-secondary)' }}>
             {spec.label} · NM {spec.noiseMarginV.toFixed(3)} V · E(R)={spec.radixEconomy.toFixed(3)}
           </div>
         </div>
@@ -488,7 +489,7 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
           vddV: snap.vddSlider,
         }}
       />
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 3, padding: 3, background: '#101114', border: '1px solid rgba(148,163,184,0.16)', borderRadius: 6 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 3, padding: 3, background: 'var(--ep-bg-void)', border: '1px solid var(--ep-border-hairline)', borderRadius: 6 }}>
         {(
           [
             ['builder', 'Circuit'],
@@ -505,9 +506,9 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
             data-testid={`logic-tab-${id}`}
             onClick={() => setTab(id)}
             style={{
-              background: tab === id ? '#2563eb' : 'transparent',
-              color: tab === id ? '#f8fafc' : '#94a3b8',
-              border: tab === id ? '1px solid #3b82f6' : '1px solid transparent',
+              background: tab === id ? 'var(--ep-accent-soft)' : 'transparent',
+              color: tab === id ? 'var(--ep-accent-text)' : 'var(--ep-text-secondary)',
+              border: tab === id ? '1px solid var(--ep-accent-border)' : '1px solid transparent',
               borderRadius: 4,
               padding: '5px 6px',
               cursor: 'pointer',
@@ -954,31 +955,31 @@ export function LogicStudio({ onClose }: LogicStudioProps): React.ReactElement {
 }
 
 const selectStyle: React.CSSProperties = {
-  background: '#1a202c',
-  color: '#eceff4',
-  border: '1px solid #3a4250',
-  borderRadius: 6,
+  background: 'var(--ep-bg-input)',
+  color: 'var(--ep-text-primary)',
+  border: '1px solid var(--ep-border-strong)',
+  borderRadius: 5,
   padding: '4px 6px',
   fontSize: 11.5,
 };
 
 const miniBtn: React.CSSProperties = {
-  background: '#1a202c',
-  color: '#eceff4',
-  border: '1px solid #3a4250',
-  borderRadius: 6,
+  background: 'var(--ep-bg-elevated)',
+  color: 'var(--ep-text-primary)',
+  border: '1px solid var(--ep-border-strong)',
+  borderRadius: 5,
   padding: '4px 8px',
   cursor: 'pointer',
   fontSize: 11,
 };
 
 const primaryBtn: React.CSSProperties = {
-  background: '#d8a03a',
-  color: '#14171c',
-  border: '1px solid #d8a03a',
-  borderRadius: 6,
+  background: 'var(--ep-accent-soft)',
+  color: 'var(--ep-accent-text)',
+  border: '1px solid var(--ep-accent-border)',
+  borderRadius: 5,
   padding: '5px 10px',
   cursor: 'pointer',
-  fontWeight: 700,
+  fontWeight: 600,
   fontSize: 11.5,
 };

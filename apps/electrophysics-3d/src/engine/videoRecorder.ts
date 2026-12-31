@@ -1,4 +1,4 @@
-export type Workspace = 'quantum' | 'silicon' | 'logic' | 'soc' | 'board' | 'library';
+export type Workspace = 'quantum' | 'silicon' | 'logic' | 'soc' | 'board' | 'multiphysics' | 'library';
 export type CaptureMode = 'cinematic' | 'forensic';
 export type Vector = readonly [number, number, number];
 

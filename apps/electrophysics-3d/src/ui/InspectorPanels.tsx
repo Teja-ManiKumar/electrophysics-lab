@@ -1,5 +1,6 @@
 import { SiliconTapeoutPanel } from './soc/SiliconTapeoutPanel.js';
 import { PhysicsTransparencyCard } from './cad/PhysicsTransparencyCard.js';
+import { V6MultiPhysicsStudio } from './cad/V6MultiPhysicsStudio.js';
 import React, { useEffect, useRef, useState } from 'react';
 import type { SandboxComponent } from '../state/store.js';
 import { PackageViewControl } from './soc/PackageViewControl.js';
@@ -66,17 +67,24 @@ export interface BayPanelProps {
 
 const sectionStyle: React.CSSProperties = {
   marginBottom: 8,
-  padding: '9px 10px',
-  background: '#1f2128',
-  borderRadius: 4,
-  border: '1px solid rgba(255,255,255,0.08)',
+  padding: '10px 11px',
+  background: 'var(--ep-bg-elevated)',
+  borderRadius: 'var(--ep-radius-md)',
+  border: '1px solid var(--ep-border-hairline)',
 };
-const labelStyle: React.CSSProperties = { color: '#94a3b8', fontSize: 10.5, fontWeight: 600, marginBottom: 7, letterSpacing: '0.06em', textTransform: 'uppercase' };
-const btnStyle = (active: boolean, _color = '#3b82f6'): React.CSSProperties => ({
-  background: active ? '#2563eb' : '#262831',
-  color: active ? '#ffffff' : '#d1d5db',
-  border: active ? '1px solid #3b82f6' : '1px solid rgba(255,255,255,0.1)',
-  borderRadius: 4,
+const labelStyle: React.CSSProperties = {
+  color: 'var(--ep-text-secondary)',
+  fontSize: 10,
+  fontWeight: 600,
+  marginBottom: 7,
+  letterSpacing: '0.06em',
+  textTransform: 'uppercase',
+};
+const btnStyle = (active: boolean, _color = '#38bdf8'): React.CSSProperties => ({
+  background: active ? 'var(--ep-accent-soft)' : 'var(--ep-bg-panel)',
+  color: active ? 'var(--ep-accent-text)' : 'var(--ep-text-primary)',
+  border: active ? '1px solid var(--ep-accent-border)' : '1px solid var(--ep-border-hairline)',
+  borderRadius: 'var(--ep-radius-sm)',
   padding: '4px 10px',
   cursor: 'pointer',
   fontSize: 11.5,
@@ -689,17 +697,16 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
           }}
         />
         <div style={sectionStyle}>
-          <div style={labelStyle}>SOA BREAKDOWN BENCH</div>
-          <div style={{ color: '#eceff4', fontSize: 12.5, lineHeight: 1.7 }}>
-            SKY130 gate-oxide TDDB ceiling: <b style={{ color: '#ff9d7a' }}>V_gs = 1.95 V</b> (E-model γ ≈ 300 dec/V).
-            Push Bay 2's VDD slider past the ceiling — the vault records the failure, opens the Forensic Autopsy, and
-            shows the slow-motion replay.
-          </div>
+          <div style={labelStyle}>COUPLED MULTIPHYSICS &amp; FMI 3.0</div>
+          <V6MultiPhysicsStudio hideTransparencyCard />
         </div>
-        <div style={sectionStyle}>
-          <div style={labelStyle}>RECOVERY</div>
+        <InspectorSection title="SOA Breakdown Bench & Recovery" defaultOpen={false}>
+          <div style={{ color: 'var(--ep-text-secondary)', fontSize: 11.5, lineHeight: 1.6, marginBottom: 8 }}>
+            SKY130 gate-oxide TDDB ceiling: <b style={{ color: 'var(--ep-err)' }}>V_gs = 1.95 V</b> (E-model γ ≈ 300 dec/V).
+            Push Silicon CAD's VDD slider past the ceiling to trigger Forensic Autopsy and slow-motion replay.
+          </div>
           <button
-            style={btnStyle(false, '#ff9d5a')}
+            style={btnStyle(false)}
             onClick={() => {
               physicsClient.reset();
               worldRef.current?.clearFailureVisuals();
@@ -709,7 +716,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
             Reset bench &amp; clear faults
           </button>
           <button
-            style={btnStyle(state.thermalView, '#ff5030')}
+            style={btnStyle(state.thermalView)}
             onClick={() => {
               const on = !state.thermalView;
               dispatch({ thermalView: on });
@@ -718,14 +725,7 @@ export function InspectorPanels({ bay, state, dispatch }: BayPanelProps): React.
           >
             Thermal camera (T)
           </button>
-        </div>
-        <div style={sectionStyle}>
-          <div style={labelStyle}>ELECTRO-THERMAL ENGINE</div>
-          <div style={{ color: '#8fa0b4', fontSize: 11.5, lineHeight: 1.6 }}>
-            MNA (Shichman–Hodges + CLM, numeric Jacobian, source stepping) + 2D FTCS Fourier heat diffusion +
-            threshold set from 06_failure_physics_thresholds.json. 240 Hz in a Web Worker.
-          </div>
-        </div>
+        </InspectorSection>
       </div>
     );
   }

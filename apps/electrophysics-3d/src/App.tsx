@@ -162,6 +162,8 @@ export function App() {
   const state = useLabState();
   const pointerNdc = useRef({ x: -2, y: -2, clientX: 0, clientY: 0 });
   const suppressHistoryRef = useRef(false);
+  const renderPausedRef = useRef(false);
+  const renderLoopCtlRef = useRef<{ start: () => void; stop: () => void } | null>(null);
 
   // ---- WP-1.3 — .eplab project persistence (Save / Open / Auto-save) ----
   // Reference-library snapshot every seal is bound to (MANIFEST generatedAt).
@@ -489,6 +491,7 @@ export function App() {
       }
     });
     let frameId = 0;
+    let loopRunning = false;
     let lastHudPush = 0;
     let frames = 0;
     let fpsTimer = performance.now();
@@ -503,6 +506,10 @@ export function App() {
     }
 
     function loop(): void {
+      if (!loopRunning || renderPausedRef.current) {
+        loopRunning = false;
+        return;
+      }
       frameId = requestAnimationFrame(loop);
       const dt = Math.min(clock.getDelta(), 0.05);
       rig.update(dt);
@@ -541,7 +548,24 @@ export function App() {
         fpsTimer = now;
       }
     }
-    loop();
+
+    const startLoop = () => {
+      if (loopRunning || renderPausedRef.current) return;
+      loopRunning = true;
+      clock.getDelta();
+      frames = 0;
+      fpsTimer = performance.now();
+      frameId = requestAnimationFrame(loop);
+    };
+    const stopLoop = () => {
+      loopRunning = false;
+      cancelAnimationFrame(frameId);
+    };
+    renderLoopCtlRef.current = { start: startLoop, stop: stopLoop };
+    if (typeof window !== 'undefined' && window.__lab) {
+      (window.__lab as unknown as Record<string, unknown>).isRenderLoopPaused = () => renderPausedRef.current;
+    }
+    startLoop();
 
     // Direct 3D CAD interaction: place (C) / route wire (W) / probe (P).
     function benchHitOf(e: PointerEvent): { bench: [number, number]; meshName: string | null } | null {
@@ -836,7 +860,8 @@ export function App() {
     }
 
     return () => {
-      cancelAnimationFrame(frameId);
+      stopLoop();
+      renderLoopCtlRef.current = null;
       container.removeEventListener('pointerdown', onViewportClick);
       window.removeEventListener('pointermove', onPointerMove);
       container.removeEventListener('pointermove', onBoardPointerMove);
@@ -949,9 +974,11 @@ export function App() {
         return; // other chords are not tool hotkeys
       }
       const num = parseInt(e.key);
-      if (num >= 1 && num <= 6) {
-        const ids: WorkspaceId[] = ['quantum', 'silicon', 'logic', 'soc', 'board', 'library'];
-        store.set({ workspace: ids[num - 1], inspectorOpen: false, libraryOpen: false });
+      if (num >= 1 && num <= 7) {
+        const ids: WorkspaceId[] = ['quantum', 'silicon', 'logic', 'soc', 'board', 'multiphysics', 'library'];
+        const nextId = ids[num - 1];
+        const autoInspect = nextId === 'quantum' || nextId === 'silicon' || nextId === 'soc' || nextId === 'multiphysics';
+        store.set({ workspace: nextId, inspectorOpen: autoInspect, libraryOpen: false });
         return;
       }
       const k = e.key.toLowerCase();
@@ -1031,17 +1058,60 @@ export function App() {
 
   const unit = WORKSPACES.find((w) => w.id === state.workspace)?.unit ?? '—';
   const ph = state.physics;
+  const isOverlayPaused = state.workspace === 'library' || state.libraryOpen;
+  const activeRightPanelWidth =
+    state.workspace === 'library'
+      ? 0
+      : state.workspace === 'logic'
+        ? 404
+        : state.workspace === 'board'
+          ? 348
+          : state.inspectorOpen
+            ? inspectorWidth
+            : 0;
+
+  // Pause the Three.js render loop whenever an opaque full-screen 2D overlay is active.
+  useEffect(() => {
+    renderPausedRef.current = isOverlayPaused;
+    if (isOverlayPaused) renderLoopCtlRef.current?.stop();
+    else renderLoopCtlRef.current?.start();
+  }, [isOverlayPaused]);
 
   return (
     <div style={{ width: '100%', height: '100vh', boxSizing: 'border-box', position: 'relative', overflow: 'hidden',
-      display: 'flex', flexDirection: 'column', paddingTop: 0, background: '#141518' }}>
-      {/* CAD toolbar (40 px) */}
+      display: 'flex', flexDirection: 'column', paddingTop: 0, background: 'var(--ep-bg-void)' }}>
+      {/* CAD toolbar */}
             <CadMenuBar
         workspaces={WORKSPACES}
         activeWorkspace={state.workspace}
         onSelectWorkspace={(id) => {
-          const autoInspect = id === 'quantum' || id === 'silicon' || id === 'soc';
-          store.set({ workspace: id as typeof state.workspace, inspectorOpen: autoInspect, libraryOpen: false });
+          const autoInspect = id === 'quantum' || id === 'silicon' || id === 'soc' || id === 'multiphysics';
+          const nextPatch: Partial<LabState> = {
+            workspace: id as typeof state.workspace,
+            inspectorOpen: autoInspect,
+            libraryOpen: false,
+          };
+          // Keep breadcrumb drilldown context aligned with the selected studio tab.
+          const cur = store.get();
+          const scaleSync: Record<string, { level: ScaleLevel; branch?: ScaleBranch; deviceTrack?: DeviceTrack }> = {
+            quantum: { level: 'die', branch: 'quantum' },
+            silicon: { level: 'die', branch: 'silicon' },
+            logic: { level: 'device', deviceTrack: 'gate' },
+            soc: { level: 'package' },
+            board: { level: 'pcb' },
+          };
+          const mapped = scaleSync[id];
+          if (mapped) {
+            const { state: syncedDrilldown } = transitionScaleLevel(cur.drilldown, mapped.level, {
+              branch: mapped.branch ?? cur.drilldown.branch,
+              deviceTrack: mapped.deviceTrack ?? cur.drilldown.deviceTrack,
+              railVoltageV: cur.vddSlider,
+              junctionTempC: cur.physics?.junctionC ?? cur.drilldown.junctionTempC,
+              scratchpad: cur.scratchpad,
+            });
+            nextPatch.drilldown = syncedDrilldown;
+          }
+          store.set(nextPatch);
         }}
         playing={state.playing}
         onTogglePlay={() => {
@@ -1131,20 +1201,17 @@ export function App() {
             if (store.get().dockOpen) store.set({ dockOpen: false });
             else window.dispatchEvent(new CustomEvent('ep:open-v6-studio'));
           }}
-          graphicsPreset={state.graphicsPreset}
-          onChangePreset={(next) => {
-            store.set({ graphicsPreset: next });
-            flashToast(`Graphics preset: ${next.toUpperCase()}`);
-          }}
         />
 
-      <div data-inspector-open={state.inspectorOpen ? 'true' : 'false'} style={{ position: 'relative', flex: '1 1 0', minWidth: 0, minHeight: 0, overflow: 'hidden', ['--cad-inspector-w' as string]: state.inspectorOpen ? `${inspectorWidth}px` : '0px' }}>
+      <div data-inspector-open={state.inspectorOpen ? 'true' : 'false'} style={{ position: 'relative', flex: '1 1 0', minWidth: 0, minHeight: 0, overflow: 'hidden', ['--cad-inspector-w' as string]: activeRightPanelWidth > 0 ? `${activeRightPanelWidth}px` : '0px' }}>
         <div ref={mountRef} data-testid="cad-viewport" style={{ position: 'absolute', inset: 0, overflow: 'hidden' }} />
         <div id="ep-center-stage-host" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 88 }} />
 
         {state.workspace !== 'library' && (
           <MultiScaleBreadcrumbBar
+            activeWorkspace={state.workspace}
             drilldown={state.drilldown}
+            rightOffsetPx={activeRightPanelWidth}
             onNavigateLevel={(level, opts) => applyMultiScaleTransition(level, opts)}
             onStepUp={() => {
               const up = stepScaleUp(store.get().drilldown, { railVoltageV: store.get().vddSlider, scratchpad: store.get().scratchpad });
@@ -1184,10 +1251,11 @@ export function App() {
 
         {/* Right property inspector (starts collapsed) */}
         <div
+          className="ep-scroll"
           style={{
             position: 'absolute', top: 0, right: 0, width: inspectorWidth, bottom: 0,
-            background: '#191a1f', borderLeft: '1px solid rgba(255,255,255,0.09)',
-            boxShadow: state.inspectorOpen ? '-12px 0 32px rgba(0,0,0,0.45)' : 'none',
+            background: 'var(--ep-bg-panel)', borderLeft: '1px solid var(--ep-border-hairline)',
+            boxShadow: state.inspectorOpen ? 'var(--ep-shadow-panel)' : 'none',
             transform: state.inspectorOpen ? 'translateX(0)' : 'translateX(100%)',
             transition: resizingInspector ? 'none' : 'transform 0.22s cubic-bezier(0.25, 0.46, 0.45, 0.94)',
             padding: '10px 12px', zIndex: 90, overflowY: 'auto', boxSizing: 'border-box',
@@ -1200,23 +1268,23 @@ export function App() {
             onDoubleClick={() => setInspectorWidth(364)}
             title="Drag to resize inspector (double-click to reset)"
           />
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, paddingBottom: 8, borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
-            <h3 style={{ color: '#f4f4f5', margin: 0, fontSize: 12.5, fontWeight: 600, letterSpacing: '0.03em', textTransform: 'uppercase' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, paddingBottom: 8, borderBottom: '1px solid var(--ep-border-hairline)' }}>
+            <h3 style={{ color: 'var(--ep-text-primary)', margin: 0, fontSize: 12, fontWeight: 600, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
               {WORKSPACES.find((w) => w.id === state.workspace)?.name ?? 'Inspector'}
             </h3>
             <button
               onClick={() => store.set({ inspectorOpen: false })}
-              style={{ background: 'none', border: '1px solid #3a4250', color: '#eceff4', cursor: 'pointer', fontSize: 14, borderRadius: 6, padding: '0 8px' }}
+              style={{ background: 'var(--ep-bg-elevated)', border: '1px solid var(--ep-border-hairline)', color: 'var(--ep-text-secondary)', cursor: 'pointer', fontSize: 12, borderRadius: 4, padding: '1px 7px' }}
               title="Close (Esc)"
             >
               ✕
             </button>
           </div>
-          <Suspense fallback={<div style={{ color: '#8fa6bf', fontSize: 12, padding: 10 }}>Loading studio...</div>}>
+          <Suspense fallback={<div style={{ color: 'var(--ep-text-secondary)', fontSize: 12, padding: 10 }}>Loading studio...</div>}>
             {(state.workspace === 'logic' || state.workspace === 'board') && (
               <FreeformScratchpadPanel workspace={state.workspace} state={state} onSaveProject={() => void saveProjectAction()} />
             )}
-            <InspectorPanels bay={state.workspace === 'quantum' ? 1 : state.workspace === 'silicon' ? 2 : state.workspace === 'soc' ? 3 : 5} state={state} dispatch={(patch) => store.set(patch)} />
+            <InspectorPanels bay={state.workspace === 'quantum' ? 1 : state.workspace === 'silicon' ? 2 : state.workspace === 'soc' ? 3 : state.workspace === 'multiphysics' ? 4 : 5} state={state} dispatch={(patch) => store.set(patch)} />
           </Suspense>
         </div>
 
@@ -1242,9 +1310,10 @@ export function App() {
         )}
 
         {/* Docked right-edge Properties handle when inspector is collapsed */}
-        {!state.inspectorOpen && (state.workspace === 'quantum' || state.workspace === 'silicon' || state.workspace === 'soc') && (
+        {!state.inspectorOpen && (state.workspace === 'quantum' || state.workspace === 'silicon' || state.workspace === 'soc' || state.workspace === 'multiphysics') && (
           <button
             data-testid="expand-properties-handle"
+            className="ep-glass-hud"
             onClick={() => store.set({ inspectorOpen: true })}
             style={{
               position: 'absolute',
@@ -1258,9 +1327,7 @@ export function App() {
               justifyContent: 'center',
               width: 24,
               lineHeight: 1,
-              background: 'rgba(17,22,30,0.95)',
-              color: '#e2e8f0',
-              border: '1px solid #334155',
+              color: 'var(--ep-text-primary)',
               borderRight: 'none',
               borderRadius: '6px 0 0 6px',
               padding: '10px 0',
@@ -1289,9 +1356,10 @@ export function App() {
       {/* Desktop Command Palette (Ctrl+K) */}
       <CommandPalette />
 
-      {/* ViewCube gizmo (top-right of viewport) */}
+      {/* ViewCube gizmo (top-right of visible viewport, clear of right studio inspector) */}
       <ViewCube
-        rightOffsetPx={state.inspectorOpen ? inspectorWidth + 14 : 14}
+        paused={isOverlayPaused}
+        rightOffsetPx={activeRightPanelWidth > 0 ? activeRightPanelWidth + 18 : 18}
         getCameraQuaternion={() => {
           const cam = bundleRef.current?.renderer.activeCamera;
           const q = new THREE.Quaternion();
@@ -1317,50 +1385,93 @@ export function App() {
         data-testid="cad-status-bar"
         style={{
           flexShrink: 0, minHeight: 30, boxSizing: 'border-box',
-          background: '#141518', borderTop: '1px solid rgba(255,255,255,0.08)',
-          display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 14px', padding: '4px 12px', zIndex: 130,
-          color: '#8fa0b4', fontSize: 11, fontFamily: 'monospace',
+          background: 'var(--ep-bg-panel)', borderTop: '1px solid var(--ep-border-hairline)',
+          display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 12px', padding: '4px 12px', zIndex: 130,
+          color: 'var(--ep-text-secondary)', fontSize: 11, fontFamily: 'var(--ep-font-sans)',
         }}
       >
-        <span>
+        <span className="ep-mono-num">
           X {state.cursor ? state.cursor.x.toFixed(3) : '—'} · Y {state.cursor ? state.cursor.y.toFixed(3) : '—'} · Z{' '}
           {state.cursor ? state.cursor.z.toFixed(3) : '—'} {unit}
         </span>
-        <span>tool: {state.activeTool}</span>
-        <LiveStatusTelemetry fallback={ph} />
+        <span style={{ color: 'var(--ep-text-muted)' }}>
+          tool: <span className="ep-mono-num" style={{ color: 'var(--ep-text-secondary)' }}>{state.activeTool}</span>
+        </span>
+        <span className="ep-mono-num"><LiveStatusTelemetry fallback={ph} /></span>
         <div style={{ flex: 1 }} />
         {/* WP-1.6 — admission refusals surface in the status bar too. */}
         {kernelStatus.lastRefusalReason && (
           <span
             data-testid="kernel-refusal-badge"
             title={kernelStatus.lastRefusalReason}
+            className="ep-mono-num"
             style={{
               flexShrink: 0,
-              color: '#f07a4f',
-              fontSize: 11,
-              fontFamily: 'monospace',
-              fontWeight: 700,
+              color: 'var(--ep-err)',
+              fontSize: 10.5,
+              fontWeight: 600,
               padding: '1px 6px',
-              borderRadius: 4,
-              border: '1px solid rgba(240, 122, 79, 0.45)',
-              background: 'rgba(179, 32, 32, 0.18)',
+              borderRadius: 'var(--ep-radius-sm)',
+              border: '1px solid var(--ep-err-border)',
+              background: 'var(--ep-err-soft)',
             }}
           >
             REFUSED: {kernelStatus.lastRefusalReason}
           </span>
         )}
         <AdmissionBanner compact />
-        <span>{WORKSPACES.find((w) => w.id === state.workspace)?.name}</span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 8, flexShrink: 0 }}>
+        <span style={{ color: 'var(--ep-text-muted)', fontSize: 11 }}>
+          {WORKSPACES.find((w) => w.id === state.workspace)?.name}
+        </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 4, flexShrink: 0 }}>
+          <label
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              fontSize: 10.5,
+              color: 'var(--ep-text-secondary)',
+              whiteSpace: 'nowrap',
+            }}
+            title="Graphics Quality (Ultra / High / Medium / Low)"
+          >
+            <span>Quality:</span>
+            <select
+              data-testid="graphics-preset-select"
+              aria-label="Graphics quality preset"
+              value={state.graphicsPreset}
+              onChange={(e) => {
+                const next = e.target.value as QualityLevel;
+                store.set({ graphicsPreset: next });
+                flashToast(`Graphics preset: ${next.toUpperCase()}`);
+              }}
+              style={{
+                height: 20,
+                fontSize: 10.5,
+                fontWeight: 500,
+                background: 'var(--ep-bg-elevated)',
+                color: 'var(--ep-text-primary)',
+                border: '1px solid var(--ep-border-strong)',
+                borderRadius: 'var(--ep-radius-sm)',
+                padding: '0 6px',
+                cursor: 'pointer',
+              }}
+            >
+              <option value="ultra">Ultra</option>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
+          </label>
           <button
             data-testid="wp94-open-dock-btn"
             onClick={() => window.dispatchEvent(new CustomEvent('ep:open-confidence-dock'))}
             style={{
-              background: '#16202e',
-              color: '#7dd3fc',
-              border: '1px solid #2b4c6f',
-              borderRadius: 4,
-              padding: '1px 7px',
+              background: 'var(--ep-accent-soft)',
+              color: 'var(--ep-accent-text)',
+              border: '1px solid var(--ep-accent-border)',
+              borderRadius: 'var(--ep-radius-sm)',
+              padding: '1px 8px',
               fontSize: 10.5,
               fontWeight: 600,
               cursor: 'pointer',
@@ -1381,11 +1492,11 @@ export function App() {
 const toolBtn: React.CSSProperties = {
   flexShrink: 0,
   whiteSpace: 'nowrap',
-  background: 'rgba(26,32,41,0.9)',
-  color: '#eceff4',
-  border: '1px solid #3a4250',
-  borderRadius: 8,
+  background: 'var(--ep-bg-elevated)',
+  color: 'var(--ep-text-primary)',
+  border: '1px solid var(--ep-border-strong)',
+  borderRadius: 'var(--ep-radius-sm)',
   padding: '3px 9px',
   cursor: 'pointer',
-  fontSize: 12,
+  fontSize: 11.5,
 };

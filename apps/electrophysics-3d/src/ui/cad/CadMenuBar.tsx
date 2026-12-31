@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { QualityLevel } from '../../engine/renderer.js';
+import epLogo from '../../assets/ep-logo.png';
 
 export interface WorkspaceTabItem {
   id: string;
@@ -59,16 +60,18 @@ const SHORT_TAB_NAMES: Record<string, string> = {
   logic: 'Logic & ICs',
   soc: 'SoC',
   board: 'Board Lab',
+  multiphysics: 'Multiphysics',
   library: 'Library',
 };
 
 const menuBtnStyle: React.CSSProperties = {
   background: 'transparent',
-  color: '#b4b8c2',
+  color: 'var(--ep-text-secondary)',
   border: 'none',
-  borderRadius: 3,
-  padding: '0 8px',
+  borderRadius: 'var(--ep-radius-sm)',
+  padding: '0 7px',
   fontSize: 11.5,
+  fontFamily: 'var(--ep-font-sans)',
   cursor: 'pointer',
   height: 24,
   display: 'inline-flex',
@@ -79,12 +82,12 @@ const dropdownStyle: React.CSSProperties = {
   position: 'absolute',
   top: 28,
   left: 0,
-  minWidth: 220,
-  background: '#1c1d22',
-  border: '1px solid rgba(255,255,255,0.12)',
-  borderRadius: 5,
+  minWidth: 224,
+  background: 'var(--ep-bg-elevated)',
+  border: '1px solid var(--ep-border-strong)',
+  borderRadius: 'var(--ep-radius-md)',
   padding: 4,
-  boxShadow: '0 12px 32px rgba(0,0,0,0.65)',
+  boxShadow: '0 14px 34px rgba(0,0,0,0.62)',
   zIndex: 350,
   display: 'flex',
   flexDirection: 'column',
@@ -97,22 +100,24 @@ const menuItemStyle: React.CSSProperties = {
   alignItems: 'center',
   width: '100%',
   background: 'transparent',
-  color: '#e4e6eb',
+  color: 'var(--ep-text-primary)',
   border: 'none',
-  borderRadius: 3,
+  borderRadius: 'var(--ep-radius-sm)',
   padding: '5px 8px',
   fontSize: 11.5,
+  fontFamily: 'var(--ep-font-sans)',
   textAlign: 'left',
   cursor: 'pointer',
 };
 
 const ribbonBtnStyle = (active = false): React.CSSProperties => ({
-  background: active ? 'rgba(59,130,246,0.2)' : 'transparent',
-  color: active ? '#93c5fd' : '#d1d5db',
-  border: active ? '1px solid rgba(59,130,246,0.45)' : '1px solid transparent',
-  borderRadius: 4,
+  background: active ? 'var(--ep-accent-soft)' : 'transparent',
+  color: active ? 'var(--ep-accent-text)' : 'var(--ep-text-secondary)',
+  border: active ? '1px solid var(--ep-accent-border)' : '1px solid transparent',
+  borderRadius: 'var(--ep-radius-sm)',
   padding: '0 8px',
   fontSize: 11.5,
+  fontFamily: 'var(--ep-font-sans)',
   fontWeight: active ? 600 : 500,
   height: 24,
   cursor: 'pointer',
@@ -126,7 +131,7 @@ const ribbonBtnStyle = (active = false): React.CSSProperties => ({
 const sepStyle: React.CSSProperties = {
   width: 1,
   height: 16,
-  background: 'rgba(255,255,255,0.09)',
+  background: 'var(--ep-border-hairline)',
   flexShrink: 0,
   margin: '0 2px',
 };
@@ -153,12 +158,12 @@ export function CadMenuBar(props: Props): React.ReactElement {
 
   const kernelColor =
     props.kernelTone === 'err'
-      ? '#f87171'
+      ? 'var(--ep-err)'
       : props.kernelTone === 'warn'
-        ? '#fbbf24'
+        ? 'var(--ep-warn)'
         : props.kernelTone === 'ok'
-          ? '#4ade80'
-          : '#9ca3af';
+          ? 'var(--ep-ok)'
+          : 'var(--ep-text-secondary)';
 
   return (
     <header
@@ -168,55 +173,76 @@ export function CadMenuBar(props: Props): React.ReactElement {
         flexShrink: 0,
         display: 'flex',
         flexDirection: 'column',
-        background: '#141518',
-        borderBottom: '1px solid rgba(255,255,255,0.08)',
+        background: 'var(--ep-bg-void)',
+        borderBottom: '1px solid var(--ep-border-hairline)',
         zIndex: 160,
         userSelect: 'none',
+        fontFamily: 'var(--ep-font-sans)',
       }}
     >
-      {/* TIER 1: 32px Frameless Caption Bar (Menus + Workspace Tabs + Window Controls) */}
+      {/* TIER 1: 34px Frameless Caption Bar (Brand + Menus + Workspace Tabs + Window Controls) */}
       <div
         style={{
-          height: 32,
+          height: 34,
           display: 'flex',
           alignItems: 'center',
-          paddingLeft: 8,
-          paddingRight: isTauriDesktop ? 0 : 8,
-          background: '#141518',
-          borderBottom: '1px solid rgba(255,255,255,0.06)',
+          paddingLeft: 9,
+          paddingRight: isTauriDesktop ? 0 : 9,
+          background: 'var(--ep-bg-void)',
+          borderBottom: '1px solid var(--ep-border-hairline)',
           gap: 4,
         }}
       >
-        {/* App Brand Mark */}
+        {/* App Brand Identity */}
         <div
-          style={{ display: 'flex', alignItems: 'center', gap: 6, paddingRight: 6, flexShrink: 0 }}
-          title="Electrophysics Lab CAD Workbench v11.0"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 7,
+            paddingRight: 8,
+            flexShrink: 0,
+          }}
+          title="Electrophysics Lab — CAD Workbench"
         >
+          <img
+            src={epLogo}
+            alt="Electrophysics Lab"
+            width={22}
+            height={22}
+            draggable={false}
+            style={{
+              width: 22,
+              height: 22,
+              borderRadius: 5,
+              display: 'block',
+              flexShrink: 0,
+            }}
+          />
           <span
             style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: 18,
-              height: 18,
-              borderRadius: 3,
-              background: '#2563eb',
-              color: '#ffffff',
-              fontWeight: 700,
-              fontSize: 9.5,
-              fontFamily: 'var(--cad-font-mono)',
+              fontSize: 12,
+              fontWeight: 600,
+              letterSpacing: '-0.01em',
+              color: 'var(--ep-text-primary)',
+              whiteSpace: 'nowrap',
             }}
           >
-            EP
+            Electrophysics Lab
           </span>
         </div>
+
+        <span style={sepStyle} />
 
         {/* Native-Style Application Menus */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 1, position: 'relative', flexShrink: 0 }}>
           <div style={{ position: 'relative' }}>
             <button
               className="cad-flat-btn"
-              style={{ ...menuBtnStyle, background: openMenu === 'file' ? 'rgba(255,255,255,0.09)' : 'transparent' }}
+              style={{
+                ...menuBtnStyle,
+                color: openMenu === 'file' ? 'var(--ep-text-primary)' : 'var(--ep-text-secondary)',
+                background: openMenu === 'file' ? 'var(--ep-bg-elevated)' : 'transparent',
+              }}
               onClick={() => setOpenMenu(openMenu === 'file' ? null : 'file')}
             >
               File
@@ -225,13 +251,13 @@ export function CadMenuBar(props: Props): React.ReactElement {
               <div style={dropdownStyle}>
                 <button className="cad-flat-btn" style={menuItemStyle} onClick={() => runAndClose(props.onSave)}>
                   <span>Save Project (.eplab)</span>
-                  <span style={{ color: '#6b7280', fontSize: 10 }}>SHA-256</span>
+                  <span className="ep-mono-num" style={{ color: 'var(--ep-text-muted)', fontSize: 10 }}>SHA-256</span>
                 </button>
                 <button className="cad-flat-btn" style={menuItemStyle} onClick={() => runAndClose(props.onOpen)}>
                   <span>Open Project (.eplab)</span>
-                  <span style={{ color: '#6b7280', fontSize: 10 }}>Verify</span>
+                  <span style={{ color: 'var(--ep-text-muted)', fontSize: 10 }}>Verify</span>
                 </button>
-                <div style={{ height: 1, background: 'rgba(255,255,255,0.08)', margin: '3px 0' }} />
+                <div style={{ height: 1, background: 'var(--ep-border-hairline)', margin: '3px 0' }} />
                 <button className="cad-flat-btn" style={menuItemStyle} onClick={() => runAndClose(props.onReset)}>
                   <span>Reset Simulation State</span>
                 </button>
@@ -242,7 +268,11 @@ export function CadMenuBar(props: Props): React.ReactElement {
           <div style={{ position: 'relative' }}>
             <button
               className="cad-flat-btn"
-              style={{ ...menuBtnStyle, background: openMenu === 'view' ? 'rgba(255,255,255,0.09)' : 'transparent' }}
+              style={{
+                ...menuBtnStyle,
+                color: openMenu === 'view' ? 'var(--ep-text-primary)' : 'var(--ep-text-secondary)',
+                background: openMenu === 'view' ? 'var(--ep-bg-elevated)' : 'transparent',
+              }}
               onClick={() => setOpenMenu(openMenu === 'view' ? null : 'view')}
             >
               View
@@ -251,32 +281,32 @@ export function CadMenuBar(props: Props): React.ReactElement {
               <div style={dropdownStyle}>
                 <button className="cad-flat-btn" style={menuItemStyle} onClick={() => runAndClose(props.onToggleInspector)}>
                   <span>Properties Inspector</span>
-                  <span style={{ color: '#60a5fa', fontSize: 10 }}>{props.inspectorOpen ? 'ON' : 'OFF'}</span>
+                  <span className="ep-mono-num" style={{ color: 'var(--ep-accent)', fontSize: 10 }}>{props.inspectorOpen ? 'ON' : 'OFF'}</span>
                 </button>
                 <button className="cad-flat-btn" style={menuItemStyle} onClick={() => runAndClose(props.onToggleThermal)}>
                   <span>Thermal Overlay</span>
-                  <span style={{ color: '#6b7280', fontSize: 10 }}>{props.thermalView ? 'ON · T' : 'T'}</span>
+                  <span className="ep-mono-num" style={{ color: 'var(--ep-text-muted)', fontSize: 10 }}>{props.thermalView ? 'ON · T' : 'T'}</span>
                 </button>
                 <button className="cad-flat-btn" style={menuItemStyle} onClick={() => runAndClose(props.onTogglePeel)}>
                   <span>Layer Peel</span>
-                  <span style={{ color: '#6b7280', fontSize: 10 }}>{props.peelMode === 'exploded' ? 'ON · L' : 'L'}</span>
+                  <span className="ep-mono-num" style={{ color: 'var(--ep-text-muted)', fontSize: 10 }}>{props.peelMode === 'exploded' ? 'ON · L' : 'L'}</span>
                 </button>
                 <button className="cad-flat-btn" style={menuItemStyle} onClick={() => runAndClose(props.onToggleOrtho)}>
                   <span>Projection: {props.ortho ? 'Ortho' : 'Persp'}</span>
-                  <span style={{ color: '#6b7280', fontSize: 10 }}>O</span>
+                  <span className="ep-mono-num" style={{ color: 'var(--ep-text-muted)', fontSize: 10 }}>O</span>
                 </button>
-                <div style={{ height: 1, background: 'rgba(255,255,255,0.08)', margin: '3px 0' }} />
-                <div style={{ padding: '4px 8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, color: '#9ca3af' }}>
-                  <span>Graphics</span>
+                <div style={{ height: 1, background: 'var(--ep-border-hairline)', margin: '3px 0' }} />
+                <div style={{ padding: '4px 8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, color: 'var(--ep-text-secondary)' }}>
+                  <span>Quality</span>
                   <div style={{ display: 'flex', gap: 3 }}>
                     {(['ultra', 'high', 'medium', 'low'] as const).map((q) => (
                       <button
                         key={q}
                         onClick={() => runAndClose(() => props.onChangePreset(q))}
                         style={{
-                          background: props.graphicsPreset === q ? '#2563eb' : '#25272f',
-                          color: props.graphicsPreset === q ? '#ffffff' : '#9ca3af',
-                          border: 'none',
+                          background: props.graphicsPreset === q ? 'var(--ep-accent-soft)' : 'var(--ep-bg-panel)',
+                          color: props.graphicsPreset === q ? 'var(--ep-accent-text)' : 'var(--ep-text-secondary)',
+                          border: props.graphicsPreset === q ? '1px solid var(--ep-accent-border)' : '1px solid var(--ep-border-hairline)',
                           borderRadius: 3,
                           padding: '2px 5px',
                           fontSize: 10,
@@ -296,7 +326,11 @@ export function CadMenuBar(props: Props): React.ReactElement {
           <div style={{ position: 'relative' }}>
             <button
               className="cad-flat-btn"
-              style={{ ...menuBtnStyle, background: openMenu === 'sim' ? 'rgba(255,255,255,0.09)' : 'transparent' }}
+              style={{
+                ...menuBtnStyle,
+                color: openMenu === 'sim' ? 'var(--ep-text-primary)' : 'var(--ep-text-secondary)',
+                background: openMenu === 'sim' ? 'var(--ep-bg-elevated)' : 'transparent',
+              }}
               onClick={() => setOpenMenu(openMenu === 'sim' ? null : 'sim')}
             >
               Simulate
@@ -305,15 +339,15 @@ export function CadMenuBar(props: Props): React.ReactElement {
               <div style={dropdownStyle}>
                 <button className="cad-flat-btn" style={menuItemStyle} onClick={() => runAndClose(props.onTogglePlay)}>
                   <span>{props.playing ? 'Pause Physics' : 'Resume Physics'}</span>
-                  <span style={{ color: '#6b7280', fontSize: 10 }}>Space</span>
+                  <span className="ep-mono-num" style={{ color: 'var(--ep-text-muted)', fontSize: 10 }}>Space</span>
                 </button>
                 <button className="cad-flat-btn" style={menuItemStyle} onClick={() => runAndClose(props.onStep)}>
                   <span>Single Step</span>
-                  <span style={{ color: '#6b7280', fontSize: 10 }}>.</span>
+                  <span className="ep-mono-num" style={{ color: 'var(--ep-text-muted)', fontSize: 10 }}>.</span>
                 </button>
-                <div style={{ height: 1, background: 'rgba(255,255,255,0.08)', margin: '3px 0' }} />
+                <div style={{ height: 1, background: 'var(--ep-border-hairline)', margin: '3px 0' }} />
                 <button className="cad-flat-btn" style={menuItemStyle} onClick={() => runAndClose(() => props.onOpenDockTab('v6studio'))}>
-                  <span>Multi-Physics Studio</span>
+                  <span>Multiphysics Studio</span>
                 </button>
                 <button className="cad-flat-btn" style={menuItemStyle} onClick={() => runAndClose(() => props.onOpenDockTab('oscilloscope'))}>
                   <span>Oscilloscope</span>
@@ -331,8 +365,11 @@ export function CadMenuBar(props: Props): React.ReactElement {
 
         <span style={sepStyle} />
 
-        {/* Clean Document-Style Workspace Tabs */}
-        <nav style={{ display: 'flex', alignItems: 'center', gap: 1, height: '100%', flexShrink: 0 }}>
+        {/* Clean Document-Style Workspace Tabs (6 Studios + Library) */}
+        <nav
+          aria-label="Workspaces"
+          style={{ display: 'flex', alignItems: 'center', gap: 2, height: '100%', flexShrink: 0 }}
+        >
           {props.workspaces.map((w) => {
             const active = props.activeWorkspace === w.id;
             return (
@@ -343,12 +380,12 @@ export function CadMenuBar(props: Props): React.ReactElement {
                 className={active ? undefined : 'cad-flat-btn'}
                 style={{
                   height: '100%',
-                  background: active ? '#191a1f' : 'transparent',
-                  color: active ? '#ffffff' : '#9ca3af',
+                  background: active ? 'var(--ep-bg-panel)' : 'transparent',
+                  color: active ? 'var(--ep-text-primary)' : 'var(--ep-text-secondary)',
                   border: 'none',
-                  borderBottom: active ? '2px solid #3b82f6' : '2px solid transparent',
+                  borderBottom: active ? '2px solid var(--ep-accent)' : '2px solid transparent',
                   borderRadius: 0,
-                  padding: '0 11px',
+                  padding: '0 10px',
                   cursor: 'pointer',
                   fontSize: 11.5,
                   fontWeight: active ? 600 : 500,
@@ -368,37 +405,19 @@ export function CadMenuBar(props: Props): React.ReactElement {
           style={{
             flex: 1,
             height: '100%',
-            minWidth: 24,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
+            minWidth: 16,
           }}
-        >
-          <span
-            data-tauri-drag-region
-            style={{
-              fontSize: 11,
-              color: '#525663',
-              letterSpacing: '0.02em',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              pointerEvents: 'none',
-            }}
-          >
-            Electrophysics Lab — CAD Workbench
-          </span>
-        </div>
+        />
 
         {/* Command Palette Quick Trigger */}
         <button
           data-testid="command-palette-trigger"
           onClick={() => window.dispatchEvent(new CustomEvent('ep:toggle-command-palette'))}
           style={{
-            background: '#101114',
-            border: '1px solid rgba(255,255,255,0.1)',
-            borderRadius: 4,
-            color: '#9ca3af',
+            background: 'var(--ep-bg-panel)',
+            border: '1px solid var(--ep-border-hairline)',
+            borderRadius: 'var(--ep-radius-sm)',
+            color: 'var(--ep-text-secondary)',
             height: 22,
             padding: '0 8px',
             fontSize: 11,
@@ -416,7 +435,17 @@ export function CadMenuBar(props: Props): React.ReactElement {
             <path d="M20 20l-3.5-3.5" />
           </svg>
           <span>Commands</span>
-          <kbd style={{ fontSize: 9.5, fontFamily: 'var(--cad-font-mono)', color: '#d1d5db', background: '#1f2128', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 3, padding: '0 4px' }}>
+          <kbd
+            className="ep-mono-num"
+            style={{
+              fontSize: 9.5,
+              color: 'var(--ep-text-primary)',
+              background: 'var(--ep-bg-elevated)',
+              border: '1px solid var(--ep-border-hairline)',
+              borderRadius: 3,
+              padding: '0 4px',
+            }}
+          >
             Ctrl+K
           </kbd>
         </button>
@@ -464,7 +493,7 @@ export function CadMenuBar(props: Props): React.ReactElement {
           alignItems: 'center',
           gap: 4,
           padding: '0 10px',
-          background: '#191a1f',
+          background: 'var(--ep-bg-panel)',
         }}
       >
         {/* Simulation Transport Group */}
@@ -472,9 +501,9 @@ export function CadMenuBar(props: Props): React.ReactElement {
           className="cad-flat-btn"
           style={{
             ...ribbonBtnStyle(false),
-            background: props.playing ? 'rgba(34,197,94,0.14)' : 'rgba(59,130,246,0.18)',
-            border: props.playing ? '1px solid rgba(34,197,94,0.38)' : '1px solid rgba(59,130,246,0.4)',
-            color: props.playing ? '#86efac' : '#93c5fd',
+            background: props.playing ? 'var(--ep-ok-soft)' : 'var(--ep-accent-soft)',
+            border: props.playing ? '1px solid var(--ep-ok-border)' : '1px solid var(--ep-accent-border)',
+            color: props.playing ? 'var(--ep-ok)' : 'var(--ep-accent-text)',
             fontWeight: 600,
           }}
           onClick={props.onTogglePlay}
@@ -558,15 +587,15 @@ export function CadMenuBar(props: Props): React.ReactElement {
         {props.bannerText && (
           <span
             data-testid="project-toast"
+            className="ep-mono-num"
             style={{
               marginLeft: 8,
               maxWidth: 260,
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               whiteSpace: 'nowrap',
-              color: /refused|failed|mismatch/i.test(props.bannerText) ? '#f87171' : '#4ade80',
-              fontSize: 11,
-              fontFamily: 'var(--cad-font-mono)',
+              color: /refused|failed|mismatch/i.test(props.bannerText) ? 'var(--ep-err)' : 'var(--ep-ok)',
+              fontSize: 10.5,
             }}
             title={props.bannerText}
           >
@@ -577,12 +606,11 @@ export function CadMenuBar(props: Props): React.ReactElement {
         <div style={{ flex: 1, minWidth: 8 }} />
 
         {/* Clean Right-Aligned Telemetry Strip */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0, fontFamily: 'var(--cad-font-mono)', fontSize: 10.5 }}>
+        <div className="ep-mono-num" style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0, fontSize: 10.5 }}>
           <span
             style={{
-              color: props.fps >= 55 ? '#4ade80' : props.fps >= 38 ? '#fbbf24' : '#f87171',
+              color: props.fps >= 55 ? 'var(--ep-ok)' : props.fps >= 38 ? 'var(--ep-warn)' : 'var(--ep-err)',
               fontWeight: 600,
-              fontVariantNumeric: 'tabular-nums',
             }}
             title="Viewport Frame Rate"
           >
@@ -596,16 +624,16 @@ export function CadMenuBar(props: Props): React.ReactElement {
               color: kernelColor,
               fontWeight: 600,
               padding: '2px 7px',
-              borderRadius: 3,
-              background: '#111216',
-              border: '1px solid rgba(255,255,255,0.09)',
+              borderRadius: 'var(--ep-radius-sm)',
+              background: 'var(--ep-bg-elevated)',
+              border: '1px solid var(--ep-border-hairline)',
             }}
           >
             {props.kernelLabel}
           </span>
           <span
             style={{
-              color: props.integrityOk ? '#86efac' : '#9ca3af',
+              color: props.integrityOk ? 'var(--ep-ok)' : 'var(--ep-text-secondary)',
               fontSize: 10,
               whiteSpace: 'nowrap',
             }}

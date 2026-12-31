@@ -21,7 +21,7 @@ import { tempToRGBf } from '@physics/blackbody.mjs';
 import { physicsClient, type PhysicsSnapshot, type FaultFx } from './physics/physicsClient.js';
 import { quantumClient, type BlochState } from './physics/quantumClient.js';
 
-export type WorkspaceId = 'quantum' | 'silicon' | 'logic' | 'soc' | 'board' | 'library';
+export type WorkspaceId = 'quantum' | 'silicon' | 'logic' | 'soc' | 'board' | 'multiphysics' | 'library';
 
 export const WORKSPACES: Array<{ id: WorkspaceId; name: string; unit: string }> = [
   { id: 'quantum', name: 'Quantum Lab', unit: 'cm' },
@@ -29,6 +29,7 @@ export const WORKSPACES: Array<{ id: WorkspaceId; name: string; unit: string }> 
   { id: 'logic', name: 'Logic & Custom ICs', unit: 'µm' },
   { id: 'soc', name: 'SoC Architect', unit: 'mm' },
   { id: 'board', name: 'Board Lab', unit: 'mm' },
+  { id: 'multiphysics', name: 'Multiphysics', unit: 'SI' },
   { id: 'library', name: 'Reference Library', unit: '—' },
 ];
 
@@ -69,6 +70,7 @@ export class LabWorld {
   readonly bay4: Bay4Forensics;
   readonly bayLogic: BayLogic;
   readonly bayBoard: BayBoard;
+  readonly multiphysicsRig = new THREE.Group();
   readonly libraryRig = new THREE.Group();
   readonly flow!: ElectronFlow;
   readonly thermal = new ThermalVisuals();
@@ -97,6 +99,7 @@ export class LabWorld {
     this.bay4 = new Bay4Forensics();
     this.bayLogic = new BayLogic();
     this.bayBoard = new BayBoard();
+    this.buildMultiphysicsRig();
     this.buildLibraryRig();
 
     const groups: Record<WorkspaceId, THREE.Group> = {
@@ -105,6 +108,7 @@ export class LabWorld {
       logic: this.bayLogic.group,
       soc: this.bay3.group,
       board: this.bayBoard.group,
+      multiphysics: this.multiphysicsRig,
       library: this.libraryRig,
     };
     this.workspaceGroups = groups;
@@ -147,6 +151,105 @@ export class LabWorld {
 
   get hoverables(): THREE.Object3D[] {
     return this.hoverTargets;
+  }
+
+  private buildMultiphysicsRig(): void {
+    // Coupled 7-domain multiphysics testbench: machined baseplate with linked
+    // Electrical, Thermal, and Mechanical/FMI nodes joined by energy-conserving buses.
+    const base = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.24, 3.2), MAT.plasticDark);
+    base.position.y = 0.62;
+    base.castShadow = true;
+    base.receiveShadow = true;
+    base.name = 'multiphysics-dae-bench';
+    this.multiphysicsRig.add(base);
+
+    const nodeSpecs: Array<{ name: string; x: number; z: number; color: number; emissive: number }> = [
+      { name: 'fmi-node-electrical', x: -1.75, z: 0, color: 0x1e293b, emissive: 0x0284c7 },
+      { name: 'fmi-node-thermal', x: 0, z: -0.55, color: 0x26211e, emissive: 0xd97706 },
+      { name: 'fmi-node-mechanical', x: 1.75, z: 0, color: 0x1b2624, emissive: 0x059669 },
+    ];
+    for (const spec of nodeSpecs) {
+      const pod = new THREE.Mesh(
+        new THREE.BoxGeometry(1.15, 0.62, 1.15),
+        new THREE.MeshStandardMaterial({
+          color: spec.color,
+          metalness: 0.62,
+          roughness: 0.34,
+          emissive: spec.emissive,
+          emissiveIntensity: 0.16,
+        })
+      );
+      pod.position.set(spec.x, 1.06, spec.z);
+      pod.castShadow = true;
+      pod.receiveShadow = true;
+      pod.name = spec.name;
+      this.multiphysicsRig.add(pod);
+
+      const cap = new THREE.Mesh(
+        new THREE.BoxGeometry(0.92, 0.08, 0.92),
+        new THREE.MeshStandardMaterial({
+          color: 0x0f172a,
+          metalness: 0.78,
+          roughness: 0.24,
+          emissive: spec.emissive,
+          emissiveIntensity: 0.42,
+        })
+      );
+      cap.position.set(spec.x, 1.41, spec.z);
+      cap.name = `${spec.name}-sensor`;
+      this.multiphysicsRig.add(cap);
+    }
+
+    const linkCurves: Array<{ name: string; pts: THREE.Vector3[]; color: number }> = [
+      {
+        name: 'fmi-bus-elec-therm',
+        pts: [
+          new THREE.Vector3(-1.2, 1.04, 0),
+          new THREE.Vector3(-0.6, 1.04, -0.55),
+          new THREE.Vector3(-0.55, 1.04, -0.55),
+        ],
+        color: 0x38bdf8,
+      },
+      {
+        name: 'fmi-bus-therm-mech',
+        pts: [
+          new THREE.Vector3(0.55, 1.04, -0.55),
+          new THREE.Vector3(0.6, 1.04, -0.55),
+          new THREE.Vector3(1.2, 1.04, 0),
+        ],
+        color: 0xf59e0b,
+      },
+      {
+        name: 'fmi-bus-mech-elec',
+        pts: [
+          new THREE.Vector3(1.75, 0.92, 0.58),
+          new THREE.Vector3(0, 0.92, 1.05),
+          new THREE.Vector3(-1.75, 0.92, 0.58),
+        ],
+        color: 0x34d399,
+      },
+    ];
+    for (const link of linkCurves) {
+      const curve = new THREE.CatmullRomCurve3(link.pts);
+      const bus = new THREE.Mesh(
+        new THREE.TubeGeometry(curve, 24, 0.045, 10, false),
+        new THREE.MeshStandardMaterial({
+          color: link.color,
+          metalness: 0.72,
+          roughness: 0.25,
+          emissive: link.color,
+          emissiveIntensity: 0.35,
+        })
+      );
+      bus.name = link.name;
+      this.multiphysicsRig.add(bus);
+    }
+
+    for (const [dx, dz] of [[-2.4, -1.2], [2.4, -1.2], [-2.4, 1.2], [2.4, 1.2]]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.5, 12), MAT.matteSteel);
+      leg.position.set(dx, 0.25, dz);
+      this.multiphysicsRig.add(leg);
+    }
   }
 
   private buildLibraryRig(): void {

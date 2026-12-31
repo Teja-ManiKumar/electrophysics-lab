@@ -116,27 +116,28 @@ function EpwfCanvas({ frame, labels }: { frame: EpwfDecoded | null; labels: stri
 }
 
 const inputStyle: React.CSSProperties = {
-  background: '#111722',
-  color: '#eceff4',
-  border: '1px solid #3a4250',
+  background: 'var(--ep-bg-input)',
+  color: 'var(--ep-text-primary)',
+  border: '1px solid var(--ep-border-strong)',
   borderRadius: 4,
   padding: '4px 7px',
-  fontSize: 12,
-  fontFamily: 'monospace',
+  fontSize: 11.5,
+  fontFamily: 'var(--ep-font-mono)',
+  fontVariantNumeric: 'tabular-nums',
 };
 
 const runBtnStyle: React.CSSProperties = {
-  background: '#d8a03a',
-  color: '#14171c',
-  border: 'none',
+  background: 'var(--ep-accent-soft)',
+  color: 'var(--ep-accent-text)',
+  border: '1px solid var(--ep-accent-border)',
   borderRadius: 5,
-  padding: '6px 12px',
-  fontSize: 12,
-  fontWeight: 700,
+  padding: '5px 11px',
+  fontSize: 11.5,
+  fontWeight: 600,
   cursor: 'pointer',
 };
 
-export function V6MultiPhysicsStudio(): React.ReactElement {
+export function V6MultiPhysicsStudio({ hideTransparencyCard = false }: { hideTransparencyCard?: boolean } = {}): React.ReactElement {
   const [tool, setTool] = useState<V6Tool>('mixed');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -415,22 +416,22 @@ export function V6MultiPhysicsStudio(): React.ReactElement {
   const fabBundle = (lastResp?.data?.fabricationBundle as { kicad_pcb?: string; gerber_f_cu?: string } | null | undefined) ?? null;
 
   return (
-    <div data-testid="v6-multiphysics-studio" style={{ marginTop: 8, color: '#eceff4', fontSize: 12 }}>
-      <PhysicsTransparencyCard labId="multiphysics" defaultOpen={true} />
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+    <div data-testid="v6-multiphysics-studio" style={{ marginTop: 6, color: 'var(--ep-text-primary)', fontSize: 11.5 }}>
+      {!hideTransparencyCard && <PhysicsTransparencyCard labId="multiphysics" />}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 10 }}>
         {TOOLS.map((t) => (
           <button
             key={t.id}
             data-testid={`v6-tool-${t.id}`}
             onClick={() => { setTool(t.id); setError(null); }}
             style={{
-              background: tool === t.id ? '#2e6bd1' : '#18202c',
-              color: '#eceff4',
-              border: '1px solid #3a4250',
+              background: tool === t.id ? 'var(--ep-accent-soft)' : 'var(--ep-bg-elevated)',
+              color: tool === t.id ? 'var(--ep-accent-text)' : 'var(--ep-text-secondary)',
+              border: tool === t.id ? '1px solid var(--ep-accent-border)' : '1px solid var(--ep-border-hairline)',
               borderRadius: 4,
-              padding: '4px 9px',
-              fontSize: 11.5,
-              fontWeight: tool === t.id ? 700 : 400,
+              padding: '4px 8px',
+              fontSize: 11,
+              fontWeight: tool === t.id ? 600 : 500,
               cursor: 'pointer',
             }}
           >

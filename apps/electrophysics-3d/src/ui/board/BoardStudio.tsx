@@ -497,29 +497,30 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
   return (
     <div
       data-testid="wp101-board-studio"
+      className="ep-scroll"
       style={{
         position: 'absolute',
         top: 0,
-        left: 0,
+        right: 0,
         bottom: 0,
         width: 348,
         overflowY: 'auto',
         overflowX: 'hidden',
         boxSizing: 'border-box',
-        background: '#191a1f',
-        borderRight: '1px solid rgba(255,255,255,0.09)',
+        background: 'var(--ep-bg-panel)',
+        borderLeft: '1px solid var(--ep-border-hairline)',
         borderRadius: 0,
         padding: '12px 12px 16px',
-        color: '#e6edf3',
+        color: 'var(--ep-text-primary)',
         fontSize: 12,
-        zIndex: 95,
-        boxShadow: '8px 0 28px rgba(0,0,0,0.38)',
+        zIndex: 90,
+        boxShadow: 'var(--ep-shadow-panel)',
       }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, paddingBottom: 8, borderBottom: '1px solid rgba(148,163,184,0.16)' }}>
-        <div style={{ fontWeight: 600, fontSize: 13.5, color: '#f1f5f9', display: 'flex', alignItems: 'center', gap: 6 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, paddingBottom: 8, borderBottom: '1px solid var(--ep-border-hairline)' }}>
+        <div style={{ fontWeight: 600, fontSize: 13.5, color: 'var(--ep-text-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
           Embedded &amp; Board Lab
-          <span style={{ color: '#93c5fd', fontSize: 10, fontWeight: 600, background: 'rgba(59,130,246,0.15)', border: '1px solid rgba(59,130,246,0.3)', borderRadius: 4, padding: '1px 5px' }}>v11.0</span>
+          <span className="ep-mono-num" style={{ color: 'var(--ep-accent-text)', fontSize: 10, fontWeight: 600, background: 'var(--ep-accent-soft)', border: '1px solid var(--ep-accent-border)', borderRadius: 4, padding: '1px 5px' }}>v11.0</span>
         </div>
         <div style={{ display: 'flex', gap: 4 }}>
           <button
@@ -551,8 +552,8 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
           gap: 3,
           padding: 3,
           marginBottom: 8,
-          background: '#101114',
-          border: '1px solid rgba(148,163,184,0.16)',
+          background: 'var(--ep-bg-void)',
+          border: '1px solid var(--ep-border-hairline)',
           borderRadius: 6,
         }}
       >
@@ -568,9 +569,9 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
             style={{
               padding: '5px 4px',
               borderRadius: 4,
-              border: board.viewMode === mode ? '1px solid #3b82f6' : '1px solid transparent',
-              background: board.viewMode === mode ? '#2563eb' : 'transparent',
-              color: board.viewMode === mode ? '#f8fafc' : '#94a3b8',
+              border: board.viewMode === mode ? '1px solid var(--ep-accent-border)' : '1px solid transparent',
+              background: board.viewMode === mode ? 'var(--ep-accent-soft)' : 'transparent',
+              color: board.viewMode === mode ? 'var(--ep-accent-text)' : 'var(--ep-text-secondary)',
               fontWeight: board.viewMode === mode ? 600 : 500,
               cursor: 'pointer',
               fontSize: 11,
@@ -583,14 +584,14 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
 
       <div
         data-testid="wp101-netlist-sync"
+        className="ep-mono-num"
         style={{
-          background: '#141518',
-          border: '1px solid rgba(255,255,255,0.09)',
+          background: 'var(--ep-bg-elevated)',
+          border: '1px solid var(--ep-border-hairline)',
           borderRadius: 6,
           padding: '5px 8px',
-          fontFamily: 'monospace',
           fontSize: 10.5,
-          color: '#93c5fd',
+          color: 'var(--ep-accent-text)',
           marginBottom: 8,
         }}
       >
@@ -634,10 +635,10 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
               position: 'absolute',
               top: 0,
               bottom: 0,
-              left: 348,
-              right: stageLayout === 'split' ? '42%' : 0,
-              background: '#141518',
-              borderRight: stageLayout === 'split' ? '1px solid rgba(255,255,255,0.12)' : 'none',
+              left: 0,
+              right: stageLayout === 'split' ? 'calc(348px + 34%)' : 348,
+              background: 'var(--ep-bg-panel)',
+              borderRight: '1px solid var(--ep-border-strong)',
               display: 'flex',
               flexDirection: 'column',
               pointerEvents: 'auto',
@@ -649,8 +650,8 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
               style={{
                 height: 32,
                 flexShrink: 0,
-                background: '#191a1f',
-                borderBottom: '1px solid rgba(255,255,255,0.08)',
+                background: 'var(--ep-bg-elevated)',
+                borderBottom: '1px solid var(--ep-border-hairline)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
@@ -659,22 +660,22 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5 }}>
-                <span style={{ color: '#f4f4f5', fontWeight: 600 }}>
+                <span style={{ color: 'var(--ep-text-primary)', fontWeight: 600 }}>
                   {board.viewMode === 'pcb' ? '2D PCB Layout Editor' : '2D Schematic Capture'}
                 </span>
-                <span style={{ color: '#6b7280', fontFamily: 'var(--cad-font-mono)', fontSize: 10.5 }}>
+                <span className="ep-mono-num" style={{ color: 'var(--ep-text-muted)', fontSize: 10.5 }}>
                   {activeViewMeta.netCount} nets / {activeViewMeta.componentCount} parts
                 </span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                <div style={{ display: 'inline-flex', background: '#101114', border: '1px solid rgba(255,255,255,0.09)', borderRadius: 4, padding: 2, gap: 2 }}>
+                <div style={{ display: 'inline-flex', background: 'var(--ep-bg-void)', border: '1px solid var(--ep-border-hairline)', borderRadius: 4, padding: 2, gap: 2 }}>
                   <button
                     data-testid="board-stage-split"
                     onClick={() => setStageLayout('split')}
                     style={{
-                      background: stageLayout === 'split' ? '#2563eb' : 'transparent',
-                      color: stageLayout === 'split' ? '#ffffff' : '#9ca3af',
-                      border: 'none',
+                      background: stageLayout === 'split' ? 'var(--ep-accent-soft)' : 'transparent',
+                      color: stageLayout === 'split' ? 'var(--ep-accent-text)' : 'var(--ep-text-secondary)',
+                      border: stageLayout === 'split' ? '1px solid var(--ep-accent-border)' : '1px solid transparent',
                       borderRadius: 3,
                       padding: '2px 8px',
                       fontSize: 10.5,
@@ -688,9 +689,9 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
                     data-testid="board-stage-full"
                     onClick={() => setStageLayout('full')}
                     style={{
-                      background: stageLayout === 'full' ? '#2563eb' : 'transparent',
-                      color: stageLayout === 'full' ? '#ffffff' : '#9ca3af',
-                      border: 'none',
+                      background: stageLayout === 'full' ? 'var(--ep-accent-soft)' : 'transparent',
+                      color: stageLayout === 'full' ? 'var(--ep-accent-text)' : 'var(--ep-text-secondary)',
+                      border: stageLayout === 'full' ? '1px solid var(--ep-accent-border)' : '1px solid transparent',
                       borderRadius: 3,
                       padding: '2px 8px',
                       fontSize: 10.5,
@@ -790,9 +791,9 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
             style={{
               padding: '5px 4px',
               borderRadius: 5,
-              border: boardTab === tid ? '1px solid #3b82f6' : '1px solid rgba(148,163,184,0.16)',
-              background: boardTab === tid ? 'rgba(59,130,246,0.22)' : '#202229',
-              color: boardTab === tid ? '#f8fafc' : '#94a3b8',
+              border: boardTab === tid ? '1px solid var(--ep-accent-border)' : '1px solid var(--ep-border-hairline)',
+              background: boardTab === tid ? 'var(--ep-accent-soft)' : 'var(--ep-bg-elevated)',
+              color: boardTab === tid ? 'var(--ep-accent-text)' : 'var(--ep-text-secondary)',
               fontWeight: boardTab === tid ? 600 : 500,
               fontSize: 11,
               cursor: 'pointer',
@@ -1225,41 +1226,42 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
 }
 
 const boxStyle: React.CSSProperties = {
-  background: 'rgba(13,19,30,0.75)',
-  border: '1px solid rgba(255,255,255,0.09)',
+  background: 'var(--ep-bg-elevated)',
+  border: '1px solid var(--ep-border-hairline)',
   borderRadius: 6,
-  padding: '6px 8px',
+  padding: '8px 10px',
   marginBottom: 8,
 };
 const hdrStyle: React.CSSProperties = {
   fontSize: 10,
-  fontWeight: 700,
-  color: '#94a3b8',
-  letterSpacing: 0.5,
-  marginBottom: 5,
+  fontWeight: 600,
+  color: 'var(--ep-text-secondary)',
+  letterSpacing: '0.05em',
+  marginBottom: 6,
 };
 const inputStyle: React.CSSProperties = {
-  background: '#141518',
-  color: '#eceff4',
-  border: '1px solid #2b3a4f',
+  background: 'var(--ep-bg-input)',
+  color: 'var(--ep-text-primary)',
+  border: '1px solid var(--ep-border-strong)',
   borderRadius: 4,
-  padding: '3px 5px',
+  padding: '3px 6px',
   fontSize: 11,
-  fontFamily: 'monospace',
+  fontFamily: 'var(--ep-font-mono)',
+  fontVariantNumeric: 'tabular-nums',
 };
 const miniBtn: React.CSSProperties = {
-  background: '#1c2635',
-  color: '#eceff4',
-  border: '1px solid #3a4a60',
-  borderRadius: 5,
+  background: 'var(--ep-bg-elevated)',
+  color: 'var(--ep-text-primary)',
+  border: '1px solid var(--ep-border-strong)',
+  borderRadius: 4,
   padding: '3px 7px',
   fontSize: 11,
   cursor: 'pointer',
 };
 const tinyBtn: React.CSSProperties = {
   background: 'transparent',
-  color: '#94a3b8',
-  border: '1px solid #334155',
+  color: 'var(--ep-text-secondary)',
+  border: '1px solid var(--ep-border-hairline)',
   borderRadius: 4,
   padding: '0 5px',
   fontSize: 10,

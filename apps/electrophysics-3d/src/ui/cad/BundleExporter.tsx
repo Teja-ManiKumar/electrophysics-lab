@@ -89,7 +89,7 @@ function downloadBundle(bundle: Bundle): void {
 }
 
 const WORKSPACE_LABEL: Record<LabState['workspace'], string | null> = {
-  quantum: 'Quantum Co-Inventor', silicon: 'Silicon Forensics', logic: null, soc: 'SoC Architecture', board: null, library: null,
+  quantum: 'Quantum Co-Inventor', silicon: 'Silicon Forensics', logic: null, soc: 'SoC Architecture', board: null, multiphysics: null, library: null,
 };
 
 export function BundleExporter({ state, compact = false }: { state: LabState; compact?: boolean }) {

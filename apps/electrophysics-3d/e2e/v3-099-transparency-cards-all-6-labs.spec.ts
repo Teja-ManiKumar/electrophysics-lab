@@ -27,23 +27,36 @@ test('V3-099 renders live PhysicsTransparencyCard across all 6 labs and interact
     await page.getByTestId(entry.tab).click();
     const card = page.locator(`[data-testid="physics-transparency-card"][data-lab="${entry.labId}"]`).first();
     await expect(card).toBeVisible({ timeout: 15_000 });
+    // Compact collapsed header must immediately show tier pill + 1-line equation summary.
     await expect(card.getByTestId('validation-tier-pill')).toContainText('MODEL_PREDICTED_PRE_HARDWARE');
     await expect(card.getByTestId('transparency-equations')).toContainText(entry.eqSubstring);
+    await expect(card).not.toHaveAttribute('open', '');
+    // Expanding Details reveals full ExecutionProfile, Unmodeled Risks, Spec, and Scorecard links.
+    await card.locator('summary').click();
     await expect(card.getByTestId('transparency-exec-profile')).toContainText('native_desktop');
     await expect(card.getByTestId('transparency-unmodeled-risks')).toContainText('Unmodeled Risks');
     await expect(card.getByTestId('transparency-spec-link')).toBeVisible();
     await expect(card.getByTestId('transparency-scorecard-link')).toBeVisible();
   }
 
-  // 2. Verify 6th studio lab: Multiphysics (V6MultiPhysicsStudio inside BottomDock)
+  // 2. Verify 6th studio lab: Multiphysics (promoted top-level tab + BottomDock V6MultiPhysicsStudio)
+  await page.getByTestId('workspace-tab-multiphysics').click();
+  const mpTopCard = page.locator('[data-testid="physics-transparency-card"][data-lab="multiphysics"]').first();
+  await expect(mpTopCard).toBeVisible({ timeout: 15_000 });
+  await expect(mpTopCard.getByTestId('validation-tier-pill')).toContainText('MODEL_PREDICTED_PRE_HARDWARE');
+  await expect(mpTopCard.getByTestId('transparency-equations')).toContainText('Radau IIA-5');
+  await mpTopCard.locator('summary').click();
+  await expect(mpTopCard.getByTestId('transparency-unmodeled-risks')).toContainText('Unmodeled Risks');
+
   await page.getByTestId('workspace-tab-silicon').click();
   await page.evaluate(() => {
     window.dispatchEvent(new CustomEvent('ep:open-v6-studio'));
   });
-  const mpCard = page.locator('[data-testid="physics-transparency-card"][data-lab="multiphysics"]').first();
+  const mpCard = page.locator('[data-testid="v6-multiphysics-studio"] [data-testid="physics-transparency-card"][data-lab="multiphysics"]').first();
   await expect(mpCard).toBeVisible({ timeout: 15_000 });
   await expect(mpCard.getByTestId('validation-tier-pill')).toContainText('MODEL_PREDICTED_PRE_HARDWARE');
   await expect(mpCard.getByTestId('transparency-equations')).toContainText('Radau IIA-5');
+  await mpCard.locator('summary').click();
   await expect(mpCard.getByTestId('transparency-unmodeled-risks')).toContainText('Unmodeled Risks');
 
   // 3. Verify guided interactive "Invent -> Simulate -> Stress -> Export" workflow inside AcademyDrawer

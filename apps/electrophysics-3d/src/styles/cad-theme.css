@@ -1,24 +1,24 @@
-/* Electrophysics Lab — Commercial Desktop CAD / EDA Theme (Matte Charcoal) */
+/* Electrophysics Lab — Obsidian Precision Desktop CAD / EDA Theme */
 
 :root {
   color-scheme: dark;
-  --cad-bg-canvas: #111216;
-  --cad-bg-chrome: #141518;
-  --cad-bg-panel: #191a1f;
-  --cad-bg-surface: #22242b;
-  --cad-bg-surface-hover: #2a2d36;
-  --cad-bg-input: #101114;
-  --cad-border-hairline: rgba(255, 255, 255, 0.08);
-  --cad-border-default: rgba(255, 255, 255, 0.13);
+  --cad-bg-canvas: var(--ep-bg-void, #0b0d11);
+  --cad-bg-chrome: var(--ep-bg-panel, #12151b);
+  --cad-bg-panel: var(--ep-bg-panel, #12151b);
+  --cad-bg-surface: var(--ep-bg-elevated, #181c24);
+  --cad-bg-surface-hover: var(--ep-bg-elevated-hover, #1f242f);
+  --cad-bg-input: var(--ep-bg-input, #0e1116);
+  --cad-border-hairline: var(--ep-border-hairline, rgba(255, 255, 255, 0.08));
+  --cad-border-default: var(--ep-border-strong, rgba(255, 255, 255, 0.14));
   --cad-border-strong: rgba(255, 255, 255, 0.22);
-  --cad-accent: #3b82f6;
-  --cad-accent-solid: #2563eb;
-  --cad-accent-soft: rgba(59, 130, 246, 0.16);
-  --cad-text-primary: #e4e6eb;
-  --cad-text-secondary: #9ca3af;
-  --cad-text-muted: #6b7280;
-  --cad-font-ui: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  --cad-font-mono: 'Cascadia Code', 'Cascadia Mono', 'Consolas', ui-monospace, monospace;
+  --cad-accent: var(--ep-accent, #38bdf8);
+  --cad-accent-solid: #0284c7;
+  --cad-accent-soft: var(--ep-accent-soft, rgba(56, 189, 248, 0.14));
+  --cad-text-primary: var(--ep-text-primary, #eceff4);
+  --cad-text-secondary: var(--ep-text-secondary, #94a3b8);
+  --cad-text-muted: var(--ep-text-muted, #64748b);
+  --cad-font-ui: var(--ep-font-sans, 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif);
+  --cad-font-mono: var(--ep-font-mono, 'Cascadia Code', 'JetBrains Mono', 'SF Mono', Consolas, monospace);
 }
 
 html,

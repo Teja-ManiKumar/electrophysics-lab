@@ -1,5 +1,4 @@
 import React from 'react';
-import type { QualityLevel } from '../../engine/renderer.js';
 
 interface Props {
   activeTool: 'select' | 'place' | 'wire' | 'probe';
@@ -14,8 +13,6 @@ interface Props {
   onToggleInspector: () => void;
   dockOpen: boolean;
   onToggleInstruments: () => void;
-  graphicsPreset: QualityLevel;
-  onChangePreset: (level: QualityLevel) => void;
 }
 
 function RailButton({
@@ -42,10 +39,10 @@ function RailButton({
         position: 'relative',
         width: 34,
         height: 34,
-        borderRadius: 6,
-        border: active ? '1px solid rgba(59,130,246,0.55)' : '1px solid transparent',
-        background: active ? 'rgba(59,130,246,0.22)' : 'transparent',
-        color: active ? '#e0f2fe' : '#94a3b8',
+        borderRadius: 'var(--ep-radius-md)',
+        border: active ? '1px solid var(--ep-accent-border)' : '1px solid transparent',
+        background: active ? 'var(--ep-accent-soft)' : 'transparent',
+        color: active ? 'var(--ep-accent-text)' : 'var(--ep-text-secondary)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -56,13 +53,13 @@ function RailButton({
       {children}
       {shortcut && (
         <span
+          className="ep-mono-num"
           style={{
             position: 'absolute',
             right: 2,
             bottom: 1,
             fontSize: 8.5,
-            fontFamily: 'monospace',
-            color: active ? '#93c5fd' : '#64748b',
+            color: active ? 'var(--ep-accent)' : 'var(--ep-text-muted)',
             lineHeight: 1,
           }}
         >
@@ -80,8 +77,8 @@ export function CadToolRail(props: Props): React.ReactElement {
       style={{
         width: 46,
         flexShrink: 0,
-        background: '#141518',
-        borderRight: '1px solid rgba(255,255,255,0.08)',
+        background: 'var(--ep-bg-panel)',
+        borderRight: '1px solid var(--ep-border-hairline)',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
@@ -143,7 +140,7 @@ export function CadToolRail(props: Props): React.ReactElement {
         </svg>
       </RailButton>
 
-      <div style={{ width: 24, height: 1, background: 'rgba(255,255,255,0.08)', margin: '4px 0' }} />
+      <div style={{ width: 24, height: 1, background: 'var(--ep-border-hairline)', margin: '4px 0' }} />
 
       <RailButton
         active={props.peelActive}
@@ -180,7 +177,7 @@ export function CadToolRail(props: Props): React.ReactElement {
         </svg>
       </RailButton>
 
-      <div style={{ width: 24, height: 1, background: 'rgba(255,255,255,0.08)', margin: '4px 0' }} />
+      <div style={{ width: 24, height: 1, background: 'var(--ep-border-hairline)', margin: '4px 0' }} />
 
       <RailButton
         active={props.dockOpen}
@@ -205,36 +202,6 @@ export function CadToolRail(props: Props): React.ReactElement {
           <line x1="15" y1="3" x2="15" y2="21" />
         </svg>
       </RailButton>
-
-      <div style={{ flex: 1 }} />
-
-      {/* Compact Graphics Quality Selector */}
-      <span style={{ fontSize: 8.5, fontFamily: 'var(--cad-font-mono)', color: '#6b7280', letterSpacing: '0.06em', marginBottom: 2 }}>GFX</span>
-      <select
-        data-testid="graphics-preset-select"
-        aria-label="Graphics quality preset"
-        title="Graphics Quality (Ultra / High / Medium / Low)"
-        value={props.graphicsPreset}
-        onChange={(e) => props.onChangePreset(e.target.value as QualityLevel)}
-        style={{
-          width: 38,
-          height: 22,
-          fontSize: 9.5,
-          fontFamily: 'monospace',
-          background: '#191a1f',
-          color: '#9ca3af',
-          border: '1px solid rgba(255,255,255,0.12)',
-          borderRadius: 4,
-          textAlign: 'center',
-          cursor: 'pointer',
-          padding: 0,
-        }}
-      >
-        <option value="ultra">ULT</option>
-        <option value="high">HI</option>
-        <option value="medium">MED</option>
-        <option value="low">LOW</option>
-      </select>
     </aside>
   );
 }

@@ -304,7 +304,7 @@ export interface LabState {
   graphicsPreset: 'ultra' | 'high' | 'medium' | 'low';
   hover: { name: string; meta: string; x: number; y: number } | null;
   cursor: { x: number; y: number; z: number } | null;
-  workspace: 'quantum' | 'silicon' | 'logic' | 'soc' | 'board' | 'library';
+  workspace: 'quantum' | 'silicon' | 'logic' | 'soc' | 'board' | 'multiphysics' | 'library';
   logic: LogicWorkspaceState;
   board: BoardWorkspaceState;
   studioConfigs?: StudioConfigsState;
