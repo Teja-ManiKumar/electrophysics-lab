@@ -4,6 +4,7 @@ pub mod batch_runner;
 pub mod bench_protocol;
 pub mod binary_frame;
 pub mod fab_export;
+pub mod fmi3;
 pub mod fmi_cosim;
 pub mod hardware_ingestion;
 pub mod job_stream;
@@ -41,13 +42,25 @@ pub use fab_export::{
     verify_fab_manifest, FabArtifact, FabExportRequest, FabExportTarget, FabFormat, FabManifest,
     FpgaBundleExport, FAB_MANIFEST_VERSION,
 };
+pub use fmi3::{
+    build_electrical_fmu3_md, build_mechanical_fmu3_md, build_motor_3fmu_links,
+    build_thermal_fmu3_md, export_fmi3_xml, parse_fmi3_xml, run_coupled_3fmu_vs_monolithic_dae,
+    run_fmi3_cli_summary, run_motor_monolithic_dae_reference, seal_fmi3_bundle, verify_fmi3_bundle,
+    Coupled3FmuComparisonReport, CoupledFmiMaster, Fmi3Causality, Fmi3CoSimulationCapabilities,
+    Fmi3CouplingScheme, Fmi3DoStepResult, Fmi3EventUpdateInfo, Fmi3Initial, Fmi3Instance,
+    Fmi3InterfaceMode, Fmi3IntervalVariability, Fmi3MasterConfig, Fmi3MasterReport,
+    Fmi3MasterSample, Fmi3ModelDescription, Fmi3ModelExchangeCapabilities, Fmi3ModelStructure,
+    Fmi3PortLink, Fmi3SealedBundle, Fmi3State, Fmi3StateSnapshot, Fmi3StructureEntry,
+    Fmi3Variability, Fmi3Variable, Fmi3VariableType, MotorCoupledParams, MotorDomainFmu3,
+    FMI3_MANIFEST_VERSION, FMI_VERSION_3_0,
+};
 pub use fmi_cosim::{
     acausal_spec_for_fmi_preset, build_fmi2_bundle, export_fmi2_model_description_xml,
     fmi2_model_description_from_acausal, parse_fmi2_model_description_xml, run_fmi2_coupled_cosim,
     run_fmi_cosim_preset, CoupledFmi2CoSimReport, Fmi2AcausalSlave, Fmi2BundleExport,
-    Fmi2SlaveState, FmiCausality, FmiCoSimCapabilities, FmiCoSimPresetReport, FmiDefaultExperiment,
-    FmiModelDescription, FmiScalarVariable, FmiVariability, FMI_BRIDGE_MANIFEST_VERSION,
-    FMI_VERSION_2_0,
+    Fmi2InterfaceKind, Fmi2SlaveSnapshot, Fmi2SlaveState, FmiCausality, FmiCoSimCapabilities,
+    FmiCoSimPresetReport, FmiDefaultExperiment, FmiModelDescription, FmiScalarVariable,
+    FmiVariability, FMI_BRIDGE_MANIFEST_VERSION, FMI_VERSION_2_0,
 };
 pub use hardware_ingestion::{
     ingest_heldout_hardware_calibration, verify_hardware_calibration_report,

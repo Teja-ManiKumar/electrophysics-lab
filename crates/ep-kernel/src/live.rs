@@ -1513,6 +1513,10 @@ pub enum LivePayload {
         #[serde(default = "default_hybrid_dae_mode")]
         mode: String,
     },
+    Fmi3MasterCosim {
+        #[serde(default = "default_fmi3_mode")]
+        mode: String,
+    },
     FmiCoSim {
         #[serde(default = "default_fmi_cosim_preset")]
         preset: String,
@@ -1851,6 +1855,10 @@ fn default_asic_signoff_preset() -> String {
 }
 fn default_true_flag() -> bool {
     true
+}
+
+fn default_fmi3_mode() -> String {
+    "coupled_3fmu".into()
 }
 
 fn default_techmap_preset() -> String {
@@ -7919,6 +7927,75 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "ep-circuit::dae_runtime",
+                    None,
+                    val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::Fmi3MasterCosim { mode } => {
+            let res: Result<serde_json::Value, String> = (|| match mode.as_str() {
+                "coupled_3fmu" | "compare_schemes" => {
+                    let cmp = crate::fmi3::run_coupled_3fmu_vs_monolithic_dae()?;
+                    serde_json::to_value(cmp).map_err(|e| e.to_string())
+                }
+                "xml_roundtrip" => {
+                    let params = crate::fmi3::MotorCoupledParams::default();
+                    let md = crate::fmi3::build_electrical_fmu3_md(&params, true, true);
+                    let bundle = crate::fmi3::seal_fmi3_bundle(&md)?;
+                    let parsed = crate::fmi3::verify_fmi3_bundle(&bundle)?;
+                    Ok(serde_json::json!({
+                        "fmiVersion": parsed.fmi_version,
+                        "xmlRoundTripExact": parsed == md,
+                        "xmlSha256": bundle.xml_sha256,
+                        "manifestSha256": bundle.manifest_sha256,
+                        "variableCount": parsed.variables.len(),
+                    }))
+                }
+                "model_exchange_clocked" => {
+                    use crate::fmi3::{
+                        Fmi3Instance, Fmi3InterfaceMode, MotorCoupledParams, MotorDomainFmu3,
+                        VR_ELEC_OVERCURRENT, VR_ELEC_TICK_COUNT,
+                    };
+                    let params = MotorCoupledParams::default();
+                    let mut me =
+                        MotorDomainFmu3::electrical(params, Fmi3InterfaceMode::ModelExchange);
+                    me.enter_initialization_mode(Some(1e-8), 0.0, Some(0.05))?;
+                    me.exit_initialization_mode()?;
+                    let _ = me.update_discrete_states()?;
+                    me.enter_continuous_time_mode()?;
+                    let mut ticks = 0i32;
+                    let mut latched = false;
+                    for k in 1..=5 {
+                        me.set_time((k as f64) * 0.01)?;
+                        me.enter_event_mode()?;
+                        let _ = me.update_discrete_states()?;
+                        ticks = me.get_int32(&[VR_ELEC_TICK_COUNT])?[0];
+                        latched = me.get_boolean(&[VR_ELEC_OVERCURRENT])?[0];
+                        me.enter_continuous_time_mode()?;
+                    }
+                    me.terminate()?;
+                    me.free_instance()?;
+                    Ok(serde_json::json!({
+                        "fmiVersion": crate::fmi3::FMI_VERSION_3_0,
+                        "mode": "model_exchange_clocked",
+                        "ticksFired": ticks,
+                        "overcurrentLatched": latched,
+                    }))
+                }
+                other => Err(format!("unknown fmi3MasterCosim mode '{other}'")),
+            })();
+            match res {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "ep-kernel::fmi3",
                     None,
                     val,
                 ),

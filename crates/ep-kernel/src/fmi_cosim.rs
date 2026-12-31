@@ -634,17 +634,40 @@ pub fn parse_fmi2_model_description_xml(xml: &str) -> Result<FmiModelDescription
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum Fmi2InterfaceKind {
+    CoSimulation,
+    ModelExchange,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Fmi2SlaveState {
     Instantiated,
     InitializationMode,
+    EventMode,
+    ContinuousTimeMode,
     StepComplete,
     Terminated,
+    Freed,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Fmi2SlaveSnapshot {
+    pub state: Fmi2SlaveState,
+    pub current_time: f64,
+    pub stop_time: Option<f64>,
+    pub current_values: BTreeMap<String, f64>,
+    pub dae_parameters: BTreeMap<String, f64>,
+    pub dae_initial_guesses: BTreeMap<String, f64>,
+    pub max_residual_seen: f64,
 }
 
 #[derive(Debug, Clone)]
 pub struct Fmi2AcausalSlave {
     pub model_description: FmiModelDescription,
     dae: CompiledAcausalDae,
+    interface_kind: Fmi2InterfaceKind,
     state: Fmi2SlaveState,
     current_time: f64,
     stop_time: Option<f64>,
@@ -661,6 +684,33 @@ impl Fmi2AcausalSlave {
         input_params: &[&str],
         integrator: AcausalIntegratorKind,
     ) -> Result<Self, String> {
+        Self::fmi2_instantiate_with_kind(
+            spec,
+            input_params,
+            integrator,
+            Fmi2InterfaceKind::CoSimulation,
+        )
+    }
+
+    pub fn fmi2_instantiate_model_exchange(
+        spec: &AcausalSystemSpec,
+        input_params: &[&str],
+        integrator: AcausalIntegratorKind,
+    ) -> Result<Self, String> {
+        Self::fmi2_instantiate_with_kind(
+            spec,
+            input_params,
+            integrator,
+            Fmi2InterfaceKind::ModelExchange,
+        )
+    }
+
+    fn fmi2_instantiate_with_kind(
+        spec: &AcausalSystemSpec,
+        input_params: &[&str],
+        integrator: AcausalIntegratorKind,
+        interface_kind: Fmi2InterfaceKind,
+    ) -> Result<Self, String> {
         let md = fmi2_model_description_from_acausal(spec, input_params, 1.0, 0.05)?;
         let dae = compile_acausal_dae(spec)?;
         let mut vr_to_name = BTreeMap::new();
@@ -674,6 +724,7 @@ impl Fmi2AcausalSlave {
         Ok(Self {
             model_description: md,
             dae,
+            interface_kind,
             state: Fmi2SlaveState::Instantiated,
             current_time: 0.0,
             stop_time: None,
@@ -683,6 +734,52 @@ impl Fmi2AcausalSlave {
             current_values,
             max_residual_seen: 0.0,
         })
+    }
+
+    pub fn state(&self) -> Fmi2SlaveState {
+        self.state
+    }
+
+    pub fn interface_kind(&self) -> Fmi2InterfaceKind {
+        self.interface_kind
+    }
+
+    pub fn fmi2_get_fmu_state(&self) -> Result<Fmi2SlaveSnapshot, String> {
+        if matches!(
+            self.state,
+            Fmi2SlaveState::Instantiated | Fmi2SlaveState::Freed
+        ) {
+            return Err(format!(
+                "fmi2GetFMUstate disallowed in state {:?}",
+                self.state
+            ));
+        }
+        Ok(Fmi2SlaveSnapshot {
+            state: self.state,
+            current_time: self.current_time,
+            stop_time: self.stop_time,
+            current_values: self.current_values.clone(),
+            dae_parameters: self.dae.spec.parameters.clone(),
+            dae_initial_guesses: self.dae.spec.initial_guesses.clone(),
+            max_residual_seen: self.max_residual_seen,
+        })
+    }
+
+    pub fn fmi2_set_fmu_state(&mut self, snapshot: &Fmi2SlaveSnapshot) -> Result<(), String> {
+        if self.state == Fmi2SlaveState::Freed {
+            return Err("fmi2SetFMUstate disallowed after fmi2FreeInstance".into());
+        }
+        if snapshot.state == Fmi2SlaveState::Freed {
+            return Err("fmi2SetFMUstate cannot restore Freed snapshot".into());
+        }
+        self.state = snapshot.state;
+        self.current_time = snapshot.current_time;
+        self.stop_time = snapshot.stop_time;
+        self.current_values = snapshot.current_values.clone();
+        self.dae.spec.parameters = snapshot.dae_parameters.clone();
+        self.dae.spec.initial_guesses = snapshot.dae_initial_guesses.clone();
+        self.max_residual_seen = snapshot.max_residual_seen;
+        Ok(())
     }
 
     pub fn value_reference_of(&self, name: &str) -> Result<u32, String> {
@@ -734,13 +831,106 @@ impl Fmi2AcausalSlave {
             self.current_values = s0.values.clone();
             self.max_residual_seen = self.max_residual_seen.max(s0.max_residual);
         }
-        self.state = Fmi2SlaveState::StepComplete;
+        self.state = match self.interface_kind {
+            Fmi2InterfaceKind::CoSimulation => Fmi2SlaveState::StepComplete,
+            Fmi2InterfaceKind::ModelExchange => Fmi2SlaveState::EventMode,
+        };
         Ok(())
     }
 
+    pub fn fmi2_enter_continuous_time_mode(&mut self) -> Result<(), String> {
+        if self.interface_kind != Fmi2InterfaceKind::ModelExchange {
+            return Err("fmi2EnterContinuousTimeMode requires ModelExchange interface".into());
+        }
+        if self.state != Fmi2SlaveState::EventMode {
+            return Err(format!(
+                "fmi2EnterContinuousTimeMode requires EventMode, got {:?}",
+                self.state
+            ));
+        }
+        self.state = Fmi2SlaveState::ContinuousTimeMode;
+        Ok(())
+    }
+
+    pub fn fmi2_enter_event_mode(&mut self) -> Result<(), String> {
+        if self.interface_kind != Fmi2InterfaceKind::ModelExchange {
+            return Err("fmi2EnterEventMode requires ModelExchange interface".into());
+        }
+        if self.state != Fmi2SlaveState::ContinuousTimeMode {
+            return Err(format!(
+                "fmi2EnterEventMode requires ContinuousTimeMode, got {:?}",
+                self.state
+            ));
+        }
+        self.state = Fmi2SlaveState::EventMode;
+        Ok(())
+    }
+
+    pub fn fmi2_new_discrete_states(&mut self) -> Result<bool, String> {
+        if self.interface_kind != Fmi2InterfaceKind::ModelExchange {
+            return Err("fmi2NewDiscreteStates requires ModelExchange interface".into());
+        }
+        if self.state != Fmi2SlaveState::EventMode {
+            return Err(format!(
+                "fmi2NewDiscreteStates requires EventMode, got {:?}",
+                self.state
+            ));
+        }
+        Ok(false)
+    }
+
+    pub fn fmi2_set_time(&mut self, time: f64) -> Result<(), String> {
+        if self.interface_kind != Fmi2InterfaceKind::ModelExchange {
+            return Err("fmi2SetTime requires ModelExchange interface".into());
+        }
+        if !matches!(
+            self.state,
+            Fmi2SlaveState::EventMode | Fmi2SlaveState::ContinuousTimeMode
+        ) {
+            return Err(format!("fmi2SetTime disallowed in state {:?}", self.state));
+        }
+        if !time.is_finite() || time < self.current_time - 1e-12 {
+            return Err(format!("fmi2SetTime invalid time {time}"));
+        }
+        self.current_time = time;
+        Ok(())
+    }
+
+    pub fn fmi2_get_derivatives(&self) -> Result<Vec<f64>, String> {
+        if self.interface_kind != Fmi2InterfaceKind::ModelExchange {
+            return Err("fmi2GetDerivatives requires ModelExchange interface".into());
+        }
+        if self.state != Fmi2SlaveState::ContinuousTimeMode {
+            return Err(format!(
+                "fmi2GetDerivatives requires ContinuousTimeMode, got {:?}",
+                self.state
+            ));
+        }
+        let mut probe_dae = self.dae.clone();
+        probe_dae.spec.initial_guesses = self.current_values.clone();
+        let h = 1e-7_f64;
+        let rep = probe_dae.simulate(&AcausalSimOptions {
+            t_end_s: h,
+            dt_s: h,
+            integrator: self.integrator,
+            newton_tol: 1e-11,
+            max_newton_iters: 40,
+        })?;
+        let mut derivs = Vec::with_capacity(self.dae.report.dynamic_states.len());
+        for state_name in &self.dae.report.dynamic_states {
+            let v0 = self.current_values.get(state_name).copied().unwrap_or(0.0);
+            let v1 = rep.final_values.get(state_name).copied().unwrap_or(v0);
+            derivs.push((v1 - v0) / h);
+        }
+        Ok(derivs)
+    }
+
     pub fn fmi2_set_real(&mut self, vrs: &[u32], values: &[f64]) -> Result<(), String> {
-        if self.state == Fmi2SlaveState::Terminated {
-            return Err("cannot call fmi2SetReal after fmi2Terminate".into());
+        if matches!(
+            self.state,
+            Fmi2SlaveState::Terminated | Fmi2SlaveState::Freed
+        ) {
+            return Err(format!("cannot call fmi2SetReal in state {:?}", self.state));
         }
         if vrs.len() != values.len() {
             return Err("fmi2SetReal vrs/values length mismatch".into());
@@ -748,6 +938,24 @@ impl Fmi2AcausalSlave {
         for (&vr, &val) in vrs.iter().zip(values.iter()) {
             if !val.is_finite() {
                 return Err(format!("fmi2SetReal non-finite value for VR {vr}"));
+            }
+            let var_meta = self
+                .model_description
+                .variables
+                .iter()
+                .find(|v| v.value_reference == vr)
+                .ok_or_else(|| format!("unknown FMI valueReference {vr}"))?;
+            if var_meta.causality == FmiCausality::Parameter
+                && var_meta.variability == FmiVariability::Fixed
+                && !matches!(
+                    self.state,
+                    Fmi2SlaveState::Instantiated | Fmi2SlaveState::InitializationMode
+                )
+            {
+                return Err(format!(
+                    "cannot set fixed parameter '{}' in state {:?}",
+                    var_meta.name, self.state
+                ));
             }
             let name = self
                 .vr_to_name
@@ -766,8 +974,11 @@ impl Fmi2AcausalSlave {
     }
 
     pub fn fmi2_get_real(&self, vrs: &[u32]) -> Result<Vec<f64>, String> {
-        if self.state == Fmi2SlaveState::Instantiated {
-            return Err("fmi2GetReal requires initialization or stepping state".into());
+        if matches!(
+            self.state,
+            Fmi2SlaveState::Instantiated | Fmi2SlaveState::Freed
+        ) {
+            return Err(format!("fmi2GetReal disallowed in state {:?}", self.state));
         }
         let mut out = Vec::with_capacity(vrs.len());
         for &vr in vrs {
@@ -793,8 +1004,14 @@ impl Fmi2AcausalSlave {
         current_communication_point: f64,
         communication_step_size: f64,
     ) -> Result<(), String> {
+        if self.interface_kind != Fmi2InterfaceKind::CoSimulation {
+            return Err("fmi2DoStep requires CoSimulation interface".into());
+        }
         if self.state != Fmi2SlaveState::StepComplete {
-            return Err("fmi2DoStep requires StepComplete state".into());
+            return Err(format!(
+                "fmi2DoStep requires StepComplete state, got {:?}",
+                self.state
+            ));
         }
         if !communication_step_size.is_finite() || communication_step_size <= 0.0 {
             return Err(format!(
@@ -828,7 +1045,27 @@ impl Fmi2AcausalSlave {
     }
 
     pub fn fmi2_terminate(&mut self) -> Result<(), String> {
+        if matches!(
+            self.state,
+            Fmi2SlaveState::Instantiated | Fmi2SlaveState::Terminated | Fmi2SlaveState::Freed
+        ) {
+            return Err(format!(
+                "fmi2Terminate disallowed in state {:?}",
+                self.state
+            ));
+        }
         self.state = Fmi2SlaveState::Terminated;
+        Ok(())
+    }
+
+    pub fn fmi2_free_instance(&mut self) -> Result<(), String> {
+        if self.state != Fmi2SlaveState::Terminated {
+            return Err(format!(
+                "fmi2FreeInstance requires Terminated state, got {:?}",
+                self.state
+            ));
+        }
+        self.state = Fmi2SlaveState::Freed;
         Ok(())
     }
 

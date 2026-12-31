@@ -3,6 +3,10 @@
 
 use ep_kernel::batch_runner::{run_json_document_with_profile, BATCH_PROTOCOL_VERSION};
 use ep_kernel::fab_export::{write_fab_bundle_to_dir, FabManifest, FAB_MANIFEST_VERSION};
+use ep_kernel::fmi3::{
+    build_electrical_fmu3_md, run_fmi3_cli_summary, seal_fmi3_bundle, verify_fmi3_bundle,
+    Fmi3SealedBundle, MotorCoupledParams, FMI_VERSION_3_0,
+};
 use ep_kernel::fmi_cosim::{build_fmi2_bundle, parse_fmi2_model_description_xml, FMI_VERSION_2_0};
 use ep_kernel::sidecar_gate::{
     seal_sidecar_manifest, sha256_file_hex, verify_sidecar_binaries_on_disk, SidecarSealEntry,
@@ -25,6 +29,9 @@ struct CliArgs {
     export_dir: Option<String>,
     fmi_export_dir: Option<String>,
     fmi_import_xml: Option<String>,
+    fmi3_verify: bool,
+    fmi3_export_dir: Option<String>,
+    fmi3_import_xml: Option<String>,
     va_compile_path: Option<String>,
     acausal_path: Option<String>,
     sv_compile_paths: Vec<String>,
@@ -51,6 +58,9 @@ fn parse_args() -> Result<CliArgs, String> {
         export_dir: None,
         fmi_export_dir: None,
         fmi_import_xml: None,
+        fmi3_verify: false,
+        fmi3_export_dir: None,
+        fmi3_import_xml: None,
         va_compile_path: None,
         acausal_path: None,
         sv_compile_paths: Vec::new(),
@@ -143,6 +153,19 @@ fn parse_args() -> Result<CliArgs, String> {
                     .ok_or_else(|| "missing XML path after --fmi-import".to_string())?;
                 cfg.fmi_import_xml = Some(val);
             }
+            "--fmi3" => cfg.fmi3_verify = true,
+            "--fmi3-export" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "missing directory path after --fmi3-export".to_string())?;
+                cfg.fmi3_export_dir = Some(val);
+            }
+            "--fmi3-import" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "missing XML path after --fmi3-import".to_string())?;
+                cfg.fmi3_import_xml = Some(val);
+            }
             "--sv-compile" => {
                 let val = args
                     .next()
@@ -213,6 +236,9 @@ fn print_usage() {
                --fmi-export <DIR>      Export FMI 2.0 modelDescription.xml + SHA-256 bundle to DIR\n\
                --fmi-import <XML>      Parse & verify FMI 2.0 modelDescription.xml and emit JSON summary\n\
                --fmi-preset <NAME>     Acausal model preset for --fmi-export (default: electro_thermal_loop_tearing)\n\
+               --fmi3                  Run FMI 3.0 XML round-trip, seal & coupled 3-FMU master check\n\
+               --fmi3-export <DIR>     Export FMI 3.0 modelDescription.xml + SHA-256 sealed bundle\n\
+               --fmi3-import <XML>     Parse & verify FMI 3.0 modelDescription.xml\n\
                --stackup <FILE>        Analyze 2L-16L+ PCB stackup JSON or S-expr file\n\
                --acausal <FILE>        Compile, SI-check & simulate sovereign acausal multiphysics model\n\
                --sidecar-seal <EXE>    Compute SHA-256 & emit sealed SidecarSealManifest JSON for EXE\n\
@@ -474,6 +500,84 @@ fn main() -> ExitCode {
             }
             Err(e) => {
                 eprintln!("ep-kernel-cli Verilog-A compile/sim refused: {e}");
+                return ExitCode::from(1);
+            }
+        }
+    }
+
+    if cfg.fmi3_verify {
+        match run_fmi3_cli_summary() {
+            Ok(val) => {
+                println!("{}", serde_json::to_string_pretty(&val).unwrap_or_default());
+                return ExitCode::SUCCESS;
+            }
+            Err(e) => {
+                eprintln!("ep-kernel-cli --fmi3 error: {e}");
+                return ExitCode::from(1);
+            }
+        }
+    }
+
+    if let Some(ref out_dir) = cfg.fmi3_export_dir {
+        let params = MotorCoupledParams::default();
+        let md = build_electrical_fmu3_md(&params, true, true);
+        match seal_fmi3_bundle(&md) {
+            Ok(bundle) => {
+                let dir = Path::new(out_dir);
+                if let Err(e) = fs::create_dir_all(dir)
+                    .and_then(|_| fs::write(dir.join("modelDescription.xml"), &bundle.xml))
+                    .and_then(|_| {
+                        fs::write(
+                            dir.join("fmi3_bundle.json"),
+                            serde_json::to_string_pretty(&bundle).unwrap_or_default(),
+                        )
+                    })
+                {
+                    eprintln!("ep-kernel-cli --fmi3-export failed: {e}");
+                    return ExitCode::from(1);
+                }
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "status": "ok",
+                        "action": "fmi3_export",
+                        "fmiVersion": FMI_VERSION_3_0,
+                        "exportDir": out_dir,
+                        "xmlSha256": bundle.xml_sha256,
+                        "manifestSha256": bundle.manifest_sha256,
+                    })
+                );
+                return ExitCode::SUCCESS;
+            }
+            Err(e) => {
+                eprintln!("ep-kernel-cli --fmi3-export error: {e}");
+                return ExitCode::from(1);
+            }
+        }
+    }
+
+    if let Some(ref xml_path) = cfg.fmi3_import_xml {
+        let raw = match fs::read_to_string(xml_path) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("ep-kernel-cli failed reading FMI 3.0 file '{xml_path}': {e}");
+                return ExitCode::from(1);
+            }
+        };
+        let res = if raw.trim_start().starts_with('{') {
+            serde_json::from_str::<Fmi3SealedBundle>(&raw)
+                .map_err(|e| format!("invalid Fmi3SealedBundle JSON: {e}"))
+                .and_then(|b| verify_fmi3_bundle(&b))
+        } else {
+            ep_kernel::fmi3::parse_fmi3_xml(&raw)
+        };
+        match res {
+            Ok(md) => {
+                println!("{}", serde_json::to_string_pretty(&md).unwrap_or_default());
+                return ExitCode::SUCCESS;
+            }
+            Err(e) => {
+                eprintln!("ep-kernel-cli --fmi3-import validation failed: {e}");
                 return ExitCode::from(1);
             }
         }

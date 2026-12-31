@@ -1419,6 +1419,10 @@ export type LivePayload =
       mode?: 'robertson_radau' | 'robertson_bdf' | 'pendulum_index3' | 'bouncing_ball' | 'switched_buck';
     }
   | {
+      kind: 'fmi3MasterCosim';
+      mode?: 'coupled_3fmu' | 'compare_schemes' | 'xml_roundtrip' | 'model_exchange_clocked';
+    }
+  | {
       kind: 'fmiCoSim';
       preset?: string;
       modelDescriptionXml?: string;
