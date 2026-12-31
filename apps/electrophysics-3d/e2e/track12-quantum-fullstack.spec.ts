@@ -9,7 +9,7 @@ test('Track 12 Quantum Lab: Full-Stack QPU 6-level CZ, I/Q readout, DEM QEC & cr
   });
 
   await page.goto('/');
-  await expect(page.getByText('SHA-256 9/9 ✓', { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('SHA-256 10/10 ✓', { exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('kernel-status-badge')).toContainText('KERNEL: WASM', { timeout: 30_000 });
 
   await page.getByRole('button', { name: 'Quantum', exact: true }).click();

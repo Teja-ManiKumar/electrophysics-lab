@@ -25,7 +25,7 @@ test.describe('WP-10.4 Sensor-to-firmware studio, 6-workspace Graphics Quality s
 
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await page.locator('div[title*="ViewCube"] canvas').waitFor({ state: 'visible', timeout: 60_000 });
-    await expect(page.getByText('SHA-256 9/9 ✓', { exact: true })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText('SHA-256 10/10 ✓', { exact: true })).toBeVisible({ timeout: 60_000 });
 
     // 1. Sweep all 6 workspaces across Graphics Quality Presets (Ultra -> High -> Medium -> Low)
     const workspaces: Array<{ button: string; slug: string }> = [

@@ -80,7 +80,7 @@ async function smoke(app, exe) {
     // Attach before a fresh document so boot-time errors are also observed.
     await page.reload({ waitUntil: 'domcontentloaded', timeout: 60_000 });
     await page.locator('div[title*="ViewCube"] canvas').waitFor({ state: 'visible', timeout: 60_000 });
-    const integrity = page.getByText('SHA-256 9/9 ✓', { exact: true });
+    const integrity = page.getByText('SHA-256 10/10 ✓', { exact: true });
     await integrity.waitFor({ state: 'visible', timeout: 60_000 });
     await page.getByRole('button', { name: 'Academy', exact: true }).click({ timeout: 30_000 });
     const academy = page.getByRole('region', { name: 'Guided Academy' });
@@ -178,7 +178,7 @@ async function smoke(app, exe) {
       await page.getByRole('button', { name: label, exact: true }).click({ timeout: 30_000 });
     }
     assert.deepEqual(errors, [], 'WebView2 console errors');
-    console.log(JSON.stringify({ webview2: true, sha256: '9/9', academyMissions: 11,
+    console.log(JSON.stringify({ webview2: true, sha256: '10/10', academyMissions: 11,
       ipc: ['ping', 'version', 'admission_status', 'kernel_solve'],
       version: version.appVersion, kernelAttached: version.kernelAttached, consoleErrors: errors.length }));
   } finally {

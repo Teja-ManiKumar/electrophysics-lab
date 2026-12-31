@@ -179,7 +179,7 @@ export function runV3ReleaseAudit(root) {
     const checks = [
       ['windows-latest', /runs-on:\s*windows-latest/],
       ['ubuntu-24.04', /runs-on:\s*ubuntu-24\.04/],
-      ['macos-14', /runs-on:\s*macos-14/],
+      ['macos-15', /runs-on:\s*macos-15/],
       ['windows-msi-exe', /\*\.msi[\s\S]*|\*-setup\.exe/],
       ['linux-appimage-deb', /appimage,deb/],
       ['macos-dmg', /--bundles dmg/],

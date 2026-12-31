@@ -19,7 +19,7 @@ test.describe('WP-10.3 Sealed 38-module sensor and actuator library', () => {
 
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await page.locator('div[title*="ViewCube"] canvas').waitFor({ state: 'visible', timeout: 60_000 });
-    await expect(page.getByText('SHA-256 9/9 ✓', { exact: true })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText('SHA-256 10/10 ✓', { exact: true })).toBeVisible({ timeout: 60_000 });
 
     // Open Board Lab and confirm all 38 sealed modules are loaded
     await page.getByRole('button', { name: 'Board Lab', exact: true }).click();
