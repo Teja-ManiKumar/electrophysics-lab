@@ -136,6 +136,11 @@ pub use soc_thermal_cosim::{
     run_soc_thermal_cosim, SocThermalCosimConfig, SocThermalCosimReport, SocThermalStepTelemetry,
     SocWorkloadKind,
 };
+pub use topology_coinventor::{
+    run_topology_coinventor, run_yield_tolerance_centering, TopologyCoInventorReport,
+    TopologyCoInventorRequest, TopologyDomain, YieldCenteringDomain, YieldCenteringReport,
+    YieldCenteringRequest, YieldParetoCandidate,
+};
 
 /// Native entry: verify the reference library under `dir` and return the
 /// number of verified files (fail-closed on any byte mismatch).

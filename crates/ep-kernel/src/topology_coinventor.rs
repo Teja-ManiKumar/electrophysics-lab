@@ -947,6 +947,935 @@ pub fn run_topology_coinventor(
     }
 }
 
+// ============================================================================
+// TODO V3-094 — Authentic Physics-Driven Multi-Objective Yield & Tolerance-
+// Centering Optimizer (NSGA-II + Matérn-5/2 GP-EHVI + Nelder–Mead Polish +
+// Mandatory Fresh-Seed Exact-Solver Re-Verification Gate).
+// ============================================================================
+
+use crate::calibration_fit::{cholesky_solve, cholesky_spd, SplitMix64};
+use ep_circuit::{solve_dc_warm, MosfetParams, MosfetType, Netlist, SolveOptions};
+use ep_core::admission::AdmissionController;
+use ep_core::det_math::det_exp;
+use ep_core::uq_sobol::{generate_sobol_matrix, inv_normal_cdf_det, SobolScrambleKind};
+use ep_core::yield_report::{wilson_score_95, ValidationTier};
+use ep_pcb::pdn_thermal::{analyze_pdn_ac_sweep, PdnAcConfig, PdnDecapCandidate};
+use ep_quantum::optimizer::{nelder_mead, NmOpts, ObjectiveFn, ParamBound};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum YieldCenteringDomain {
+    Sky130DiffAmp,
+    PcbPdnDecap,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct YieldCenteringRequest {
+    pub domain: YieldCenteringDomain,
+    #[serde(default = "default_yc_seed")]
+    pub seed: u64,
+    #[serde(default = "default_yc_mc_trials")]
+    pub opt_mc_trials: usize,
+    #[serde(default = "default_yc_verify_trials")]
+    pub verify_mc_trials: usize,
+    #[serde(default = "default_yc_pop")]
+    pub population_size: usize,
+    #[serde(default = "default_yc_gens")]
+    pub generations: usize,
+    #[serde(default = "default_yc_bo_iters")]
+    pub gp_bo_iterations: usize,
+    /// Optional override for impossible/contradictory spec testing (fail-closed).
+    #[serde(default)]
+    pub min_gain_spec: Option<f64>,
+    #[serde(default)]
+    pub max_z_target_ohm_override: Option<f64>,
+}
+
+fn default_yc_seed() -> u64 {
+    2_026_094
+}
+fn default_yc_mc_trials() -> usize {
+    120
+}
+fn default_yc_verify_trials() -> usize {
+    240
+}
+fn default_yc_pop() -> usize {
+    12
+}
+fn default_yc_gens() -> usize {
+    4
+}
+fn default_yc_bo_iters() -> usize {
+    4
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct YieldParetoCandidate {
+    pub design_params: Vec<f64>,
+    pub param_names: Vec<String>,
+    pub point_yield: f64,
+    pub yield_lower_95_ci: f64,
+    pub yield_upper_95_ci: f64,
+    /// Secondary cost objective: power (uW) for Sky130DiffAmp or BOM/area score for PcbPdnDecap.
+    pub secondary_cost: f64,
+    pub secondary_unit: String,
+    /// Tertiary cost objective: silicon area (um^2) or decap count.
+    pub tertiary_cost: f64,
+    pub tertiary_unit: String,
+    pub feasible: bool,
+    pub mc_trials_evaluated: usize,
+    pub exact_reverified: bool,
+    pub validation_tier: ValidationTier,
+    pub physics_solver_used: String,
+    pub discovery_stage: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct YieldCenteringReport {
+    pub domain: YieldCenteringDomain,
+    pub seed: u64,
+    pub optimization_algorithm: String,
+    pub physics_solver_used: String,
+    pub baseline: YieldParetoCandidate,
+    pub best_centered: YieldParetoCandidate,
+    pub pareto_front: Vec<YieldParetoCandidate>,
+    pub total_exact_design_evals: usize,
+    pub validation_tier: ValidationTier,
+}
+
+/// Exact Matérn-5/2 Gaussian Process surrogate per scalar objective.
+struct Matern52Gp {
+    xs: Vec<Vec<f64>>,
+    alphas: Vec<f64>,
+    chol: Vec<Vec<f64>>,
+    y_mean: f64,
+    y_std: f64,
+    lengthscale: f64,
+}
+
+impl Matern52Gp {
+    fn kernel(a: &[f64], b: &[f64], ell: f64) -> f64 {
+        let dist_sq: f64 = a.iter().zip(b.iter()).map(|(x, y)| (x - y) * (x - y)).sum();
+        let r = dist_sq.sqrt() / ell.max(1e-6);
+        let s5 = 5.0_f64.sqrt() * r;
+        (1.0 + s5 + (5.0 / 3.0) * r * r) * det_exp(-s5)
+    }
+
+    fn fit(xs: &[Vec<f64>], ys: &[f64], lengthscale: f64) -> Result<Self, String> {
+        let n = xs.len();
+        if n == 0 || n != ys.len() {
+            return Err("GP fit requires non-empty matched X, Y".into());
+        }
+        let y_mean = ys.iter().sum::<f64>() / (n as f64);
+        let y_var = ys.iter().map(|y| (y - y_mean).powi(2)).sum::<f64>() / (n as f64);
+        let y_std = y_var.sqrt().max(1e-6);
+        let y_norm: Vec<f64> = ys.iter().map(|y| (y - y_mean) / y_std).collect();
+
+        let mut k = vec![vec![0.0; n]; n];
+        for i in 0..n {
+            for j in i..n {
+                let kv = Self::kernel(&xs[i], &xs[j], lengthscale);
+                k[i][j] = kv;
+                k[j][i] = kv;
+            }
+            k[i][i] += 1e-4; // nugget for strict SPD conditioning
+        }
+        let chol = cholesky_spd(&k)?;
+        let alphas = cholesky_solve(&chol, &y_norm);
+        Ok(Self {
+            xs: xs.to_vec(),
+            alphas,
+            chol,
+            y_mean,
+            y_std,
+            lengthscale,
+        })
+    }
+
+    fn predict(&self, x: &[f64]) -> (f64, f64) {
+        let n = self.xs.len();
+        let mut k_star = Vec::with_capacity(n);
+        for xi in &self.xs {
+            k_star.push(Self::kernel(xi, x, self.lengthscale));
+        }
+        let mu_n: f64 = k_star
+            .iter()
+            .zip(self.alphas.iter())
+            .map(|(k, a)| k * a)
+            .sum();
+        // Forward-solve L * v = k_star for exact predictive variance 1 - ||v||^2.
+        let mut v = vec![0.0; n];
+        for i in 0..n {
+            let mut s = k_star[i];
+            for j in 0..i {
+                s -= self.chol[i][j] * v[j];
+            }
+            v[i] = s / self.chol[i][i];
+        }
+        let var_n = (1.0 - v.iter().map(|val| val * val).sum::<f64>()).max(1e-8);
+        (self.y_mean + self.y_std * mu_n, self.y_std * var_n.sqrt())
+    }
+}
+
+/// Exact 2D hypervolume of a set of `(obj0_min, obj1_min)` points dominated by `ref_pt`.
+fn hypervolume_2d(front: &[(f64, f64)], ref_pt: (f64, f64)) -> f64 {
+    let mut pts: Vec<(f64, f64)> = front
+        .iter()
+        .copied()
+        .filter(|&(a, b)| a < ref_pt.0 && b < ref_pt.1)
+        .collect();
+    if pts.is_empty() {
+        return 0.0;
+    }
+    pts.sort_by(|x, y| x.0.total_cmp(&y.0).then_with(|| x.1.total_cmp(&y.1)));
+    let mut hv = 0.0;
+    let mut best_y = ref_pt.1;
+    let mut prev_x = ref_pt.0;
+    for &(x, y) in pts.iter().rev() {
+        if y < best_y {
+            hv += (prev_x - x) * (best_y - y);
+            best_y = y;
+            prev_x = x;
+        }
+    }
+    hv
+}
+
+fn sbx_and_poly_mutate(
+    p1: &[f64],
+    p2: &[f64],
+    lo: &[f64],
+    hi: &[f64],
+    rng: &mut SplitMix64,
+) -> Vec<f64> {
+    let eta_c = 12.0_f64;
+    let eta_m = 18.0_f64;
+    let d = p1.len();
+    let mut child = Vec::with_capacity(d);
+    for i in 0..d {
+        let u = rng.next_f64_open01();
+        let beta = if u <= 0.5 {
+            (2.0 * u).powf(1.0 / (eta_c + 1.0))
+        } else {
+            (1.0 / (2.0 * (1.0 - u))).powf(1.0 / (eta_c + 1.0))
+        };
+        let mut x = 0.5 * ((1.0 + beta) * p1[i] + (1.0 - beta) * p2[i]);
+        if rng.next_f64_01() < 0.65 {
+            let rm = rng.next_f64_open01();
+            let delta = if rm < 0.5 {
+                (2.0 * rm).powf(1.0 / (eta_m + 1.0)) - 1.0
+            } else {
+                1.0 - (2.0 * (1.0 - rm)).powf(1.0 / (eta_m + 1.0))
+            };
+            x += delta * (hi[i] - lo[i]) * 0.35;
+        }
+        child.push(x.clamp(lo[i], hi[i]));
+    }
+    child
+}
+
+fn yc_dominates(a: &YieldParetoCandidate, b: &YieldParetoCandidate) -> bool {
+    if a.feasible && !b.feasible {
+        return true;
+    }
+    if !a.feasible && b.feasible {
+        return false;
+    }
+    // Maximize yield_lower_95_ci, minimize secondary_cost & tertiary_cost.
+    let no_worse = a.yield_lower_95_ci >= b.yield_lower_95_ci - 1e-12
+        && a.secondary_cost <= b.secondary_cost + 1e-12
+        && a.tertiary_cost <= b.tertiary_cost + 1e-12;
+    let strictly_better = a.yield_lower_95_ci > b.yield_lower_95_ci + 1e-12
+        || a.secondary_cost < b.secondary_cost - 1e-12
+        || a.tertiary_cost < b.tertiary_cost - 1e-12;
+    no_worse && strictly_better
+}
+
+fn yc_nsga2_rank(cands: &[YieldParetoCandidate]) -> (Vec<usize>, Vec<usize>) {
+    let n = cands.len();
+    let mut dom_count = vec![0usize; n];
+    let mut dom_list = vec![Vec::new(); n];
+    let mut fronts: Vec<Vec<usize>> = Vec::new();
+    let mut cur = Vec::new();
+    for i in 0..n {
+        for j in 0..n {
+            if i == j {
+                continue;
+            }
+            if yc_dominates(&cands[i], &cands[j]) {
+                dom_list[i].push(j);
+            } else if yc_dominates(&cands[j], &cands[i]) {
+                dom_count[i] += 1;
+            }
+        }
+        if dom_count[i] == 0 {
+            cur.push(i);
+        }
+    }
+    let mut ranks = vec![usize::MAX; n];
+    let mut r = 0usize;
+    while !cur.is_empty() {
+        let mut next = Vec::new();
+        for &p in &cur {
+            ranks[p] = r;
+            for &q in &dom_list[p] {
+                dom_count[q] -= 1;
+                if dom_count[q] == 0 {
+                    next.push(q);
+                }
+            }
+        }
+        fronts.push(cur);
+        cur = next;
+        r += 1;
+    }
+    let mut crowding = vec![0.0; n];
+    for front in &fronts {
+        if front.len() <= 2 {
+            for &idx in front {
+                crowding[idx] = f64::MAX;
+            }
+            continue;
+        }
+        for obj in 0..3 {
+            let mut sorted = front.clone();
+            let val = |idx: usize| -> f64 {
+                match obj {
+                    0 => -cands[idx].yield_lower_95_ci,
+                    1 => cands[idx].secondary_cost,
+                    _ => cands[idx].tertiary_cost,
+                }
+            };
+            sorted.sort_by(|&a, &b| val(a).total_cmp(&val(b)));
+            crowding[sorted[0]] = f64::MAX;
+            crowding[*sorted.last().unwrap()] = f64::MAX;
+            let span = (val(*sorted.last().unwrap()) - val(sorted[0])).max(1e-12);
+            for w in sorted.windows(3) {
+                if crowding[w[1]] < f64::MAX / 2.0 {
+                    crowding[w[1]] += (val(w[2]) - val(w[0])) / span;
+                }
+            }
+        }
+    }
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|&a, &b| {
+        ranks[a]
+            .cmp(&ranks[b])
+            .then_with(|| crowding[b].total_cmp(&crowding[a]))
+            .then_with(|| {
+                cands[b]
+                    .yield_lower_95_ci
+                    .total_cmp(&cands[a].yield_lower_95_ci)
+            })
+    });
+    let f0 = fronts.into_iter().next().unwrap_or_default();
+    (order, f0)
+}
+
+/// Real MNA evaluation of a SKY130 differential amplifier under PVT + Pelgrom Vth mismatch.
+fn eval_sky130_diff_amp_real_mna(
+    params: &[f64],
+    sobol: &[Vec<f64>],
+    min_gain_spec: f64,
+    stage: &str,
+) -> Result<YieldParetoCandidate, String> {
+    let w_in = params[0].clamp(0.5, 24.0);
+    let w_load = params[1].clamp(0.5, 16.0);
+    let w_tail = params[2].clamp(1.0, 20.0);
+    let l_um = 0.5_f64;
+    let trials = sobol.len();
+
+    // Pelgrom local Vth mismatch (SKY130 representative A_Vth = 3.6 mV*um).
+    let sigma_vth_in = 0.003_6 / (w_in * l_um).sqrt();
+    let sigma_vth_tail = 0.003_6 / (w_tail * l_um).sqrt();
+    let r_load_nom = 8_500.0 / w_load.sqrt();
+    let kp_n_unit = 2.0e-4 / l_um; // A / V^2 per um width
+
+    let adm = AdmissionController::new();
+    let opts = SolveOptions::default();
+
+    let mut passes = 0usize;
+    let mut sum_power_uw = 0.0;
+    let mut any_soa_fail = false;
+    let mut warm_vec: Option<Vec<f64>> = None;
+
+    for row in sobol {
+        let z_vdd = inv_normal_cdf_det(row[0]).clamp(-3.0, 3.0);
+        let z_dvth_in = inv_normal_cdf_det(row[1]).clamp(-3.5, 3.5);
+        let z_dvth_tail = inv_normal_cdf_det(row[2]).clamp(-3.5, 3.5);
+        let z_dr_glob = inv_normal_cdf_det(row[3]).clamp(-3.0, 3.0);
+        let z_dr_mm = inv_normal_cdf_det(row[4]).clamp(-3.0, 3.0);
+
+        let vdd = 1.80 * (1.0 + 0.02 * z_vdd);
+        if vdd > 1.95 {
+            any_soa_fail = true;
+            continue;
+        }
+        let dvth_in = sigma_vth_in * z_dvth_in;
+        let dvth_tail = sigma_vth_tail * z_dvth_tail;
+        // Global sheet-R tracks across matched load pair; local pair mismatch is ~0.8% 1-sigma.
+        let r_glob = r_load_nom * (1.0 + 0.06 * z_dr_glob);
+        let r_p = (r_glob * (1.0 + 0.008 * z_dr_mm)).max(500.0);
+        let r_n = (r_glob * (1.0 - 0.008 * z_dr_mm)).max(500.0);
+
+        let v_cm_in = 1.15;
+        let v_bias_tail = 0.85;
+
+        // Solve helper building a real 8-node MNA differential amplifier with warm start.
+        let solve_diff =
+            |dv_in: f64, warm: Option<&[f64]>| -> Result<([f64; 5], Vec<f64>), String> {
+                let mut nl =
+                    Netlist::new(&["0", "vdd", "tail", "outp", "outn", "vinp", "vinn", "vbias"]);
+                nl.add_v_source("vdd", "0", vdd, "Vdd");
+                nl.add_v_source("vinp", "0", v_cm_in + dv_in, "Vinp");
+                nl.add_v_source("vinn", "0", v_cm_in, "Vinn");
+                nl.add_v_source("vbias", "0", v_bias_tail, "Vbias");
+                nl.add_resistor("vdd", "outp", r_p, "Rp");
+                nl.add_resistor("vdd", "outn", r_n, "Rn");
+                nl.add_mosfet(
+                    "Minp",
+                    "vinp",
+                    "outp",
+                    "tail",
+                    MosfetParams {
+                        mosfet_type: MosfetType::N,
+                        vth: 0.45 + 0.5 * dvth_in,
+                        kp: kp_n_unit * w_in,
+                        lambda: 0.04,
+                        model: ep_circuit::bsim::MosfetModel::ShichmanHodges,
+                        w_um: w_in,
+                        l_um,
+                    },
+                );
+                nl.add_mosfet(
+                    "Minn",
+                    "vinn",
+                    "outn",
+                    "tail",
+                    MosfetParams {
+                        mosfet_type: MosfetType::N,
+                        vth: 0.45 - 0.5 * dvth_in,
+                        kp: kp_n_unit * w_in,
+                        lambda: 0.04,
+                        model: ep_circuit::bsim::MosfetModel::ShichmanHodges,
+                        w_um: w_in,
+                        l_um,
+                    },
+                );
+                nl.add_mosfet(
+                    "Mtail",
+                    "vbias",
+                    "tail",
+                    "0",
+                    MosfetParams {
+                        mosfet_type: MosfetType::N,
+                        vth: 0.45 + dvth_tail,
+                        kp: kp_n_unit * w_tail,
+                        lambda: 0.04,
+                        model: ep_circuit::bsim::MosfetModel::ShichmanHodges,
+                        w_um: w_tail,
+                        l_um,
+                    },
+                );
+                let sol = solve_dc_warm(&nl, &opts, &adm, warm)
+                    .map_err(|e| format!("MNA error: {e:?}"))?;
+                let mut next_warm =
+                    Vec::with_capacity(sol.node_voltages.len() - 1 + sol.branch_currents.len());
+                next_warm.extend_from_slice(&sol.node_voltages[1..]);
+                next_warm.extend_from_slice(&sol.branch_currents);
+                Ok((
+                    [
+                        sol.node_voltages[1],
+                        sol.node_voltages[2],
+                        sol.node_voltages[3],
+                        sol.node_voltages[4],
+                        (vdd - sol.node_voltages[3]) / r_p + (vdd - sol.node_voltages[4]) / r_n,
+                    ],
+                    next_warm,
+                ))
+            };
+
+        let (s0, w0) = solve_diff(0.0, warm_vec.as_deref())?;
+        let (s1, _) = solve_diff(0.010, Some(&w0))?;
+        warm_vec = Some(w0);
+        let v_tail = s0[1];
+        let v_outp0 = s0[2];
+        let v_outn0 = s0[3];
+        let i_tot_a = s0[4].max(0.0);
+        sum_power_uw += vdd * i_tot_a * 1e6;
+
+        let gain = ((s1[3] - s1[2]) - (v_outn0 - v_outp0)) / 0.010;
+        let v_out_cm = 0.5 * (v_outp0 + v_outn0);
+        let input_offset_v = if gain.abs() > 1e-6 {
+            (v_outp0 - v_outn0).abs() / gain.abs()
+        } else {
+            f64::MAX
+        };
+        let ok = gain >= min_gain_spec
+            && input_offset_v <= 0.008
+            && v_out_cm >= 0.65
+            && v_out_cm <= vdd - 0.15
+            && v_tail >= 0.16;
+        if ok {
+            passes += 1;
+        }
+    }
+
+    let ci = wilson_score_95(passes, trials)?;
+    let avg_power_uw = sum_power_uw / (trials as f64);
+    let area_um2 = (2.0 * w_in + w_tail) * l_um + 2.0 * w_load * 4.0;
+    Ok(YieldParetoCandidate {
+        design_params: vec![w_in, w_load, w_tail],
+        param_names: vec!["w_in_um".into(), "w_load_um".into(), "w_tail_um".into()],
+        point_yield: ci.point_estimate,
+        yield_lower_95_ci: ci.lower_95,
+        yield_upper_95_ci: ci.upper_95,
+        secondary_cost: avg_power_uw,
+        secondary_unit: "uW".into(),
+        tertiary_cost: area_um2,
+        tertiary_unit: "um2".into(),
+        feasible: !any_soa_fail && passes > 0,
+        mc_trials_evaluated: trials,
+        exact_reverified: true,
+        validation_tier: ValidationTier::ModelPredictedPreHardware,
+        physics_solver_used: "ep-circuit::solve_dc (real MNA PVT+Pelgrom MC)".into(),
+        discovery_stage: stage.into(),
+    })
+}
+
+/// Real broadband AC PDN sweep evaluation (`ep-pcb::pdn_thermal::analyze_pdn_ac_sweep`)
+/// under MLCC capacitance (+/-20%), ESR (+/-30%), and mounting inductance (+/-20%) corners.
+fn eval_pcb_pdn_decap_real_ac(
+    params: &[f64],
+    sobol: &[Vec<f64>],
+    z_target_override: Option<f64>,
+    stage: &str,
+) -> Result<YieldParetoCandidate, String> {
+    let n_bulk = params[0].round().clamp(1.0, 12.0) as usize;
+    let n_mid = params[1].round().clamp(1.0, 20.0) as usize;
+    let n_hf = params[2].round().clamp(1.0, 28.0) as usize;
+    let esr_mid_mohm = params[3].clamp(4.0, 120.0);
+    let trials = sobol.len();
+
+    let cfg = PdnAcConfig {
+        vdd_v: 1.2,
+        ripple_frac: z_target_override.map(|zt| zt / 1.2).unwrap_or(0.05),
+        i_transient_a: 1.0, // Z_target = 60 mOhm nominal up to 150 MHz DDR/SoC decoupling band
+        vrm_r_ohm: 0.008,
+        vrm_l_h: 120e-9,
+        plane_cap_f: 3.5e-9,
+        plane_spread_l_h: 150e-12,
+        plane_tan_delta: 0.02,
+        f_min_hz: 10e3,
+        f_max_hz: 150e6,
+        n_points: 44,
+    };
+
+    let mut passes = 0usize;
+    let mut worst_z_max = 0.0f64;
+
+    for row in sobol {
+        let z_c = inv_normal_cdf_det(row[0]).clamp(-3.0, 3.0);
+        let z_esr = inv_normal_cdf_det(row[1]).clamp(-3.0, 3.0);
+        let z_l = inv_normal_cdf_det(row[2]).clamp(-3.0, 3.0);
+        // Real MLCC tolerances: C +/-20% (3-sigma), ESR +/-30%, L_mount +/-20%.
+        let c_mult = (1.0 + (0.20 / 3.0) * z_c).max(0.55);
+        let esr_mult = (1.0 + (0.30 / 3.0) * z_esr).max(0.50);
+        let l_mult = (1.0 + (0.20 / 3.0) * z_l).max(0.55);
+
+        let mut decaps = Vec::with_capacity(n_bulk + n_mid + n_hf);
+        for i in 0..n_bulk {
+            decaps.push(PdnDecapCandidate {
+                part_id: format!("CB{i}"),
+                capacitance_f: 47e-6 * c_mult,
+                esr_ohm: 0.018 * esr_mult,
+                esl_h: 1.4e-9,
+                l_mount_h: 0.8e-9 * l_mult,
+                unit_cost: 0.12,
+            });
+        }
+        for i in 0..n_mid {
+            decaps.push(PdnDecapCandidate {
+                part_id: format!("CM{i}"),
+                capacitance_f: 2.2e-6 * c_mult,
+                esr_ohm: (esr_mid_mohm * 1e-3) * esr_mult,
+                esl_h: 0.65e-9,
+                l_mount_h: 0.45e-9 * l_mult,
+                unit_cost: 0.05,
+            });
+        }
+        for i in 0..n_hf {
+            decaps.push(PdnDecapCandidate {
+                part_id: format!("CH{i}"),
+                capacitance_f: 100e-9 * c_mult,
+                esr_ohm: 0.025 * esr_mult,
+                esl_h: 0.35e-9,
+                l_mount_h: 0.25e-9 * l_mult,
+                unit_cost: 0.02,
+            });
+        }
+        let sweep = analyze_pdn_ac_sweep(&cfg, &decaps)?;
+        worst_z_max = worst_z_max.max(sweep.max_z_ohm);
+        if sweep.meets_target {
+            passes += 1;
+        }
+    }
+
+    let ci = wilson_score_95(passes, trials)?;
+    let bom_cost = (n_bulk as f64) * 0.12 + (n_mid as f64) * 0.05 + (n_hf as f64) * 0.02;
+    let total_caps = (n_bulk + n_mid + n_hf) as f64;
+    Ok(YieldParetoCandidate {
+        design_params: vec![n_bulk as f64, n_mid as f64, n_hf as f64, esr_mid_mohm],
+        param_names: vec![
+            "n_bulk_47uF".into(),
+            "n_mid_2u2F".into(),
+            "n_hf_100nF".into(),
+            "esr_mid_mohm".into(),
+        ],
+        point_yield: ci.point_estimate,
+        yield_lower_95_ci: ci.lower_95,
+        yield_upper_95_ci: ci.upper_95,
+        secondary_cost: bom_cost,
+        secondary_unit: "BOM_units".into(),
+        tertiary_cost: total_caps,
+        tertiary_unit: "caps".into(),
+        feasible: worst_z_max.is_finite() && cfg.z_target_ohm() > 0.0 && passes > 0,
+        mc_trials_evaluated: trials,
+        exact_reverified: true,
+        validation_tier: ValidationTier::ModelPredictedPreHardware,
+        physics_solver_used: "ep-pcb::pdn_thermal::analyze_pdn_ac_sweep (real AC PDN MC)".into(),
+        discovery_stage: stage.into(),
+    })
+}
+
+/// Scalarized local refinement wrapper plugging into `ep_quantum::optimizer::nelder_mead`.
+struct YieldLocalPolishObj<F> {
+    bounds: Vec<ParamBound>,
+    budget_left: usize,
+    eval_fn: F,
+}
+
+impl<F> ObjectiveFn for YieldLocalPolishObj<F>
+where
+    F: FnMut(&[f64]) -> Result<f64, String>,
+{
+    fn kind(&self) -> &str {
+        "yield_tolerance_centering_polish"
+    }
+    fn dim(&self) -> usize {
+        self.bounds.len()
+    }
+    fn bounds(&self) -> Vec<ParamBound> {
+        self.bounds.clone()
+    }
+    fn budget(&self) -> usize {
+        200
+    }
+    fn citation(&self) -> String {
+        "Authentic multi-physics yield-centering local polish (TODO V3-094)".into()
+    }
+    fn evaluate(&mut self, params: &[f64]) -> Result<f64, String> {
+        if self.budget_left == 0 {
+            return Err("local polish budget exhausted".into());
+        }
+        self.budget_left -= 1;
+        (self.eval_fn)(params)
+    }
+}
+
+/// Run the authentic physics-driven multi-objective yield & tolerance-centering optimizer:
+/// NSGA-II + Matérn-5/2 GP-EHVI Bayesian optimization + `ep_quantum::optimizer::nelder_mead`
+/// local refinement + mandatory independent fresh-seed exact-solver re-verification!
+pub fn run_yield_tolerance_centering(
+    req: &YieldCenteringRequest,
+) -> Result<YieldCenteringReport, String> {
+    if req.opt_mc_trials < 32 || req.verify_mc_trials < 64 {
+        return Err(
+            "yield centering requires opt_mc_trials >= 32 and verify_mc_trials >= 64".into(),
+        );
+    }
+    if req.population_size < 4 || req.population_size > 32 {
+        return Err("population_size must be in 4..=32".into());
+    }
+    if let Some(mg) = req.min_gain_spec {
+        if !mg.is_finite() || mg <= 0.0 {
+            return Err("min_gain_spec must be finite and > 0".into());
+        }
+    }
+    if let Some(zt) = req.max_z_target_ohm_override {
+        if !zt.is_finite() || zt <= 0.0 {
+            return Err("max_z_target_ohm_override must be finite and > 0".into());
+        }
+    }
+
+    let (lo, hi, baseline_x, solver_name) = match req.domain {
+        YieldCenteringDomain::Sky130DiffAmp => (
+            vec![0.5, 0.5, 1.0],
+            vec![24.0, 16.0, 20.0],
+            vec![0.8, 0.9, 10.0], // Uncentered: small W_in (high Pelgrom offset), high tail current
+            "ep-circuit::solve_dc (real MNA PVT+Pelgrom MC)",
+        ),
+        YieldCenteringDomain::PcbPdnDecap => (
+            vec![1.0, 1.0, 1.0, 4.0],
+            vec![10.0, 18.0, 26.0, 110.0],
+            vec![1.0, 1.0, 1.0, 5.0], // Uncentered: sparse low-ESR decaps violating Z_target
+            "ep-pcb::pdn_thermal::analyze_pdn_ac_sweep (real AC PDN MC)",
+        ),
+    };
+    let dim = lo.len();
+
+    let sobol_dim = match req.domain {
+        YieldCenteringDomain::Sky130DiffAmp => 5,
+        YieldCenteringDomain::PcbPdnDecap => 3,
+    };
+    let fresh_verify_seed = req.seed ^ 0x7f4a_7c15_9e37_79b9;
+    let opt_sobol = generate_sobol_matrix(
+        req.opt_mc_trials,
+        sobol_dim,
+        SobolScrambleKind::OwenNested,
+        req.seed,
+    )?;
+    let verify_sobol = generate_sobol_matrix(
+        req.verify_mc_trials,
+        sobol_dim,
+        SobolScrambleKind::OwenNested,
+        fresh_verify_seed,
+    )?;
+
+    let eval_design =
+        |x: &[f64], sobol: &[Vec<f64>], stage: &str| -> Result<YieldParetoCandidate, String> {
+            match req.domain {
+                YieldCenteringDomain::Sky130DiffAmp => {
+                    eval_sky130_diff_amp_real_mna(x, sobol, req.min_gain_spec.unwrap_or(2.0), stage)
+                }
+                YieldCenteringDomain::PcbPdnDecap => {
+                    eval_pcb_pdn_decap_real_ac(x, sobol, req.max_z_target_ohm_override, stage)
+                }
+            }
+        };
+
+    let baseline = eval_design(&baseline_x, &verify_sobol, "baseline")?;
+    let mut total_evals = 1usize;
+
+    let mut rng = SplitMix64::new(req.seed);
+    let mut pop_x: Vec<Vec<f64>> = Vec::with_capacity(req.population_size);
+    pop_x.push(baseline_x.clone());
+    // Seed initial population with stratified box coverage.
+    let init_sobol = generate_sobol_matrix(
+        req.population_size - 1,
+        dim,
+        SobolScrambleKind::OwenNested,
+        req.seed ^ 0x243f_6a88,
+    )?;
+    for u_row in init_sobol {
+        pop_x.push(
+            (0..dim)
+                .map(|i| lo[i] + (hi[i] - lo[i]) * u_row[i])
+                .collect(),
+        );
+    }
+
+    let mut pop_c: Vec<YieldParetoCandidate> = Vec::with_capacity(req.population_size);
+    let mut archive: Vec<YieldParetoCandidate> = Vec::new();
+    for x in &pop_x {
+        let c = eval_design(x, &opt_sobol, "nsga2_init")?;
+        total_evals += 1;
+        archive.push(c.clone());
+        pop_c.push(c);
+    }
+
+    // 1. NSGA-II multi-objective evolution with constraint domination & SBX/polynomial mutation.
+    for _gen in 1..=req.generations {
+        let mut off_x = Vec::with_capacity(req.population_size);
+        let mut off_c = Vec::with_capacity(req.population_size);
+        for _ in 0..req.population_size {
+            let a = (rng.next_u64() as usize) % pop_x.len();
+            let b = (rng.next_u64() as usize) % pop_x.len();
+            let c_idx = (rng.next_u64() as usize) % pop_x.len();
+            let d_idx = (rng.next_u64() as usize) % pop_x.len();
+            let p1 = if yc_dominates(&pop_c[a], &pop_c[b]) {
+                a
+            } else {
+                b
+            };
+            let p2 = if yc_dominates(&pop_c[c_idx], &pop_c[d_idx]) {
+                c_idx
+            } else {
+                d_idx
+            };
+            let child = sbx_and_poly_mutate(&pop_x[p1], &pop_x[p2], &lo, &hi, &mut rng);
+            let cand = eval_design(&child, &opt_sobol, "nsga2")?;
+            total_evals += 1;
+            archive.push(cand.clone());
+            off_x.push(child);
+            off_c.push(cand);
+        }
+        pop_x.extend(off_x);
+        pop_c.extend(off_c);
+        let (order, _) = yc_nsga2_rank(&pop_c);
+        let keep = req.population_size.min(order.len());
+        pop_x = order[..keep].iter().map(|&i| pop_x[i].clone()).collect();
+        pop_c = order[..keep].iter().map(|&i| pop_c[i].clone()).collect();
+    }
+
+    // 2. Matérn-5/2 Gaussian Process Bayesian Optimization with Monte-Carlo EHVI acquisition.
+    for bo_it in 0..req.gp_bo_iterations {
+        let norm_xs: Vec<Vec<f64>> = archive
+            .iter()
+            .map(|c| {
+                (0..dim)
+                    .map(|i| (c.design_params[i] - lo[i]) / (hi[i] - lo[i]).max(1e-9))
+                    .collect()
+            })
+            .collect();
+        // Minimize objectives: y0 = -yield_lower_95_ci, y1 = secondary_cost.
+        let y0s: Vec<f64> = archive.iter().map(|c| -c.yield_lower_95_ci).collect();
+        let y1s: Vec<f64> = archive.iter().map(|c| c.secondary_cost).collect();
+        let (Ok(gp0), Ok(gp1)) = (
+            Matern52Gp::fit(&norm_xs, &y0s, 0.35),
+            Matern52Gp::fit(&norm_xs, &y1s, 0.35),
+        ) else {
+            break;
+        };
+        let max_y0 = 0.05;
+        let max_y1 = y1s.iter().copied().fold(1.0f64, f64::max) * 1.15;
+        let ref_pt = (max_y0, max_y1);
+        let base_pts: Vec<(f64, f64)> = y0s.iter().copied().zip(y1s.iter().copied()).collect();
+        let base_hv = hypervolume_2d(&base_pts, ref_pt);
+
+        let mut best_ehvi = -1.0f64;
+        let mut best_cand_x = lo.clone();
+        let pool = 64usize;
+        let qmc_pool = generate_sobol_matrix(
+            pool,
+            dim,
+            SobolScrambleKind::OwenNested,
+            req.seed ^ (0x85eb_ca6b_u64.wrapping_mul(bo_it as u64 + 1)),
+        )?;
+        let mut trial_pts = base_pts.clone();
+        for u_pt in &qmc_pool {
+            let (m0, s0) = gp0.predict(u_pt);
+            let (m1, s1) = gp1.predict(u_pt);
+            // 8-sample deterministic MC approximation to Expected Hypervolume Improvement (EHVI).
+            let mut ehvi = 0.0;
+            for s_idx in 0..8 {
+                let z0 = inv_normal_cdf_det(((s_idx as f64) + 0.5) / 8.0);
+                let z1 = inv_normal_cdf_det((((s_idx * 3 + 1) % 8) as f64 + 0.5) / 8.0);
+                trial_pts.push((m0 + s0 * z0, m1 + s1 * z1));
+                let hv = hypervolume_2d(&trial_pts, ref_pt);
+                trial_pts.pop();
+                ehvi += (hv - base_hv).max(0.0);
+            }
+            ehvi /= 8.0;
+            if ehvi > best_ehvi {
+                best_ehvi = ehvi;
+                best_cand_x = (0..dim)
+                    .map(|i| lo[i] + (hi[i] - lo[i]) * u_pt[i])
+                    .collect();
+            }
+        }
+        let cand = eval_design(&best_cand_x, &opt_sobol, "gp_ehvi")?;
+        total_evals += 1;
+        archive.push(cand);
+    }
+
+    // 3. Local Nelder-Mead polish (reusing `ep_quantum::optimizer::nelder_mead`) around top seed.
+    if let Some(top_seed) = archive
+        .iter()
+        .max_by(|a, b| {
+            a.yield_lower_95_ci
+                .total_cmp(&b.yield_lower_95_ci)
+                .then_with(|| b.secondary_cost.total_cmp(&a.secondary_cost))
+        })
+        .cloned()
+    {
+        let bounds: Vec<ParamBound> = (0..dim).map(|i| ParamBound::new(lo[i], hi[i])).collect();
+        let mut polish_evals = 0usize;
+        let mut polished_candidates = Vec::new();
+        let mut obj = YieldLocalPolishObj {
+            bounds,
+            budget_left: 8,
+            eval_fn: |x: &[f64]| {
+                polish_evals += 1;
+                let c = eval_design(x, &opt_sobol, "nelder_mead_polish")?;
+                let score = (1.0 - c.yield_lower_95_ci) * 100.0 + c.secondary_cost * 1e-4;
+                polished_candidates.push(c);
+                Ok(score)
+            },
+        };
+        let _ = nelder_mead(&mut obj, &top_seed.design_params, NmOpts { iterations: 5 });
+        total_evals += polish_evals;
+        archive.extend(polished_candidates);
+    }
+
+    // 4. Mandatory Independent Fresh-Seed Exact-Solver Re-Verification Gate on Pareto candidates.
+    //    Re-verify top Pareto candidates prioritizing highest yield & robustness margin.
+    let (_, mut raw_front) = yc_nsga2_rank(&archive);
+    raw_front.sort_by(|&a, &b| {
+        archive[b]
+            .yield_lower_95_ci
+            .total_cmp(&archive[a].yield_lower_95_ci)
+            .then_with(|| {
+                archive[b]
+                    .tertiary_cost
+                    .total_cmp(&archive[a].tertiary_cost)
+            })
+    });
+    let mut reverified: Vec<YieldParetoCandidate> = Vec::with_capacity(raw_front.len().min(12));
+    for idx in raw_front.into_iter().take(12) {
+        let c = &archive[idx];
+        let mut rv = eval_design(
+            &c.design_params,
+            &verify_sobol,
+            &format!("{}+exact_reverified", c.discovery_stage),
+        )?;
+        rv.exact_reverified = true;
+        rv.validation_tier = ValidationTier::ModelPredictedPreHardware;
+        total_evals += 1;
+        reverified.push(rv);
+    }
+
+    // Re-filter non-dominated frontier strictly on exact-reverified metrics!
+    let (_, final_front_idx) = yc_nsga2_rank(&reverified);
+    let mut pareto_front: Vec<YieldParetoCandidate> = final_front_idx
+        .into_iter()
+        .map(|i| reverified[i].clone())
+        .collect();
+    pareto_front.sort_by(|a, b| {
+        b.yield_lower_95_ci
+            .total_cmp(&a.yield_lower_95_ci)
+            .then_with(|| a.secondary_cost.total_cmp(&b.secondary_cost))
+    });
+
+    let best_centered = pareto_front
+        .first()
+        .cloned()
+        .ok_or_else(|| "no Pareto candidates survived exact re-verification".to_string())?;
+    if !best_centered.feasible {
+        return Err(
+            "INFEASIBLE_SPEC: zero candidates satisfy physical feasibility constraints under exact Monte Carlo verification"
+                .into(),
+        );
+    }
+
+    Ok(YieldCenteringReport {
+        domain: req.domain,
+        seed: req.seed,
+        optimization_algorithm:
+            "NSGA-II + Matern-5/2 GP-EHVI + Nelder-Mead + Fresh-Seed Exact Re-Verify".into(),
+        physics_solver_used: solver_name.into(),
+        baseline,
+        best_centered,
+        pareto_front,
+        total_exact_design_evals: total_evals,
+        validation_tier: ValidationTier::ModelPredictedPreHardware,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -172,6 +172,15 @@ export function CoInventorStudio(): React.ReactElement {
   const [refusal, setRefusal] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<RunSnapshot | null>(null);
   const [replayStatus, setReplayStatus] = useState<string | null>(null);
+  const [ycDomain, setYcDomain] = useState<'sky130_diff_amp' | 'pcb_pdn_decap'>('sky130_diff_amp');
+  const [ycRunning, setYcRunning] = useState<boolean>(false);
+  const [ycReport, setYcReport] = useState<{
+    baseline: { yieldLower95Ci: number; secondaryCost: number; secondaryUnit: string; exactReverified: boolean };
+    bestCentered: { yieldLower95Ci: number; secondaryCost: number; secondaryUnit: string; exactReverified: boolean; mcTrialsEvaluated: number };
+    paretoFront: Array<{ yieldLower95Ci: number; secondaryCost: number; tertiaryCost: number; secondaryUnit: string; tertiaryUnit: string; exactReverified: boolean }>;
+    validationTier: string;
+    totalExactDesignEvals: number;
+  } | null>(null);
 
   const runTokenRef = useRef<number>(0);
 
@@ -598,6 +607,109 @@ export function CoInventorStudio(): React.ReactElement {
       </div>
 
       <TopologyCoInventorPanel />
+
+      {/* TODO V3-094: Authentic Physics-Driven Multi-Objective Yield & Tolerance-Centering Pareto Frontier */}
+      <div
+        data-testid="yield-centering-panel"
+        style={{
+          gridColumn: '1 / -1',
+          marginTop: 4,
+          padding: '8px 10px',
+          borderRadius: 8,
+          background: 'rgba(13,19,30,0.85)',
+          border: '1px solid #2b3849',
+          display: 'grid',
+          gap: 6,
+          fontFamily: 'monospace',
+          fontSize: 11,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <strong style={{ color: '#e2e8f0' }}>Yield &amp; Tolerance Centering (NSGA-II + GP-EHVI)</strong>
+          <select
+            data-testid="yield-centering-domain"
+            value={ycDomain}
+            onChange={(e) => setYcDomain(e.target.value as 'sky130_diff_amp' | 'pcb_pdn_decap')}
+            style={{ ...inp, width: 'auto' }}
+          >
+            <option value="sky130_diff_amp">SKY130 Diff-Amp (Real MNA)</option>
+            <option value="pcb_pdn_decap">PCB PDN Decaps (Real AC Sweep)</option>
+          </select>
+          <button
+            type="button"
+            data-testid="yield-centering-run"
+            disabled={ycRunning}
+            onClick={() => {
+              setYcRunning(true);
+              void kernelClient
+                .dispatch(activeWs, {
+                  kind: 'yieldToleranceCentering',
+                  domain: ycDomain,
+                  seed: Math.max(1, Math.floor(seed)),
+                  optMcTrials: 120,
+                  verifyMcTrials: 240,
+                })
+                .then((resp) => {
+                  if (resp.admitted && resp.data) {
+                    setYcReport(resp.data as unknown as typeof ycReport);
+                  } else {
+                    setRefusal(resp.reason ?? 'Yield centering refused');
+                  }
+                })
+                .finally(() => setYcRunning(false));
+            }}
+            style={{ ...actionBtn, background: '#0369a1', borderColor: '#38bdf8', color: '#fff', fontWeight: 700 }}
+          >
+            {ycRunning ? 'Centering…' : 'Optimize Yield Frontier'}
+          </button>
+          {ycReport && (
+            <span
+              data-testid="yield-centering-tier-badge"
+              style={{
+                marginLeft: 'auto',
+                fontSize: 10,
+                padding: '2px 7px',
+                borderRadius: 999,
+                background: '#1e293b',
+                border: '1px solid #475569',
+                color: '#fde68a',
+              }}
+            >
+              {ycReport.validationTier} · exact-reverified
+            </span>
+          )}
+        </div>
+        {ycReport && (
+          <div style={{ display: 'grid', gap: 4 }}>
+            <div style={{ color: '#cbd5e1' }}>
+              Wilson Lower 95% Survival:{' '}
+              <span style={{ color: '#fca5a5' }}>{(ycReport.baseline.yieldLower95Ci * 100).toFixed(1)}%</span>
+              {' → '}
+              <b style={{ color: '#4ade80' }}>{(ycReport.bestCentered.yieldLower95Ci * 100).toFixed(1)}%</b>
+              {' · '}
+              {ycReport.bestCentered.mcTrialsEvaluated} fresh-seed exact trials · {ycReport.totalExactDesignEvals} total evals ·{' '}
+              {ycReport.paretoFront.length} Pareto solutions
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {ycReport.paretoFront.slice(0, 6).map((p, i) => (
+                <span
+                  key={i}
+                  style={{
+                    padding: '2px 6px',
+                    borderRadius: 4,
+                    background: '#111827',
+                    border: '1px solid #334155',
+                    color: p.exactReverified ? '#93c5fd' : '#fca5a5',
+                  }}
+                >
+                  #P{i + 1}: L95={(p.yieldLower95Ci * 100).toFixed(1)}% · {p.secondaryCost.toFixed(2)} {p.secondaryUnit} ·{' '}
+                  {p.tertiaryCost.toFixed(1)} {p.tertiaryUnit}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

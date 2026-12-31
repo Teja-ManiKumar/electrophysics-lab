@@ -1454,6 +1454,16 @@ export type LivePayload =
       nBootstrap?: number;
     }
   | {
+      kind: 'yieldToleranceCentering';
+      domain: 'sky130_diff_amp' | 'pcb_pdn_decap';
+      seed?: number;
+      optMcTrials?: number;
+      verifyMcTrials?: number;
+      populationSize?: number;
+      generations?: number;
+      gpBoIterations?: number;
+    }
+  | {
       kind: 'fmiCoSim';
       preset?: string;
       modelDescriptionXml?: string;

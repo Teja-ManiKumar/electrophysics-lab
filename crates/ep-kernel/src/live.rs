@@ -1545,6 +1545,11 @@ pub enum LivePayload {
         #[serde(flatten)]
         request: Box<ep_core::uq_sobol::GlobalUqSobolRequest>,
     },
+    /// TODO V3-094: Authentic physics-driven multi-objective yield & tolerance-centering optimizer.
+    YieldToleranceCentering {
+        #[serde(flatten)]
+        request: Box<crate::topology_coinventor::YieldCenteringRequest>,
+    },
     FmiCoSim {
         #[serde(default = "default_fmi_cosim_preset")]
         preset: String,
@@ -8306,6 +8311,24 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                 LiveResponse::refused(req, backend, reason, ProvenanceBadge::SimulatedPhysicsModel)
             }
         },
+        LivePayload::YieldToleranceCentering { request } => {
+            match crate::topology_coinventor::run_yield_tolerance_centering(request) {
+                Ok(report) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "ep-kernel::topology_coinventor",
+                    None,
+                    serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
         LivePayload::FmiCoSim {
             preset,
             model_description_xml,
