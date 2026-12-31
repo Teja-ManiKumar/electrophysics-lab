@@ -269,14 +269,14 @@ export function BottomDock(): React.ReactElement | null {
               data-testid={`dock-tab-${id}`}
               onClick={() => selectStoreTab(id)}
               style={{
-                background: wp16Tab === null && tab === id ? '#2563eb' : '#202229',
-                color: wp16Tab === null && tab === id ? '#ffffff' : '#9ca3af',
-                border: '1px solid rgba(255,255,255,0.1)',
+                background: wp16Tab === null && tab === id ? 'rgba(56, 189, 248, 0.14)' : 'var(--ep-bg-elevated)',
+                color: wp16Tab === null && tab === id ? '#e0f2fe' : 'var(--ep-text-secondary)',
+                border: wp16Tab === null && tab === id ? '1px solid rgba(56, 189, 248, 0.55)' : '1px solid var(--ep-border-hairline)',
                 borderRadius: 4,
                 padding: '3px 12px',
                 cursor: 'pointer',
                 fontSize: 11.5,
-                fontWeight: wp16Tab === null && tab === id ? 700 : 400,
+                fontWeight: wp16Tab === null && tab === id ? 600 : 400,
               }}
             >
               {label}
@@ -286,14 +286,14 @@ export function BottomDock(): React.ReactElement | null {
             data-testid="wp16-logic-tab"
             onClick={() => setWp16Tab('logic')}
             style={{
-              background: wp16Tab === 'logic' ? '#2563eb' : '#202229',
-              color: wp16Tab === 'logic' ? '#ffffff' : '#9ca3af',
-              border: '1px solid rgba(255,255,255,0.1)',
+              background: wp16Tab === 'logic' ? 'rgba(56, 189, 248, 0.14)' : 'var(--ep-bg-elevated)',
+              color: wp16Tab === 'logic' ? '#e0f2fe' : 'var(--ep-text-secondary)',
+              border: wp16Tab === 'logic' ? '1px solid rgba(56, 189, 248, 0.55)' : '1px solid var(--ep-border-hairline)',
               borderRadius: 4,
               padding: '3px 12px',
               cursor: 'pointer',
               fontSize: 11.5,
-              fontWeight: wp16Tab === 'logic' ? 700 : 400,
+              fontWeight: wp16Tab === 'logic' ? 600 : 400,
             }}
           >
             Logic Analyzer
@@ -302,14 +302,14 @@ export function BottomDock(): React.ReactElement | null {
             data-testid="wp94-confidence-tab"
             onClick={() => setWp16Tab('confidence')}
             style={{
-              background: wp16Tab === 'confidence' ? '#2563eb' : '#202229',
-              color: wp16Tab === 'confidence' ? '#ffffff' : '#9ca3af',
-              border: '1px solid rgba(255,255,255,0.1)',
+              background: wp16Tab === 'confidence' ? 'rgba(56, 189, 248, 0.14)' : 'var(--ep-bg-elevated)',
+              color: wp16Tab === 'confidence' ? '#e0f2fe' : 'var(--ep-text-secondary)',
+              border: wp16Tab === 'confidence' ? '1px solid rgba(56, 189, 248, 0.55)' : '1px solid var(--ep-border-hairline)',
               borderRadius: 4,
               padding: '3px 12px',
               cursor: 'pointer',
               fontSize: 11.5,
-              fontWeight: wp16Tab === 'confidence' ? 700 : 400,
+              fontWeight: wp16Tab === 'confidence' ? 600 : 400,
             }}
           >
             Build Confidence
@@ -318,14 +318,14 @@ export function BottomDock(): React.ReactElement | null {
             data-testid="v6-studio-tab"
             onClick={() => setWp16Tab('v6studio')}
             style={{
-              background: wp16Tab === 'v6studio' ? '#2563eb' : '#202229',
-              color: wp16Tab === 'v6studio' ? '#ffffff' : '#9ca3af',
-              border: '1px solid rgba(255,255,255,0.1)',
+              background: wp16Tab === 'v6studio' ? 'rgba(56, 189, 248, 0.14)' : 'var(--ep-bg-elevated)',
+              color: wp16Tab === 'v6studio' ? '#e0f2fe' : 'var(--ep-text-secondary)',
+              border: wp16Tab === 'v6studio' ? '1px solid rgba(56, 189, 248, 0.55)' : '1px solid var(--ep-border-hairline)',
               borderRadius: 4,
               padding: '4px 10px',
               fontSize: 12,
               cursor: 'pointer',
-              fontWeight: wp16Tab === 'v6studio' ? 700 : 400,
+              fontWeight: wp16Tab === 'v6studio' ? 600 : 400,
             }}
           >
             v6.0 Multi-Physics

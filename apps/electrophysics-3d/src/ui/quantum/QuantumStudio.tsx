@@ -430,22 +430,22 @@ export function QuantumStudio() {
 
       {/* Mode tabs */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4, marginBottom: 8 }}>
-        <button data-testid="quantum-tab-qasm" style={smallBtn(tab === 'qasm', '#3b82f6')} onClick={() => setTab('qasm')}>
+        <button data-testid="quantum-tab-qasm" style={smallBtn(tab === 'qasm')} onClick={() => setTab('qasm')}>
           QASM / DRAG
         </button>
-        <button data-testid="quantum-tab-hybrid" style={smallBtn(tab === 'hybrid', '#3b82f6')} onClick={() => setTab('hybrid')}>
+        <button data-testid="quantum-tab-hybrid" style={smallBtn(tab === 'hybrid')} onClick={() => setTab('hybrid')}>
           Hybrid RV32IM
         </button>
-        <button data-testid="quantum-tab-qec" style={smallBtn(tab === 'qec', '#3b82f6')} onClick={() => setTab('qec')}>
+        <button data-testid="quantum-tab-qec" style={smallBtn(tab === 'qec')} onClick={() => setTab('qec')}>
           500q QEC
         </button>
-        <button data-testid="quantum-tab-mps" style={smallBtn(tab === 'mps', '#3b82f6')} onClick={() => setTab('mps')}>
+        <button data-testid="quantum-tab-mps" style={smallBtn(tab === 'mps')} onClick={() => setTab('mps')}>
           Offline MPS
         </button>
-        <button data-testid="quantum-tab-qpu-design" style={smallBtn(tab === 'qpu_design', '#3b82f6')} onClick={() => setTab('qpu_design')}>
+        <button data-testid="quantum-tab-qpu-design" style={smallBtn(tab === 'qpu_design')} onClick={() => setTab('qpu_design')}>
           Physical QPU
         </button>
-        <button data-testid="quantum-tab-hamiltonian" style={smallBtn(tab === 'hamiltonian', '#3b82f6')} onClick={() => setTab('hamiltonian')}>
+        <button data-testid="quantum-tab-hamiltonian" style={smallBtn(tab === 'hamiltonian')} onClick={() => setTab('hamiltonian')}>
           Hamiltonian
         </button>
         <button data-testid="quantum-tab-fullstack" style={smallBtn(tab === 'fullstack', '#10b981')} onClick={() => setTab('fullstack')}>
@@ -498,7 +498,7 @@ export function QuantumStudio() {
               <button
                 key={key}
                 data-testid={`qasm-preset-${key}`}
-                style={smallBtn(qasmPreset === key, '#3b82f6')}
+                style={smallBtn(qasmPreset === key)}
                 onClick={() => {
                   setQasmPreset(key);
                   setQasmSource(preset.qasm);

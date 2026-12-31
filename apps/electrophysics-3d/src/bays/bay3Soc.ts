@@ -409,17 +409,69 @@ export class Bay3Soc {
       const tube = new THREE.Mesh(
         new THREE.TubeGeometry(curve, 20, 0.036, 8, false),
         new THREE.MeshStandardMaterial({
-          color: 0x3d5570,
-          emissive: 0x1c3a5c,
-          emissiveIntensity: 0.25,
-          metalness: 0.6,
-          roughness: 0.35,
+          color: 0xc4733b,
+          emissive: 0x3b2c1a,
+          emissiveIntensity: 0.22,
+          metalness: 0.92,
+          roughness: 0.24,
         })
       );
       tube.name = `bus-${i}`;
       this.busMeshes.push(tube);
       this.group.add(tube);
+
+      // Multi-lane metallic silicon-interposer bus traces flanking the primary NoC route
+      const startPt = routes[i][0];
+      const endPt = routes[i][1];
+      const dir = endPt.clone().sub(startPt).normalize();
+      const perp = new THREE.Vector3(-dir.z, 0, dir.x);
+      for (const laneOffset of [-0.14, -0.075, 0.075, 0.14]) {
+        const offset = perp.clone().multiplyScalar(laneOffset);
+        const laneCurve = new THREE.CatmullRomCurve3([
+          startPt.clone().add(offset).setY(y - 0.012),
+          endPt.clone().add(offset).setY(y - 0.012),
+        ]);
+        const laneMesh = new THREE.Mesh(
+          new THREE.TubeGeometry(laneCurve, 12, 0.011, 6, false),
+          Math.abs(laneOffset) > 0.1 ? MAT.enigGold : MAT.met2Copper
+        );
+        laneMesh.name = `interposer-lane-${i}`;
+        laneMesh.raycast = () => {};
+        this.group.add(laneMesh);
+      }
     }
+
+    // Curved catenary gold bond-wire arcs stitching the interposer edge down to PCB fingers
+    const bondGroup = new THREE.Group();
+    bondGroup.name = 'interposer-bond-wires';
+    const ipW = this.packageSpec.interposer.w * 0.5;
+    const ipD = this.packageSpec.interposer.d * 0.5;
+    const topY = this.packageSpec.interposer.y + this.packageSpec.interposer.h * 0.5;
+    const pcbTopY = this.packageSpec.pcb.y + this.packageSpec.pcb.h * 0.5;
+    const addArc = (x0: number, z0: number, x1: number, z1: number) => {
+      const midX = (x0 + x1) * 0.5;
+      const midZ = (z0 + z1) * 0.5;
+      const arc = new THREE.QuadraticBezierCurve3(
+        new THREE.Vector3(x0, topY, z0),
+        new THREE.Vector3(midX, topY + 0.16, midZ),
+        new THREE.Vector3(x1, pcbTopY + 0.01, z1)
+      );
+      const wire = new THREE.Mesh(new THREE.TubeGeometry(arc, 10, 0.011, 5, false), MAT.goldPolished);
+      wire.castShadow = false;
+      wire.raycast = () => {};
+      bondGroup.add(wire);
+    };
+    for (let k = -3; k <= 3; k++) {
+      const x = k * 1.15;
+      addArc(x, -ipD + 0.08, x, -ipD - 0.34);
+      addArc(x, ipD - 0.08, x, ipD + 0.34);
+    }
+    for (let k = -2; k <= 2; k++) {
+      const z = k * 1.15;
+      addArc(-ipW + 0.08, z, -ipW - 0.34, z);
+      addArc(ipW - 0.08, z, ipW + 0.34, z);
+    }
+    this.group.add(bondGroup);
   }
 
   private buildLabels(): void {}

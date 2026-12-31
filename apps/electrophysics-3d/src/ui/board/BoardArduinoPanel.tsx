@@ -670,7 +670,7 @@ export function BoardArduinoPanel({ supplyV }: Props): React.ReactElement {
             />
             <button
               onClick={sendSerialRx}
-              style={{ background: '#1d4ed8', border: '1px solid #3b82f6', borderRadius: 4, color: '#fff', fontSize: 10, padding: '3px 8px', cursor: 'pointer' }}
+              style={{ background: 'var(--ep-accent)', border: '1px solid var(--ep-accent)', borderRadius: 4, color: '#081018', fontWeight: 700, fontSize: 10, padding: '3px 8px', cursor: 'pointer' }}
             >
               Send RX
             </button>

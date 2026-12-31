@@ -675,11 +675,11 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
               flex: 1,
               padding: '3px 5px',
               borderRadius: 4,
-              border: tool === id ? '1px solid #3b82f6' : '1px solid rgba(255,255,255,0.1)',
-              background: tool === id ? '#2563eb' : '#1f2128',
-              color: tool === id ? '#ffffff' : '#9ca3af',
+              border: tool === id ? '1px solid rgba(56, 189, 248, 0.55)' : '1px solid var(--ep-border-hairline)',
+              background: tool === id ? 'rgba(56, 189, 248, 0.14)' : 'var(--ep-bg-elevated)',
+              color: tool === id ? '#e0f2fe' : 'var(--ep-text-secondary)',
               fontSize: 10.5,
-              fontWeight: tool === id ? 700 : 500,
+              fontWeight: tool === id ? 600 : 500,
               cursor: 'pointer',
             }}
           >
@@ -1028,13 +1028,13 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
           onClick={() => void runManufacture(assembly, true)}
           style={{
             flex: 1,
-            background: '#2563eb',
-            border: '1px solid #3b82f6',
-            color: '#fff',
+            background: 'var(--ep-accent)',
+            border: '1px solid var(--ep-accent)',
+            color: '#081018',
             borderRadius: 5,
             padding: '5px 6px',
             fontSize: 11,
-            fontWeight: 600,
+            fontWeight: 700,
             cursor: busy ? 'wait' : 'pointer',
           }}
         >
@@ -1184,9 +1184,9 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
                 }}
                 style={{
                   flex: 1,
-                  background: previewTab === tid ? '#2563eb' : '#1f2128',
-                  border: previewTab === tid ? '1px solid #3b82f6' : '1px solid rgba(255,255,255,0.09)',
-                  color: previewTab === tid ? '#ffffff' : '#9ca3af',
+                  background: previewTab === tid ? 'rgba(56, 189, 248, 0.14)' : 'var(--ep-bg-elevated)',
+                  border: previewTab === tid ? '1px solid rgba(56, 189, 248, 0.55)' : '1px solid var(--ep-border-hairline)',
+                  color: previewTab === tid ? '#e0f2fe' : 'var(--ep-text-secondary)',
                   borderRadius: 3,
                   fontSize: 9.5,
                   padding: '2px 2px',
@@ -1355,12 +1355,13 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
               flashToast(`Forward sync: +${res.meshOperations.addedIds.length} parts, ~${res.meshOperations.updatedIds.length} net updates`);
             }}
             style={{
-              background: '#2563eb',
-              color: '#ffffff',
-              border: 'none',
+              background: 'rgba(56, 189, 248, 0.14)',
+              color: '#e0f2fe',
+              border: '1px solid rgba(56, 189, 248, 0.55)',
               borderRadius: 4,
               padding: '2px 6px',
               fontSize: 9.5,
+              fontWeight: 600,
               cursor: 'pointer',
             }}
           >

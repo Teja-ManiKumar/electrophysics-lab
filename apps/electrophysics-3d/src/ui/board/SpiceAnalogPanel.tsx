@@ -660,10 +660,10 @@ export function SpiceAnalogPanel({ boardNetlist, supplyV }: Props): React.ReactE
           onClick={() => void runAnalysis()}
           style={{
             flex: 1,
-            background: '#1d4ed8',
-            border: '1px solid #3b82f6',
+            background: 'var(--ep-accent)',
+            border: '1px solid var(--ep-accent)',
             borderRadius: 4,
-            color: '#fff',
+            color: '#081018',
             fontWeight: 700,
             fontSize: 10,
             padding: '3px 6px',

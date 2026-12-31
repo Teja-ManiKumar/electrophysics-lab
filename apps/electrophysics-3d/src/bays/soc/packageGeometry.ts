@@ -328,14 +328,17 @@ export function createPackageBoardAssembly(layout, materials) {
 
   const ceramicMat = new THREE.MeshStandardMaterial({ color: 0x977149, metalness: 0, roughness: 0.52 });
   const tinMat = new THREE.MeshStandardMaterial({ color: 0xbbc0c7, metalness: 0.9, roughness: 0.27 });
+  const bodyLen = capL - 2 * termW;
+  const bodyH = capH * 0.95;
+  const bodyW = capW * 0.96;
   const bodies = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(capL - 2 * termW, capH * 0.95, capW * 0.96),
+    createBeveledSlab(bodyLen, bodyH, bodyW, Math.min(0.025, Math.min(bodyLen, bodyH, bodyW) * 0.2)),
     ceramicMat,
     placements.length
   );
   bodies.name = 'smd-0402-bodies';
   const terminals = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(termW, capH, capW),
+    createBeveledSlab(termW, capH, capW, Math.min(0.025, Math.min(termW, capH, capW) * 0.2)),
     tinMat,
     placements.length * 2
   );

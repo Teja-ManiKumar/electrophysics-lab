@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MAT } from '../materials.js';
+import { createBeveledSlab, createMachinedFlange } from '../cadGeometry.js';
 import { BOARD_COLS, BOT_ROWS, TOP_ROWS, UNO_HEADER_PINS, holeCoordsMm, isUnoPin } from './schematicSync.js';
 import { resistorColorBandsHex } from './resistorBands.mjs';
 
@@ -40,7 +41,7 @@ export function buildBreadboardBase(): THREE.Group {
     roughness: 0.55,
     metalness: 0.05,
   });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.32, 4.4), absMat);
+  const body = new THREE.Mesh(createBeveledSlab(7.6, 0.32, 4.4, 0.045), absMat);
   body.position.set(0, 0.9, 0);
   body.castShadow = true;
   body.receiveShadow = true;
@@ -113,31 +114,37 @@ export function buildPcbBase(): THREE.Group {
   const g = new THREE.Group();
   g.name = 'board-pcb-base';
 
-  const substrate = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.18, 4.4), MAT.pcbGreen);
+  const substrate = new THREE.Mesh(createBeveledSlab(7.6, 0.18, 4.4, 0.036), MAT.pcbGreen);
   substrate.position.set(0, 0.95, 0);
   substrate.castShadow = true;
   substrate.receiveShadow = true;
   substrate.name = 'pcb-fr4-substrate';
   g.add(substrate);
 
-  // Copper ground pour plane outline on bottom/top edge
-  const ring = new THREE.Mesh(new THREE.BoxGeometry(7.35, 0.018, 4.15), MAT.enigGold);
+  // Beveled ENIG copper ground pour outline on top edge
+  const ring = new THREE.Mesh(createBeveledSlab(7.32, 0.018, 4.12, 0.006), MAT.enigGold);
   ring.position.set(0, 1.045, 0);
   g.add(ring);
 
-  const maskInner = new THREE.Mesh(new THREE.BoxGeometry(7.15, 0.022, 3.95), MAT.pcbGreen);
+  const maskInner = new THREE.Mesh(createBeveledSlab(7.12, 0.022, 3.92, 0.006), MAT.pcbGreen);
   maskInner.position.set(0, 1.048, 0);
   g.add(maskInner);
 
-  // Mounting holes with ENIG annular rings
+  // Gold-plated corner mounting rings (createMachinedFlange) + standoffs
   for (const [dx, dz] of [
     [-3.45, -1.85],
     [3.45, -1.85],
     [-3.45, 1.85],
     [3.45, 1.85],
   ]) {
-    const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.2, 16), MAT.enigGold);
-    pad.position.set(dx, 0.96, dz);
+    const pad = createMachinedFlange(0.2, 0.09, 0.03, 6);
+    pad.position.set(dx, 1.055, dz);
+    pad.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      m.material = m.name === 'socket-head fasteners' ? MAT.stainless : MAT.enigGold;
+      m.castShadow = false;
+    });
     g.add(pad);
     const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.86, 12), MAT.matteSteel);
     leg.position.set(dx, 0.43, dz);
@@ -445,7 +452,7 @@ export function buildArduinoUnoDock(): THREE.Group {
     roughness: 0.42,
     metalness: 0.12,
   });
-  const pcb = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.12, 2.35), unoBlueMat);
+  const pcb = new THREE.Mesh(createBeveledSlab(4.4, 0.12, 2.35, 0.025), unoBlueMat);
   pcb.position.set(0, 0.92, 0);
   pcb.castShadow = true;
   pcb.receiveShadow = true;
@@ -475,27 +482,26 @@ export function buildArduinoUnoDock(): THREE.Group {
     g.add(silk);
   }
 
-  // USB-B metallic housing (left rear)
-  const usb = new THREE.Mesh(
-    new THREE.BoxGeometry(0.75, 0.46, 0.56),
-    new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.85, roughness: 0.22 }),
-  );
+  // Beveled USB-B metallic shielding housing + rim collar (left rear)
+  const usb = new THREE.Mesh(createBeveledSlab(0.75, 0.46, 0.56, 0.03), MAT.stainless);
   usb.position.set(-2.05, 1.21, -0.45);
   usb.castShadow = true;
-  g.add(usb);
+  const usbRim = new THREE.Mesh(createBeveledSlab(0.06, 0.5, 0.6, 0.015), MAT.aluHeatSpreader);
+  usbRim.position.set(-2.4, 1.21, -0.45);
+  g.add(usb, usbRim);
 
-  // DC Barrel power jack (left front)
+  // Beveled DC Barrel power jack (left front)
   const barrel = new THREE.Mesh(
-    new THREE.BoxGeometry(0.68, 0.42, 0.44),
+    createBeveledSlab(0.68, 0.42, 0.44, 0.028),
     new THREE.MeshStandardMaterial({ color: 0x181c22, roughness: 0.65 }),
   );
   barrel.position.set(-2.05, 1.19, 0.65);
   barrel.castShadow = true;
   g.add(barrel);
 
-  // Socketed ATmega328P DIP-28 MCU with 28 silver pins
+  // Socketed beveled ATmega328P DIP-28 MCU with 28 silver pins
   const mcuBody = new THREE.Mesh(
-    new THREE.BoxGeometry(1.75, 0.22, 0.48),
+    createBeveledSlab(1.75, 0.22, 0.48, 0.028),
     new THREE.MeshStandardMaterial({ color: 0x1b2028, roughness: 0.55, metalness: 0.1 }),
   );
   mcuBody.position.set(0.55, 1.09, 0.35);
@@ -597,13 +603,18 @@ export function buildArduinoUnoDock(): THREE.Group {
   barrelBore.position.set(-2.38, 1.19, 0.65);
   g.add(usbCavity, usbTongue, barrelBore);
 
-  // 4 ENIG gold mounting hole rings with dark drill centers
-  const mntRingGeo = new THREE.CylinderGeometry(0.13, 0.13, 0.015, 16);
-  const mntHoleGeo = new THREE.CylinderGeometry(0.07, 0.07, 0.02, 14);
+  // 4 machined gold-plated mounting hole flanges with dark drill centers
+  const mntHoleGeo = new THREE.CylinderGeometry(0.07, 0.07, 0.036, 14);
   const holeDarkMat = new THREE.MeshStandardMaterial({ color: 0x090d14, roughness: 0.9 });
   for (const [mx, mz] of [[-1.95, -0.95], [1.95, -0.95], [-1.95, 0.95], [1.95, 0.95]]) {
-    const r = new THREE.Mesh(mntRingGeo, MAT.enigGold);
+    const r = createMachinedFlange(0.15, 0.075, 0.024, 6);
     r.position.set(mx, 0.985, mz);
+    r.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      m.material = m.name === 'socket-head fasteners' ? MAT.stainless : MAT.enigGold;
+      m.castShadow = false;
+    });
     const h = new THREE.Mesh(mntHoleGeo, holeDarkMat);
     h.position.set(mx, 0.986, mz);
     g.add(r, h);

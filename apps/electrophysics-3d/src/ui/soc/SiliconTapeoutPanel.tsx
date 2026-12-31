@@ -353,10 +353,10 @@ export function SiliconTapeoutPanel(): React.ReactElement {
             void runTapeout();
           }}
           style={{
-            background: flowMode === 'stdcell' ? '#2563eb' : 'transparent',
-            border: 'none',
-            color: flowMode === 'stdcell' ? '#ffffff' : '#9ca3af',
-            borderRadius: 3,
+            background: flowMode === 'stdcell' ? 'rgba(56, 189, 248, 0.14)' : 'transparent',
+            border: flowMode === 'stdcell' ? '1px solid rgba(56, 189, 248, 0.55)' : '1px solid transparent',
+            color: flowMode === 'stdcell' ? '#e0f2fe' : 'var(--ep-text-secondary)',
+            borderRadius: 4,
             padding: '4px 6px',
             fontSize: 10.5,
             fontWeight: flowMode === 'stdcell' ? 600 : 500,
@@ -372,10 +372,10 @@ export function SiliconTapeoutPanel(): React.ReactElement {
             void runRtlToGds();
           }}
           style={{
-            background: flowMode === 'rtl2gds' ? '#2563eb' : 'transparent',
-            border: 'none',
-            color: flowMode === 'rtl2gds' ? '#ffffff' : '#9ca3af',
-            borderRadius: 3,
+            background: flowMode === 'rtl2gds' ? 'rgba(56, 189, 248, 0.14)' : 'transparent',
+            border: flowMode === 'rtl2gds' ? '1px solid rgba(56, 189, 248, 0.55)' : '1px solid transparent',
+            color: flowMode === 'rtl2gds' ? '#e0f2fe' : 'var(--ep-text-secondary)',
+            borderRadius: 4,
             padding: '4px 6px',
             fontSize: 10.5,
             fontWeight: flowMode === 'rtl2gds' ? 600 : 500,
@@ -408,7 +408,7 @@ export function SiliconTapeoutPanel(): React.ReactElement {
             data-testid="tapeout-run-btn"
             disabled={busy}
             onClick={() => void runTapeout()}
-            style={{ width: '100%', background: '#2563eb', color: '#ffffff', border: '1px solid #3b82f6', borderRadius: 4, padding: '5px 10px', fontWeight: 600, fontSize: 11, cursor: 'pointer' }}
+            style={{ width: '100%', background: 'var(--ep-accent)', color: '#081018', border: '1px solid var(--ep-accent)', borderRadius: 4, padding: '5px 10px', fontWeight: 700, fontSize: 11, cursor: 'pointer' }}
           >
             {busy ? 'Running Signoff...' : 'Run DRC / LVS / GDSII'}
           </button>
@@ -448,7 +448,7 @@ export function SiliconTapeoutPanel(): React.ReactElement {
               data-testid="track5b-compile-gds-btn"
               disabled={busy}
               onClick={() => void runRtlToGds()}
-              style={{ flex: 1, background: '#2563eb', color: '#ffffff', border: '1px solid #3b82f6', borderRadius: 4, padding: '5px 10px', fontWeight: 600, fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap' }}
+              style={{ flex: 1, background: 'var(--ep-accent)', color: '#081018', border: '1px solid var(--ep-accent)', borderRadius: 4, padding: '5px 10px', fontWeight: 700, fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap' }}
             >
               {busy ? 'Synthesizing...' : 'Compile RTL -> GDSII'}
             </button>
@@ -742,10 +742,10 @@ export function SiliconTapeoutPanel(): React.ReactElement {
                       data-testid="tapeout-mask-expand-btn"
                       onClick={() => setMaskExpanded((v) => !v)}
                       style={{
-                        background: maskExpanded ? '#2563eb' : '#22242b',
-                        color: '#ffffff',
-                        border: maskExpanded ? '1px solid #3b82f6' : '1px solid rgba(255,255,255,0.12)',
-                        borderRadius: 3,
+                        background: maskExpanded ? 'rgba(56, 189, 248, 0.14)' : 'var(--ep-bg-elevated)',
+                        color: maskExpanded ? '#e0f2fe' : 'var(--ep-text-primary)',
+                        border: maskExpanded ? '1px solid rgba(56, 189, 248, 0.55)' : '1px solid var(--ep-border-strong)',
+                        borderRadius: 4,
                         padding: '1px 7px',
                         fontSize: 10,
                         fontWeight: 600,
@@ -837,14 +837,14 @@ export function SiliconTapeoutPanel(): React.ReactElement {
             <button
               data-testid="tapeout-download-gds-btn"
               onClick={downloadGds}
-              style={{ flex: 1, background: '#2563eb', border: '1px solid #3b82f6', color: '#ffffff', borderRadius: 4, padding: '5px 8px', fontSize: 10.5, fontWeight: 600, cursor: 'pointer' }}
+              style={{ flex: 1, background: 'var(--ep-bg-elevated)', border: '1px solid var(--ep-border-strong)', color: 'var(--ep-text-primary)', borderRadius: 4, padding: '5px 8px', fontSize: 10.5, fontWeight: 600, cursor: 'pointer' }}
             >
               Export {report.topCell}.gds
             </button>
             <button
               data-testid="tapeout-download-spice-btn"
               onClick={downloadSpice}
-              style={{ flex: 1, background: '#22242b', border: '1px solid rgba(255,255,255,0.12)', color: '#d1d5db', borderRadius: 4, padding: '5px 8px', fontSize: 10.5, cursor: 'pointer' }}
+              style={{ flex: 1, background: 'var(--ep-bg-elevated)', border: '1px solid var(--ep-border-strong)', color: 'var(--ep-text-primary)', borderRadius: 4, padding: '5px 8px', fontSize: 10.5, cursor: 'pointer' }}
             >
               Export PEX .spice
             </button>

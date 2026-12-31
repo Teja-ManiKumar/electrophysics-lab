@@ -231,13 +231,13 @@ export class Bay1Quantum {
     }
     const wg0 = this.modes.mzi.getObjectByName('mzi-waveguide-0') as THREE.Mesh | undefined;
     const wg1 = this.modes.mzi.getObjectByName('mzi-waveguide-1') as THREE.Mesh | undefined;
-    if (wg0) (wg0.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.8 + 1.2 * bar;
-    if (wg1) (wg1.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.8 + 1.2 * cross;
+    if (wg0) (wg0.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.45 + 0.55 * bar;
+    if (wg1) (wg1.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.45 + 0.55 * cross;
     const h0 = this.modes.mzi.getObjectByName('mzi-heater-0') as THREE.Mesh | undefined;
     if (h0) {
       const hm = h0.material as THREE.MeshStandardMaterial;
       hm.emissive.setHex(0xd96b27);
-      hm.emissiveIntensity = Math.min(1.5, (this.mziHeaterPowerMw / this.mziPiPowerMw) * 0.7);
+      hm.emissiveIntensity = Math.min(0.55, (this.mziHeaterPowerMw / this.mziPiPowerMw) * 0.48);
     }
   }
 

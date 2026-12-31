@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { MAT } from './materials.js';
-import { createBeveledSlab, createSpringProbeNeedle } from './cadGeometry.js';
+import { createBeveledSlab, createMachinedFlange, createSpringProbeNeedle } from './cadGeometry.js';
 import { Q4_PRIMITIVES } from '../data/reference.js';
 import { parseSky130Spec } from './silicon/sky130Spec.mjs';
 import { Sky130PolyCellViewer } from './silicon/sky130CellViewer.js';
@@ -165,6 +165,51 @@ export class Bay2Foundry {
   }
 
   private buildWafer(): void {
+    // Lower anodized stage plinth grounding the wafer chuck on the studio floor.
+    const plinth = new THREE.Mesh(
+      createBeveledSlab(7.8, 0.18, 5.6, 0.045),
+      MAT.matteSteel
+    );
+    plinth.position.y = 0.09;
+    plinth.receiveShadow = true;
+    plinth.castShadow = true;
+    plinth.name = 'wafer-stage-plinth';
+    this.group.add(plinth);
+
+    // Multi-tiered dark vacuum chuck base cylinder underneath the chamfered flange ring.
+    const chuckBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.9, 3.04, 0.28, 48),
+      MAT.opticalBench
+    );
+    chuckBase.position.y = 0.32;
+    chuckBase.castShadow = true;
+    chuckBase.receiveShadow = true;
+    chuckBase.name = 'wafer-chuck-base';
+    this.group.add(chuckBase);
+
+    // Chamfered aluminum chuck rim flange with perimeter socket-head fasteners.
+    const chuckRim = createMachinedFlange(3.04, 2.38, 0.14, 12);
+    chuckRim.position.y = 0.48;
+    chuckRim.name = 'wafer-chuck-flange';
+    chuckRim.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      m.material = m.name === 'socket-head fasteners' ? MAT.matteSteel : MAT.stainless;
+    });
+    this.group.add(chuckRim);
+
+    // Concentric machined vacuum groove rings on top of the chuck deck.
+    for (const r of [2.66, 2.82]) {
+      const groove = new THREE.Mesh(
+        new THREE.TorusGeometry(r, 0.014, 8, 48),
+        MAT.brushedGold
+      );
+      groove.rotation.x = Math.PI / 2;
+      groove.position.y = 0.552;
+      groove.name = 'wafer-vacuum-ring';
+      this.group.add(groove);
+    }
+
     const wafer = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 0.14, 64), MAT.waferDark);
     wafer.position.y = 0.62;
     wafer.castShadow = true;
@@ -216,8 +261,9 @@ export class Bay2Foundry {
       const layerGroup = new THREE.Group();
       layerGroup.name = `layer-${spec.key}`;
       if (kind === 'slab') {
-        const geometry = spec.key === 'substrate'
-          ? createBeveledSlab(dieW, spec.thickness, dieD, spec.thickness * 0.23)
+        const isBeveledMetal = spec.key === 'substrate' || spec.key === 'met1' || spec.key === 'met2' || spec.key === 'met3';
+        const geometry = isBeveledMetal
+          ? createBeveledSlab(dieW, spec.thickness, dieD, Math.min(0.022, spec.thickness * 0.22))
           : new THREE.BoxGeometry(dieW, spec.thickness, dieD);
         const slab = new THREE.Mesh(geometry, mat);
         if (spec.key === 'substrate') slab.name = 'beveled substrate';
@@ -333,7 +379,7 @@ export class Bay2Foundry {
         roughness: 0.3,
         transparent: true,
       });
-      const body = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.07, 0.62), bodyMat);
+      const body = new THREE.Mesh(createBeveledSlab(1.05, 0.07, 0.62, 0.015), bodyMat);
       body.castShadow = true;
       cell.add(body);
       const gateCount = i < 4 ? Q4_PRIMITIVES[i].gate_count : 6;
@@ -428,6 +474,10 @@ export class Bay2Foundry {
       ['vout-pad', 2.15, 0.2, 0x62d0ff],
       ['gnd-pad', 2.05, -0.7, 0xff6d8a],
     ];
+    const baseGeo = createBeveledSlab(0.56, 0.24, 0.56, 0.032);
+    const turretGeo = new THREE.CylinderGeometry(0.11, 0.14, 1.05, 16);
+    const knobGeo = new THREE.CylinderGeometry(0.085, 0.085, 0.22, 16);
+    const collarGeo = new THREE.CylinderGeometry(0.105, 0.105, 0.05, 16);
     for (let i = 0; i < specs.length; i++) {
       const [padId, px, pz, color] = specs[i];
       const probe = createSpringProbeNeedle(1.0, color, probeMaterials);
@@ -443,6 +493,47 @@ export class Bay2Foundry {
       this.applyProbeSpringVisual(entry);
       met3.group.add(probe);
       this.builtinProbes.push(entry);
+
+      // Angled (~38 deg) cleanroom micro-probe positioner arm anchored to the wafer plinth.
+      const side = px < 0 ? -1 : 1;
+      const anchorX = side * 3.4;
+      const anchorZ = pz * 1.15;
+      const worldContactY = this.stackTopY + 0.16;
+
+      const station = new THREE.Group();
+      station.name = `probe-positioner-${padId}`;
+
+      const dovetail = new THREE.Mesh(baseGeo, MAT.opticalBench);
+      dovetail.position.set(anchorX, 0.30, anchorZ);
+      dovetail.castShadow = true;
+      dovetail.receiveShadow = true;
+      station.add(dovetail);
+
+      const post = new THREE.Mesh(turretGeo, MAT.stainless);
+      post.position.set(anchorX, 0.94, anchorZ);
+      post.castShadow = true;
+      station.add(post);
+
+      // Micrometer adjustment barrel + brass locking collar facing outward
+      const knob = new THREE.Mesh(knobGeo, MAT.matteSteel);
+      knob.rotation.z = Math.PI / 2;
+      knob.position.set(anchorX + side * 0.24, 1.24, anchorZ);
+      const mCollar = new THREE.Mesh(collarGeo, MAT.brushedGold);
+      mCollar.rotation.z = Math.PI / 2;
+      mCollar.position.set(anchorX + side * 0.12, 1.24, anchorZ);
+      station.add(knob, mCollar);
+
+      // Angled brass/stainless boom arm joining the turret knuckle to the probe barrel
+      const pStart = new THREE.Vector3(anchorX, 1.32, anchorZ);
+      const pEnd = new THREE.Vector3(px + side * 0.08, worldContactY + 0.12, pz);
+      const span = pStart.distanceTo(pEnd);
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.056, span, 12), MAT.brushedGold);
+      arm.position.copy(pStart).add(pEnd).multiplyScalar(0.5);
+      arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), pEnd.clone().sub(pStart).normalize());
+      arm.castShadow = true;
+      station.add(arm);
+
+      this.group.add(station);
     }
   }
 

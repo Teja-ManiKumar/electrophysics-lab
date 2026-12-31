@@ -96,16 +96,46 @@ export function buildCryostatRig(g: QuantumRigGeometry): THREE.Group {
   });
   group.add(canisterFlange);
 
-  // Stage plates (gold-plated OFHC copper) + machined bolted perimeter flanges + central cold-finger links.
-  const stageGeos = cryo.stages.map((s) => new THREE.CylinderGeometry(s.radiusCm, s.radiusCm, s.thicknessCm, 40));
+  // Stage plates (chamfered brushed-gold LatheGeometry profiles matching exact stage dimensions)
+  // + machined bolted perimeter flanges + perimeter recessed hex fasteners + cold-finger links.
+  const stageBoltGeo = new THREE.CylinderGeometry(0.032, 0.032, 0.022, 6);
+  const stageBoltMatrices: THREE.Matrix4[] = [];
+  const boltDummy = new THREE.Object3D();
   for (let i = 0; i < cryo.stages.length; i++) {
     const s = cryo.stages[i];
-    const plate = new THREE.Mesh(stageGeos[i], goldMat);
+    const half = s.thicknessCm * 0.5;
+    const ch = Math.min(0.028, s.thicknessCm * 0.26, s.radiusCm * 0.045);
+    const profile = [
+      new THREE.Vector2(0, -half),
+      new THREE.Vector2(s.radiusCm - ch, -half),
+      new THREE.Vector2(s.radiusCm, -half + ch),
+      new THREE.Vector2(s.radiusCm, half - ch),
+      new THREE.Vector2(s.radiusCm - ch, half),
+      new THREE.Vector2(0, half),
+    ];
+    const plateGeo = new THREE.LatheGeometry(profile, 48);
+    plateGeo.computeVertexNormals();
+    const plate = new THREE.Mesh(plateGeo, goldMat);
     plate.position.y = s.yCm;
     plate.castShadow = true;
     plate.receiveShadow = true;
     plate.name = s.name; // exact WP-5.4 contract
     group.add(plate);
+
+    // Recessed hex fastener ring seated cleanly around each stage plate inner deck
+    const boltCount = i === 0 ? 16 : 12;
+    const boltRadius = s.radiusCm * 0.79;
+    for (let b = 0; b < boltCount; b++) {
+      const theta = (b / boltCount) * Math.PI * 2;
+      boltDummy.position.set(
+        Math.cos(theta) * boltRadius,
+        s.yCm + half + 0.008,
+        Math.sin(theta) * boltRadius
+      );
+      boltDummy.rotation.set(0, theta, 0);
+      boltDummy.updateMatrix();
+      stageBoltMatrices.push(boltDummy.matrix.clone());
+    }
 
     // WP-7.5 machined bolted flange ring seated cleanly on the plate rim (separate object, never mutates stage-* bounds).
     const flangeThick = Math.max(0.024, s.thicknessCm * 0.36);
@@ -131,6 +161,11 @@ export function buildCryostatRig(g: QuantumRigGeometry): THREE.Group {
       group.add(linkMesh);
     }
   }
+  const stageFasteners = new THREE.InstancedMesh(stageBoltGeo, steelBoltMat, stageBoltMatrices.length);
+  stageBoltMatrices.forEach((m, idx) => stageFasteners.setMatrixAt(idx, m));
+  stageFasteners.instanceMatrix.needsUpdate = true;
+  stageFasteners.name = 'cryo-stage-fasteners';
+  group.add(stageFasteners);
 
   // Braided OFHC thermal straps + instanced brass/gold clamp collars (1 draw call).
   const strapMat = materialFor(cryo.thermalStraps.material);

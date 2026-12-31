@@ -25,11 +25,11 @@ const cardStyle: React.CSSProperties = {
   marginBottom: 8,
 };
 
-function btnStyle(active: boolean, accent = '#3b82f6'): React.CSSProperties {
+function btnStyle(active: boolean, accent = 'var(--ep-accent)'): React.CSSProperties {
   return {
-    background: active ? accent : '#161e29',
-    color: active ? '#fff' : '#bfd2e6',
-    border: `1px solid ${active ? accent : '#2b3a4d'}`,
+    background: active ? 'rgba(56, 189, 248, 0.14)' : 'var(--ep-bg-panel)',
+    color: active ? '#e0f2fe' : 'var(--ep-text-secondary)',
+    border: `1px solid ${active ? accent : 'var(--ep-border-hairline)'}`,
     borderRadius: 4,
     padding: '4px 6px',
     fontSize: 10,

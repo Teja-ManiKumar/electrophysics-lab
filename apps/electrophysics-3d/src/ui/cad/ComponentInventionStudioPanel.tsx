@@ -678,12 +678,13 @@ export function ComponentInventionStudioPanel({
               disabled={vaBusy}
               onClick={() => void runVerilogACompile()}
               style={{
-                background: '#1d4ed8',
-                color: '#fff',
-                border: '1px solid #3b82f6',
+                background: 'var(--ep-accent)',
+                color: '#081018',
+                border: '1px solid var(--ep-accent)',
                 borderRadius: 5,
                 padding: '3px 9px',
                 fontSize: 11,
+                fontWeight: 700,
                 cursor: 'pointer',
               }}
             >

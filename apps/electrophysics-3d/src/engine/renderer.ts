@@ -158,17 +158,20 @@ export function createRenderer(container: HTMLElement): RendererBundle {
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
 
+  const aoWidth = (w: number) => Math.max(1, Math.floor(w * 0.5));
+  const aoHeight = (h: number) => Math.max(1, Math.floor(h * 0.5));
+
   let gtaoPass: GTAOPass | null = null;
   if (hasDepthTexture) {
     try {
-      const ao = new GTAOPass(scene, camera, width, height);
+      const ao = new GTAOPass(scene, camera, aoWidth(width), aoHeight(height));
       ao.output = GTAOPass.OUTPUT.Default;
       ao.blendIntensity = 0.65;
       ao.updateGtaoMaterial({
         radius: 0.42,
         distanceExponent: 1.8,
         thickness: 1.2,
-        samples: 12,
+        samples: 8,
       });
       ao.updatePdMaterial({
         lumaPhi: 10,
@@ -177,6 +180,7 @@ export function createRenderer(container: HTMLElement): RendererBundle {
       });
       ao.enabled = isWebGL2;
       composer.addPass(ao);
+      ao.setSize(aoWidth(width), aoHeight(height));
       gtaoPass = ao;
     } catch {
       gtaoPass = null;
@@ -222,19 +226,22 @@ export function createRenderer(container: HTMLElement): RendererBundle {
     quality = level;
     const dpr = computePresetPixelRatio(level, window.devicePixelRatio);
     renderer.setPixelRatio(dpr);
+    const w = Math.max(1, container.clientWidth);
+    const h = Math.max(1, container.clientHeight);
     bloomPass.enabled = cfg.bloom;
     if (gtaoPass) {
       const enableAo = isWebGL2 && (level === 'ultra' || level === 'high');
       gtaoPass.enabled = enableAo;
       if (enableAo) {
-        gtaoPass.updateGtaoMaterial({ samples: level === 'ultra' ? 16 : 12 });
+        gtaoPass.updateGtaoMaterial({ samples: level === 'ultra' ? 12 : 8 });
       }
     }
     renderer.shadowMap.enabled = cfg.shadows;
     updateShadowResolution(level);
     renderer.shadowMap.needsUpdate = true;
     composer.setPixelRatio(dpr);
-    composer.setSize(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
+    composer.setSize(w, h);
+    if (gtaoPass) gtaoPass.setSize(aoWidth(w), aoHeight(h));
     fieldController.emMat.uniforms.uDensity.value = cfg.streamlineDensity;
     if (stressBatcher) {
       stressBatcher.updateVisibility(useOrtho ? orthoCamera : camera, cfg.lodDistanceScale);
@@ -267,6 +274,7 @@ export function createRenderer(container: HTMLElement): RendererBundle {
     const h = Math.max(1, container.clientHeight);
     renderer.setSize(w, h);
     composer.setSize(w, h);
+    if (gtaoPass) gtaoPass.setSize(aoWidth(w), aoHeight(h));
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     const orthoAspect = w / h;

@@ -286,8 +286,9 @@ export function AcademyDrawer({ progress, buttonStyle }: { progress: AcademyProg
                       ...actionStyle,
                       padding: '2px 7px',
                       fontSize: 10.5,
-                      background: workflowLab === lab ? '#2563eb' : '#1b2636',
-                      borderColor: workflowLab === lab ? '#60a5fa' : '#40536d',
+                      background: workflowLab === lab ? 'rgba(56, 189, 248, 0.14)' : 'var(--ep-bg-elevated)',
+                      borderColor: workflowLab === lab ? 'rgba(56, 189, 248, 0.55)' : 'var(--ep-border-strong)',
+                      color: workflowLab === lab ? '#e0f2fe' : 'var(--ep-text-secondary)',
                     }}
                     onClick={() => setWorkflowLab(lab)}
                   >
