@@ -539,7 +539,6 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, paddingBottom: 8, borderBottom: '1px solid var(--ep-border-hairline)' }}>
         <div style={{ fontWeight: 600, fontSize: 13.5, color: 'var(--ep-text-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
           Embedded &amp; Board Lab
-          <span className="ep-mono-num" style={{ color: 'var(--ep-accent-text)', fontSize: 10, fontWeight: 600, background: 'var(--ep-accent-soft)', border: '1px solid var(--ep-accent-border)', borderRadius: 4, padding: '1px 5px' }}>v11.0</span>
         </div>
         <div style={{ display: 'flex', gap: 4 }}>
           <button

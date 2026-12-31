@@ -98,13 +98,158 @@ export class Bay3Soc {
     this.syncLidVisual();
   }
 
+  private ownedTextures: THREE.Texture[] = [];
+  private ownedMaterials: THREE.Material[] = [];
+
+  private makeMicroDieTexture(
+    label: string,
+    sublabel: string,
+    baseHex: string,
+    accentHex: string,
+    cols: number,
+    rows: number
+  ): THREE.CanvasTexture | null {
+    if (typeof document === 'undefined') return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    ctx.fillStyle = baseHex;
+    ctx.fillRect(0, 0, 512, 512);
+
+    // Subtle etched SRAM / macro cell bank grid
+    const pad = 28;
+    const inner = 512 - pad * 2;
+    const cw = inner / cols;
+    const ch = inner / rows;
+    ctx.strokeStyle = 'rgba(203, 213, 225, 0.18)';
+    ctx.lineWidth = 2;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        ctx.fillStyle = (r + c) % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.08)';
+        ctx.fillRect(pad + c * cw + 3, pad + r * ch + 3, cw - 6, ch - 6);
+        ctx.strokeRect(pad + c * cw + 3, pad + r * ch + 3, cw - 6, ch - 6);
+        // Fine internal metal routing tracks
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.12)';
+        ctx.fillRect(pad + c * cw + 8, pad + r * ch + ch * 0.32, cw - 16, 2);
+        ctx.fillRect(pad + c * cw + 8, pad + r * ch + ch * 0.68, cw - 16, 2);
+      }
+    }
+
+    // Perimeter seal ring
+    ctx.strokeStyle = accentHex;
+    ctx.globalAlpha = 0.65;
+    ctx.lineWidth = 5;
+    ctx.strokeRect(12, 12, 488, 488);
+    ctx.globalAlpha = 1;
+
+    // Laser-etched dark backdrop plate + crisp silicon silkscreen label
+    ctx.fillStyle = 'rgba(11, 13, 17, 0.72)';
+    ctx.fillRect(96, 200, 320, 112);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(96, 200, 320, 112);
+
+    ctx.fillStyle = '#eceff4';
+    ctx.font = 'bold 54px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, 256, 244);
+
+    ctx.fillStyle = accentHex;
+    ctx.font = '600 22px monospace';
+    ctx.fillText(sublabel, 256, 286);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    tex.needsUpdate = true;
+    this.ownedTextures.push(tex);
+    return tex;
+  }
+
+  private makeInterposerTexture(): THREE.CanvasTexture | null {
+    if (typeof document === 'undefined') return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    ctx.fillStyle = '#1f252f';
+    ctx.fillRect(0, 0, 512, 512);
+
+    // Fine silicon-interposer redistribution layer (RDL) orthogonal routing mesh
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.10)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 512; i += 16) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i, 512);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, i);
+      ctx.lineTo(512, i);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(196, 115, 59, 0.24)';
+    ctx.lineWidth = 2;
+    for (let i = 32; i < 512; i += 64) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i, 512);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, i);
+      ctx.lineTo(512, i);
+      ctx.stroke();
+    }
+    // Micro-bump pad dot matrix hints
+    ctx.fillStyle = 'rgba(216, 176, 72, 0.25)';
+    for (let x = 24; x < 512; x += 32) {
+      for (let y = 24; y < 512; y += 32) {
+        ctx.fillRect(x - 1, y - 1, 2, 2);
+      }
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2, 1.5);
+    tex.needsUpdate = true;
+    this.ownedTextures.push(tex);
+    return tex;
+  }
+
   private buildBoard(): void {
     const board = createPackageBoardAssembly(this.packageSpec, {
       pcbGreen: MAT.pcbGreen,
       interposerGrey: MAT.interposerGrey,
       enigGold: MAT.enigGold,
     });
+    const interposer = board.getObjectByName('silicon-interposer') as THREE.Mesh | undefined;
+    const ipTex = this.makeInterposerTexture();
+    if (interposer && ipTex) {
+      const ipMat = new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        map: ipTex,
+        metalness: 0.62,
+        roughness: 0.28,
+        clearcoat: 0.45,
+        clearcoatRoughness: 0.22,
+      });
+      this.ownedMaterials.push(ipMat);
+      interposer.material = ipMat;
+    }
     this.group.add(board);
+  }
+
+  dispose(): void {
+    for (const m of this.ownedMaterials.splice(0)) m.dispose();
+    for (const t of this.ownedTextures.splice(0)) t.dispose();
   }
 
   private makeChiplet(
@@ -120,6 +265,9 @@ export class Bay3Soc {
       gridName?: string;
       beveledDie?: boolean;
       skipGrid?: boolean;
+      dieLabel?: string;
+      dieSublabel?: string;
+      dieAccent?: string;
     }
   ): SocTile {
     const g = new THREE.Group();
@@ -138,15 +286,64 @@ export class Bay3Soc {
     const dieGeom = opts?.beveledDie
       ? createBeveledSlab(dieW, 0.11, dieD, 0.022)
       : new THREE.BoxGeometry(dieW, 0.1, dieD);
-    const die = new THREE.Mesh(
-      dieGeom,
-      new THREE.MeshStandardMaterial({ color, metalness: 0.52, roughness: 0.32 })
-    );
+    const baseHex = `#${color.toString(16).padStart(6, '0')}`;
+    const dieTex = opts?.dieLabel
+      ? this.makeMicroDieTexture(
+          opts.dieLabel,
+          opts.dieSublabel ?? '',
+          baseHex,
+          opts.dieAccent ?? '#38bdf8',
+          Math.min(8, Math.max(2, tileCols)),
+          Math.min(8, Math.max(2, tileRows))
+        )
+      : null;
+    const dieMat = new THREE.MeshPhysicalMaterial({
+      color: dieTex ? 0xffffff : color,
+      map: dieTex,
+      metalness: 0.62,
+      roughness: 0.28,
+      clearcoat: 0.55,
+      clearcoatRoughness: 0.18,
+    });
+    this.ownedMaterials.push(dieMat);
+    const die = new THREE.Mesh(dieGeom, dieMat);
     die.position.y = 0.19;
     die.castShadow = false;
     die.receiveShadow = true;
     die.name = `${id}-die`;
     g.add(die);
+
+    // Crisp laser-etched front-apron nameplate so chiplet IDs remain legible over 3D arrays
+    if (opts?.dieLabel && typeof document !== 'undefined') {
+      const nc = document.createElement('canvas');
+      nc.width = 256;
+      nc.height = 64;
+      const nctx = nc.getContext('2d');
+      if (nctx) {
+        nctx.fillStyle = '#0e1218';
+        nctx.fillRect(0, 0, 256, 64);
+        nctx.strokeStyle = opts.dieAccent ?? '#38bdf8';
+        nctx.lineWidth = 4;
+        nctx.strokeRect(2, 2, 252, 60);
+        nctx.fillStyle = '#eceff4';
+        nctx.font = 'bold 34px monospace';
+        nctx.textAlign = 'center';
+        nctx.textBaseline = 'middle';
+        nctx.fillText(opts.dieLabel, 128, 34);
+        const nTex = new THREE.CanvasTexture(nc);
+        nTex.colorSpace = THREE.SRGBColorSpace;
+        nTex.anisotropy = 8;
+        this.ownedTextures.push(nTex);
+        const plateMat = new THREE.MeshBasicMaterial({ map: nTex });
+        this.ownedMaterials.push(plateMat);
+        const plateW = Math.min(size[0] * 0.62, 1.15);
+        const plate = new THREE.Mesh(new THREE.PlaneGeometry(plateW, plateW * 0.24), plateMat);
+        plate.position.set(0, 0.085, size[1] * 0.5 + 0.012);
+        plate.name = `${id}-label-plate`;
+        plate.raycast = () => {};
+        g.add(plate);
+      }
+    }
 
     if (!opts?.skipGrid) {
       const margin = Math.min(0.22, size[0] * 0.1, size[1] * 0.1);
@@ -277,7 +474,7 @@ export class Bay3Soc {
       2,
       4,
       (cpuRef.power_mw_at_100mhz_130nm / 1000) * 8,
-      { gridName: 'cpu-core-array', beveledDie: true }
+      { gridName: 'cpu-core-array', beveledDie: true, dieLabel: 'RV32', dieSublabel: '8-CORE CLUSTER', dieAccent: '#38bdf8' }
     );
 
     this.makeChiplet(
@@ -289,7 +486,7 @@ export class Bay3Soc {
       8,
       8,
       tpuRef.power_w.tpu_v1 * 0.08,
-      { beveledDie: true, skipGrid: true }
+      { beveledDie: true, skipGrid: true, dieLabel: 'TPU', dieSublabel: '8×8 SYSTOLIC', dieAccent: '#f59e0b' }
     );
 
     // 96-EU SIMT GPU compute array (8 x 12 = 96 instanced EUs per 02/05 reference)
@@ -302,7 +499,7 @@ export class Bay3Soc {
       8,
       12,
       gpuRef.power_w.intel_iris_xe_155u_tdp * 0.35,
-      { gridName: 'gpu-eu-array', beveledDie: true }
+      { gridName: 'gpu-eu-array', beveledDie: true, dieLabel: 'SIMT', dieSublabel: '96-EU COMPUTE', dieAccent: '#34d399' }
     );
 
     const memTile = this.makeChiplet(
@@ -314,7 +511,7 @@ export class Bay3Soc {
       2,
       10,
       2.1,
-      { beveledDie: true, skipGrid: true }
+      { beveledDie: true, skipGrid: true, dieLabel: 'SRAM', dieSublabel: 'HBM/LPDDR5 ×2', dieAccent: '#c084fc' }
     );
     this.buildHbmStacks(memTile);
 
@@ -327,7 +524,7 @@ export class Bay3Soc {
       3,
       3,
       1.2,
-      { gridName: 'npu-radix-array', beveledDie: true }
+      { gridName: 'npu-radix-array', beveledDie: true, dieLabel: 'NPU', dieSublabel: 'Q4 MULTI-RADIX', dieAccent: '#fbbf24' }
     );
     this.npuTile.group.visible = false;
 

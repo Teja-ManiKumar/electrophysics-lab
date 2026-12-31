@@ -923,8 +923,8 @@ export function App() {
         rig.goalTarget.set(desc.cameraTarget[0], desc.cameraTarget[1], desc.cameraTarget[2]);
         rig.goalRadius = desc.cameraRadius;
       } else {
-        rig.goalTarget.set(0, 1.2, 0);
-        rig.goalRadius = state.workspace === 'soc' ? 13 : state.workspace === 'library' ? 8 : 10;
+        rig.goalTarget.set(0, 1.15, 0);
+        rig.goalRadius = state.workspace === 'soc' ? 15.5 : state.workspace === 'multiphysics' ? 11.5 : state.workspace === 'library' ? 8 : 11.5;
       }
       rig.upHint.set(0, 1, 0);
     }
@@ -944,8 +944,37 @@ export function App() {
     }
   }, [state.graphicsPreset]);
 
+  const selectWorkspaceWithSync = (id: WorkspaceId) => {
+    const autoInspect = id === 'quantum' || id === 'silicon' || id === 'soc' || id === 'multiphysics';
+    const nextPatch: Partial<LabState> = {
+      workspace: id,
+      inspectorOpen: autoInspect,
+      libraryOpen: false,
+    };
+    const cur = store.get();
+    const scaleSync: Record<string, { level: ScaleLevel; branch?: ScaleBranch; deviceTrack?: DeviceTrack }> = {
+      quantum: { level: 'die', branch: 'quantum' },
+      silicon: { level: 'die', branch: 'silicon' },
+      logic: { level: 'device', deviceTrack: 'gate' },
+      soc: { level: 'package' },
+      board: { level: 'pcb' },
+    };
+    const mapped = scaleSync[id];
+    if (mapped) {
+      const { state: syncedDrilldown } = transitionScaleLevel(cur.drilldown, mapped.level, {
+        branch: mapped.branch ?? cur.drilldown.branch,
+        deviceTrack: mapped.deviceTrack ?? cur.drilldown.deviceTrack,
+        railVoltageV: cur.vddSlider,
+        junctionTempC: cur.physics?.junctionC ?? cur.drilldown.junctionTempC,
+        scratchpad: cur.scratchpad,
+      });
+      nextPatch.drilldown = syncedDrilldown;
+    }
+    store.set(nextPatch);
+  };
+
   // Keyboard: V/C/W/P tools · L peel · T thermal · O ortho · Space run/pause ·
-  // Step · 1–4 workspaces · Tab inspector · Esc topmost-close.
+  // Step · 1–7 workspaces · Tab inspector · Esc topmost-close.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -976,9 +1005,7 @@ export function App() {
       const num = parseInt(e.key);
       if (num >= 1 && num <= 7) {
         const ids: WorkspaceId[] = ['quantum', 'silicon', 'logic', 'soc', 'board', 'multiphysics', 'library'];
-        const nextId = ids[num - 1];
-        const autoInspect = nextId === 'quantum' || nextId === 'silicon' || nextId === 'soc' || nextId === 'multiphysics';
-        store.set({ workspace: nextId, inspectorOpen: autoInspect, libraryOpen: false });
+        selectWorkspaceWithSync(ids[num - 1]);
         return;
       }
       const k = e.key.toLowerCase();
@@ -1101,35 +1128,7 @@ export function App() {
             <CadMenuBar
         workspaces={WORKSPACES}
         activeWorkspace={state.workspace}
-        onSelectWorkspace={(id) => {
-          const autoInspect = id === 'quantum' || id === 'silicon' || id === 'soc' || id === 'multiphysics';
-          const nextPatch: Partial<LabState> = {
-            workspace: id as typeof state.workspace,
-            inspectorOpen: autoInspect,
-            libraryOpen: false,
-          };
-          // Keep breadcrumb drilldown context aligned with the selected studio tab.
-          const cur = store.get();
-          const scaleSync: Record<string, { level: ScaleLevel; branch?: ScaleBranch; deviceTrack?: DeviceTrack }> = {
-            quantum: { level: 'die', branch: 'quantum' },
-            silicon: { level: 'die', branch: 'silicon' },
-            logic: { level: 'device', deviceTrack: 'gate' },
-            soc: { level: 'package' },
-            board: { level: 'pcb' },
-          };
-          const mapped = scaleSync[id];
-          if (mapped) {
-            const { state: syncedDrilldown } = transitionScaleLevel(cur.drilldown, mapped.level, {
-              branch: mapped.branch ?? cur.drilldown.branch,
-              deviceTrack: mapped.deviceTrack ?? cur.drilldown.deviceTrack,
-              railVoltageV: cur.vddSlider,
-              junctionTempC: cur.physics?.junctionC ?? cur.drilldown.junctionTempC,
-              scratchpad: cur.scratchpad,
-            });
-            nextPatch.drilldown = syncedDrilldown;
-          }
-          store.set(nextPatch);
-        }}
+        onSelectWorkspace={(id) => selectWorkspaceWithSync(id as WorkspaceId)}
         playing={state.playing}
         onTogglePlay={() => {
           const next = !store.get().playing;

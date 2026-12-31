@@ -21,13 +21,13 @@ interface Props {
   onStepDown: () => void;
 }
 
-const WORKSPACE_DOMAIN_BADGES: Record<string, { path: string; scale: string; solver: string }> = {
-  quantum: { path: 'Cryo / Transmon', scale: '2 mm · 15 mK', solver: 'lindblad-cryo' },
-  silicon: { path: 'Wafer / SKY130A Die / MOSFET Stack', scale: '500 µm · 150 nm', solver: 'sky130-thermal' },
-  logic: { path: 'Carrier / HDL / Gate Cell', scale: '1.5 µm', solver: 'multi-radix-sta' },
-  soc: { path: 'Package / Interposer / RV32+TPU', scale: '5 mm', solver: 'nldm-ibis-soc' },
-  board: { path: 'PCB / Power Stage / MCU', scale: '10 mm', solver: 'ipc2221-sipi' },
-  multiphysics: { path: 'Coupled DAE / FMI Domain', scale: '7-Domain SI', solver: 'radau-iia5' },
+const WORKSPACE_DOMAIN_BADGES: Record<string, { badge: string; path: string; scale: string; signal: string }> = {
+  quantum: { badge: 'Cryo · 15 mK', path: 'Cryo / Transmon', scale: '2 mm · 15 mK', signal: 'xy_drive · 15 mK · lindblad-cryo' },
+  silicon: { badge: 'Wafer · 500 µm', path: 'Wafer / SKY130A Die / MOSFET Stack', scale: '500 µm · 150 nm', signal: 'sky130_nmos · 1.80 V · bsim4-rcx' },
+  logic: { badge: 'Carrier · 1.5 µm', path: 'Carrier / HDL / Gate Cell', scale: '1.5 µm', signal: 'q4_bus · 1.80 V · multi-radix-sta' },
+  soc: { badge: 'Pkg · 5 mm', path: 'Package / Interposer / RV32+TPU', scale: '5 mm', signal: 'rv32_noc · 1.00 V · lockstep-rvfi' },
+  board: { badge: 'PCB · 10 mm', path: 'PCB / Power Stage / MCU', scale: '10 mm', signal: 'buck_sw · 3.30 V · ipc2221-sipi' },
+  multiphysics: { badge: 'DAE · SI', path: 'Coupled DAE / FMI Domain', scale: '7-Domain SI', signal: 'dae_bus · SI · radau-fmi3' },
 };
 
 export function MultiScaleBreadcrumbBar({
@@ -74,11 +74,12 @@ export function MultiScaleBreadcrumbBar({
         position: 'absolute',
         top: 12,
         left: leftOffsetCss,
-        right: Math.max(12, rightOffsetPx + 122),
+        right: Math.max(12, rightOffsetPx + 114),
         display: 'flex',
         justifyContent: compact ? 'flex-start' : 'center',
         pointerEvents: 'none',
         overflow: 'hidden',
+        minWidth: 0,
         zIndex: 82,
       }}
     >
@@ -94,36 +95,32 @@ export function MultiScaleBreadcrumbBar({
           borderRadius: 8,
           userSelect: 'none',
           maxWidth: '100%',
-          overflowX: 'auto',
-          overflowY: 'hidden',
+          minWidth: 0,
+          overflow: 'hidden',
           flexWrap: 'nowrap',
           boxSizing: 'border-box',
         }}
       >
         <span
           data-testid="multiscale-workspace-context"
+          title={`${wsContext.path} (${wsContext.scale})`}
           style={{
             display: 'inline-flex',
             alignItems: 'center',
-            gap: 6,
-            padding: '2px 8px',
-            marginRight: compact ? 2 : 4,
+            gap: 5,
+            padding: '2px 7px',
+            marginRight: compact ? 2 : 3,
             borderRadius: 5,
             background: 'var(--ep-accent-soft)',
             border: '1px solid var(--ep-accent-border)',
             color: 'var(--ep-accent-text)',
-            fontSize: 10.5,
+            fontSize: 10,
             fontWeight: 600,
             whiteSpace: 'nowrap',
             flexShrink: 0,
           }}
         >
-          <span>{compact ? wsContext.path.split(' / ')[0] : wsContext.path}</span>
-          {!compact && (
-            <span className="ep-mono-num" style={{ color: 'var(--ep-text-secondary)', fontSize: 9.5, fontWeight: 500 }}>
-              {wsContext.scale}
-            </span>
-          )}
+          <span className="ep-mono-num">{wsContext.badge}</span>
         </span>
 
         <button
@@ -146,42 +143,62 @@ export function MultiScaleBreadcrumbBar({
           -
         </button>
 
-        {SCALE_LEVELS.map((lvl, idx) => {
-          const desc = getScaleDescriptor(lvl, {
-            branch: drilldown.branch,
-            deviceTrack: drilldown.deviceTrack,
-          });
-          const active = activeWorkspace !== 'multiphysics' && lvl === drilldown.level;
-          return (
-            <React.Fragment key={lvl}>
-              {idx > 0 && (
-                <span style={{ color: 'var(--ep-text-muted)', fontSize: 10, padding: '0 1px', flexShrink: 0 }}>/</span>
-              )}
-              <button
-                data-testid={`drilldown-level-${lvl}`}
-                onClick={() => onNavigateLevel(lvl)}
-                title={`${desc.label} (${desc.scaleLabel}) — solver: ${desc.solver}`}
-                style={{
-                  background: active ? 'var(--ep-accent-soft)' : 'transparent',
-                  border: active ? '1px solid var(--ep-accent-border)' : '1px solid transparent',
-                  color: active ? 'var(--ep-accent-text)' : 'var(--ep-text-secondary)',
-                  borderRadius: 4,
-                  padding: '2px 6px',
-                  fontSize: 10.5,
-                  fontWeight: active ? 600 : 500,
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 4,
-                  whiteSpace: 'nowrap',
-                  flexShrink: 0,
-                }}
-              >
-                <span>{desc.label}</span>
-              </button>
-            </React.Fragment>
-          );
-        })}
+        {!compact &&
+          SCALE_LEVELS.map((lvl, idx) => {
+            const desc = getScaleDescriptor(lvl, {
+              branch: drilldown.branch,
+              deviceTrack: drilldown.deviceTrack,
+            });
+            const active = activeWorkspace !== 'multiphysics' && lvl === drilldown.level;
+            return (
+              <React.Fragment key={lvl}>
+                {idx > 0 && (
+                  <span style={{ color: 'var(--ep-text-muted)', fontSize: 10, padding: '0 1px', flexShrink: 0 }}>/</span>
+                )}
+                <button
+                  data-testid={`drilldown-level-${lvl}`}
+                  onClick={() => onNavigateLevel(lvl)}
+                  title={`${desc.label} (${desc.scaleLabel}) — solver: ${desc.solver}`}
+                  style={{
+                    background: active ? 'var(--ep-accent-soft)' : 'transparent',
+                    border: active ? '1px solid var(--ep-accent-border)' : '1px solid transparent',
+                    color: active ? 'var(--ep-accent-text)' : 'var(--ep-text-secondary)',
+                    borderRadius: 4,
+                    padding: '2px 5px',
+                    fontSize: 10,
+                    fontWeight: active ? 600 : 500,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 3,
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0,
+                  }}
+                >
+                  <span>{desc.label}</span>
+                </button>
+              </React.Fragment>
+            );
+          })}
+
+        {compact && (
+          <span
+            data-testid={`drilldown-level-${drilldown.level}`}
+            style={{
+              background: 'var(--ep-accent-soft)',
+              border: '1px solid var(--ep-accent-border)',
+              color: 'var(--ep-accent-text)',
+              borderRadius: 4,
+              padding: '2px 6px',
+              fontSize: 10,
+              fontWeight: 600,
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+            }}
+          >
+            {getScaleDescriptor(drilldown.level, { branch: drilldown.branch, deviceTrack: drilldown.deviceTrack }).label}
+          </span>
+        )}
 
         <button
           data-testid="drilldown-step-down"
@@ -208,86 +225,95 @@ export function MultiScaleBreadcrumbBar({
             display: 'inline-flex',
             alignItems: 'center',
             gap: 4,
-            marginLeft: 4,
-            paddingLeft: 6,
+            marginLeft: compact ? 2 : 4,
+            paddingLeft: compact ? 4 : 6,
             borderLeft: '1px solid var(--ep-border-hairline)',
-            flexShrink: 0,
+            flexShrink: compact ? 1 : 0,
+            minWidth: 0,
           }}
         >
-          <button
-            data-testid="drilldown-toggle-branch"
-            onClick={() =>
-              onNavigateLevel(drilldown.level, {
-                branch: drilldown.branch === 'silicon' ? 'quantum' : 'silicon',
-              })
-            }
-            title="Switch Die branch between Silicon CMOS Die and Quantum QPU Die"
-            className="ep-mono-num"
-            style={{
-              background: 'var(--ep-bg-elevated)',
-              border: '1px solid var(--ep-border-strong)',
-              color: 'var(--ep-text-primary)',
-              borderRadius: 4,
-              padding: '2px 6px',
-              fontSize: 9.5,
-              cursor: 'pointer',
-            }}
-          >
-            {drilldown.branch === 'silicon' ? 'Si Die' : 'QPU'}
-          </button>
+          {!compact && (
+            <>
+              <button
+                data-testid="drilldown-toggle-branch"
+                onClick={() =>
+                  onNavigateLevel(drilldown.level, {
+                    branch: drilldown.branch === 'silicon' ? 'quantum' : 'silicon',
+                  })
+                }
+                title="Switch Die branch between Silicon CMOS Die and Quantum QPU Die"
+                className="ep-mono-num"
+                style={{
+                  background: 'var(--ep-bg-elevated)',
+                  border: '1px solid var(--ep-border-strong)',
+                  color: 'var(--ep-text-primary)',
+                  borderRadius: 4,
+                  padding: '2px 6px',
+                  fontSize: 9.5,
+                  cursor: 'pointer',
+                }}
+              >
+                {drilldown.branch === 'silicon' ? 'Si Die' : 'QPU'}
+              </button>
 
-          <button
-            data-testid="drilldown-toggle-device-track"
-            onClick={() =>
-              onNavigateLevel('device', {
-                deviceTrack: drilldown.deviceTrack === 'transistor' ? 'gate' : 'transistor',
-              })
-            }
-            title="Switch Device level between Transistor 3D Stack and Logic Gate"
-            className="ep-mono-num"
-            style={{
-              background: 'var(--ep-bg-elevated)',
-              border: '1px solid var(--ep-border-strong)',
-              color: 'var(--ep-text-primary)',
-              borderRadius: 4,
-              padding: '2px 6px',
-              fontSize: 9.5,
-              cursor: 'pointer',
-            }}
-          >
-            {drilldown.deviceTrack === 'transistor' ? 'MOSFET' : 'Gate'}
-          </button>
+              <button
+                data-testid="drilldown-toggle-device-track"
+                onClick={() =>
+                  onNavigateLevel('device', {
+                    deviceTrack: drilldown.deviceTrack === 'transistor' ? 'gate' : 'transistor',
+                  })
+                }
+                title="Switch Device level between Transistor 3D Stack and Logic Gate"
+                className="ep-mono-num"
+                style={{
+                  background: 'var(--ep-bg-elevated)',
+                  border: '1px solid var(--ep-border-strong)',
+                  color: 'var(--ep-text-primary)',
+                  borderRadius: 4,
+                  padding: '2px 6px',
+                  fontSize: 9.5,
+                  cursor: 'pointer',
+                }}
+              >
+                {drilldown.deviceTrack === 'transistor' ? 'MOSFET' : 'Gate'}
+              </button>
 
-          <button
-            data-testid="drilldown-sync-boundary"
-            onClick={() => void syncCrossScaleBoundary()}
-            title="Run live bidirectional electrical-thermal-timing conservation solve across scales"
-            className="ep-mono-num"
-            style={{
-              background: boundaryStatus === 'CONVERGED' ? 'var(--ep-ok-soft)' : 'var(--ep-warn-soft)',
-              border: `1px solid ${boundaryStatus === 'CONVERGED' ? 'var(--ep-ok-border)' : 'var(--ep-warn-border)'}`,
-              color: boundaryStatus === 'CONVERGED' ? 'var(--ep-ok)' : 'var(--ep-warn-text)',
-              borderRadius: 4,
-              padding: '2px 6px',
-              fontSize: 9.5,
-              cursor: 'pointer',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {boundaryStatus === 'CONVERGED' ? `SYNCED${boundaryTelemetry ? ` (${boundaryTelemetry})` : ''}` : 'Sync Boundary'}
-          </button>
+              <button
+                data-testid="drilldown-sync-boundary"
+                onClick={() => void syncCrossScaleBoundary()}
+                title="Run live bidirectional electrical-thermal-timing conservation solve across scales"
+                className="ep-mono-num"
+                style={{
+                  background: boundaryStatus === 'CONVERGED' ? 'var(--ep-ok-soft)' : 'var(--ep-warn-soft)',
+                  border: `1px solid ${boundaryStatus === 'CONVERGED' ? 'var(--ep-ok-border)' : 'var(--ep-warn-border)'}`,
+                  color: boundaryStatus === 'CONVERGED' ? 'var(--ep-ok)' : 'var(--ep-warn-text)',
+                  borderRadius: 4,
+                  padding: '2px 6px',
+                  fontSize: 9.5,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {boundaryStatus === 'CONVERGED' ? `SYNCED${boundaryTelemetry ? ` (${boundaryTelemetry})` : ''}` : 'Sync Boundary'}
+              </button>
+            </>
+          )}
 
           <span
             data-testid="drilldown-continuity-badge"
             className="ep-mono-num"
-            title={`Preserved net ${drilldown.activeNetId} -> ${drilldown.mappedNet} (${drilldown.connectedPorts.join(', ')}) · seal ${drilldown.continuitySeal}`}
+            title={`${wsContext.signal} · seal ${drilldown.continuitySeal}`}
             style={{
               fontSize: 9.5,
               color: 'var(--ep-ok)',
               whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              maxWidth: compact ? 155 : 250,
+              minWidth: 0,
             }}
           >
-            {drilldown.mappedNet} · {drilldown.railVoltageV.toFixed(2)}V · {wsContext.solver}
+            {wsContext.signal}
           </span>
         </div>
       </div>

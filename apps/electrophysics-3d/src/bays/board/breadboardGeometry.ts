@@ -35,11 +35,13 @@ export function buildBreadboardBase(): THREE.Group {
   const g = new THREE.Group();
   g.name = 'board-breadboard-base';
 
-  // Cream ABS breadboard body
-  const absMat = new THREE.MeshStandardMaterial({
-    color: 0xe8e4d8,
-    roughness: 0.55,
-    metalness: 0.05,
+  // Matte warm-ceramic ABS breadboard body (avoids harsh flat white blowout)
+  const absMat = new THREE.MeshPhysicalMaterial({
+    color: 0xd0c9bc,
+    roughness: 0.68,
+    metalness: 0.04,
+    clearcoat: 0.08,
+    clearcoatRoughness: 0.62,
   });
   const body = new THREE.Mesh(createBeveledSlab(7.6, 0.32, 4.4, 0.045), absMat);
   body.position.set(0, 0.9, 0);
@@ -170,10 +172,10 @@ export function buildComponentMesh(
   const dist = Math.max(0.28, dir.length());
   const yaw = Math.atan2(dir.x, dir.z);
 
-  // Two metal leads + PCB ENIG pads
-  const leadGeo = new THREE.CylinderGeometry(0.025, 0.025, 0.28, 8);
+  // Two bright stainless metallic leads + PCB ENIG pads
+  const leadGeo = new THREE.CylinderGeometry(0.025, 0.025, 0.28, 10);
   for (const pt of [pA, pB]) {
-    const lead = new THREE.Mesh(leadGeo, MAT.matteSteel);
+    const lead = new THREE.Mesh(leadGeo, MAT.stainless);
     lead.position.set(pt.x, yBase + 0.12, pt.z);
     g.add(lead);
     if (pcbMode) {
@@ -203,7 +205,7 @@ export function buildComponentMesh(
       bodyHolder.add(cap);
     }
     // Horizontal axial wire bridging both vertical pin leads
-    const axialWire = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, dist, 8), MAT.matteSteel);
+    const axialWire = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, dist, 10), MAT.stainless);
     axialWire.rotation.x = Math.PI / 2;
     bodyHolder.add(axialWire);
 
@@ -244,7 +246,7 @@ export function buildComponentMesh(
     cap.position.y = 0.22;
     bodyHolder.add(cap);
     // Internal metallic reflector cup & glowing die core
-    const anvil = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.12, 0.03), MAT.matteSteel);
+    const anvil = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.12, 0.03), MAT.stainless);
     anvil.position.y = 0.08;
     const die = new THREE.Mesh(
       new THREE.SphereGeometry(0.045, 12, 10),
@@ -378,36 +380,44 @@ export function buildJumperOrTraceMesh(jumper: BoardJumper3D, pcbMode: boolean):
   const g = new THREE.Group();
   g.name = `board-jumper-${jumper.id}`;
 
-  const ferruleH = 0.16;
+  const ferruleH = 0.15;
   const start = pA.clone().add(new THREE.Vector3(0, ferruleH, 0));
   const end = pB.clone().add(new THREE.Vector3(0, ferruleH, 0));
   const span = start.distanceTo(end);
-  const archH = Math.min(1.15, 0.32 + span * 0.19);
+  const archH = Math.min(1.18, 0.34 + span * 0.2);
+  const p1 = start.clone().add(new THREE.Vector3(0, Math.min(0.32, archH * 0.55), 0));
   const mid = start.clone().add(end).multiplyScalar(0.5);
   mid.y = Math.max(start.y, end.y) + archH;
+  const p3 = end.clone().add(new THREE.Vector3(0, Math.min(0.32, archH * 0.55), 0));
 
-  const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
+  // Smooth parabolic Catmull-Rom jumper exiting vertically from DuPont ferrules (zero kinks)
+  const curve = new THREE.CatmullRomCurve3([start, p1, mid, p3, end], false, 'centripetal', 0.5);
   const wireMesh = new THREE.Mesh(
-    new THREE.TubeGeometry(curve, 22, 0.03, 8, false),
-    new THREE.MeshStandardMaterial({
+    new THREE.TubeGeometry(curve, 36, 0.028, 10, false),
+    new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(jumper.color || '#38bdf8'),
-      roughness: 0.38,
-      metalness: 0.12,
+      roughness: 0.34,
+      metalness: 0.08,
+      clearcoat: 0.22,
+      clearcoatRoughness: 0.32,
     }),
   );
   wireMesh.castShadow = true;
   g.add(wireMesh);
 
-  // Black DuPont crimp housings + metallic pin tips at both ends
-  const housingMat = new THREE.MeshStandardMaterial({ color: 0x11151b, roughness: 0.55, metalness: 0.15 });
-  const housingGeo = new THREE.BoxGeometry(0.085, ferruleH, 0.085);
-  const pinTipGeo = new THREE.CylinderGeometry(0.018, 0.018, 0.09, 6);
+  // Tapered dark DuPont crimp housings + metallic strain collar & bright stainless pin tips
+  const housingMat = new THREE.MeshStandardMaterial({ color: 0x181c24, roughness: 0.52, metalness: 0.16 });
+  const housingGeo = createBeveledSlab(0.088, ferruleH, 0.088, 0.012);
+  const collarGeo = new THREE.CylinderGeometry(0.038, 0.038, 0.028, 12);
+  const pinTipGeo = new THREE.CylinderGeometry(0.018, 0.018, 0.09, 8);
   for (const pt of [pA, pB]) {
     const boot = new THREE.Mesh(housingGeo, housingMat);
     boot.position.set(pt.x, pt.y + ferruleH * 0.5, pt.z);
-    const tip = new THREE.Mesh(pinTipGeo, MAT.matteSteel);
+    const collar = new THREE.Mesh(collarGeo, MAT.brushedGold);
+    collar.position.set(pt.x, pt.y + ferruleH + 0.008, pt.z);
+    const tip = new THREE.Mesh(pinTipGeo, MAT.stainless);
     tip.position.set(pt.x, pt.y + 0.02, pt.z);
-    g.add(boot, tip);
+    g.add(boot, collar, tip);
   }
   return g;
 }
@@ -447,10 +457,12 @@ export function buildArduinoUnoDock(): THREE.Group {
   g.name = 'board-arduino-uno-dock';
   g.position.set(0, 0, -3.55);
 
-  const unoBlueMat = new THREE.MeshStandardMaterial({
-    color: 0x0b6e7f,
-    roughness: 0.42,
-    metalness: 0.12,
+  const unoBlueMat = new THREE.MeshPhysicalMaterial({
+    color: 0x09382e,
+    roughness: 0.44,
+    metalness: 0.14,
+    clearcoat: 0.42,
+    clearcoatRoughness: 0.28,
   });
   const pcb = new THREE.Mesh(createBeveledSlab(4.4, 0.12, 2.35, 0.025), unoBlueMat);
   pcb.position.set(0, 0.92, 0);
@@ -469,8 +481,8 @@ export function buildArduinoUnoDock(): THREE.Group {
   // Crisp silkscreen decal on the board surface
   const silkTex = makeSilkscreenTexture(
     ['ARDUINO UNO R3', 'ATmega328P · 16 MHz', 'D0..D13   A0..A5   5V/GND'],
-    '#0b6e7f',
-    '#e2f8fb',
+    '#09382e',
+    '#d9f2ec',
   );
   if (silkTex) {
     const silk = new THREE.Mesh(

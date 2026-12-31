@@ -108,7 +108,7 @@ export class Bay1Quantum {
     this.mziFieldShader = mzi.userData.opticalFieldShader as THREE.ShaderMaterial | undefined;
     this.tweezerWaistShader = tweezer.userData.opticalWaistShader as THREE.ShaderMaterial | undefined;
 
-    this.coldLight = new THREE.PointLight(0x6fc8ff, 6, 6, 2);
+    this.coldLight = new THREE.PointLight(0x6fc8ff, 1.1, 5.0, 2);
     this.coldLight.position.set(0, this.geometry.transmon.dieCenterYCm + 0.65, 0);
     this.group.add(this.coldLight);
 
@@ -386,16 +386,16 @@ export class Bay1Quantum {
       const t = tempsK[i];
       if (t <= 4) {
         mat.emissive.setHex(0x16303f);
-        mat.emissiveIntensity = 0.9;
+        mat.emissiveIntensity = 0.16;
       } else if (t < 100) {
         mat.emissive.setHex(0x6a5a1f);
-        mat.emissiveIntensity = 0.7;
+        mat.emissiveIntensity = 0.2;
       } else if (t < 1200) {
         mat.emissive.setHex(0x9a5a12);
-        mat.emissiveIntensity = 0.9;
+        mat.emissiveIntensity = 0.65;
       } else {
         mat.emissive.setHex(0xb32020);
-        mat.emissiveIntensity = 1.4;
+        mat.emissiveIntensity = 1.2;
       }
     }
     if (this.qubitHolo) {
@@ -403,9 +403,9 @@ export class Bay1Quantum {
       const t = tempsK[baseIdx] ?? this.superconductingTransitionK / 80;
       const alive = t < this.superconductingTransitionK;
       const mat = this.qubitHolo.material as THREE.MeshStandardMaterial;
-      mat.opacity = alive ? 0.8 : 0.06;
-      mat.emissiveIntensity = alive ? 0.7 : 0.05;
-      this.coldLight.intensity = alive ? 6 : 0.4;
+      mat.opacity = alive ? 0.45 : 0.06;
+      mat.emissiveIntensity = alive ? 0.35 : 0.05;
+      this.coldLight.intensity = alive ? 1.1 : 0.15;
       this.coldLight.color.setHex(alive ? 0x6fc8ff : 0xff5030);
     }
   }

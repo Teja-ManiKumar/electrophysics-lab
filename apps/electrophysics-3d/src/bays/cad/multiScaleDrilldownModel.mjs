@@ -89,8 +89,8 @@ export function getScaleDescriptor(level, opts = {}) {
         workspace: 'soc',
         packageViewMode: 'cutaway',
         solver: 'ep-packager/nldm-ibis-soc',
-        cameraTarget: [0, 1.2, 0],
-        cameraRadius: 12.5,
+        cameraTarget: [0, 1.15, 0],
+        cameraRadius: 15.5,
       };
     case 'die':
       if (branch === 'quantum') {
@@ -101,8 +101,8 @@ export function getScaleDescriptor(level, opts = {}) {
           workspace: 'quantum',
           bay1Mode: 'fridge',
           solver: 'ep-quantum/lindblad-cryo',
-          cameraTarget: [0, 1.2, 0],
-          cameraRadius: 9.5,
+          cameraTarget: [0, 1.85, 0],
+          cameraRadius: 11.4,
         };
       }
       return {
@@ -112,8 +112,8 @@ export function getScaleDescriptor(level, opts = {}) {
         workspace: 'silicon',
         siliconViewMode: 'wafer',
         solver: 'ep-chip/sky130-thermal',
-        cameraTarget: [0, 1.1, 0],
-        cameraRadius: 9.2,
+        cameraTarget: [0, 1.25, 0],
+        cameraRadius: 12.6,
       };
     case 'device':
       if (deviceTrack === 'gate') {

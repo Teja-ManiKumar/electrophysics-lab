@@ -251,10 +251,10 @@ export function buildCryostatRig(g: QuantumRigGeometry): THREE.Group {
     new THREE.MeshStandardMaterial({
       color: 0x62d0ff,
       emissive: 0x2a7fb8,
-      emissiveIntensity: 0.7,
+      emissiveIntensity: 0.35,
       wireframe: true,
       transparent: true,
-      opacity: 0.8,
+      opacity: 0.45,
     })
   );
   holo.position.set(0, g.transmon.dieCenterYCm + holoRadiusCm * 1.9, 0);

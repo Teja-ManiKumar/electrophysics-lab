@@ -122,7 +122,7 @@ function formatBytes(bytes: number): string {
 export function QuantumStudio() {
   const savedQ = store.get().studioConfigs?.quantum;
   const [tab, setTab] = useState<QuantumStudioTab>(savedQ?.tab ?? 'qasm');
-  const [modality, setModality] = useState<QuantumModality>(savedQ?.modality ?? 'fridge');
+  const [modality, setModality] = useState<QuantumModality>(store.get().bay1Mode ?? savedQ?.modality ?? 'fridge');
   const [kernelStatus, setKernelStatus] = useState<KernelStatus>(() => kernelClient.getStatus());
 
   // Tab 1: OpenQASM 2/3 + DRAG IDE
@@ -212,8 +212,19 @@ export function QuantumStudio() {
 
   useEffect(() => kernelClient.subscribe(setKernelStatus), []);
 
+  // Keep QuantumStudio modality pill strictly synchronized with BAY 1 MODE in InspectorPanels.
+  useEffect(() => {
+    const syncFromStore = () => {
+      const m = store.get().bay1Mode;
+      setModality((prev) => (prev === m ? prev : m));
+    };
+    syncFromStore();
+    return store.subscribe(syncFromStore);
+  }, []);
+
   const syncModality = (m: QuantumModality) => {
     setModality(m);
+    store.set({ bay1Mode: m });
     worldRef.current?.bay1.setMode(m);
   };
 
@@ -512,17 +523,19 @@ export function QuantumStudio() {
           </div>
           <textarea
             data-testid="qasm-editor"
-            rows={6}
+            rows={8}
             value={qasmSource}
             onChange={(e) => setQasmSource(e.target.value)}
             style={{
               width: '100%',
               boxSizing: 'border-box',
+              minHeight: 132,
+              lineHeight: 1.48,
               background: '#101114',
               color: '#dff3ff',
               border: '1px solid rgba(98, 208, 255, 0.3)',
               borderRadius: 5,
-              padding: 6,
+              padding: '8px 10px',
               fontSize: 10.5,
               fontFamily: 'var(--ep-font-mono)',
               fontVariantNumeric: 'tabular-nums',

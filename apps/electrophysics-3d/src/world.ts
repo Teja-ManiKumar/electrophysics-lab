@@ -660,6 +660,7 @@ export class LabWorld {
     this.clearFaultPinpoint();
     this.bayMultiphysics.dispose();
     this.bayLogic.dispose();
+    this.bay3.dispose();
     this.smokeCryo.dispose();
   }
 }

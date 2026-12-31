@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { MAT } from './materials.js';
-import { createBeveledSlab, createMachinedFlange, createSpringProbeNeedle } from './cadGeometry.js';
+import { createBeveledSlab, createMachinedFlange, createSpringProbeNeedle, describeSpringProbe } from './cadGeometry.js';
 import { Q4_PRIMITIVES } from '../data/reference.js';
 import { parseSky130Spec } from './silicon/sky130Spec.mjs';
 import { Sky130PolyCellViewer } from './silicon/sky130CellViewer.js';
@@ -83,6 +83,9 @@ interface AnimatedProbeEntry {
   state: ReturnType<typeof createProbeContactState>;
   plungerBaseY: number;
   tipBaseY: number;
+  baseDir: THREE.Vector3;
+  contactTipLocal: THREE.Vector3;
+  tipTotalLen: number;
 }
 
 interface LabRuntimeBridge {
@@ -453,7 +456,14 @@ export class Bay2Foundry {
   }
 
   private applyProbeSpringVisual(entry: AnimatedProbeEntry): void {
-    entry.mesh.position.set(entry.state.x, entry.state.currentY, entry.state.z);
+    // Orient probe from barrel toward its bond-pad tip; approach offset moves cleanly along the tilt axis.
+    const approachOffset = entry.state.currentY - entry.state.contactY;
+    entry.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), entry.baseDir);
+    entry.mesh.position.set(
+      entry.contactTipLocal.x - entry.baseDir.x * (entry.tipTotalLen + approachOffset),
+      entry.contactTipLocal.y - entry.baseDir.y * (entry.tipTotalLen + approachOffset),
+      entry.contactTipLocal.z - entry.baseDir.z * (entry.tipTotalLen + approachOffset)
+    );
     const plunger = entry.mesh.getObjectByName('spring plunger');
     const tip = entry.mesh.getObjectByName('gold pogo tip');
     if (plunger) plunger.position.y = entry.plungerBaseY - entry.state.springCompression;
@@ -468,37 +478,64 @@ export class Bay2Foundry {
 
   private buildProbePins(): void {
     const met3 = this.layers.find((l) => l.key === 'met3')!;
-    const topY = this.stackTopY + 0.16 - met3.baseY;
+    const padLocalY = this.stackTopY + 0.015 - met3.baseY;
+    const padTopLocalY = padLocalY + 0.015;
+    const tipLen = describeSpringProbe(1.0).tip;
+    const tipTotalLen = 1.0 + tipLen;
+    const tiltRad = (38 * Math.PI) / 180;
     const specs: Array<[string, number, number, number]> = [
-      ['vdd-pad', -2.15, 0, 0xffc46b],
-      ['vout-pad', 2.15, 0.2, 0x62d0ff],
-      ['gnd-pad', 2.05, -0.7, 0xff6d8a],
+      ['vdd-pad', -1.88, 0.0, 0xffc46b],
+      ['vout-pad', 1.88, 0.28, 0x62d0ff],
+      ['gnd-pad', 1.84, -0.68, 0xff6d8a],
     ];
+    const padGeo = createBeveledSlab(0.32, 0.03, 0.32, 0.008);
     const baseGeo = createBeveledSlab(0.56, 0.24, 0.56, 0.032);
-    const turretGeo = new THREE.CylinderGeometry(0.11, 0.14, 1.05, 16);
-    const knobGeo = new THREE.CylinderGeometry(0.085, 0.085, 0.22, 16);
-    const collarGeo = new THREE.CylinderGeometry(0.105, 0.105, 0.05, 16);
+    const knobGeo = new THREE.CylinderGeometry(0.088, 0.088, 0.22, 16);
+    const collarGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.055, 16);
+    const clampGeo = new THREE.CylinderGeometry(0.095, 0.095, 0.14, 16);
+    const up = new THREE.Vector3(0, 1, 0);
+
     for (let i = 0; i < specs.length; i++) {
       const [padId, px, pz, color] = specs[i];
+      const side = px < 0 ? -1 : 1;
+
+      // Visible gold bond pad seated cleanly on top of the SKY130A met3 die perimeter.
+      const bondPad = new THREE.Mesh(padGeo, MAT.goldPolished);
+      bondPad.position.set(px, padLocalY, pz);
+      bondPad.name = `bond-pad-${padId}`;
+      bondPad.receiveShadow = true;
+      met3.group.add(bondPad);
+
+      // Single unified spring probe angled ~38 deg downward onto the bond pad center.
+      const baseDir = new THREE.Vector3(-side * Math.sin(tiltRad), -Math.cos(tiltRad), 0).normalize();
+      const contactTipLocal = new THREE.Vector3(px, padTopLocalY, pz);
       const probe = createSpringProbeNeedle(1.0, color, probeMaterials);
+      probe.name = `probe-needle-${padId}`;
       const plunger = probe.getObjectByName('spring plunger');
       const tip = probe.getObjectByName('gold pogo tip');
-      const state = createProbeContactState(`builtin-${i}`, padId, px, topY, pz, { immediate: true });
+      const state = createProbeContactState(`builtin-${i}`, padId, px, padTopLocalY, pz, { immediate: true });
       const entry: AnimatedProbeEntry = {
         mesh: probe,
         state,
         plungerBaseY: plunger ? plunger.position.y : 0.5,
-        tipBaseY: tip ? tip.position.y : 1.07,
+        tipBaseY: tip ? tip.position.y : 1.0 + tipLen / 2,
+        baseDir,
+        contactTipLocal,
+        tipTotalLen,
       };
       this.applyProbeSpringVisual(entry);
       met3.group.add(probe);
       this.builtinProbes.push(entry);
 
-      // Angled (~38 deg) cleanroom micro-probe positioner arm anchored to the wafer plinth.
-      const side = px < 0 ? -1 : 1;
-      const anchorX = side * 3.4;
-      const anchorZ = pz * 1.15;
-      const worldContactY = this.stackTopY + 0.16;
+      // Mated micro-probe manipulator arm anchored OUTSIDE the 3.04 chuck rim on the plinth.
+      const barrelWorld = new THREE.Vector3(
+        contactTipLocal.x - baseDir.x * tipTotalLen,
+        met3.baseY + contactTipLocal.y - baseDir.y * tipTotalLen,
+        pz
+      );
+      const anchorX = side * 3.48;
+      const anchorZ = pz;
+      const columnH = barrelWorld.y - 0.18;
 
       const station = new THREE.Group();
       station.name = `probe-positioner-${padId}`;
@@ -509,29 +546,34 @@ export class Bay2Foundry {
       dovetail.receiveShadow = true;
       station.add(dovetail);
 
-      const post = new THREE.Mesh(turretGeo, MAT.stainless);
-      post.position.set(anchorX, 0.94, anchorZ);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, columnH, 16), MAT.stainless);
+      post.position.set(anchorX, 0.18 + columnH * 0.5, anchorZ);
       post.castShadow = true;
       station.add(post);
 
-      // Micrometer adjustment barrel + brass locking collar facing outward
+      // Machined micrometer head + brass locking collar facing outward at turret top
       const knob = new THREE.Mesh(knobGeo, MAT.matteSteel);
       knob.rotation.z = Math.PI / 2;
-      knob.position.set(anchorX + side * 0.24, 1.24, anchorZ);
+      knob.position.set(anchorX + side * 0.24, barrelWorld.y - 0.04, anchorZ);
       const mCollar = new THREE.Mesh(collarGeo, MAT.brushedGold);
       mCollar.rotation.z = Math.PI / 2;
-      mCollar.position.set(anchorX + side * 0.12, 1.24, anchorZ);
+      mCollar.position.set(anchorX + side * 0.12, barrelWorld.y - 0.04, anchorZ);
       station.add(knob, mCollar);
 
-      // Angled brass/stainless boom arm joining the turret knuckle to the probe barrel
-      const pStart = new THREE.Vector3(anchorX, 1.32, anchorZ);
-      const pEnd = new THREE.Vector3(px + side * 0.08, worldContactY + 0.12, pz);
-      const span = pStart.distanceTo(pEnd);
-      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.056, span, 12), MAT.brushedGold);
-      arm.position.copy(pStart).add(pEnd).multiplyScalar(0.5);
-      arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), pEnd.clone().sub(pStart).normalize());
+      // Horizontal machined holder arm bridging turret column directly into the probe barrel socket
+      const pStart = new THREE.Vector3(anchorX, barrelWorld.y, anchorZ);
+      const span = pStart.distanceTo(barrelWorld);
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.062, span, 14), MAT.brushedGold);
+      arm.position.copy(pStart).add(barrelWorld).multiplyScalar(0.5);
+      arm.quaternion.setFromUnitVectors(up, barrelWorld.clone().sub(pStart).normalize());
       arm.castShadow = true;
       station.add(arm);
+
+      // Knurled collet clamp sleeve aligned coaxially around the probe barrel base
+      const clamp = new THREE.Mesh(clampGeo, MAT.stainless);
+      clamp.position.copy(barrelWorld);
+      clamp.quaternion.setFromUnitVectors(up, baseDir);
+      station.add(clamp);
 
       this.group.add(station);
     }
@@ -766,6 +808,7 @@ export class Bay2Foundry {
       const targetId = p.targetId ?? storeProbes.find((sp) => sp.id === p.id)?.targetId ?? null;
       const existing = this.probePinMeshes.get(p.id);
       if (existing) {
+        existing.contactTipLocal.set(worldX, contactY, worldZ);
         retargetProbeContact(existing.state, worldX, contactY, worldZ, targetId);
         this.applyProbeSpringVisual(existing);
         continue;
@@ -776,11 +819,15 @@ export class Bay2Foundry {
       const plunger = pin.getObjectByName('spring plunger');
       const tip = pin.getObjectByName('gold pogo tip');
       const state = createProbeContactState(p.id, targetId, worldX, contactY, worldZ, { immediate: false });
+      const userTipLen = describeSpringProbe(0.9).tip;
       const entry: AnimatedProbeEntry = {
         mesh: pin,
         state,
         plungerBaseY: plunger ? plunger.position.y : 0.45,
-        tipBaseY: tip ? tip.position.y : 0.963,
+        tipBaseY: tip ? tip.position.y : 0.9 + userTipLen / 2,
+        baseDir: new THREE.Vector3(0, -1, 0),
+        contactTipLocal: new THREE.Vector3(worldX, contactY, worldZ),
+        tipTotalLen: 0.9 + userTipLen,
       };
       this.applyProbeSpringVisual(entry);
       if (this.viewMode !== 'wafer') {

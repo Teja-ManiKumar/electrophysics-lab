@@ -30,7 +30,7 @@ const cycloramaFragment = `
   #ifdef STUDIO_FLOOR
     vec2 ground = worldPosition.xz;
     float radial = length(ground - cameraPosition.xz);
-    float nearGround = 1.0 - smoothstep(6.0, 24.0, radial);
+    float nearGround = 1.0 - smoothstep(4.5, 18.0, radial);
 
     // Subtle anti-aliased engineering workbench grid (1-unit minor / 5-unit major)
     vec2 cellMinor = abs(fract(ground + 0.5) - 0.5);
@@ -50,8 +50,11 @@ const cycloramaFragment = `
     float contact = 1.0 - smoothstep(0.04, 1.0, d2);
     float contactCore = 1.0 - smoothstep(0.0, 0.34, d2);
     float shadowMask = clamp(0.42 * contact + 0.22 * contactCore, 0.0, 0.62);
-    vec3 gridTint = vec3(0.030, 0.035, 0.040) * gridMinor + vec3(0.062, 0.075, 0.088) * gridMajor;
-    vec3 floorShade = floorColor * (1.0 - shadowMask) + gridTint * (1.0 - 0.45 * contact);
+    // Subtle warm-neutral hero spotlight pool separating dark hardware from obsidian void
+    float spotPool = 1.0 - smoothstep(1.2, 10.5, length(ground));
+    vec3 keySheen = vec3(0.042, 0.040, 0.038) * spotPool * (1.0 - 0.8 * contactCore);
+    vec3 gridTint = vec3(0.011, 0.012, 0.014) * gridMinor + vec3(0.024, 0.028, 0.033) * gridMajor;
+    vec3 floorShade = floorColor * (1.0 - shadowMask) + keySheen + gridTint * (1.0 - 0.45 * contact);
     vec3 color = mix(horizon, floorShade, nearGround);
   #else
     float elevation = normalize(worldPosition - cameraPosition).y;
