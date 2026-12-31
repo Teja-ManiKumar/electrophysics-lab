@@ -1409,6 +1409,12 @@ export type LivePayload =
       dtS?: number;
     }
   | {
+      kind: 'daeSymbolicCompile';
+      mode?: 'pendulum_360' | 'ladder_sparse';
+      stages?: number;
+      revolutions?: number;
+    }
+  | {
       kind: 'fmiCoSim';
       preset?: string;
       modelDescriptionXml?: string;

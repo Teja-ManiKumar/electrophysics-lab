@@ -1501,6 +1501,14 @@ pub enum LivePayload {
         #[serde(default, rename = "dtS")]
         dt_s: Option<f64>,
     },
+    DaeSymbolicCompile {
+        #[serde(default = "default_dae_codegen_mode")]
+        mode: String,
+        #[serde(default = "default_dae_codegen_stages")]
+        stages: usize,
+        #[serde(default = "default_dae_codegen_revs")]
+        revolutions: usize,
+    },
     FmiCoSim {
         #[serde(default = "default_fmi_cosim_preset")]
         preset: String,
@@ -1688,6 +1696,18 @@ fn default_ft_arch_cycle_ns() -> f64 {
 
 fn default_ft_arch_trials() -> usize {
     16
+}
+
+fn default_dae_codegen_mode() -> String {
+    "pendulum_360".to_string()
+}
+
+fn default_dae_codegen_stages() -> usize {
+    500
+}
+
+fn default_dae_codegen_revs() -> usize {
+    10
 }
 
 /// Cross-check exact hypergraph QEC distance using Track 4 `ep_logic::sat_cdcl::CdclSolver`
@@ -7791,6 +7811,59 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "acausal-dae-pantelides-blt-tearing",
+                    None,
+                    val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::DaeSymbolicCompile {
+            mode,
+            stages,
+            revolutions,
+        } => {
+            let res: Result<serde_json::Value, String> = (|| match mode.as_str() {
+                "pendulum_360" => {
+                    let rep = ep_circuit::simulate_dynamic_dummy_deriv_pendulum(
+                        1.0,
+                        1.0,
+                        9.81,
+                        8.0,
+                        *revolutions,
+                        0.002,
+                    )?;
+                    serde_json::to_value(rep).map_err(|e| e.to_string())
+                }
+                "ladder_sparse" => {
+                    let spec = ep_circuit::build_thermal_electrical_ladder_spec(*stages);
+                    let compiled = ep_circuit::compile_dae_scalable(&spec)?;
+                    let n = compiled.remaining_var_count;
+                    let x = vec![0.5_f64; n];
+                    let xdot = vec![0.0_f64; n];
+                    let jac = compiled.evaluate_sparse_jacobian_csr(1.0, 0.0, &x, &xdot)?;
+                    Ok(serde_json::json!({
+                        "systemName": compiled.system_name,
+                        "aliasReport": compiled.alias_report,
+                        "sccCount": compiled.scc_count,
+                        "maxSccSize": compiled.max_scc_size,
+                        "totalTearingVars": compiled.total_tearing_vars,
+                        "jacobianN": jac.n,
+                        "jacobianNnz": jac.nnz(),
+                    }))
+                }
+                other => Err(format!("unknown daeSymbolicCompile mode '{other}'")),
+            })();
+            match res {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "ep-circuit::dae_codegen",
                     None,
                     val,
                 ),
