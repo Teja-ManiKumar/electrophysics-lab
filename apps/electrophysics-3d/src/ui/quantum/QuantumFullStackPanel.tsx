@@ -61,6 +61,39 @@ export function QuantumFullStackPanel({ onSyncRigModality }: Props) {
   const [fsResp, setFsResp] = useState<LiveResponse | null>(null);
   const [fsBusy, setFsBusy] = useState<boolean>(false);
 
+  // V3-081 Spacetime QEC Detector-Slice & Lattice-Surgery Inspector State
+  const [lsDistance, setLsDistance] = useState<number>(3);
+  const [lsBrokenHook, setLsBrokenHook] = useState<boolean>(false);
+  const [lsSliceT, setLsSliceT] = useState<number>(1);
+  const [lsSceneResp, setLsSceneResp] = useState<LiveResponse | null>(null);
+  const [lsCompResp, setLsCompResp] = useState<LiveResponse | null>(null);
+  const [lsBusy, setLsBusy] = useState<boolean>(false);
+
+  const runLatticeSurgeryInspector = async () => {
+    setLsBusy(true);
+    try {
+      const [sceneResp, compResp] = await Promise.all([
+        kernelClient.dispatch('quantum', {
+          kind: 'quantumLatticeSurgery',
+          mode: 'spacetime_scene',
+          distance: lsDistance,
+          rounds: lsDistance,
+          brokenHookSchedule: lsBrokenHook,
+        }),
+        kernelClient.dispatch('quantum', {
+          kind: 'quantumLatticeSurgery',
+          mode: 'cnot_t_compile',
+          distance: lsDistance,
+        }),
+      ]);
+      setLsSceneResp(sceneResp);
+      setLsCompResp(compResp);
+      setLsSliceT(1);
+    } finally {
+      setLsBusy(false);
+    }
+  };
+
   const runFullStack = async () => {
     setFsBusy(true);
     if (onSyncRigModality) {
@@ -245,6 +278,140 @@ export function QuantumFullStackPanel({ onSyncRigModality }: Props) {
           </div>
         </div>
       )}
+
+      {/* Interactive Spacetime QEC Detector-Slice & Lattice-Surgery Volume Inspector */}
+      <div style={cardStyle} data-testid="quantum-spacetime-surgery-inspector">
+        <div style={{ fontSize: 11, fontWeight: 600, color: '#e2effc', marginBottom: 6 }}>
+          Spacetime QEC Error-Chain &amp; Lattice-Surgery Volume Inspector
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginBottom: 6 }}>
+          <label style={{ fontSize: 10, color: '#9bb3cc' }}>
+            Code Distance d
+            <select style={inputStyle} value={lsDistance} onChange={(e) => setLsDistance(Number(e.target.value))}>
+              <option value={3}>d = 3</option>
+              <option value={5}>d = 5</option>
+            </select>
+          </label>
+          <label style={{ fontSize: 10, color: '#9bb3cc' }}>
+            CX Schedule
+            <select
+              style={inputStyle}
+              value={lsBrokenHook ? 'broken' : 'valid'}
+              onChange={(e) => setLsBrokenHook(e.target.value === 'broken')}
+            >
+              <option value="valid">Valid N/Z (Full d)</option>
+              <option value="broken">Broken Hook (d − 1)</option>
+            </select>
+          </label>
+        </div>
+        <button
+          data-testid="spacetime-surgery-run-btn"
+          style={{ ...btnStyle(true, '#6366f1'), width: '100%', padding: '5px 8px', fontSize: 11, marginBottom: 6 }}
+          disabled={lsBusy}
+          onClick={() => void runLatticeSurgeryInspector()}
+        >
+          {lsBusy ? 'Verifying Distance & Compiling Surgery...' : 'Inspect Spacetime Slice & Compile CNOT+T Surgery'}
+        </button>
+
+        {(() => {
+          const scene = (lsSceneResp?.admitted ? lsSceneResp.data : null) as {
+            codeName?: string;
+            effectiveDistance?: number;
+            hookErrorDetected?: boolean;
+            detectors?: Array<{ id: number; x: number; y: number; t: number; lit: boolean }>;
+            errorEdges?: Array<{ id: number; u: number; v: number | null; isHookError: boolean; coord: number[] }>;
+            slices?: Array<{ t: number; numDetectors: number; numLit: number; numHookEdges: number }>;
+          } | null;
+          const comp = (lsCompResp?.admitted ? lsCompResp.data : null) as {
+            qPatches?: number;
+            tCycles?: number;
+            spacetimeVolumePatchCycles?: number;
+            spacetimeVolumeD3Blocks?: number;
+            routingCollisions?: number;
+            stabilizerFlowValid?: boolean;
+          } | null;
+          if (!scene && !comp) return null;
+          const maxSlice = scene?.slices?.length ? scene.slices[scene.slices.length - 1].t : 1;
+          const clampedT = Math.min(lsSliceT, maxSlice);
+          const sliceDets = (scene?.detectors ?? []).filter((d) => Math.round(d.t) === clampedT);
+          const detById = new Map((scene?.detectors ?? []).map((d) => [d.id, d]));
+          const sliceEdges = (scene?.errorEdges ?? []).filter((e) => Math.round(e.coord[2] ?? 0) === clampedT);
+          const scale = 30;
+          const pad = 28;
+          const svgSize = pad * 2 + lsDistance * scale;
+
+          return (
+            <div style={{ fontSize: 10, fontFamily: 'monospace', color: '#dbeafe' }}>
+              {scene && (
+                <div style={{ marginBottom: 6 }}>
+                  <div style={{ color: scene.hookErrorDetected ? '#fca5a5' : '#86efac', fontWeight: 600 }}>
+                    {scene.hookErrorDetected
+                      ? `HOOK ERROR DETECTED: d_eff=${scene.effectiveDistance} < ${lsDistance}`
+                      : `Schedule Verified: d_eff=${scene.effectiveDistance} == ${lsDistance}`}
+                  </div>
+                  <label style={{ display: 'block', marginTop: 4, color: '#9bb3cc' }}>
+                    Time Slice t = {clampedT} ({sliceDets.length} detectors)
+                    <input
+                      type="range"
+                      min={0}
+                      max={Math.max(1, maxSlice)}
+                      value={clampedT}
+                      onChange={(e) => setLsSliceT(Number(e.target.value))}
+                      style={{ width: '100%' }}
+                    />
+                  </label>
+                  <svg
+                    width="100%"
+                    viewBox={`0 0 ${svgSize} ${svgSize}`}
+                    style={{ background: '#080c12', border: '1px solid #253345', borderRadius: 4, marginTop: 4 }}
+                  >
+                    {sliceEdges.map((edge) => {
+                      const u = detById.get(edge.u);
+                      const v = edge.v !== null ? detById.get(edge.v) : null;
+                      if (!u || !v) return null;
+                      return (
+                        <line
+                          key={edge.id}
+                          x1={pad + (u.x + 0.5) * scale}
+                          y1={pad + (u.y + 0.5) * scale}
+                          x2={pad + (v.x + 0.5) * scale}
+                          y2={pad + (v.y + 0.5) * scale}
+                          stroke={edge.isHookError ? '#ef4444' : '#334155'}
+                          strokeWidth={edge.isHookError ? 3 : 1}
+                        />
+                      );
+                    })}
+                    {sliceDets.map((d) => (
+                      <circle
+                        key={d.id}
+                        cx={pad + (d.x + 0.5) * scale}
+                        cy={pad + (d.y + 0.5) * scale}
+                        r={d.lit ? 6 : 4}
+                        fill={d.lit ? '#f97316' : '#38bdf8'}
+                        stroke={d.lit ? '#fef08a' : '#0f172a'}
+                        strokeWidth={1.2}
+                      />
+                    ))}
+                  </svg>
+                </div>
+              )}
+              {comp && (
+                <div
+                  style={{
+                    padding: 5,
+                    borderRadius: 4,
+                    background: comp.stabilizerFlowValid ? 'rgba(99,102,241,0.14)' : 'rgba(239,68,68,0.15)',
+                    border: `1px solid ${comp.stabilizerFlowValid ? '#6366f1' : '#ef4444'}`,
+                  }}
+                >
+                  <div>Patches Q={comp.qPatches} · Cycles T={comp.tCycles} · Volume V={comp.spacetimeVolumePatchCycles} ({Number(comp.spacetimeVolumeD3Blocks).toFixed(2)} d³)</div>
+                  <div>Collisions: {comp.routingCollisions} · Stabilizer Flow: {comp.stabilizerFlowValid ? 'VALID' : 'FAILED'}</div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+      </div>
     </div>
   );
 }

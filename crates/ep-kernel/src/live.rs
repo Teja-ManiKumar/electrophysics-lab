@@ -1244,6 +1244,18 @@ pub enum LivePayload {
         #[serde(default = "default_tn_seed")]
         seed: u64,
     },
+    QuantumLatticeSurgery {
+        #[serde(default = "default_ls_mode")]
+        mode: String,
+        #[serde(default = "default_ls_distance")]
+        distance: usize,
+        #[serde(default = "default_ls_rounds")]
+        rounds: usize,
+        #[serde(default, rename = "brokenHookSchedule")]
+        broken_hook_schedule: bool,
+        #[serde(default = "default_ls_max_weight", rename = "maxWeight")]
+        max_weight: usize,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -1580,6 +1592,114 @@ fn default_qec_suite_rounds() -> usize {
 
 fn default_qec_suite_shots() -> usize {
     1
+}
+
+fn default_ls_mode() -> String {
+    "hook_distance_check".to_string()
+}
+
+fn default_ls_distance() -> usize {
+    3
+}
+
+fn default_ls_rounds() -> usize {
+    3
+}
+
+fn default_ls_max_weight() -> usize {
+    6
+}
+
+/// Cross-check exact hypergraph QEC distance using Track 4 `ep_logic::sat_cdcl::CdclSolver`
+/// (exact XOR parity Tseitin chains + Sinz sequential-counter cardinality bound `sum e_j <= k`).
+fn verify_hypergraph_distance_cdcl(
+    problem: &ep_quantum::HypergraphDistanceProblem,
+    max_search_weight: usize,
+) -> Result<(usize, Vec<usize>), String> {
+    let m = problem.mech_detectors.len();
+    if m == 0 {
+        return Err("empty hypergraph problem".into());
+    }
+    let cap = max_search_weight.min(m);
+    for k in 1..=cap {
+        let mut enc =
+            ep_logic::sat_cdcl::TseitinEncoder::new(ep_logic::sat_cdcl::CdclConfig::default());
+        let e_lits: Vec<ep_logic::sat_cdcl::Lit> = (0..m).map(|_| enc.new_lit()).collect();
+
+        // Detector parity constraints: XOR_{j covering d} e_j == 0
+        for d in 0..problem.num_detectors {
+            let covering: Vec<ep_logic::sat_cdcl::Lit> = problem
+                .mech_detectors
+                .iter()
+                .enumerate()
+                .filter(|(_, ds)| ds.contains(&d))
+                .map(|(j, _)| e_lits[j])
+                .collect();
+            if covering.is_empty() {
+                continue;
+            }
+            let mut acc = covering[0];
+            for &lit in &covering[1..] {
+                acc = enc.encode_xor(acc, lit);
+            }
+            enc.add_clause(&[acc.invert()]);
+        }
+
+        // Observable parity constraint: XOR_{j flipping obs} e_j == 1
+        let obs_lits: Vec<ep_logic::sat_cdcl::Lit> = problem
+            .mech_flips_obs
+            .iter()
+            .enumerate()
+            .filter(|(_, &flips)| flips)
+            .map(|(j, _)| e_lits[j])
+            .collect();
+        if obs_lits.is_empty() {
+            return Err("no mechanism flips target observable".into());
+        }
+        let mut obs_acc = obs_lits[0];
+        for &lit in &obs_lits[1..] {
+            obs_acc = enc.encode_xor(obs_acc, lit);
+        }
+        enc.add_clause(&[obs_acc]);
+
+        // Sequential counter cardinality constraint: sum_{i=0..m-1} e_i <= k
+        let mut s: Vec<Vec<ep_logic::sat_cdcl::Lit>> = Vec::with_capacity(m);
+        for _ in 0..m {
+            s.push((0..k).map(|_| enc.new_lit()).collect());
+        }
+        // Row 0: e_0 => s[0][0], and !s[0][j] for j >= 1
+        enc.add_clause(&[e_lits[0].invert(), s[0][0]]);
+        for lit in s[0].iter().take(k).skip(1) {
+            enc.add_clause(&[lit.invert()]);
+        }
+        for i in 1..m {
+            enc.add_clause(&[e_lits[i].invert(), s[i][0]]);
+            enc.add_clause(&[s[i - 1][0].invert(), s[i][0]]);
+            for j in 1..k {
+                enc.add_clause(&[e_lits[i].invert(), s[i - 1][j - 1].invert(), s[i][j]]);
+                enc.add_clause(&[s[i - 1][j].invert(), s[i][j]]);
+            }
+            // Overflow guard: !(e_i && s[i-1][k-1])
+            enc.add_clause(&[e_lits[i].invert(), s[i - 1][k - 1].invert()]);
+        }
+
+        match enc.solver.solve() {
+            ep_logic::sat_cdcl::CdclSatResult::Sat { model, .. } => {
+                let mut witness = Vec::new();
+                for (j, &lit) in e_lits.iter().enumerate() {
+                    if model.get(lit.var()).copied().unwrap_or(false) {
+                        witness.push(j);
+                    }
+                }
+                return Ok((witness.len(), witness));
+            }
+            ep_logic::sat_cdcl::CdclSatResult::Unsat { .. } => continue,
+            ep_logic::sat_cdcl::CdclSatResult::UnknownBudgetExhausted { .. } => {
+                return Err(format!("CDCL SAT solver exhausted budget at weight k={k}"));
+            }
+        }
+    }
+    Err(format!("no logical error found by CDCL up to weight {cap}"))
 }
 
 fn default_quantum_cal_ft_preset() -> String {
@@ -7045,6 +7165,111 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedNoisyQuantum,
                     "ep-quantum::qec_decoders",
+                    None,
+                    val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedNoisyQuantum,
+                ),
+            }
+        }
+        LivePayload::QuantumLatticeSurgery {
+            mode,
+            distance,
+            rounds,
+            broken_hook_schedule,
+            max_weight,
+        } => {
+            let res: Result<serde_json::Value, String> = (|| match mode.as_str() {
+                "hook_distance_check" => {
+                    let (_circ, dem) = ep_quantum::build_surface_hook_check_dem(
+                        *distance,
+                        *rounds,
+                        *broken_hook_schedule,
+                    )?;
+                    let rep = ep_quantum::verify_graphlike_distance(&dem, 0, *distance)?;
+                    Ok(serde_json::to_value(&rep).map_err(|e| e.to_string())?)
+                }
+                "spacetime_scene" => {
+                    let (_circ, dem) = ep_quantum::build_surface_hook_check_dem(
+                        *distance,
+                        *rounds,
+                        *broken_hook_schedule,
+                    )?;
+                    let rep = ep_quantum::verify_graphlike_distance(&dem, 0, *distance)?;
+                    let lit: Vec<usize> = rep
+                        .shortest_mechanism_indices
+                        .iter()
+                        .flat_map(|&mi| dem.mechanisms[mi].detectors.iter().copied())
+                        .collect();
+                    let scene = ep_quantum::export_spacetime_qec_scene(
+                        if *broken_hook_schedule {
+                            "surface_broken_hook"
+                        } else {
+                            "surface_valid_nz"
+                        },
+                        *distance,
+                        *rounds,
+                        &dem,
+                        &lit,
+                        &rep.shortest_mechanism_indices,
+                    )?;
+                    Ok(serde_json::to_value(&scene).map_err(|e| e.to_string())?)
+                }
+                "cnot_t_compile" => {
+                    let gates = vec![
+                        ep_quantum::LogicalCircuitGate::H { qubit: 0 },
+                        ep_quantum::LogicalCircuitGate::Cnot {
+                            control: 0,
+                            target: 1,
+                        },
+                        ep_quantum::LogicalCircuitGate::T { qubit: 1 },
+                        ep_quantum::LogicalCircuitGate::Cnot {
+                            control: 1,
+                            target: 0,
+                        },
+                        ep_quantum::LogicalCircuitGate::MeasureZ { qubit: 0 },
+                        ep_quantum::LogicalCircuitGate::MeasureZ { qubit: 1 },
+                    ];
+                    let sched = ep_quantum::compile_lattice_surgery_schedule(2, *distance, &gates)?;
+                    Ok(serde_json::to_value(&sched).map_err(|e| e.to_string())?)
+                }
+                "hypergraph_cdcl_verify" => {
+                    // Non-graphlike 3-detector hyperedge test DEM where minimum undetected logical error has weight 3
+                    let problem = ep_quantum::HypergraphDistanceProblem {
+                        num_detectors: 4,
+                        mech_detectors: vec![
+                            vec![0, 1, 2],
+                            vec![1, 2, 3],
+                            vec![0, 3],
+                            vec![0, 1],
+                            vec![2, 3],
+                        ],
+                        mech_flips_obs: vec![true, false, false, false, true],
+                    };
+                    let bnb =
+                        ep_quantum::verify_hypergraph_distance(&problem, 3, (*max_weight).max(3))?;
+                    let (cdcl_d, cdcl_chain) =
+                        verify_hypergraph_distance_cdcl(&problem, (*max_weight).max(3))?;
+                    Ok(serde_json::json!({
+                        "branchAndBoundDistance": bnb.effective_distance,
+                        "branchAndBoundChain": bnb.shortest_mechanism_indices,
+                        "cdclDistance": cdcl_d,
+                        "cdclChain": cdcl_chain,
+                        "agreed": bnb.effective_distance == cdcl_d,
+                    }))
+                }
+                other => Err(format!("unknown quantumLatticeSurgery mode '{other}'")),
+            })();
+            match res {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedNoisyQuantum,
+                    "ep-quantum::lattice_surgery+ep-logic::sat_cdcl",
                     None,
                     val,
                 ),

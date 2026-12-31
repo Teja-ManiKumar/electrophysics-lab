@@ -48,6 +48,7 @@ pub mod devices;
 pub mod ft_architecture;
 pub mod full_stack_physics;
 pub mod hybrid;
+pub mod lattice_surgery;
 pub mod lindblad;
 pub mod mps;
 pub mod non_markovian;
@@ -144,6 +145,14 @@ pub use full_stack_physics::{
     CalibrationReport, ExtractedGateNoise, HardwareModalityKind, HardwareModalityProfile, Mat3,
     QutritPulseConfig, ReadoutIqReport, TwoQubitCzReport, C3, PROVENANCE_LITERATURE_MODEL,
     PROVENANCE_VERIFIED_VAULT_MODEL,
+};
+pub use lattice_surgery::{
+    build_surface_hook_check_dem, compile_lattice_surgery_schedule, compile_to_ppr_ppm,
+    export_spacetime_qec_scene, verify_graphlike_distance, verify_hypergraph_distance,
+    DistanceVerificationReport, HypergraphDistanceProblem, LatticePatchTile,
+    LatticeSurgerySchedule, LogicalCircuitGate, PatchRole, PprPpmOp, PprPpmProgram,
+    SpacetimeDetectorNode, SpacetimeErrorEdge, SpacetimeQecScene, SpacetimeSliceSummary,
+    SurgeryStep,
 };
 pub use lindblad::ops;
 pub use lindblad::{

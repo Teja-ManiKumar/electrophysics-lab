@@ -1351,6 +1351,14 @@ export type LivePayload =
       seed?: number;
     }
   | {
+      kind: 'quantumLatticeSurgery';
+      mode?: 'hook_distance_check' | 'spacetime_scene' | 'cnot_t_compile' | 'hypergraph_cdcl_verify';
+      distance?: number;
+      rounds?: number;
+      brokenHookSchedule?: boolean;
+      maxWeight?: number;
+    }
+  | {
       kind: 'qecDemDecode';
       preset?: string;
       circuitText?: string;
