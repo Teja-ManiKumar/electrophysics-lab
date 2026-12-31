@@ -1212,6 +1212,24 @@ pub enum LivePayload {
         #[serde(default)]
         depolarizing: Option<f64>,
     },
+    QuantumTableauQec {
+        #[serde(default = "default_tableau_qec_mode")]
+        mode: String,
+        #[serde(default = "default_tableau_qec_distance")]
+        distance: usize,
+        #[serde(default = "default_tableau_qec_rounds")]
+        rounds: usize,
+        #[serde(default = "default_tableau_qec_shots")]
+        shots: usize,
+        #[serde(default = "default_tableau_qec_p", rename = "pData")]
+        p_data: f64,
+        #[serde(default = "default_tableau_qec_p", rename = "pMeas")]
+        p_meas: f64,
+        #[serde(default = "default_tn_seed")]
+        seed: u64,
+        #[serde(default, rename = "circuitText")]
+        circuit_text: Option<String>,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -1512,6 +1530,26 @@ fn default_tn_qubits() -> usize {
 
 fn default_tn_seed() -> u64 {
     2026
+}
+
+fn default_tableau_qec_mode() -> String {
+    "surface_d17_throughput".to_string()
+}
+
+fn default_tableau_qec_distance() -> usize {
+    17
+}
+
+fn default_tableau_qec_rounds() -> usize {
+    17
+}
+
+fn default_tableau_qec_shots() -> usize {
+    2048
+}
+
+fn default_tableau_qec_p() -> f64 {
+    0.002
 }
 
 fn default_quantum_cal_ft_preset() -> String {
@@ -6767,6 +6805,108 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     reason,
                     ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::QuantumTableauQec {
+            mode,
+            distance,
+            rounds,
+            shots,
+            p_data,
+            p_meas,
+            seed,
+            circuit_text,
+        } => {
+            let res: Result<serde_json::Value, String> = (|| match mode.as_str() {
+                "surface_d17_throughput" => {
+                    let circ = ep_quantum::build_rotated_surface_qec_circuit(
+                        *distance, *rounds, *p_data, *p_meas,
+                    )?;
+                    let stats = ep_quantum::sample_qec_pauli_frame_1024(&circ, *shots, *seed)?;
+                    Ok(serde_json::json!({
+                        "distance": distance,
+                        "rounds": rounds,
+                        "numShots": stats.num_shots,
+                        "numDetectors": stats.num_detectors,
+                        "numObservables": stats.num_observables,
+                        "detectorRoundSamples": stats.detector_round_samples,
+                        "erasureEventsTotal": stats.erasure_events_total,
+                    }))
+                }
+                "dem_mc_verify" => {
+                    let src = r#"
+                        R 0 1 2 3
+                        REPEAT 2 {
+                            DEPOLARIZE1(0.015) 0 1
+                            DEPOLARIZE2(0.012) 1 2
+                            CORRELATED_ERROR(0.012) X0 X1
+                            ELSE_CORRELATED_ERROR(0.010) X2 X3
+                            MPP Z0*Z1 Z1*Z2 Z2*Z3
+                            HERALDED_ERASE(0.015) 3
+                            SHIFT_COORDS(0, 0, 1)
+                            DETECTOR(0, 0, 0) rec[-4]
+                            DETECTOR(1, 0, 0) rec[-3]
+                            DETECTOR(2, 0, 0) rec[-2]
+                            DETECTOR(3, 0, 0) rec[-1]
+                            R 0 1 2 3
+                        }
+                        OBSERVABLE_INCLUDE(0) rec[-4]
+                    "#;
+                    let circ = ep_quantum::parse_qec_circuit(src)?;
+                    let ver = ep_quantum::verify_noiseless_detectors(&circ, *seed)?;
+                    let dem = ep_quantum::compile_qec_circuit_to_dem(&circ)?;
+                    let exp = ep_quantum::dem_marginal_detector_probs(&dem);
+                    let stats = ep_quantum::sample_qec_pauli_frame_1024(&circ, *shots, *seed)?;
+                    let mut max_z = 0.0f64;
+                    for (&hits, &pe) in stats.detector_hit_counts.iter().zip(exp.iter()) {
+                        let po = (hits as f64) / (stats.num_shots as f64);
+                        let sig = ((pe * (1.0 - pe)) / (stats.num_shots as f64))
+                            .sqrt()
+                            .max(1e-6);
+                        let z = (po - pe).abs() / sig;
+                        if z > max_z {
+                            max_z = z;
+                        }
+                    }
+                    Ok(serde_json::json!({
+                        "allDetectorsZero": ver.all_detectors_zero,
+                        "numDetectors": dem.num_detectors,
+                        "numMechanisms": dem.mechanisms.len(),
+                        "maxZScore": max_z,
+                        "allWithin3Sigma": max_z <= 3.0,
+                    }))
+                }
+                "circuit_text" => {
+                    let src = circuit_text.as_deref().ok_or_else(|| {
+                        "circuitText required for mode='circuit_text'".to_string()
+                    })?;
+                    let circ = ep_quantum::parse_qec_circuit(src)?;
+                    let ver = ep_quantum::verify_noiseless_detectors(&circ, *seed)?;
+                    let dem = ep_quantum::compile_qec_circuit_to_dem(&circ)?;
+                    Ok(serde_json::json!({
+                        "allDetectorsZero": ver.all_detectors_zero,
+                        "numDetectors": dem.num_detectors,
+                        "numObservables": dem.num_observables,
+                        "numMechanisms": dem.mechanisms.len(),
+                    }))
+                }
+                other => Err(format!("unknown quantumTableauQec mode '{other}'")),
+            })();
+            match res {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedNoisyQuantum,
+                    "ep-quantum::tableau_simd",
+                    None,
+                    val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedNoisyQuantum,
                 ),
             }
         }

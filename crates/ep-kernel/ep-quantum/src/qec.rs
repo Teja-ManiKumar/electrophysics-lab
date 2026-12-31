@@ -1619,6 +1619,19 @@ pub fn bench_frame_layers(
     Ok((t0.elapsed(), ops_per_round * rounds))
 }
 
+/// Export this rotated surface code geometry to a full V3-079 `QecCircuit`
+/// (supports `REPEAT`, `SHIFT_COORDS`, `DEPOLARIZE1`, and bit-packed `W = 1024` sampling).
+impl RotatedSurfaceCode {
+    pub fn to_qec_circuit(
+        &self,
+        rounds: usize,
+        p_data: f64,
+        p_meas: f64,
+    ) -> Result<crate::tableau_simd::QecCircuit, String> {
+        crate::tableau_simd::build_rotated_surface_qec_circuit(self.d, rounds, p_data, p_meas)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

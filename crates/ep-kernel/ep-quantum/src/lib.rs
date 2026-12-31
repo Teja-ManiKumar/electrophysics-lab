@@ -66,6 +66,7 @@ pub mod qudit_coupler;
 pub mod rf_control_dsp;
 pub mod statevector_simd;
 pub mod stochastic_me;
+pub mod tableau_simd;
 pub mod trajectory_sim;
 pub mod unitary_synth;
 
@@ -240,6 +241,13 @@ pub use statevector_simd::{
 pub use stochastic_me::{
     simulate_1f_ramsey_and_hahn_echo, simulate_ito_taylor_sme, simulate_rouchon_sme,
     MeasurementKind, OneOverFEchoReport, SmeReport, TlsDefect,
+};
+pub use tableau_simd::{
+    build_rotated_surface_qec_circuit, compile_qec_circuit_to_dem, dem_marginal_detector_probs,
+    flatten_qec_ops, parse_qec_circuit, sample_qec_pauli_frame_1024, verify_noiseless_detectors,
+    AlignedWords, FrameSamplingStats, NoiselessVerificationReport, PauliFrameBatch, PauliFrameSim,
+    PauliFrameSim1024, PauliFrameSim256, PauliTarget, PauliTermKind, QecCircuit, QecOp,
+    StabilizerTableau, Word1024, Word256,
 };
 pub use trajectory_sim::{
     admit_statevector_trajectory, build_ghz_brickwork_dag, fuse_dag_gates,

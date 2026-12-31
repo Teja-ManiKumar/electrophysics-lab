@@ -1331,6 +1331,17 @@ export type LivePayload =
       depolarizing?: number;
     }
   | {
+      kind: 'quantumTableauQec';
+      mode?: 'surface_d17_throughput' | 'dem_mc_verify' | 'circuit_text';
+      distance?: number;
+      rounds?: number;
+      shots?: number;
+      pData?: number;
+      pMeas?: number;
+      seed?: number;
+      circuitText?: string;
+    }
+  | {
       kind: 'qecDemDecode';
       preset?: string;
       circuitText?: string;

@@ -309,3 +309,24 @@ pub fn simulate_dem_circuit_level(cfg: &DemCircuitConfig) -> Result<DemSimulatio
         estimated_decoder_latency_ns: est_latency_ns,
     })
 }
+
+/// Compile a rotated surface-code QEC circuit into a `DetectorErrorModel` via the V3-079
+/// bit-packed tableau/reverse-frame compiler and verify zero-noise determinism.
+pub fn compile_verified_surface_dem(
+    distance: usize,
+    rounds: usize,
+    p_data: f64,
+    p_meas: f64,
+) -> Result<
+    (
+        crate::tableau_simd::QecCircuit,
+        crate::dem_blossom::DetectorErrorModel,
+    ),
+    String,
+> {
+    let circ =
+        crate::tableau_simd::build_rotated_surface_qec_circuit(distance, rounds, p_data, p_meas)?;
+    crate::tableau_simd::verify_noiseless_detectors(&circ, 0x5EED_CAFE)?;
+    let dem = crate::tableau_simd::compile_qec_circuit_to_dem(&circ)?;
+    Ok((circ, dem))
+}
