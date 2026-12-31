@@ -51,7 +51,13 @@ jobs:
         with:
           components: rustfmt
       - name: Formatting (rustfmt check)
-        run: cargo fmt --all -- --check
+        shell: bash
+        run: |
+          if [ "${RUNNER_OS:-}" = "Windows" ]; then
+            git ls-files -- crates | grep '\.rs$' | xargs -r -n 30 rustfmt --edition 2021 --check
+          else
+            cargo fmt --all -- --check
+          fi
       - name: Clippy (warnings are failures)
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Tests (cargo test --workspace)
