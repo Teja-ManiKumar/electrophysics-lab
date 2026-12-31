@@ -1415,6 +1415,10 @@ export type LivePayload =
       revolutions?: number;
     }
   | {
+      kind: 'hybridDaeSolve';
+      mode?: 'robertson_radau' | 'robertson_bdf' | 'pendulum_index3' | 'bouncing_ball' | 'switched_buck';
+    }
+  | {
       kind: 'fmiCoSim';
       preset?: string;
       modelDescriptionXml?: string;

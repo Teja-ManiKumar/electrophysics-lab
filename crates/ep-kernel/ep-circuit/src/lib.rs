@@ -23,6 +23,7 @@ pub mod bsim_tables;
 #[cfg(test)]
 mod bsim_tests;
 pub mod dae_codegen;
+pub mod dae_runtime;
 pub mod devices;
 pub mod emerging;
 pub mod expr_device;
@@ -94,6 +95,14 @@ pub use dae_codegen::{
     build_thermal_electrical_ladder_spec, compile_dae_scalable,
     simulate_dynamic_dummy_deriv_pendulum, AliasEliminationReport, CompiledScalableDae,
     DynamicPendulumReport, DynamicPivotRecord, ScalableSccSummary,
+};
+pub use dae_runtime::{
+    consistent_initialize_dae, radau_iia5_fixed_step, run_bouncing_ball_hybrid_benchmark,
+    run_index3_pendulum_radau_benchmark, run_robertson_benchmark,
+    run_switched_buck_hybrid_benchmark, solve_stiff_dae_adaptive, ConsistentInitResult,
+    ConsistentInitSpec, DaeJacobianFn, DaeResidualFn, DaeRuntimeConfig, DaeRuntimeReport,
+    HybridBouncingBallReport, HybridSwitchedBuckReport, Index3PendulumRadauReport,
+    RadauFixedStepConfig, StiffDaeMethod,
 };
 pub use devices::{
     bjt_terminal_currents, diode_current, diode_current_and_conductance,

@@ -95,6 +95,8 @@ pub struct AcausalSystemSpec {
 pub enum AcausalIntegratorKind {
     Rk4,
     Bdf1,
+    RadauIia5,
+    Bdf15,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1678,6 +1680,89 @@ impl CompiledAcausalDae {
                             return Err(format!("BDF-1 failed to converge at step {step}"));
                         }
                         max_res_overall = max_res_overall.max(last_res);
+                    }
+                    AcausalIntegratorKind::RadauIia5 | AcausalIntegratorKind::Bdf15 => {
+                        let method = if opts.integrator == AcausalIntegratorKind::RadauIia5 {
+                            crate::dae_runtime::StiffDaeMethod::RadauIia5
+                        } else {
+                            crate::dae_runtime::StiffDaeMethod::Bdf15
+                        };
+                        let x_prev: Vec<f64> =
+                            self.dynamic_state_vars.iter().map(|&v| vals[v]).collect();
+                        let xd_prev = extract_dyn_derivs(&vals);
+                        let res_cb = |t_c: f64, y_c: &[f64], yd_c: &[f64], out: &mut [f64]| {
+                            let mut v_tmp = vals.clone();
+                            for (i, &dv) in self.dynamic_state_vars.iter().enumerate() {
+                                v_tmp[dv] = y_c[i];
+                            }
+                            if self
+                                .evaluate_blt(
+                                    t_c,
+                                    &mut v_tmp,
+                                    opts.newton_tol,
+                                    opts.max_newton_iters,
+                                )
+                                .is_err()
+                            {
+                                out.fill(f64::NAN);
+                                return;
+                            }
+                            let f = extract_dyn_derivs(&v_tmp);
+                            for i in 0..n_dyn {
+                                out[i] = yd_c[i] - f[i];
+                            }
+                        };
+                        let jac_cb =
+                            |t_c: f64,
+                             y_c: &[f64],
+                             _yd_c: &[f64],
+                             jy: &mut Vec<(usize, usize, f64)>,
+                             jyd: &mut Vec<(usize, usize, f64)>| {
+                                let mut f0 = vec![0.0_f64; n_dyn];
+                                res_cb(t_c, y_c, &vec![0.0; n_dyn], &mut f0);
+                                for col in 0..n_dyn {
+                                    jyd.push((col, col, 1.0));
+                                    let hh = 1.0e-7 * (1.0 + y_c[col].abs());
+                                    let mut yp = y_c.to_vec();
+                                    yp[col] += hh;
+                                    let mut f1 = vec![0.0_f64; n_dyn];
+                                    res_cb(t_c, &yp, &vec![0.0; n_dyn], &mut f1);
+                                    for row in 0..n_dyn {
+                                        let df = (f1[row] - f0[row]) / hh;
+                                        if df != 0.0 {
+                                            jy.push((row, col, df));
+                                        }
+                                    }
+                                }
+                            };
+                        let cfg = crate::dae_runtime::DaeRuntimeConfig {
+                            method,
+                            t_start: t_prev,
+                            t_end: t_next,
+                            h_init: dt,
+                            h_min: dt * 1.0e-6,
+                            h_max: dt,
+                            rtol: opts.newton_tol.max(1.0e-7),
+                            atol: vec![opts.newton_tol.max(1.0e-9); n_dyn],
+                            max_steps: 200,
+                            newton_tol: 1.0e-3,
+                            output_times: vec![t_next],
+                        };
+                        let rep = crate::dae_runtime::solve_stiff_dae_adaptive(
+                            n_dyn, &cfg, &x_prev, &xd_prev, res_cb, jac_cb,
+                        )?;
+                        if let Some(xf) = rep.states.last() {
+                            for (i, &dv) in self.dynamic_state_vars.iter().enumerate() {
+                                vals[dv] = xf[i];
+                            }
+                        }
+                        let r = self.evaluate_blt(
+                            t_next,
+                            &mut vals,
+                            opts.newton_tol,
+                            opts.max_newton_iters,
+                        )?;
+                        max_res_overall = max_res_overall.max(r);
                     }
                 }
             }

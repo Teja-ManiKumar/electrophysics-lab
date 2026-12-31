@@ -1509,6 +1509,10 @@ pub enum LivePayload {
         #[serde(default = "default_dae_codegen_revs")]
         revolutions: usize,
     },
+    HybridDaeSolve {
+        #[serde(default = "default_hybrid_dae_mode")]
+        mode: String,
+    },
     FmiCoSim {
         #[serde(default = "default_fmi_cosim_preset")]
         preset: String,
@@ -1708,6 +1712,10 @@ fn default_dae_codegen_stages() -> usize {
 
 fn default_dae_codegen_revs() -> usize {
     10
+}
+
+fn default_hybrid_dae_mode() -> String {
+    "robertson_radau".to_string()
 }
 
 /// Cross-check exact hypergraph QEC distance using Track 4 `ep_logic::sat_cdcl::CdclSolver`
@@ -7864,6 +7872,53 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "ep-circuit::dae_codegen",
+                    None,
+                    val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::HybridDaeSolve { mode } => {
+            let res: Result<serde_json::Value, String> = (|| match mode.as_str() {
+                "robertson_radau" => {
+                    let rep = ep_circuit::run_robertson_benchmark(
+                        ep_circuit::StiffDaeMethod::RadauIia5,
+                        &[0.4, 1.0, 40.0, 1.0e2, 1.0e4, 1.0e5, 1.0e7, 1.0e11],
+                    )?;
+                    serde_json::to_value(rep).map_err(|e| e.to_string())
+                }
+                "robertson_bdf" => {
+                    let rep = ep_circuit::run_robertson_benchmark(
+                        ep_circuit::StiffDaeMethod::Bdf15,
+                        &[0.4, 1.0, 40.0, 1.0e2, 1.0e4, 1.0e5, 1.0e7, 1.0e11],
+                    )?;
+                    serde_json::to_value(rep).map_err(|e| e.to_string())
+                }
+                "pendulum_index3" => {
+                    let rep = ep_circuit::run_index3_pendulum_radau_benchmark(2.0)?;
+                    serde_json::to_value(rep).map_err(|e| e.to_string())
+                }
+                "bouncing_ball" => {
+                    let rep = ep_circuit::run_bouncing_ball_hybrid_benchmark(6.0)?;
+                    serde_json::to_value(rep).map_err(|e| e.to_string())
+                }
+                "switched_buck" => {
+                    let rep = ep_circuit::run_switched_buck_hybrid_benchmark(20)?;
+                    serde_json::to_value(rep).map_err(|e| e.to_string())
+                }
+                other => Err(format!("unknown hybridDaeSolve mode '{other}'")),
+            })();
+            match res {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "ep-circuit::dae_runtime",
                     None,
                     val,
                 ),
