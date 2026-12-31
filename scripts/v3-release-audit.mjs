@@ -182,7 +182,7 @@ export function runV3ReleaseAudit(root) {
       ['macos-15', /runs-on:\s*macos-15/],
       ['windows-msi-exe', /\*\.msi[\s\S]*|\*-setup\.exe/],
       ['linux-appimage-deb', /appimage,deb/],
-      ['macos-dmg', /--bundles dmg/],
+      ['macos-dmg', /--bundles\s+(?:app,)?dmg/],
       ['sha256-windows', /SHA256SUMS-windows\.txt/],
       ['sha256-linux', /SHA256SUMS-linux\.txt/],
       ['sha256-macos', /SHA256SUMS-macos\.txt/],

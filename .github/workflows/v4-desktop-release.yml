@@ -129,7 +129,7 @@ jobs:
           cd apps/electrophysics-3d
           npm ci
           npm run build
-          npx tauri build --bundles dmg
+          npx tauri build --bundles app,dmg
       - name: Smoke-test macOS .app bundle and generate SHA256SUMS
         run: |
           APP=$(find apps/electrophysics-3d/src-tauri/target/release/bundle/macos -maxdepth 1 -name '*.app' | head -n 1)
