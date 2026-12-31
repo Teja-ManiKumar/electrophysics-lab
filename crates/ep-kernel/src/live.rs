@@ -1230,6 +1230,20 @@ pub enum LivePayload {
         #[serde(default, rename = "circuitText")]
         circuit_text: Option<String>,
     },
+    QuantumQecDecodeSuite {
+        #[serde(default = "default_qec_suite_mode")]
+        mode: String,
+        #[serde(default = "default_qec_suite_distance")]
+        distance: usize,
+        #[serde(default = "default_qec_suite_rounds")]
+        rounds: usize,
+        #[serde(default = "default_tableau_qec_p", rename = "pError")]
+        p_error: f64,
+        #[serde(default = "default_qec_suite_shots")]
+        shots: usize,
+        #[serde(default = "default_tn_seed")]
+        seed: u64,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -1550,6 +1564,22 @@ fn default_tableau_qec_shots() -> usize {
 
 fn default_tableau_qec_p() -> f64 {
     0.002
+}
+
+fn default_qec_suite_mode() -> String {
+    "surface_d50_sparse_blossom".to_string()
+}
+
+fn default_qec_suite_distance() -> usize {
+    50
+}
+
+fn default_qec_suite_rounds() -> usize {
+    42
+}
+
+fn default_qec_suite_shots() -> usize {
+    1
 }
 
 fn default_quantum_cal_ft_preset() -> String {
@@ -6899,6 +6929,122 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedNoisyQuantum,
                     "ep-quantum::tableau_simd",
+                    None,
+                    val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedNoisyQuantum,
+                ),
+            }
+        }
+        LivePayload::QuantumQecDecodeSuite {
+            mode,
+            distance,
+            rounds,
+            p_error,
+            shots,
+            seed,
+        } => {
+            let res: Result<serde_json::Value, String> = (|| match mode.as_str() {
+                "surface_d50_sparse_blossom" | "surface_d50_union_find" => {
+                    let (g, checks_per_round) = ep_quantum::build_surface_spacetime_matching_graph(
+                        *distance, *rounds, *p_error, *p_error, 100.0,
+                    )?;
+                    let use_uf = mode == "surface_d50_union_find";
+                    let (logical_errors, verified, ler) =
+                        ep_quantum::sample_graph_faults_and_decode_summary(
+                            &g,
+                            *p_error,
+                            (*shots).max(1),
+                            *seed,
+                            use_uf,
+                        )?;
+                    Ok(serde_json::json!({
+                        "mode": mode,
+                        "distance": distance,
+                        "rounds": rounds,
+                        "checksPerRound": checks_per_round,
+                        "numDetectors": g.num_nodes,
+                        "shots": (*shots).max(1),
+                        "verifiedSyndromes": verified,
+                        "logicalErrors": logical_errors,
+                        "logicalErrorRate": ler,
+                    }))
+                }
+                "qldpc_bp_osd" => {
+                    let code = ep_quantum::CssCode::bivariate_bicycle_72_12_6()?;
+                    let n = code.num_qubits;
+                    let probs = vec![(*p_error).clamp(1e-6, 0.45); n];
+                    let mut rng = ep_quantum::SplitMix64::new(*seed);
+                    let mut logical_fails = 0usize;
+                    let mut syn_ok = 0usize;
+                    let n_shots = (*shots).max(1);
+                    for _ in 0..n_shots {
+                        let mut err = vec![0u8; n];
+                        for e in &mut err {
+                            if rng.next_f64() < *p_error {
+                                *e = 1;
+                            }
+                        }
+                        let syn = code.hz.multiply_vec(&err);
+                        let res = ep_quantum::decode_bp_osd(
+                            &code.hz,
+                            &syn,
+                            &probs,
+                            40,
+                            0.85,
+                            ep_quantum::OsdMode::OsdCs { order: 6 },
+                        )?;
+                        if code.hz.multiply_vec(&res.correction) == syn {
+                            syn_ok += 1;
+                        }
+                        let residual: Vec<u8> = err
+                            .iter()
+                            .zip(res.correction.iter())
+                            .map(|(&a, &b)| a ^ b)
+                            .collect();
+                        if code.has_logical_x_failure(&residual) {
+                            logical_fails += 1;
+                        }
+                    }
+                    Ok(serde_json::json!({
+                        "code": code.name,
+                        "numQubits": code.num_qubits,
+                        "numLogical": code.num_logical,
+                        "cssCommutes": code.hx.commutes_with(&code.hz),
+                        "shots": n_shots,
+                        "verifiedSyndromes": syn_ok,
+                        "logicalFailures": logical_fails,
+                        "logicalErrorRate": (logical_fails as f64) / (n_shots as f64),
+                    }))
+                }
+                "negative_weight_check" => {
+                    let mut g = ep_quantum::WeightedMatchingGraph::new(4);
+                    g.add_edge(0, 1, -6, 1);
+                    g.add_edge(1, 2, 3, 0);
+                    g.add_edge(2, 3, 4, 0);
+                    g.add_edge(0, 3, 5, 0);
+                    g.add_boundary_edge(3, 9, 0);
+                    let res = ep_quantum::decode_sparse_blossom_weighted(&g, &[1, 2])?;
+                    let opt = ep_quantum::exact_optimal_matching_small(&g, &[1, 2])?;
+                    Ok(serde_json::json!({
+                        "totalWeight": res.total_weight,
+                        "exactOptimalWeight": opt,
+                        "syndromeValid": ep_quantum::verify_graph_syndrome(&g, &[1, 2], &res.decoded_edges),
+                        "negativeEdgesFlipped": res.negative_edges_flipped,
+                    }))
+                }
+                other => Err(format!("unknown quantumQecDecodeSuite mode '{other}'")),
+            })();
+            match res {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedNoisyQuantum,
+                    "ep-quantum::qec_decoders",
                     None,
                     val,
                 ),

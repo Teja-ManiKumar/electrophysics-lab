@@ -1342,6 +1342,15 @@ export type LivePayload =
       circuitText?: string;
     }
   | {
+      kind: 'quantumQecDecodeSuite';
+      mode?: 'surface_d50_sparse_blossom' | 'surface_d50_union_find' | 'qldpc_bp_osd' | 'negative_weight_check';
+      distance?: number;
+      rounds?: number;
+      pError?: number;
+      shots?: number;
+      seed?: number;
+    }
+  | {
       kind: 'qecDemDecode';
       preset?: string;
       circuitText?: string;

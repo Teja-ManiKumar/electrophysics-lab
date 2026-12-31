@@ -2269,3 +2269,13 @@ pub fn run_qec_dem_preset(preset: &str) -> Result<QecDemPresetReport, String> {
         other => Err(format!("unsupported qecDemDecode preset '{other}'")),
     }
 }
+
+/// V3-080 bridge: decode a `DetectorErrorModel` via the decoupled `GraphFlooder` /
+/// `AlternatingTreeMatcher` Sparse Blossom engine (with negative-weight and erasure support).
+pub fn decode_dem_with_production_blossom(
+    dem: &DetectorErrorModel,
+    detection_events: &[usize],
+) -> Result<crate::qec_decoders::DecodedMatchingResult, String> {
+    let g = crate::qec_decoders::WeightedMatchingGraph::from_dem(dem, 100.0)?;
+    crate::qec_decoders::decode_sparse_blossom_weighted(&g, detection_events)
+}

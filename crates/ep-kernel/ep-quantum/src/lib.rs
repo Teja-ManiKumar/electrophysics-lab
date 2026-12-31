@@ -58,6 +58,7 @@ pub mod optimizer;
 pub mod ptm_extract;
 pub mod qasm;
 pub mod qec;
+pub mod qec_decoders;
 pub mod qec_dem;
 pub mod qobj;
 pub mod qpu_design;
@@ -119,10 +120,11 @@ pub use dag_transpiler::{
 };
 pub use dem_blossom::{
     benchmark_dem_with_sparse_blossom, build_repetition_memory_circuit,
-    build_surface_memory_circuit, compile_circuit_to_dem, export_dem_text, parse_clifford_circuit,
-    parse_dem_text, run_qec_dem_preset, BlossomBenchmarkReport, BlossomDecodeResult,
-    CliffordCircuit, CliffordOp, DemDetectorCoord, DemErrorMechanism, DetectorErrorModel,
-    MatchingEdge, MatchingGraph, QecDemPresetReport, RadixHeap, SparseBlossomDecoder,
+    build_surface_memory_circuit, compile_circuit_to_dem, decode_dem_with_production_blossom,
+    export_dem_text, parse_clifford_circuit, parse_dem_text, run_qec_dem_preset,
+    BlossomBenchmarkReport, BlossomDecodeResult, CliffordCircuit, CliffordOp, DemDetectorCoord,
+    DemErrorMechanism, DetectorErrorModel, MatchingEdge, MatchingGraph, QecDemPresetReport,
+    RadixHeap, SparseBlossomDecoder,
 };
 pub use devices::{
     apply_rydberg_cz_phase, drag_pulse, fluxonium_ho_hamiltonian, fluxonium_phase_dvr_spectrum,
@@ -192,6 +194,14 @@ pub use qec::{
     esm_run_surface_trial, esm_surface_logical_error_rate, qec_frame_working_set_bytes,
     DecoderKind, PauliFrame, PauliSector, RepetitionCode, RepetitionTrial, RotatedSurfaceCode,
     SurfaceTrial, QEC_PROVENANCE,
+};
+pub use qec_decoders::{
+    build_surface_spacetime_matching_graph, decode_bp_osd, decode_correlated_y_two_pass,
+    decode_sparse_blossom_weighted, decode_union_find, exact_optimal_matching_small,
+    sample_graph_faults_and_decode_summary, verify_graph_syndrome, AlternatingTreeMatcher,
+    BpOsdResult, CorrelatedDecodeResult, CorrelatedEdgeLink, CssCode, DecodedMatchingResult,
+    GraphFlooder, OsdMode, SignedEdge, SparseBinaryMatrix, UnionFindDecodeResult,
+    UnionFindWorkspace, WeightedMatchingGraph,
 };
 pub use qec_dem::{
     simulate_dem_circuit_level, DemCircuitConfig, DemDecoderKind, DemSimulationReport,
