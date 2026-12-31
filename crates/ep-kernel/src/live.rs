@@ -1176,6 +1176,18 @@ pub enum LivePayload {
         #[serde(default)]
         bindings: Option<std::collections::BTreeMap<String, f64>>,
     },
+    QuantumTranspileSynth {
+        #[serde(default = "default_transpile_synth_mode")]
+        mode: String,
+        #[serde(default = "default_transpile_synth_trials")]
+        trials: usize,
+        #[serde(default = "default_transpile_synth_seed")]
+        seed: u64,
+        #[serde(default)]
+        theta: Option<f64>,
+        #[serde(default)]
+        epsilon: Option<f64>,
+    },
     HarmonicBalance {
         #[serde(default = "default_hb_preset")]
         preset: String,
@@ -1432,6 +1444,18 @@ fn default_acausal_dae_preset() -> String {
 
 fn default_circuit_ir_mode() -> String {
     "roundtrip".to_string()
+}
+
+fn default_transpile_synth_mode() -> String {
+    "route_heavy_hex_20q".to_string()
+}
+
+fn default_transpile_synth_trials() -> usize {
+    8
+}
+
+fn default_transpile_synth_seed() -> u64 {
+    2026
 }
 
 fn default_quantum_cal_ft_preset() -> String {
@@ -6408,6 +6432,91 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     backend,
                     ProvenanceBadge::SimulatedPhysicsModel,
                     "quantum-circuit-ir-qasm3-openpulse",
+                    None,
+                    val,
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::QuantumTranspileSynth {
+            mode,
+            trials,
+            seed,
+            theta,
+            epsilon,
+        } => {
+            let res: Result<serde_json::Value, String> = (|| match mode.as_str() {
+                "route_heavy_hex_20q" => {
+                    let target = ep_quantum::HardwareTarget::heavy_hex(20);
+                    let mut rng = ep_quantum::SplitMix64::new(*seed);
+                    let mut dag = ep_quantum::DagCircuit::new(20);
+                    for _ in 0..6 {
+                        for q in 0..20 {
+                            let a = (rng.next_f64() - 0.5) * std::f64::consts::TAU;
+                            dag.add_op(ep_quantum::DagGateOp::Ry { theta: a }, vec![q])?;
+                        }
+                        for _ in 0..10 {
+                            let a = (rng.next_u64() as usize) % 20;
+                            let mut b = (rng.next_u64() as usize) % 20;
+                            if b == a {
+                                b = (a + 1) % 20;
+                            }
+                            dag.add_op(ep_quantum::DagGateOp::Cx, vec![a, b])?;
+                        }
+                    }
+                    let cx_eq = |d: &ep_quantum::DagCircuit| -> usize {
+                        d.nodes
+                            .iter()
+                            .map(|n| match n.op {
+                                ep_quantum::DagGateOp::Swap => 3,
+                                ep_quantum::DagGateOp::Cx
+                                | ep_quantum::DagGateOp::Cz
+                                | ep_quantum::DagGateOp::Unitary2Q { .. } => 1,
+                                _ => 0,
+                            })
+                            .sum()
+                    };
+                    let naive = ep_quantum::naive_trivial_route(&dag, &target)?;
+                    let opt =
+                        ep_quantum::sabre_multitrial_noise_aware(&dag, &target, *trials, *seed)?;
+                    let clean = ep_quantum::pass_consolidate_2q_blocks(
+                        &ep_quantum::pass_commute_and_cancel(&opt.routed_dag)?,
+                    )?;
+                    let legal = clean
+                        .nodes
+                        .iter()
+                        .filter(|n| n.op.is_2q() && n.qubits.len() == 2)
+                        .all(|n| target.is_adjacent(n.qubits[0], n.qubits[1]));
+                    let n2q = cx_eq(&naive.routed_dag);
+                    let o2q = cx_eq(&clean);
+                    let pct = 100.0 * ((n2q as f64) - (o2q as f64)) / (n2q.max(1) as f64);
+                    Ok(serde_json::json!({
+                        "naive2q": n2q,
+                        "optimized2q": o2q,
+                        "reductionPct": pct,
+                        "all2qLegal": legal,
+                        "swapsInserted": opt.swaps_inserted,
+                    }))
+                }
+                "ross_selinger" => {
+                    let th = theta.unwrap_or(0.73);
+                    let eps = epsilon.unwrap_or(1e-3);
+                    let rs = ep_quantum::ross_selinger_rz(th, eps)?;
+                    serde_json::to_value(rs).map_err(|e| e.to_string())
+                }
+                other => Err(format!("unknown quantumTranspileSynth mode '{other}'")),
+            })();
+            match res {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "quantum-layout-routing-unitary-synth",
                     None,
                     val,
                 ),

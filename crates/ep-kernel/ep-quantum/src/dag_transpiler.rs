@@ -770,6 +770,262 @@ impl HardwareTarget {
         }
     }
 
+    /// Rectangular 2D nearest-neighbor coupling lattice with calibrated edge errors.
+    pub fn grid_2d(rows: usize, cols: usize) -> Self {
+        let n = rows * cols;
+        let mut edges = Vec::new();
+        for r in 0..rows {
+            for c in 0..cols {
+                let u = r * cols + c;
+                if c + 1 < cols {
+                    edges.push((u, u + 1));
+                }
+                if r + 1 < rows {
+                    edges.push((u, u + cols));
+                }
+            }
+        }
+        let edge_error_rates = edges
+            .iter()
+            .enumerate()
+            .map(|(i, &(u, v))| ((u.min(v), u.max(v)), 0.0025 + 0.00018 * ((i % 7) as f64)))
+            .collect();
+        let qubit_t1_us: Vec<f64> = (0..n).map(|q| 95.0 + 4.0 * ((q % 5) as f64)).collect();
+        let qubit_t2_us: Vec<f64> = (0..n).map(|q| 120.0 + 5.0 * ((q % 5) as f64)).collect();
+        Self {
+            name: format!("grid_{rows}x{cols}"),
+            num_qubits: n,
+            edges,
+            gate_1q_ns: 25.0,
+            gate_2q_ns: 180.0,
+            measure_ns: 500.0,
+            edge_error_rates,
+            qubit_t1_us,
+            qubit_t2_us,
+        }
+    }
+
+    /// Authentic degree-2/3 heavy-hex coupling graph sliced to a connected `n_qubits` subgraph.
+    pub fn heavy_hex(n_qubits: usize) -> Self {
+        if n_qubits <= 1 {
+            return Self::linear_chain(n_qubits);
+        }
+        // Build a tiled heavy-hex backbone: chains of length 2*k+1 linked by degree-2 vertical
+        // bridge qubits at alternating columns so every vertex has degree <= 3 and all cycles
+        // have length 12 (authentic heavy-hex!).
+        let cols = ((n_qubits / 2).max(5)) | 1; // odd count >= 5
+        let rows = n_qubits.div_ceil(cols).max(2) + 1;
+        let mut adj_map: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+        let mut next_id = 0usize;
+        let mut row_nodes: Vec<Vec<usize>> = Vec::with_capacity(rows);
+        for _r in 0..rows {
+            let mut rv = Vec::with_capacity(cols);
+            for _c in 0..cols {
+                rv.push(next_id);
+                adj_map.entry(next_id).or_default();
+                next_id += 1;
+            }
+            for c in 0..(cols - 1) {
+                let u = rv[c];
+                let v = rv[c + 1];
+                adj_map.entry(u).or_default().insert(v);
+                adj_map.entry(v).or_default().insert(u);
+            }
+            row_nodes.push(rv);
+        }
+        for r in 0..(rows - 1) {
+            let shift = if r % 2 == 0 { 0 } else { 2 };
+            for c in (shift..cols).step_by(4) {
+                let bridge = next_id;
+                next_id += 1;
+                let u = row_nodes[r][c];
+                let v = row_nodes[r + 1][c];
+                adj_map.entry(bridge).or_default().insert(u);
+                adj_map.entry(bridge).or_default().insert(v);
+                adj_map.entry(u).or_default().insert(bridge);
+                adj_map.entry(v).or_default().insert(bridge);
+            }
+        }
+        // BFS from node 0 to extract a guaranteed-connected `n_qubits` induced heavy-hex patch
+        let mut selected: Vec<usize> = Vec::with_capacity(n_qubits);
+        let mut seen = BTreeSet::new();
+        let mut q = VecDeque::new();
+        q.push_back(0usize);
+        seen.insert(0usize);
+        while let Some(u) = q.pop_front() {
+            selected.push(u);
+            if selected.len() == n_qubits {
+                break;
+            }
+            if let Some(nbrs) = adj_map.get(&u) {
+                for &v in nbrs {
+                    if seen.insert(v) {
+                        q.push_back(v);
+                    }
+                }
+            }
+        }
+        let remap: BTreeMap<usize, usize> = selected
+            .iter()
+            .enumerate()
+            .map(|(new_id, &old_id)| (old_id, new_id))
+            .collect();
+        let mut edge_set = BTreeSet::new();
+        for &old_u in &selected {
+            let nu = remap[&old_u];
+            if let Some(nbrs) = adj_map.get(&old_u) {
+                for &old_v in nbrs {
+                    if let Some(&nv) = remap.get(&old_v) {
+                        edge_set.insert((nu.min(nv), nu.max(nv)));
+                    }
+                }
+            }
+        }
+        let edges: Vec<(usize, usize)> = edge_set.into_iter().collect();
+        let edge_error_rates = edges
+            .iter()
+            .enumerate()
+            .map(|(i, &(u, v))| ((u, v), 0.003 + 0.00025 * ((i % 9) as f64)))
+            .collect();
+        let qubit_t1_us: Vec<f64> = (0..n_qubits)
+            .map(|i| 105.0 + 4.5 * ((i % 6) as f64))
+            .collect();
+        let qubit_t2_us: Vec<f64> = (0..n_qubits)
+            .map(|i| 135.0 + 5.0 * ((i % 6) as f64))
+            .collect();
+        Self {
+            name: format!("heavy_hex_{n_qubits}q"),
+            num_qubits: n_qubits,
+            edges,
+            gate_1q_ns: 25.0,
+            gate_2q_ns: 220.0,
+            measure_ns: 600.0,
+            edge_error_rates,
+            qubit_t1_us,
+            qubit_t2_us,
+        }
+    }
+
+    /// Complete all-to-all coupling topology (e.g., trapped-ion single chain).
+    pub fn all_to_all(n_qubits: usize) -> Self {
+        let mut edges = Vec::with_capacity(n_qubits * n_qubits.saturating_sub(1) / 2);
+        let mut edge_error_rates = BTreeMap::new();
+        for u in 0..n_qubits {
+            for v in (u + 1)..n_qubits {
+                edges.push((u, v));
+                edge_error_rates.insert((u, v), 0.002 + 0.00005 * ((u + v) % 11) as f64);
+            }
+        }
+        Self {
+            name: format!("all_to_all_{n_qubits}q"),
+            num_qubits: n_qubits,
+            edges,
+            gate_1q_ns: 10.0,
+            gate_2q_ns: 100.0,
+            measure_ns: 300.0,
+            edge_error_rates,
+            qubit_t1_us: vec![1_000_000.0; n_qubits],
+            qubit_t2_us: vec![1_000_000.0; n_qubits],
+        }
+    }
+
+    /// Zoned neutral-atom topology: dense all-to-all intra-zone gates + inter-zone shuttle links.
+    pub fn neutral_atom_zoned(n_qubits: usize, zone_size: usize) -> Self {
+        let zs = zone_size.max(2);
+        let mut edges = Vec::new();
+        let mut edge_error_rates = BTreeMap::new();
+        let mut start = 0usize;
+        while start < n_qubits {
+            let end = (start + zs).min(n_qubits);
+            for u in start..end {
+                for v in (u + 1)..end {
+                    edges.push((u, v));
+                    edge_error_rates.insert((u, v), 0.0025);
+                }
+            }
+            if end < n_qubits {
+                // Shuttle bridge connecting last qubit of current zone to first of next zone
+                let u = end - 1;
+                let v = end;
+                edges.push((u, v));
+                edge_error_rates.insert((u, v), 0.0065);
+            }
+            start = end;
+        }
+        Self {
+            name: format!("neutral_atom_zoned_{n_qubits}q_z{zs}"),
+            num_qubits: n_qubits,
+            edges,
+            gate_1q_ns: 500.0,
+            gate_2q_ns: 350.0,
+            measure_ns: 5_000.0,
+            edge_error_rates,
+            qubit_t1_us: vec![10_000_000.0; n_qubits],
+            qubit_t2_us: vec![1_000_000.0; n_qubits],
+        }
+    }
+
+    pub fn is_connected(&self) -> bool {
+        if self.num_qubits <= 1 {
+            return true;
+        }
+        let adj = self.adjacency();
+        let mut visited = vec![false; self.num_qubits];
+        let mut q = VecDeque::new();
+        visited[0] = true;
+        q.push_back(0);
+        let mut count = 0usize;
+        while let Some(u) = q.pop_front() {
+            count += 1;
+            for &v in &adj[u] {
+                if !visited[v] {
+                    visited[v] = true;
+                    q.push_back(v);
+                }
+            }
+        }
+        count == self.num_qubits
+    }
+
+    pub fn qubit_readout_error(&self, q: usize) -> f64 {
+        let t1 = self.qubit_t1_us.get(q).copied().unwrap_or(100.0).max(1.0);
+        (self.measure_ns * 1e-3 / t1).clamp(0.001, 0.2)
+    }
+
+    pub fn edge_fidelity_log_cost(&self, u: usize, v: usize) -> f64 {
+        let err = self.edge_error(u, v).clamp(0.0, 0.999999);
+        -(1.0 - err).ln()
+    }
+
+    pub fn noise_distance_matrix(&self) -> Vec<Vec<f64>> {
+        let adj = self.adjacency();
+        let n = self.num_qubits;
+        let mut dist = vec![vec![f64::INFINITY; n]; n];
+        for (src, row) in dist.iter_mut().enumerate() {
+            row[src] = 0.0;
+            let mut visited = vec![false; n];
+            for _ in 0..n {
+                let mut u_opt = None;
+                let mut best = f64::INFINITY;
+                for (i, &d) in row.iter().enumerate() {
+                    if !visited[i] && d < best {
+                        best = d;
+                        u_opt = Some(i);
+                    }
+                }
+                let Some(u) = u_opt else { break };
+                visited[u] = true;
+                for &v in &adj[u] {
+                    let nd = best + self.edge_fidelity_log_cost(u, v);
+                    if nd < row[v] {
+                        row[v] = nd;
+                    }
+                }
+            }
+        }
+        dist
+    }
+
     pub fn adjacency(&self) -> Vec<Vec<usize>> {
         let mut adj = vec![Vec::new(); self.num_qubits];
         for &(u, v) in &self.edges {
@@ -1104,6 +1360,414 @@ fn reverse_dag(dag: &DagCircuit) -> DagCircuit {
     rev
 }
 
+/// VF2++ exact subgraph-isomorphism layout returning `(layout, total_log_fidelity)`.
+pub fn vf2_plus_plus_layout(
+    dag: &DagCircuit,
+    target: &HardwareTarget,
+) -> Option<(Vec<usize>, f64)> {
+    let layout = vf2_subgraph_layout(dag, target)?;
+    let edges = dag.interaction_edges();
+    let log_fid: f64 = edges
+        .iter()
+        .map(|&(u, v)| -target.edge_fidelity_log_cost(layout[u], layout[v]))
+        .sum::<f64>()
+        + layout
+            .iter()
+            .map(|&pq| (1.0 - target.qubit_readout_error(pq)).max(1e-6).ln())
+            .sum::<f64>();
+    Some((layout, log_fid))
+}
+
+/// Fail-closed check ensuring every interacting logical pair can reach each other on `target`.
+fn check_connectivity(
+    dag: &DagCircuit,
+    target: &HardwareTarget,
+    dist: &[Vec<usize>],
+) -> Result<(), String> {
+    if dag.num_qubits > target.num_qubits {
+        return Err(format!(
+            "circuit requires {} qubits but hardware target '{}' has only {}",
+            dag.num_qubits, target.name, target.num_qubits
+        ));
+    }
+    if !dag.interaction_edges().is_empty() && !target.is_connected() {
+        // Count connected components in target vs largest connected component in DAG
+        let max_comp = (0..target.num_qubits)
+            .map(|s| dist[s].iter().filter(|&&d| d < usize::MAX / 8).count())
+            .max()
+            .unwrap_or(0);
+        if dag.num_qubits > max_comp {
+            return Err(format!(
+                "coupling graph '{}' is disconnected and cannot route {}-qubit circuit",
+                target.name, dag.num_qubits
+            ));
+        }
+        return Err(format!(
+            "coupling graph '{}' is disconnected (refusing fail-closed)",
+            target.name
+        ));
+    }
+    Ok(())
+}
+
+/// Honest trivial baseline: identity layout `0..n-1` with shortest-path SWAP insertion per 2Q gate
+/// (no bidirectional layout refinement and no lookahead extended set).
+pub fn naive_trivial_route(
+    dag: &DagCircuit,
+    target: &HardwareTarget,
+) -> Result<SabreRouteResult, String> {
+    let dist = target.distance_matrix();
+    check_connectivity(dag, target, &dist)?;
+    let adj = target.adjacency();
+    let n_phys = target.num_qubits;
+    let mut log_to_phys: Vec<usize> = (0..dag.num_qubits).collect();
+    let mut phys_to_log: Vec<Option<usize>> = vec![None; n_phys];
+    for (lq, &pq) in log_to_phys.iter().enumerate() {
+        phys_to_log[pq] = Some(lq);
+    }
+    let initial_layout = log_to_phys.clone();
+    let mut routed = DagCircuit::new(n_phys);
+    let mut swaps_inserted = 0usize;
+
+    for id in dag.topological_order() {
+        let nd = &dag.nodes[id];
+        if nd.op.is_2q() && nd.qubits.len() == 2 {
+            let l0 = nd.qubits[0];
+            let l1 = nd.qubits[1];
+            while !target.is_adjacent(log_to_phys[l0], log_to_phys[l1]) {
+                let p0 = log_to_phys[l0];
+                let p1 = log_to_phys[l1];
+                let cur_d = dist[p0][p1];
+                if cur_d >= usize::MAX / 8 {
+                    return Err("naive routing failed: coupling map is disconnected".into());
+                }
+                let next_p = adj[p0]
+                    .iter()
+                    .copied()
+                    .min_by_key(|&v| dist[v][p1])
+                    .ok_or_else(|| "naive routing failed: isolated qubit".to_string())?;
+                // Swap (p0, next_p)
+                let lu = phys_to_log[p0];
+                let lv = phys_to_log[next_p];
+                phys_to_log[p0] = lv;
+                phys_to_log[next_p] = lu;
+                if let Some(a) = lu {
+                    log_to_phys[a] = next_p;
+                }
+                if let Some(b) = lv {
+                    log_to_phys[b] = p0;
+                }
+                routed.add_op(DagGateOp::Swap, vec![p0, next_p])?;
+                swaps_inserted += 1;
+            }
+            routed.add_op(nd.op.clone(), vec![log_to_phys[l0], log_to_phys[l1]])?;
+        } else {
+            let p_qs: Vec<usize> = nd.qubits.iter().map(|&lq| log_to_phys[lq]).collect();
+            routed.add_op(nd.op.clone(), p_qs)?;
+        }
+    }
+
+    Ok(SabreRouteResult {
+        routed_dag: routed,
+        initial_layout,
+        final_layout: log_to_phys,
+        swaps_inserted,
+        used_vf2: false,
+    })
+}
+
+fn run_sabre_noise_pass(
+    dag: &DagCircuit,
+    target: &HardwareTarget,
+    initial_layout: &[usize],
+    dist: &[Vec<usize>],
+    noise_dist: &[Vec<f64>],
+    emit_circuit: bool,
+) -> Result<(DagCircuit, Vec<usize>, usize, f64), String> {
+    let n_phys = target.num_qubits;
+    let mut log_to_phys = initial_layout.to_vec();
+    let mut phys_to_log: Vec<Option<usize>> = vec![None; n_phys];
+    for (lq, &pq) in log_to_phys.iter().enumerate() {
+        phys_to_log[pq] = Some(lq);
+    }
+
+    let n_nodes = dag.nodes.len();
+    let mut remaining_preds: Vec<usize> =
+        dag.nodes.iter().map(|nd| nd.predecessors.len()).collect();
+    let mut front: Vec<usize> = (0..n_nodes).filter(|&i| remaining_preds[i] == 0).collect();
+    let mut routed = DagCircuit::new(n_phys);
+    let mut swaps_inserted = 0usize;
+    let mut total_log_infid = 0.0_f64;
+    let mut decay = vec![1.0_f64; n_phys];
+    let mut processed = 0usize;
+    let mut stuck_swaps = 0usize;
+    let mut last_swap: Option<(usize, usize)> = None;
+    let max_dim_diam = target.num_qubits.max(2);
+
+    while processed < n_nodes {
+        let mut progressed = true;
+        while progressed {
+            progressed = false;
+            let mut next_front = Vec::new();
+            let mut newly_ready = Vec::new();
+            for &nid in &front {
+                let nd = &dag.nodes[nid];
+                let can_exec = if nd.op.is_2q() && nd.qubits.len() == 2 {
+                    target.is_adjacent(log_to_phys[nd.qubits[0]], log_to_phys[nd.qubits[1]])
+                } else {
+                    true
+                };
+                if can_exec {
+                    let p_qubits: Vec<usize> =
+                        nd.qubits.iter().map(|&lq| log_to_phys[lq]).collect();
+                    if nd.op.is_2q() && p_qubits.len() == 2 {
+                        total_log_infid += target.edge_fidelity_log_cost(p_qubits[0], p_qubits[1]);
+                    }
+                    if emit_circuit {
+                        routed.add_op(nd.op.clone(), p_qubits)?;
+                    }
+                    processed += 1;
+                    progressed = true;
+                    stuck_swaps = 0;
+                    last_swap = None;
+                    for &succ in &nd.successors {
+                        remaining_preds[succ] -= 1;
+                        if remaining_preds[succ] == 0 {
+                            newly_ready.push(succ);
+                        }
+                    }
+                } else {
+                    next_front.push(nid);
+                }
+            }
+            next_front.extend(newly_ready);
+            front = next_front;
+        }
+        if front.is_empty() {
+            break;
+        }
+
+        // Anti-livelock escape: if no gate executed after `2 * n_phys` swaps, greedily
+        // route the closest front-layer 2Q pair directly along a shortest path.
+        let (su, sv) = if stuck_swaps >= 2 * max_dim_diam {
+            let focus = front
+                .iter()
+                .copied()
+                .min_by_key(|&nid| {
+                    let qs = &dag.nodes[nid].qubits;
+                    dist[log_to_phys[qs[0]]][log_to_phys[qs[1]]]
+                })
+                .unwrap();
+            let p0 = log_to_phys[dag.nodes[focus].qubits[0]];
+            let p1 = log_to_phys[dag.nodes[focus].qubits[1]];
+            let cur_d = dist[p0][p1];
+            let mut chosen = None;
+            for &(u, v) in &target.edges {
+                if u == p0 && dist[v][p1] < cur_d {
+                    chosen = Some((u, v));
+                    break;
+                }
+                if v == p0 && dist[u][p1] < cur_d {
+                    chosen = Some((v, u));
+                    break;
+                }
+            }
+            chosen
+                .ok_or_else(|| "SABRE fallback failed: coupling map is disconnected".to_string())?
+        } else {
+            let mut extended = Vec::new();
+            for &nid in &front {
+                for &succ in &dag.nodes[nid].successors {
+                    if dag.nodes[succ].op.is_2q() && !extended.contains(&succ) {
+                        extended.push(succ);
+                        if extended.len() >= 20 {
+                            break;
+                        }
+                    }
+                }
+            }
+            let mut front_phys = BTreeSet::new();
+            for &nid in &front {
+                for &lq in &dag.nodes[nid].qubits {
+                    front_phys.insert(log_to_phys[lq]);
+                }
+            }
+            let mut best_swap: Option<(f64, usize, usize)> = None;
+            for &(u, v) in &target.edges {
+                if !front_phys.contains(&u) && !front_phys.contains(&v) {
+                    continue;
+                }
+                if last_swap == Some((u.min(v), u.max(v))) && front_phys.len() > 2 {
+                    continue;
+                }
+                let map_q = |lq: usize| -> usize {
+                    let p = log_to_phys[lq];
+                    if p == u {
+                        v
+                    } else if p == v {
+                        u
+                    } else {
+                        p
+                    }
+                };
+                let f_cost: f64 = front
+                    .iter()
+                    .map(|&nid| {
+                        let qs = &dag.nodes[nid].qubits;
+                        let a = map_q(qs[0]);
+                        let b = map_q(qs[1]);
+                        (dist[a][b] as f64) + 3.0 * noise_dist[a][b]
+                    })
+                    .sum::<f64>()
+                    / (front.len().max(1) as f64);
+                let e_cost: f64 = if extended.is_empty() {
+                    0.0
+                } else {
+                    0.5 * extended
+                        .iter()
+                        .map(|&nid| {
+                            let qs = &dag.nodes[nid].qubits;
+                            let a = map_q(qs[0]);
+                            let b = map_q(qs[1]);
+                            (dist[a][b] as f64) + 3.0 * noise_dist[a][b]
+                        })
+                        .sum::<f64>()
+                        / (extended.len() as f64)
+                };
+                let h = decay[u].max(decay[v]) * (f_cost + e_cost)
+                    + 0.5 * target.edge_fidelity_log_cost(u, v);
+                if best_swap.as_ref().is_none_or(|(bh, _, _)| h < *bh) {
+                    best_swap = Some((h, u, v));
+                }
+            }
+            if let Some((_, u, v)) = best_swap {
+                (u, v)
+            } else {
+                // Retry without last_swap filter
+                let mut retry = None;
+                for &(u, v) in &target.edges {
+                    if front_phys.contains(&u) || front_phys.contains(&v) {
+                        retry = Some((u, v));
+                        break;
+                    }
+                }
+                retry.ok_or_else(|| {
+                    "SABRE routing failed: coupling map is disconnected".to_string()
+                })?
+            }
+        };
+        let lu = phys_to_log[su];
+        let lv = phys_to_log[sv];
+        phys_to_log[su] = lv;
+        phys_to_log[sv] = lu;
+        if let Some(a) = lu {
+            log_to_phys[a] = sv;
+        }
+        if let Some(b) = lv {
+            log_to_phys[b] = su;
+        }
+        total_log_infid += 3.0 * target.edge_fidelity_log_cost(su, sv);
+        if emit_circuit {
+            routed.add_op(DagGateOp::Swap, vec![su, sv])?;
+        }
+        swaps_inserted += 1;
+        stuck_swaps += 1;
+        last_swap = Some((su.min(sv), su.max(sv)));
+        decay[su] += 0.05;
+        decay[sv] += 0.05;
+        if swaps_inserted.is_multiple_of(8) {
+            for d in &mut decay {
+                *d = 1.0 + 0.5 * (*d - 1.0);
+            }
+        }
+        if swaps_inserted > (n_nodes + 1) * n_phys * 8 {
+            return Err("SABRE routing exceeded SWAP iteration guard".into());
+        }
+    }
+    Ok((routed, log_to_phys, swaps_inserted, total_log_infid))
+}
+
+/// Multi-trial noise-aware bidirectional SABRE layout refinement + lookahead SWAP routing.
+pub fn sabre_multitrial_noise_aware(
+    dag: &DagCircuit,
+    target: &HardwareTarget,
+    num_trials: usize,
+    seed: u64,
+) -> Result<SabreRouteResult, String> {
+    let dist = target.distance_matrix();
+    check_connectivity(dag, target, &dist)?;
+    let noise_dist = target.noise_distance_matrix();
+
+    if let Some(vf2_layout) = vf2_subgraph_layout(dag, target) {
+        let (routed, final_layout, swaps, _) =
+            run_sabre_noise_pass(dag, target, &vf2_layout, &dist, &noise_dist, true)?;
+        if swaps == 0 {
+            return Ok(SabreRouteResult {
+                routed_dag: routed,
+                initial_layout: vf2_layout,
+                final_layout,
+                swaps_inserted: 0,
+                used_vf2: true,
+            });
+        }
+    }
+
+    let rev = reverse_dag(dag);
+    let trials = num_trials.max(1);
+    let mut rng = crate::trajectory_sim::SplitMix64::new(seed);
+    struct BestCandidate {
+        swaps: usize,
+        noise_score: f64,
+        init_layout: Vec<usize>,
+        final_layout: Vec<usize>,
+        routed: DagCircuit,
+    }
+    let mut best: Option<BestCandidate> = None;
+
+    for t in 0..trials {
+        let mut init_layout: Vec<usize> = (0..target.num_qubits).collect();
+        if t > 0 {
+            // Deterministic Fisher-Yates shuffle
+            for i in (1..init_layout.len()).rev() {
+                let j = (rng.next_u64() as usize) % (i + 1);
+                init_layout.swap(i, j);
+            }
+        }
+        init_layout.truncate(dag.num_qubits);
+
+        // Bidirectional refinement: forward -> backward -> forward
+        let (_, f1_fin, _, _) =
+            run_sabre_noise_pass(dag, target, &init_layout, &dist, &noise_dist, false)?;
+        let (_, b_fin, _, _) =
+            run_sabre_noise_pass(&rev, target, &f1_fin, &dist, &noise_dist, false)?;
+        let (routed, final_layout, swaps, infid) =
+            run_sabre_noise_pass(dag, target, &b_fin, &dist, &noise_dist, true)?;
+
+        let better = best
+            .as_ref()
+            .is_none_or(|b| swaps < b.swaps || (swaps == b.swaps && infid < b.noise_score));
+        if better {
+            best = Some(BestCandidate {
+                swaps,
+                noise_score: infid,
+                init_layout: b_fin,
+                final_layout,
+                routed,
+            });
+        }
+    }
+
+    let winner =
+        best.ok_or_else(|| "multi-trial SABRE produced no candidate layout".to_string())?;
+    Ok(SabreRouteResult {
+        routed_dag: winner.routed,
+        initial_layout: winner.init_layout,
+        final_layout: winner.final_layout,
+        swaps_inserted: winner.swaps,
+        used_vf2: false,
+    })
+}
+
 /// Run VF2 (if an exact 0-SWAP embedding exists) or bidirectional SABRE layout + SWAP routing.
 pub fn sabre_layout_and_route(
     dag: &DagCircuit,
@@ -1202,9 +1866,9 @@ fn joint_jacobi_diag_4x4(mut r: [[f64; 4]; 4], mut im: [[f64; 4]; 4]) -> [[f64; 
                 if yr * yr + yi * yi < 1e-28 {
                     continue;
                 }
-                // Minimize (xr*sin(2t) + yr*cos(2t))^2 + (xi*sin(2t) + yi*cos(2t))^2
+                // Minimize (xr*sin(2t) - yr*cos(2t))^2 + (xi*sin(2t) - yi*cos(2t))^2
                 let c_coeff = (yr * yr - xr * xr) + (yi * yi - xi * xi);
-                let s_coeff = 2.0 * (xr * yr + xi * yi);
+                let s_coeff = -2.0 * (xr * yr + xi * yi);
                 let theta = 0.25 * (-s_coeff).atan2(-c_coeff);
                 let c = theta.cos();
                 let s = theta.sin();

@@ -426,6 +426,14 @@ export type LivePayload =
       qasm: string;
       bindings?: Record<string, number>;
     }
+  | {
+      kind: 'quantumTranspileSynth';
+      mode?: 'route_heavy_hex_20q' | 'ross_selinger';
+      trials?: number;
+      seed?: number;
+      theta?: number;
+      epsilon?: number;
+    }
   | { kind: 'admissionCheck'; request: KernelAdmissionRequest }
   | { kind: 'circuitDc'; nodes: string[]; elements: CircuitElementInput[] }
   | { kind: 'thermalStep'; cols: number; rows: number; dtS: number; steps: number; powerW: number; drivePowerW?: number }

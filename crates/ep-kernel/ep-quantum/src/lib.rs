@@ -66,6 +66,7 @@ pub mod qudit_coupler;
 pub mod rf_control_dsp;
 pub mod stochastic_me;
 pub mod trajectory_sim;
+pub mod unitary_synth;
 
 pub use admission::{admit_offline, dense_working_set_bytes, offline_max_qubits};
 pub use calibration_ft::{
@@ -104,10 +105,11 @@ pub use cryo_stack::{
     IqMixerImbalance, KineticInductanceResult, SuperconductorFilm, BCS_GAP_RATIO,
 };
 pub use dag_transpiler::{
-    decompose_1q_zyz, euler_zyz_to_mat2, kak_decompose_2q, pass_consolidate_1q_euler,
-    pass_insert_dynamical_decoupling, pass_kak_decompose, run_quantum_transpile_preset,
-    sabre_layout_and_route, schedule_dag, statevector_fidelity_with_layout, transpile_circuit,
-    unitary4_phase_distance, vf2_subgraph_layout, Cpx, DagCircuit, DagGateOp, DagNode,
+    decompose_1q_zyz, euler_zyz_to_mat2, kak_decompose_2q, naive_trivial_route,
+    pass_consolidate_1q_euler, pass_insert_dynamical_decoupling, pass_kak_decompose,
+    run_quantum_transpile_preset, sabre_layout_and_route, sabre_multitrial_noise_aware,
+    schedule_dag, statevector_fidelity_with_layout, transpile_circuit, unitary4_phase_distance,
+    vf2_plus_plus_layout, vf2_subgraph_layout, Cpx, DagCircuit, DagGateOp, DagNode,
     DynamicalDecouplingKind, EulerZyz, HardwareSchedule, HardwareTarget, IdleWindow,
     KakDecomposition, Mat2x2, Mat4x4, PauliLindbladNoiseSummary, QuantumTranspilePresetReport,
     SabreRouteResult, ScheduleMode, ScheduledOp, SparsePauliGenerator, SparsePauliLindbladModel,
@@ -236,6 +238,13 @@ pub use trajectory_sim::{
     trajectory_max_qubits, FusedGateBlock, GateFusionReport, QuantumTrajectoryPresetReport,
     SimdBackend, SoaStatevector, SplitMix64, TrajectoryNoiseConfig, TrajectorySimConfig,
     TrajectorySimReport,
+};
+pub use unitary_synth::{
+    decompose_1q_basis, eval_2q_synth_gates, eval_euler_1q_gates, eval_su2_word,
+    frobenius_distance_up_to_phase_2x2, frobenius_distance_up_to_phase_4x4, kak_decompose_basis,
+    pass_commute_and_cancel, pass_consolidate_2q_blocks, ross_selinger_rz, solovay_kitaev_su2,
+    synthesize_clifford_tableau, CliffordTableau, Discrete1q, DiscreteGate, DiscreteSynthResult,
+    Euler1qDecomp, EulerBasis, EulerGate1q, KakBasisDecomp, NativeTwoQubitBasis, SynthGate2q,
 };
 
 #[cfg(test)]
