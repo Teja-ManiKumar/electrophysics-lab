@@ -183,7 +183,7 @@ export const MAT = {
   epoxyDie: new THREE.MeshStandardMaterial({ color: 0x1c2129, metalness: 0.28, roughness: 0.48 }),
   interposerGrey: new THREE.MeshStandardMaterial({ color: 0x464e59, metalness: 0.52, roughness: 0.38 }),
   aluHeatSpreader: applyProceduralPbr(
-    new THREE.MeshPhysicalMaterial({ color: 0xaab3be, metalness: 0.84, roughness: 0.34, anisotropy: 0.55 }),
+    new THREE.MeshPhysicalMaterial({ color: 0xaab3be, metalness: 0.84, roughness: 0.46, anisotropy: 0.55 }),
     'aluminum'
   ),
   copper: applyProceduralPbr(
