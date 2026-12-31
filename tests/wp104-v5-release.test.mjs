@@ -68,7 +68,7 @@ test('WP-10.4: desktop version is aligned to 5.0.0 across npm, Cargo, Tauri, and
   assert.match(wp11Smoke, new RegExp(`version\\.appVersion !== '${escVer}'`));
   assert.match(relSmoke, new RegExp(`assert\\.equal\\(version\\.appVersion, '${escVer}'\\)`));
   assert.match(relSmoke, /'Board Lab'/);
-  assert.match(relSmoke, /SHA-256 9\/9/);
+  assert.match(relSmoke, /SHA-256 10\/10/);
 });
 
 test('WP-10.4: all 4 Graphics Quality Presets (Ultra -> Low) scale DPR, shadows, and bloom deterministically', () => {
