@@ -1,4 +1,4 @@
-name: v4 Windows desktop release
+name: v4 Cross-Platform Desktop Release
 
 on:
   workflow_dispatch:
@@ -32,7 +32,7 @@ jobs:
         with:
           toolchain: stable-x86_64-pc-windows-msvc
       - name: Verify release unit contracts
-        run: node --test tests/wp65-release-verification.test.mjs
+        run: node --test tests/wp65-release-verification.test.mjs tests/v3-100-release-audit.test.mjs
       - name: Create and independently verify the exact Phase 39 source archive
         run: |
           python scripts/phase39-source-baseline.py --self-test
@@ -48,6 +48,10 @@ jobs:
           $target = "$env:RUNNER_TEMP/ep65-target"
           $output = "$env:RUNNER_TEMP/ep65-output"
           ./scripts/v4-release/build-desktop-release.ps1 -Repo $PWD.Path -SourceDir $source -TargetDir $target -OutputDir $output
+          Get-ChildItem -Path "$output/first" -File | Where-Object { $_.Extension -in '.exe', '.msi', '.dll' } | ForEach-Object {
+            $h = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower()
+            "$h  $($_.Name)"
+          } | Set-Content -Path "$output/SHA256SUMS-windows.txt" -Encoding utf8NoBOM
       - name: Upload the verified Windows release
         uses: actions/upload-artifact@v7
         with:
@@ -60,3 +64,107 @@ jobs:
             ${{ runner.temp }}/ep65-output/first/*.msi
             ${{ runner.temp }}/ep65-output/desktop-release-receipt.json
             ${{ runner.temp }}/ep65-output/desktop-rebuild-comparison.json
+            ${{ runner.temp }}/ep65-output/SHA256SUMS-windows.txt
+
+  release-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Install Linux Tauri v2 desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libfuse2t64 file
+      - name: Build WASM kernel, frontend, and Linux AppImage/DEB installers
+        run: |
+          node scripts/build-kernel-wasm.mjs
+          cd apps/electrophysics-3d
+          npm ci
+          npm run build
+          npx tauri build --bundles appimage,deb
+      - name: Smoke-test Linux native binary and generate SHA256SUMS
+        run: |
+          BIN="apps/electrophysics-3d/src-tauri/target/release/electrophysics-lab"
+          test -x "$BIN"
+          file "$BIN"
+          OUT="$RUNNER_TEMP/ep-linux-release"
+          mkdir -p "$OUT"
+          cp apps/electrophysics-3d/src-tauri/target/release/bundle/appimage/*.AppImage "$OUT/"
+          cp apps/electrophysics-3d/src-tauri/target/release/bundle/deb/*.deb "$OUT/"
+          cp "$BIN" "$OUT/"
+          (cd "$OUT" && sha256sum ./* > SHA256SUMS-linux.txt)
+          cat "$OUT/SHA256SUMS-linux.txt"
+      - name: Upload Linux desktop installers
+        uses: actions/upload-artifact@v7
+        with:
+          name: electrophysics-lab-linux-x64-${{ github.sha }}
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/ep-linux-release/*
+
+  release-macos:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Build WASM kernel, frontend, and macOS DMG bundle
+        run: |
+          node scripts/build-kernel-wasm.mjs
+          cd apps/electrophysics-3d
+          npm ci
+          npm run build
+          npx tauri build --bundles dmg
+      - name: Smoke-test macOS .app bundle and generate SHA256SUMS
+        run: |
+          APP=$(find apps/electrophysics-3d/src-tauri/target/release/bundle/macos -maxdepth 1 -name '*.app' | head -n 1)
+          test -d "$APP"
+          BIN="$APP/Contents/MacOS/electrophysics-lab"
+          test -x "$BIN"
+          file "$BIN"
+          OUT="$RUNNER_TEMP/ep-macos-release"
+          mkdir -p "$OUT"
+          cp apps/electrophysics-3d/src-tauri/target/release/bundle/dmg/*.dmg "$OUT/"
+          (cd "$OUT" && shasum -a 256 ./* > SHA256SUMS-macos.txt)
+          cat "$OUT/SHA256SUMS-macos.txt"
+      - name: Upload macOS desktop installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: electrophysics-lab-macos-arm64-${{ github.sha }}
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/ep-macos-release/*
+
+  release-checksums:
+    runs-on: ubuntu-24.04
+    needs: [release, release-linux, release-macos]
+    steps:
+      - name: Download all platform release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: all-artifacts
+      - name: Consolidate cross-platform SHA-256 checksum manifest
+        run: |
+          find all-artifacts -type f -name 'SHA256SUMS-*.txt' | sort | xargs cat > SHA256SUMS-v1.0-all-platforms.txt
+          cat SHA256SUMS-v1.0-all-platforms.txt
+      - name: Upload consolidated SHA-256 release manifest
+        uses: actions/upload-artifact@v7
+        with:
+          name: electrophysics-lab-sha256sums-${{ github.sha }}
+          if-no-files-found: error
+          path: SHA256SUMS-v1.0-all-platforms.txt

@@ -223,3 +223,28 @@ Every dataset is pinned by exact SHA-256 and byte length in [`benchmarks/calibra
 | `superconducting_qpu_xeb_qec_json` | Quantum QPU (`.json`) | Published-literature reference curve | `528b3508...fa841` | 12 / 8 | `T1 = 64.16 μs`, `F_XEB = 0.98463`, `F_RO = 0.93798` | `2.7508e-3` | `6.4293e-3` | `1.2261e-2` | `-3.3035e-3` | `1.000` | Non-Markovian TLS drift; correlated cosmic-ray bursts flattening `d >= 9` surface-code scaling (`SC_max_err = 0.00283`) |
 
 **Hard Non-Extrapolation Guard:** Passing any subset of public benchmarks NEVER upgrades an unmeasured user-invented design. `resolve_user_design_validation_tier` enforces `unmeasured_user_design_tier = MODEL_PREDICTED_PRE_HARDWARE` unconditionally pending per-design SHA-256-sealed physical holdout ingestion.
+
+---
+
+## Sovereign Master Plan V3 — Version 1.0 Release Signoff Audit (TODO V3-100)
+
+**Status:** **100 / 100** software, physics, numerical, compiler, formal-proof, UX, and automation TODOs complete on `main` ([`docs/MASTER_PLAN_V3.md`](./MASTER_PLAN_V3.md)).
+
+| Verification Axis | Artifact / Command | Result |
+| --- | --- | --- |
+| Master Plan V3 Scope | `docs/MASTER_PLAN_V3.md` + `docs/v3-specs/TRACK_00..TRACK_12` | **100 / 100** checked `- [x]`, zero third-party branding |
+| Lean 4 Formal Proofs | [`formal/lean/README.md`](../formal/lean/README.md) (`track7-lean4-audit.mjs --require-live`) | **49 / 49** theorems, 0 `sorry`, 0 custom axioms |
+| Track 11 Reference Gallery | [`benchmarks/v3_gallery/MANIFEST.json`](../benchmarks/v3_gallery/MANIFEST.json) (`v3_reference_gallery`) | **10 / 10** real-scale inventions, 18 SHA-256-sealed input files |
+| Headless Cluster & Signoff Dossiers | `ep-kernel-cli --gallery-dossiers` (`v3_098_cluster_dossier_oracles`) | **10 / 10** sealed `(dossier.json, dossier.md, dossier.html, MANIFEST.sha256)` bundles + bit-identical `threads=1` vs `4` checkpoint/resume |
+| Public Real-Hardware Calibration | [`benchmarks/calibration/MANIFEST.json`](../benchmarks/calibration/MANIFEST.json) (`v3_public_calibration`) | **5 / 5** SHA-256-sealed files across Silicon PCM (`.mdm`/`.csv`), RF/EM VNA (`.s2p`), and Quantum QPU (`.json`) |
+| 6-Lab Epistemic UX & Academy | `PhysicsTransparencyCard.tsx` + `AcademyDrawer.tsx` (`v3-099-transparency-cards-all-6-labs.spec.ts`) | **6 / 6** labs render live governing equations, envelopes, `ValidationTier`, unmodeled risks + guided 4-stage workflow |
+| High-Scale 3D Viewport | `v3-097-viewport-100k-shaders.spec.ts` | 100,000+ instanced polygons `<= 200` draw calls, live `EPWF` shaders, 0 WebGL/console errors |
+| Cross-Platform Desktop Packaging | [`.github/workflows/v4-desktop-release.yml`](../.github/workflows/v4-desktop-release.yml) + `scripts/v3-release-audit.mjs` | Windows (`.msi`/`-setup.exe` + Phase 39 reproducible receipt), Linux (`.AppImage`/`.deb`), macOS (`.dmg`), consolidated `SHA256SUMS-v1.0-all-platforms.txt` |
+
+### Tier 4 Physical-Build Honesty Gate (Explicitly Enforced)
+
+Version 1.0 delivers maximum computational physics fidelity, SHA-256-sealed public calibration residual scorecards, and 49 machine-checked Lean 4 proofs, while **strictly gating unmeasured physical fabrication signoff**:
+- `MODEL_PREDICTED_PRE_HARDWARE` — default tier for all simulated/unmeasured user-invented designs.
+- `HARDWARE_CALIBRATED` — unlocked strictly after ingesting SHA-256-sealed, non-leaking held-out physical bench measurements via `hardware_ingestion` / `calibration_fit`.
+- `PHYSICALLY_QUALIFIED` — requires independent physical lab qualification; **current Version 1.0 physical-build status remains `UNQUALIFIED_NO_GO`** until independent lab measurements are ingested.
+

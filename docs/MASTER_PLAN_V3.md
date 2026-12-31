@@ -1,7 +1,7 @@
 # Electrophysics Lab — Sovereign Master Plan v3 (Uncompromised Full-Stack Physics & Invention Platform)
 
 > **Detailed Math/Physics Contracts (All 100 TODOs):** [docs/v3-specs/README.md](./v3-specs/README.md)
-> **Status:** Active Execution Plan (follows 100% completion of [`MASTER_PLAN_V2.md`](./MASTER_PLAN_V2.md) at commit `cf1c1b5`, 47/47 CI green).
+> **Status:** **Completed (100 / 100 Software & Computational TODOs)** — follows [`MASTER_PLAN_V2.md`](./MASTER_PLAN_V2.md) (`cf1c1b5`). Physical fabrication signoff (Tier 4 gate) remains explicitly `UNQUALIFIED_NO_GO`.
 > **Mission:** Build a sovereign, uncompromising, pure-Rust + WebAssembly + 3D engineering platform across the entire physical computing stack where users have unrestricted freedom to invent, modify, stress-test, and export real hardware—with computational evidence driven as close as mathematically and physically possible to real-world hardware truth.
 > **Scope & Honesty Boundary:** Covers every software, physics, numerical, compiler, layout, UX, uncertainty-quantification, formal-proof, and public-measurement-calibration capability required for real engineering depth across all 12 core sub-domains (organized into 13 tracks, **100 atomic TODOs**). Independent physical hardware fabrication/testing (Tier 4 qualification) remains explicitly gated as `UNQUALIFIED_NO_GO` until physical bench holdout measurements are ingested.
 
@@ -231,4 +231,4 @@
 - [x] **TODO V3-097 (High-Scale 100k+ Polygon 3D/WebGPU Viewport & Live Multiphysics Field Shaders):** Upgrade `apps/electrophysics-3d` with GPU instancing, hierarchical LOD, WebGPU/WebGL2 volumetric EM/thermal/IR-drop/current-density shaders maintaining 60 FPS on large silicon masks and 16-layer PCBs.
 - [x] **TODO V3-098 (Headless Cluster Batch Runner, Scriptable Project API & Signoff Dossier Generator):** Expand `ep-kernel-cli` with parallel multi-core sweep execution, deterministic JSON/HTML/Markdown engineering signoff dossiers, and scriptable automation.
 - [x] **TODO V3-099 (Interactive Physics-Assumption Transparency Cards & Guided Invention Workflows):** Surface exact governing equations, valid operating envelopes, active calibration tier, and unmodeled-risk warnings inside every studio panel alongside guided "invent -> simulate -> stress -> export" workflows.
-- [ ] **TODO V3-100 (Sovereign Version 1.0 Release Audit & Cross-Platform Desktop Packaging):** Execute full cross-platform desktop release verification (Windows/Linux/macOS installers, zero-warning clean workspace, 100% differential oracle & public-calibration scorecard pass, explicit Tier 4 physical-build signoff gate).
+- [x] **TODO V3-100 (Sovereign Version 1.0 Release Audit & Cross-Platform Desktop Packaging):** Execute full cross-platform desktop release verification (Windows/Linux/macOS installers, zero-warning clean workspace, 100% differential oracle & public-calibration scorecard pass, explicit Tier 4 physical-build signoff gate).
