@@ -12,7 +12,7 @@ use crate::live::{dispatch_json, KERNEL_PROTOCOL_VERSION};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 pub const BATCH_PROTOCOL_VERSION: &str = "ep-kernel/batch/1";
@@ -878,4 +878,765 @@ pub fn run_cached_silicon_sweep(
         best_passing_period_ns,
         sweep_sha256,
     })
+}
+
+// ---------------------------------------------------------------------------
+// TODO V3-098 — Parallel Multi-Core Cluster Sweep, Corner Matrix,
+// Atomic Checkpoint/Resume & Deterministic NDJSON/CSV Streaming
+// ---------------------------------------------------------------------------
+
+pub const SWEEP_PROTOCOL_VERSION: &str = "ep-kernel/sweep/1";
+pub const SWEEP_CHECKPOINT_VERSION: &str = "ep-kernel/sweep-checkpoint/1";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SweepOutputFormat {
+    #[default]
+    Ndjson,
+    Csv,
+}
+
+impl SweepOutputFormat {
+    pub fn parse_cli(raw: &str) -> Result<Self, String> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "ndjson" | "jsonl" => Ok(Self::Ndjson),
+            "csv" => Ok(Self::Csv),
+            other => Err(format!(
+                "unsupported --stream format '{other}' (expected ndjson|csv)"
+            )),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SweepAxis {
+    pub name: String,
+    pub values: Vec<Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CornerPoint {
+    pub name: String,
+    #[serde(default)]
+    pub overrides: BTreeMap<String, Value>,
+}
+
+fn default_sweep_profile() -> ep_core::admission::ExecutionProfile {
+    ep_core::admission::ExecutionProfile::NativeDesktop
+}
+
+fn default_sweep_threads() -> usize {
+    1
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClusterSweepSpec {
+    pub version: String,
+    pub sweep_id: String,
+    pub lab: String,
+    #[serde(default = "default_sweep_profile")]
+    pub execution_profile: ep_core::admission::ExecutionProfile,
+    #[serde(default = "default_sweep_threads")]
+    pub max_threads: usize,
+    #[serde(default)]
+    pub output_format: SweepOutputFormat,
+    pub base_request: Value,
+    #[serde(default)]
+    pub axes: Vec<SweepAxis>,
+    #[serde(default)]
+    pub corners: Vec<CornerPoint>,
+    #[serde(default)]
+    pub stop_on_failure: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SweepPointResult {
+    pub point_index: usize,
+    pub point_id: String,
+    pub corner: String,
+    pub params: BTreeMap<String, Value>,
+    pub admitted: bool,
+    pub primary_metric_name: Option<String>,
+    pub primary_metric_value: Option<f64>,
+    pub reason: Option<String>,
+    pub response_sha256: String,
+    pub response: Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SweepCheckpointState {
+    pub version: String,
+    pub sweep_id: String,
+    pub spec_sha256: String,
+    pub total_points: usize,
+    /// Exact serialized JSON lines keyed by `point_index` so checkpoint reload never suffers
+    /// 1-ULP float-parser drift in `serde_json` and keeps resumed NDJSON/CSV bit-identical.
+    pub completed_lines: BTreeMap<usize, String>,
+    /// Exact formatted CSV metric text keyed by `point_index` for bit-identical CSV resume.
+    #[serde(default)]
+    pub completed_metric_text: BTreeMap<usize, String>,
+    pub checkpoint_sha256: String,
+}
+
+impl SweepCheckpointState {
+    fn compute_seal(&self) -> String {
+        let mut h = Sha256::new();
+        h.update(self.version.as_bytes());
+        h.update(b"\n");
+        h.update(self.sweep_id.as_bytes());
+        h.update(b"\n");
+        h.update(self.spec_sha256.as_bytes());
+        h.update(b"\n");
+        h.update(self.total_points.to_string().as_bytes());
+        h.update(b"\n");
+        for (idx, line) in &self.completed_lines {
+            h.update(idx.to_string().as_bytes());
+            h.update(b":");
+            h.update(line.as_bytes());
+            h.update(b"\n");
+        }
+        for (idx, txt) in &self.completed_metric_text {
+            h.update(b"M");
+            h.update(idx.to_string().as_bytes());
+            h.update(b":");
+            h.update(txt.as_bytes());
+            h.update(b"\n");
+        }
+        let digest = h.finalize();
+        let mut out = String::with_capacity(64);
+        for b in digest {
+            let _ = write!(&mut out, "{b:02x}");
+        }
+        out
+    }
+
+    pub fn reseal(&mut self) {
+        self.checkpoint_sha256 = self.compute_seal();
+    }
+
+    pub fn verify(&self, expected_spec_sha256: &str, expected_total: usize) -> Result<(), String> {
+        if self.version != SWEEP_CHECKPOINT_VERSION {
+            return Err(format!(
+                "unsupported sweep checkpoint version '{}' (expected '{SWEEP_CHECKPOINT_VERSION}')",
+                self.version
+            ));
+        }
+        if self.spec_sha256 != expected_spec_sha256 {
+            return Err(format!(
+                "sweep checkpoint specSha256 mismatch: expected {expected_spec_sha256}, got {}",
+                self.spec_sha256
+            ));
+        }
+        if self.total_points != expected_total {
+            return Err(format!(
+                "sweep checkpoint totalPoints mismatch: expected {expected_total}, got {}",
+                self.total_points
+            ));
+        }
+        let expected_seal = self.compute_seal();
+        if self.checkpoint_sha256 != expected_seal {
+            return Err(format!(
+                "sweep checkpoint integrity mismatch: expected {expected_seal}, got {}",
+                self.checkpoint_sha256
+            ));
+        }
+        Ok(())
+    }
+
+    /// Reconstruct ordered canonical NDJSON lines directly from sealed raw strings.
+    pub fn ndjson_output(&self) -> String {
+        let mut out = String::with_capacity(self.completed_lines.len() * 256);
+        for line in self.completed_lines.values() {
+            out.push_str(line);
+            out.push('\n');
+        }
+        out
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClusterSweepReport {
+    pub version: String,
+    pub sweep_id: String,
+    pub spec_sha256: String,
+    pub total_points: usize,
+    pub completed_points: usize,
+    pub resumed_points: usize,
+    pub newly_executed_points: usize,
+    pub complete: bool,
+    pub results: Vec<SweepPointResult>,
+    /// Exact bit-preserving formatted stream (`ndjson` or `csv`), immune to JSON float re-parsing.
+    pub formatted_output: String,
+    pub output_sha256: String,
+}
+
+#[derive(Debug, Clone)]
+struct ExpandedSweepPoint {
+    point_index: usize,
+    point_id: String,
+    corner: String,
+    params: BTreeMap<String, Value>,
+    request_json: String,
+}
+
+fn set_json_path_inner(target: &mut Value, segments: &[&str], value: Value) -> Result<(), String> {
+    let Some((head, tail)) = segments.split_first() else {
+        return Err("empty parameter override path".into());
+    };
+    if tail.is_empty() {
+        match target {
+            Value::Object(map) => {
+                map.insert((*head).to_string(), value);
+                return Ok(());
+            }
+            Value::Array(arr) => {
+                let idx = head
+                    .parse::<usize>()
+                    .map_err(|_| format!("invalid array index segment '{head}'"))?;
+                let len = arr.len();
+                let slot = arr
+                    .get_mut(idx)
+                    .ok_or_else(|| format!("array index {idx} out of bounds (len={len})"))?;
+                *slot = value;
+                return Ok(());
+            }
+            _ => {
+                return Err(format!(
+                    "cannot set key '{head}' on non-container JSON value"
+                ))
+            }
+        }
+    }
+    match target {
+        Value::Object(map) => {
+            let next = map
+                .entry((*head).to_string())
+                .or_insert_with(|| Value::Object(serde_json::Map::new()));
+            set_json_path_inner(next, tail, value)
+        }
+        Value::Array(arr) => {
+            let idx = head
+                .parse::<usize>()
+                .map_err(|_| format!("invalid array index segment '{head}'"))?;
+            let len = arr.len();
+            let slot = arr
+                .get_mut(idx)
+                .ok_or_else(|| format!("array index {idx} out of bounds (len={len})"))?;
+            set_json_path_inner(slot, tail, value)
+        }
+        _ => Err(format!(
+            "cannot traverse key '{head}' on non-container JSON value"
+        )),
+    }
+}
+
+fn apply_param_override(envelope: &mut Value, path: &str, value: Value) -> Result<(), String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("parameter override path must be non-empty".into());
+    }
+    let segments: Vec<&str> = trimmed.split('.').collect();
+    if matches!(
+        segments[0],
+        "payload" | "executionProfile" | "workspaceId" | "requestId"
+    ) {
+        set_json_path_inner(envelope, &segments, value)
+    } else {
+        let payload = envelope
+            .get_mut("payload")
+            .ok_or_else(|| "sweep envelope missing 'payload' object".to_string())?;
+        set_json_path_inner(payload, &segments, value)
+    }
+}
+
+fn build_sweep_envelope(spec: &ClusterSweepSpec, request_id: &str) -> Result<Value, String> {
+    let Some(obj) = spec.base_request.as_object() else {
+        return Err("sweep baseRequest must be a JSON object".into());
+    };
+    let mut env = if obj.contains_key("payload") || obj.contains_key("version") {
+        let mut cloned = obj.clone();
+        cloned.insert("requestId".into(), Value::String(request_id.into()));
+        cloned
+            .entry("workspaceId".to_string())
+            .or_insert_with(|| Value::String(spec.lab.clone()));
+        cloned
+            .entry("executionProfile".to_string())
+            .or_insert_with(|| Value::String(spec.execution_profile.as_str().into()));
+        Value::Object(cloned)
+    } else if obj.contains_key("kind") {
+        json!({
+            "version": KERNEL_PROTOCOL_VERSION,
+            "requestId": request_id,
+            "workspaceId": spec.lab,
+            "executionProfile": spec.execution_profile.as_str(),
+            "payload": spec.base_request,
+        })
+    } else {
+        return Err(
+            "sweep baseRequest must contain either 'payload' (LiveRequest) or 'kind' (LivePayload)"
+                .into(),
+        );
+    };
+    if let Some(m) = env.as_object_mut() {
+        m.entry("executionProfile".to_string())
+            .or_insert_with(|| Value::String(spec.execution_profile.as_str().into()));
+    }
+    Ok(env)
+}
+
+fn expand_cluster_sweep(
+    spec: &ClusterSweepSpec,
+) -> Result<(Vec<ExpandedSweepPoint>, String), String> {
+    if spec.version != SWEEP_PROTOCOL_VERSION {
+        return Err(format!(
+            "unsupported sweep version '{}' (expected '{SWEEP_PROTOCOL_VERSION}')",
+            spec.version
+        ));
+    }
+    if spec.sweep_id.trim().is_empty() {
+        return Err("sweepId must be non-empty".into());
+    }
+    if spec.max_threads == 0 {
+        return Err("maxThreads must be >= 1".into());
+    }
+    for axis in &spec.axes {
+        if axis.name.trim().is_empty() || axis.values.is_empty() {
+            return Err(format!(
+                "sweep axis '{}' must have a non-empty name and at least one value",
+                axis.name
+            ));
+        }
+    }
+    let corners: Vec<CornerPoint> = if spec.corners.is_empty() {
+        vec![CornerPoint {
+            name: "nominal".into(),
+            overrides: BTreeMap::new(),
+        }]
+    } else {
+        spec.corners.clone()
+    };
+    let mut axis_combos: Vec<BTreeMap<String, Value>> = vec![BTreeMap::new()];
+    for axis in &spec.axes {
+        let mut next = Vec::with_capacity(axis_combos.len() * axis.values.len());
+        for combo in &axis_combos {
+            for val in &axis.values {
+                let mut c = combo.clone();
+                c.insert(axis.name.clone(), val.clone());
+                next.push(c);
+            }
+        }
+        axis_combos = next;
+    }
+
+    let mut points = Vec::with_capacity(corners.len() * axis_combos.len());
+    for corner in &corners {
+        for combo in &axis_combos {
+            let idx = points.len();
+            let point_id = format!("{}_pt{:04}_{}", spec.sweep_id, idx, corner.name);
+            let mut env = build_sweep_envelope(spec, &point_id)?;
+            let mut merged_params = BTreeMap::new();
+            for (k, v) in &corner.overrides {
+                apply_param_override(&mut env, k, v.clone())?;
+                merged_params.insert(k.clone(), v.clone());
+            }
+            for (k, v) in combo {
+                apply_param_override(&mut env, k, v.clone())?;
+                merged_params.insert(k.clone(), v.clone());
+            }
+            let request_json = serde_json::to_string(&env)
+                .map_err(|e| format!("failed to serialize sweep point {idx}: {e}"))?;
+            points.push(ExpandedSweepPoint {
+                point_index: idx,
+                point_id,
+                corner: corner.name.clone(),
+                params: merged_params,
+                request_json,
+            });
+        }
+    }
+
+    // Spec hash ignores `max_threads` and `output_format` so resuming with a different
+    // thread count or output format stays strictly allowed and bit-identical!
+    let hash_doc = json!({
+        "version": spec.version,
+        "sweepId": spec.sweep_id,
+        "lab": spec.lab,
+        "executionProfile": spec.execution_profile.as_str(),
+        "baseRequest": spec.base_request,
+        "axes": spec.axes,
+        "corners": corners,
+    });
+    let spec_sha256 = canonical_sha256(&hash_doc);
+    Ok((points, spec_sha256))
+}
+
+fn extract_primary_metric(resp: &Value) -> (Option<String>, Option<f64>) {
+    let Some(data) = resp.get("data").and_then(Value::as_object) else {
+        return (None, None);
+    };
+    const PREFERRED: [&str; 9] = [
+        "idA",
+        "wnsPs",
+        "buildSuccessPct",
+        "rowCount",
+        "peakTempC",
+        "outputVoltageV",
+        "delayPs",
+        "totalPowerW",
+        "passCount",
+    ];
+    for key in PREFERRED {
+        if let Some(num) = data.get(key).and_then(Value::as_f64) {
+            if num.is_finite() {
+                return (Some(key.into()), Some(num));
+            }
+        }
+    }
+    let sorted: BTreeMap<&String, &Value> = data.iter().collect();
+    for (k, v) in sorted {
+        if let Some(num) = v.as_f64() {
+            if num.is_finite() {
+                return (Some(k.clone()), Some(num));
+            }
+        }
+    }
+    (None, None)
+}
+
+fn eval_sweep_point(pt: &ExpandedSweepPoint, backend: &str) -> SweepPointResult {
+    let raw = dispatch_json(&pt.request_json, backend);
+    let parsed: Value = serde_json::from_str(&raw).unwrap_or_else(|e| {
+        json!({
+            "version": KERNEL_PROTOCOL_VERSION,
+            "requestId": pt.point_id,
+            "admitted": false,
+            "reason": format!("invalid kernel JSON: {e}"),
+            "data": null,
+        })
+    });
+    // Normalize global atomic `frameId` so parallel thread scheduling yields bit-identical bytes.
+    let normalized = normalize_for_hash(&parsed);
+    let admitted = normalized
+        .get("admitted")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let reason = normalized
+        .get("reason")
+        .and_then(Value::as_str)
+        .map(String::from);
+    let (primary_metric_name, primary_metric_value) = extract_primary_metric(&normalized);
+    let response_sha256 = canonical_sha256(&normalized);
+    SweepPointResult {
+        point_index: pt.point_index,
+        point_id: pt.point_id.clone(),
+        corner: pt.corner.clone(),
+        params: pt.params.clone(),
+        admitted,
+        primary_metric_name,
+        primary_metric_value,
+        reason,
+        response_sha256,
+        response: normalized,
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn write_sweep_checkpoint_atomic(
+    path: &std::path::Path,
+    cp: &SweepCheckpointState,
+) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent).map_err(|e| {
+                format!(
+                    "failed to create checkpoint dir '{}': {e}",
+                    parent.display()
+                )
+            })?;
+        }
+    }
+    let tmp = path.with_extension("tmp");
+    let mut text = serde_json::to_string_pretty(cp)
+        .map_err(|e| format!("failed to serialize sweep checkpoint: {e}"))?;
+    text.push('\n');
+    std::fs::write(&tmp, &text)
+        .map_err(|e| format!("failed to write temp checkpoint '{}': {e}", tmp.display()))?;
+    std::fs::rename(&tmp, path).map_err(|e| {
+        format!(
+            "failed to rename temp checkpoint '{}' -> '{}': {e}",
+            tmp.display(),
+            path.display()
+        )
+    })
+}
+
+/// Execute a parallel multi-core cluster sweep with deterministic point-index ordering
+/// and optional checkpoint/resume state. Output bytes are bit-identical regardless of
+/// `max_threads` (1 vs 4+) or mid-sweep checkpoint/resume interruptions.
+pub fn execute_cluster_sweep(
+    spec: &ClusterSweepSpec,
+    backend: &str,
+    existing_checkpoint: Option<&SweepCheckpointState>,
+    stop_after_new_points: Option<usize>,
+) -> Result<(ClusterSweepReport, SweepCheckpointState), String> {
+    let (points, spec_sha256) = expand_cluster_sweep(spec)?;
+    let total_points = points.len();
+    let mut completed_lines: BTreeMap<usize, String> = BTreeMap::new();
+    let mut completed_metric_text: BTreeMap<usize, String> = BTreeMap::new();
+    let mut completed_results: BTreeMap<usize, SweepPointResult> = BTreeMap::new();
+    if let Some(cp) = existing_checkpoint {
+        cp.verify(&spec_sha256, total_points)?;
+        for (&idx, line) in &cp.completed_lines {
+            let parsed: SweepPointResult = serde_json::from_str(line).map_err(|e| {
+                format!("invalid SweepPointResult line in checkpoint at index {idx}: {e}")
+            })?;
+            completed_results.insert(idx, parsed);
+            completed_lines.insert(idx, line.clone());
+        }
+        completed_metric_text = cp.completed_metric_text.clone();
+    }
+    let resumed_points = completed_lines.len();
+
+    let mut remaining: Vec<&ExpandedSweepPoint> = points
+        .iter()
+        .filter(|pt| !completed_lines.contains_key(&pt.point_index))
+        .collect();
+    if let Some(limit) = stop_after_new_points {
+        remaining.truncate(limit);
+    }
+
+    let mut newly_executed_points = 0usize;
+    let threads = spec.max_threads.max(1);
+
+    let mut record_result = |r: SweepPointResult| {
+        if let Ok(line) = serde_json::to_string(&r) {
+            completed_lines.insert(r.point_index, line);
+        }
+        let m_txt = r
+            .primary_metric_value
+            .map(|v| format!("{v}"))
+            .unwrap_or_default();
+        completed_metric_text.insert(r.point_index, m_txt);
+        completed_results.insert(r.point_index, r);
+        newly_executed_points += 1;
+    };
+
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if threads > 1 && remaining.len() > 1 {
+            let worker_count = threads.min(remaining.len());
+            let wave_size = worker_count * 2;
+            for wave in remaining.chunks(wave_size) {
+                let chunk_len = wave.len().div_ceil(worker_count);
+                let mut wave_results: Vec<SweepPointResult> = Vec::with_capacity(wave.len());
+                std::thread::scope(|scope| {
+                    let mut handles = Vec::new();
+                    for chunk in wave.chunks(chunk_len) {
+                        handles.push(scope.spawn(move || {
+                            chunk
+                                .iter()
+                                .map(|pt| eval_sweep_point(pt, backend))
+                                .collect::<Vec<_>>()
+                        }));
+                    }
+                    for h in handles {
+                        if let Ok(mut part) = h.join() {
+                            wave_results.append(&mut part);
+                        }
+                    }
+                });
+                let mut failed = false;
+                for r in wave_results {
+                    if spec.stop_on_failure && !r.admitted {
+                        failed = true;
+                    }
+                    record_result(r);
+                }
+                if failed {
+                    break;
+                }
+            }
+        } else {
+            for pt in remaining {
+                let r = eval_sweep_point(pt, backend);
+                let failed = spec.stop_on_failure && !r.admitted;
+                record_result(r);
+                if failed {
+                    break;
+                }
+            }
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = threads;
+        for pt in remaining {
+            let r = eval_sweep_point(pt, backend);
+            let failed = spec.stop_on_failure && !r.admitted;
+            record_result(r);
+            if failed {
+                break;
+            }
+        }
+    }
+
+    let mut cp = SweepCheckpointState {
+        version: SWEEP_CHECKPOINT_VERSION.into(),
+        sweep_id: spec.sweep_id.clone(),
+        spec_sha256: spec_sha256.clone(),
+        total_points,
+        completed_lines,
+        completed_metric_text,
+        checkpoint_sha256: String::new(),
+    };
+    cp.reseal();
+
+    let results: Vec<SweepPointResult> = completed_results.values().cloned().collect();
+    let complete = results.len() == total_points;
+    let formatted_output = match spec.output_format {
+        SweepOutputFormat::Ndjson => cp.ndjson_output(),
+        SweepOutputFormat::Csv => {
+            format_sweep_csv_with_metric_text(&results, &cp.completed_metric_text)
+        }
+    };
+    let output_sha256 = sha256_hex(formatted_output.as_bytes());
+    let report = ClusterSweepReport {
+        version: SWEEP_PROTOCOL_VERSION.into(),
+        sweep_id: spec.sweep_id.clone(),
+        spec_sha256,
+        total_points,
+        completed_points: results.len(),
+        resumed_points,
+        newly_executed_points,
+        complete,
+        results,
+        formatted_output,
+        output_sha256,
+    };
+    Ok((report, cp))
+}
+
+/// Native helper persisting atomic checkpoint JSON across waves when `checkpoint_path` is provided.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn execute_cluster_sweep_with_checkpoint_file(
+    spec: &ClusterSweepSpec,
+    backend: &str,
+    checkpoint_path: Option<&std::path::Path>,
+    stop_after_new_points: Option<usize>,
+) -> Result<ClusterSweepReport, String> {
+    let loaded = match checkpoint_path {
+        Some(p) if p.exists() => {
+            let raw = std::fs::read_to_string(p)
+                .map_err(|e| format!("failed reading sweep checkpoint '{}': {e}", p.display()))?;
+            let cp: SweepCheckpointState = serde_json::from_str(&raw)
+                .map_err(|e| format!("invalid sweep checkpoint JSON '{}': {e}", p.display()))?;
+            Some(cp)
+        }
+        _ => None,
+    };
+    let (report, cp) =
+        execute_cluster_sweep(spec, backend, loaded.as_ref(), stop_after_new_points)?;
+    if let Some(p) = checkpoint_path {
+        write_sweep_checkpoint_atomic(p, &cp)?;
+    }
+    Ok(report)
+}
+
+/// Render sweep results as deterministic canonical LF-terminated NDJSON.
+pub fn format_sweep_ndjson(results: &[SweepPointResult]) -> String {
+    let mut out = String::with_capacity(results.len() * 256);
+    for r in results {
+        if let Ok(line) = serde_json::to_string(r) {
+            out.push_str(&line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+fn csv_escape(raw: &str) -> String {
+    if raw.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", raw.replace('"', "\"\""))
+    } else {
+        raw.to_string()
+    }
+}
+
+/// Render sweep results as deterministic canonical LF-terminated RFC-4180 CSV.
+pub fn format_sweep_csv(results: &[SweepPointResult]) -> String {
+    format_sweep_csv_with_metric_text(results, &BTreeMap::new())
+}
+
+fn format_sweep_csv_with_metric_text(
+    results: &[SweepPointResult],
+    metric_text: &BTreeMap<usize, String>,
+) -> String {
+    let mut param_cols = BTreeSet::new();
+    for r in results {
+        for k in r.params.keys() {
+            param_cols.insert(k.clone());
+        }
+    }
+    let cols: Vec<String> = param_cols.into_iter().collect();
+    let mut out = String::with_capacity(results.len() * 128 + 128);
+    out.push_str(
+        "point_index,point_id,corner,admitted,primary_metric_name,primary_metric_value,response_sha256,reason",
+    );
+    for c in &cols {
+        out.push_str(",param_");
+        out.push_str(&csv_escape(c));
+    }
+    out.push('\n');
+    for r in results {
+        let m_name = r.primary_metric_name.as_deref().unwrap_or("");
+        let m_val_owned;
+        let m_val = if let Some(exact) = metric_text.get(&r.point_index) {
+            exact.as_str()
+        } else {
+            m_val_owned = r
+                .primary_metric_value
+                .map(|v| format!("{v}"))
+                .unwrap_or_default();
+            m_val_owned.as_str()
+        };
+        let reason = r.reason.as_deref().unwrap_or("");
+        let _ = write!(
+            out,
+            "{},{},{},{},{},{},{},{}",
+            r.point_index,
+            csv_escape(&r.point_id),
+            csv_escape(&r.corner),
+            r.admitted,
+            csv_escape(m_name),
+            m_val,
+            r.response_sha256,
+            csv_escape(reason)
+        );
+        for c in &cols {
+            out.push(',');
+            if let Some(val) = r.params.get(c) {
+                let s = match val {
+                    Value::String(s) => s.clone(),
+                    other => other.to_string(),
+                };
+                out.push_str(&csv_escape(&s));
+            }
+        }
+        out.push('\n');
+    }
+    out
+}
+
+pub fn format_sweep_results(results: &[SweepPointResult], fmt: SweepOutputFormat) -> String {
+    match fmt {
+        SweepOutputFormat::Ndjson => format_sweep_ndjson(results),
+        SweepOutputFormat::Csv => format_sweep_csv(results),
+    }
 }

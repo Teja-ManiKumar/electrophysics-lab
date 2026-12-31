@@ -4,6 +4,7 @@ pub mod batch_runner;
 pub mod bench_protocol;
 pub mod binary_frame;
 pub mod calibration_fit;
+pub mod dossier;
 pub mod fab_export;
 pub mod flow_engine;
 pub mod fmi3;
@@ -19,11 +20,16 @@ pub mod sidecar_gate;
 pub mod soc_thermal_cosim;
 pub mod topology_coinventor;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub use batch_runner::execute_cluster_sweep_with_checkpoint_file;
 pub use batch_runner::{
-    run_batch, run_batch_cancelable, run_cached_silicon_sweep, run_json_document,
+    execute_cluster_sweep, format_sweep_csv, format_sweep_ndjson, format_sweep_results, run_batch,
+    run_batch_cancelable, run_cached_silicon_sweep, run_json_document,
     run_json_document_with_profile, BatchCandidate, BatchProgressEvent, BatchRequest,
-    BatchResponse, CachedSweepPoint, CachedSweepReport, CandidateResult, Counterexample,
-    BATCH_PROTOCOL_VERSION,
+    BatchResponse, CachedSweepPoint, CachedSweepReport, CandidateResult, ClusterSweepReport,
+    ClusterSweepSpec, CornerPoint, Counterexample, SweepAxis, SweepCheckpointState,
+    SweepOutputFormat, SweepPointResult, BATCH_PROTOCOL_VERSION, SWEEP_CHECKPOINT_VERSION,
+    SWEEP_PROTOCOL_VERSION,
 };
 pub use bench_protocol::{
     generate_bench_protocol, verify_bench_protocol, BenchInstrumentKind, BenchProtocolPlan,
@@ -41,6 +47,19 @@ pub use calibration_fit::{
     CalibrationRecord, CalibrationRefusalReason, HeldoutPredictionInterval, IdentifiabilityStatus,
     McmcSamplerKind, ParameterPosteriorSummary, SplitMix64, BAYESIAN_CALIBRATION_VERSION,
     DATA_LEAKAGE_OVERLAP_CODE, MAX_REPORTED_COND,
+};
+pub use dossier::{
+    build_live_summary_dossier, build_physics_success_report, format_dossier_manifest,
+    render_and_seal_dossier, render_dossier_html, render_dossier_json, render_dossier_markdown,
+    validate_dossier, verify_dossier_bundle_in_memory, DomainCheckRow, DossierVerificationReport,
+    RenderedDossierBundle, SignoffDomainSummaries, SignoffDossier, SobolDriverSummary,
+    DOSSIER_HTML_FILENAME, DOSSIER_JSON_FILENAME, DOSSIER_MANIFEST_FILENAME, DOSSIER_MD_FILENAME,
+    DOSSIER_SCHEMA_VERSION, GALLERY_INVENTION_IDS, HONESTY_DISCLOSURE_MODEL_PREDICTED,
+};
+#[cfg(not(target_arch = "wasm32"))]
+pub use dossier::{
+    default_gallery_root, generate_gallery_dossier, resolve_commit_sha, verify_dossier_bundle,
+    write_dossier_bundle,
 };
 pub use ep_core::admission::{
     AdmissionBudgets, AdmissionController, AdmissionDecision, AdmissionRequest, ExecutionProfile,

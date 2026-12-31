@@ -1,7 +1,14 @@
 //! TODO 8.1.1 / 8.1.2 — Headless `ep-kernel-cli` stdio / file / NDJSON batch runner
 //! with verified fabrication bundle materialization (`--export-dir`).
 
-use ep_kernel::batch_runner::{run_json_document_with_profile, BATCH_PROTOCOL_VERSION};
+use ep_kernel::batch_runner::{
+    execute_cluster_sweep_with_checkpoint_file, run_json_document_with_profile, ClusterSweepSpec,
+    CornerPoint, SweepOutputFormat, BATCH_PROTOCOL_VERSION, SWEEP_PROTOCOL_VERSION,
+};
+use ep_kernel::dossier::{
+    default_gallery_root, generate_gallery_dossier, resolve_commit_sha, verify_dossier_bundle,
+    write_dossier_bundle, DOSSIER_SCHEMA_VERSION, GALLERY_INVENTION_IDS,
+};
 use ep_kernel::fab_export::{write_fab_bundle_to_dir, FabManifest, FAB_MANIFEST_VERSION};
 use ep_kernel::fmi3::{
     build_electrical_fmu3_md, run_fmi3_cli_summary, seal_fmi3_bundle, verify_fmi3_bundle,
@@ -48,6 +55,16 @@ struct CliArgs {
     threads: Option<usize>,
     checkpoint_path: Option<String>,
     resume_path: Option<String>,
+    sweep_path: Option<String>,
+    corners_path: Option<String>,
+    stream_format: Option<SweepOutputFormat>,
+    stop_after: Option<usize>,
+    dossier_dir: Option<String>,
+    gallery_dossiers_dir: Option<String>,
+    invention: Option<String>,
+    gallery_root: Option<String>,
+    verify_dossier_dir: Option<String>,
+    commit_sha: Option<String>,
     ndjson: bool,
     fail_on_error: bool,
     backend: String,
@@ -80,6 +97,16 @@ fn parse_args() -> Result<CliArgs, String> {
         threads: None,
         checkpoint_path: None,
         resume_path: None,
+        sweep_path: None,
+        corners_path: None,
+        stream_format: None,
+        stop_after: None,
+        dossier_dir: None,
+        gallery_dossiers_dir: None,
+        invention: None,
+        gallery_root: None,
+        verify_dossier_dir: None,
+        commit_sha: None,
         ndjson: false,
         fail_on_error: false,
         backend: "native-cli".into(),
@@ -147,6 +174,69 @@ fn parse_args() -> Result<CliArgs, String> {
                     .next()
                     .ok_or_else(|| "missing file path after --resume".to_string())?;
                 cfg.resume_path = Some(val);
+            }
+            "--sweep" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "missing sweep spec JSON path after --sweep".to_string())?;
+                cfg.sweep_path = Some(val);
+            }
+            "--corners" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "missing corners JSON path after --corners".to_string())?;
+                cfg.corners_path = Some(val);
+            }
+            "--stream" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "missing format after --stream (ndjson|csv)".to_string())?;
+                cfg.stream_format = Some(SweepOutputFormat::parse_cli(&val)?);
+            }
+            "--stop-after" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "missing integer count after --stop-after".to_string())?;
+                let parsed = val
+                    .parse::<usize>()
+                    .map_err(|_| format!("invalid --stop-after value '{val}'"))?;
+                cfg.stop_after = Some(parsed);
+            }
+            "--dossier" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "missing output directory after --dossier".to_string())?;
+                cfg.dossier_dir = Some(val);
+            }
+            "--gallery-dossiers" => {
+                let val = args.next().ok_or_else(|| {
+                    "missing output directory after --gallery-dossiers".to_string()
+                })?;
+                cfg.gallery_dossiers_dir = Some(val);
+            }
+            "--invention" => {
+                let val = args.next().ok_or_else(|| {
+                    "missing invention id (01..10|all) after --invention".to_string()
+                })?;
+                cfg.invention = Some(val);
+            }
+            "--gallery-root" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "missing directory path after --gallery-root".to_string())?;
+                cfg.gallery_root = Some(val);
+            }
+            "--verify-dossier" => {
+                let val = args.next().ok_or_else(|| {
+                    "missing dossier directory after --verify-dossier".to_string()
+                })?;
+                cfg.verify_dossier_dir = Some(val);
+            }
+            "--commit-sha" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "missing SHA string after --commit-sha".to_string())?;
+                cfg.commit_sha = Some(val);
             }
             "--fmi-export" => {
                 let val = args
@@ -254,7 +344,7 @@ fn print_usage() {
     println!(
         "ep-kernel-cli {}\n\
          Headless deterministic physics, Co-Inventor batch runner & fabrication exporter\n\
-         Protocols: live={KERNEL_PROTOCOL_VERSION}, batch={BATCH_PROTOCOL_VERSION}, fab={FAB_MANIFEST_VERSION}, fmi={FMI_VERSION_2_0}, sidecar={SIDECAR_GATE_VERSION}\n\n\
+         Protocols: live={KERNEL_PROTOCOL_VERSION}, batch={BATCH_PROTOCOL_VERSION}, sweep={SWEEP_PROTOCOL_VERSION}, dossier={DOSSIER_SCHEMA_VERSION}, fab={FAB_MANIFEST_VERSION}, fmi={FMI_VERSION_2_0}, sidecar={SIDECAR_GATE_VERSION}\n\n\
          USAGE:\n\
            ep-kernel-cli [OPTIONS]\n\n\
          OPTIONS:\n\
@@ -277,6 +367,16 @@ fn print_usage() {
                --threads <N>           Native parallel compute threads (default: host CPU count)\n\
                --checkpoint <FILE>     Write SHA-256-sealed deterministic checkpoint JSON to FILE\n\
                --resume <FILE>         Verify SHA-256 checkpoint JSON and resume deterministically\n\
+               --sweep <FILE>          Execute parallel multi-core ClusterSweepSpec JSON\n\
+               --corners <FILE>        Merge corner matrix JSON into --sweep\n\
+               --stream <ndjson|csv>   Deterministic output stream format for --sweep\n\
+               --stop-after <N>        Stop cleanly after N new sweep points & write checkpoint\n\
+               --dossier <DIR>         Generate SHA-256-sealed signoff dossier(s) into DIR\n\
+               --gallery-dossiers <D>  Generate all 10 Track 11 gallery dossiers into D\n\
+               --invention <ID|all>    Gallery invention selector for --dossier (01..10|all)\n\
+               --gallery-root <DIR>    Override path to benchmarks/v3_gallery\n\
+               --verify-dossier <DIR>  Verify MANIFEST.sha256 + canonical cross-format parity\n\
+               --commit-sha <SHA>      Explicit commit SHA recorded in generated dossiers\n\
                --ndjson                Process newline-delimited JSON line-by-line\n\
                --backend <NAME>        Backend label in responses (default: native-cli)\n\
                --fail-on-error    Exit with code 1 if any request/candidate fails\n\
@@ -326,6 +426,200 @@ fn main() -> ExitCode {
             eprintln!("ep-kernel-cli --threads error: {e}");
             return ExitCode::from(2);
         }
+    }
+
+    if let Some(ref verify_dir) = cfg.verify_dossier_dir {
+        match verify_dossier_bundle(Path::new(verify_dir)) {
+            Ok(rep) => {
+                let rendered = serde_json::to_string_pretty(&rep).unwrap_or_default();
+                println!("{rendered}");
+                return ExitCode::SUCCESS;
+            }
+            Err(e) => {
+                eprintln!("ep-kernel-cli --verify-dossier refused '{verify_dir}': {e}");
+                return ExitCode::from(1);
+            }
+        }
+    }
+
+    if let Some(target_dir) = cfg
+        .gallery_dossiers_dir
+        .as_deref()
+        .or(cfg.dossier_dir.as_deref())
+    {
+        let is_gallery_all_alias = cfg.gallery_dossiers_dir.is_some();
+        let selection = if is_gallery_all_alias {
+            "all"
+        } else {
+            cfg.invention.as_deref().unwrap_or("all")
+        };
+        let gallery_root = cfg
+            .gallery_root
+            .as_deref()
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(default_gallery_root);
+        let commit_sha = cfg.commit_sha.clone().unwrap_or_else(resolve_commit_sha);
+        let prof_str = cfg.profile.as_str();
+        let base_dir = Path::new(target_dir);
+
+        let selected_ids: Vec<&str> = if selection.eq_ignore_ascii_case("all") {
+            GALLERY_INVENTION_IDS.to_vec()
+        } else {
+            vec![selection]
+        };
+
+        let mut summaries = Vec::with_capacity(selected_ids.len());
+        for inv_id in &selected_ids {
+            let dossier =
+                match generate_gallery_dossier(inv_id, &gallery_root, prof_str, &commit_sha) {
+                    Ok(d) => d,
+                    Err(e) => {
+                        eprintln!("ep-kernel-cli --dossier failed generating '{inv_id}': {e}");
+                        return ExitCode::from(1);
+                    }
+                };
+            let out_dir = if selection.eq_ignore_ascii_case("all") {
+                base_dir.join(&dossier.project_id)
+            } else {
+                base_dir.to_path_buf()
+            };
+            let bundle = match write_dossier_bundle(&dossier, &out_dir) {
+                Ok(b) => b,
+                Err(e) => {
+                    eprintln!(
+                        "ep-kernel-cli --dossier failed writing '{}': {e}",
+                        out_dir.display()
+                    );
+                    return ExitCode::from(1);
+                }
+            };
+            let verify_rep = match verify_dossier_bundle(&out_dir) {
+                Ok(r) => r,
+                Err(e) => {
+                    eprintln!(
+                        "ep-kernel-cli --dossier self-verification failed '{}': {e}",
+                        out_dir.display()
+                    );
+                    return ExitCode::from(1);
+                }
+            };
+            summaries.push(serde_json::json!({
+                "projectId": dossier.project_id,
+                "dir": out_dir.to_string_lossy(),
+                "manifestSha256": bundle.manifest_sha256,
+                "dossierJsonSha256": bundle.dossier_json_sha256,
+                "verified": verify_rep.verified,
+                "checksPassed": verify_rep.checks_passed,
+                "checksTotal": verify_rep.checks_total,
+                "validationTier": verify_rep.validation_tier,
+                "totalTrials": verify_rep.total_trials,
+                "unmodeledRiskCount": verify_rep.unmodeled_risk_count,
+            }));
+        }
+
+        let summary_json = serde_json::json!({
+            "schemaVersion": DOSSIER_SCHEMA_VERSION,
+            "count": summaries.len(),
+            "allVerified": summaries.iter().all(|s| s["verified"] == true),
+            "dossiers": summaries,
+        });
+        let rendered = serde_json::to_string_pretty(&summary_json).unwrap_or_default();
+        if let Some(ref out_p) = cfg.output_path {
+            if let Err(e) = fs::write(out_p, format!("{rendered}\n")) {
+                eprintln!("ep-kernel-cli failed writing '{out_p}': {e}");
+                return ExitCode::from(1);
+            }
+        } else {
+            println!("{rendered}");
+        }
+        return ExitCode::SUCCESS;
+    }
+
+    if let Some(ref sweep_file) = cfg.sweep_path {
+        let raw = match fs::read_to_string(sweep_file) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("ep-kernel-cli failed reading sweep file '{sweep_file}': {e}");
+                return ExitCode::from(2);
+            }
+        };
+        let mut spec: ClusterSweepSpec = match serde_json::from_str(&raw) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("ep-kernel-cli invalid ClusterSweepSpec JSON '{sweep_file}': {e}");
+                return ExitCode::from(2);
+            }
+        };
+        if let Some(ref corners_file) = cfg.corners_path {
+            let craw = match fs::read_to_string(corners_file) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("ep-kernel-cli failed reading corners file '{corners_file}': {e}");
+                    return ExitCode::from(2);
+                }
+            };
+            let cval: serde_json::Value = match serde_json::from_str(&craw) {
+                Ok(v) => v,
+                Err(e) => {
+                    eprintln!("ep-kernel-cli invalid corners JSON '{corners_file}': {e}");
+                    return ExitCode::from(2);
+                }
+            };
+            let arr_val = if cval.is_array() {
+                cval
+            } else if let Some(inner) = cval.get("corners") {
+                inner.clone()
+            } else {
+                eprintln!("ep-kernel-cli corners JSON must be an array or object with 'corners'");
+                return ExitCode::from(2);
+            };
+            match serde_json::from_value::<Vec<CornerPoint>>(arr_val) {
+                Ok(cs) => spec.corners = cs,
+                Err(e) => {
+                    eprintln!("ep-kernel-cli invalid CornerPoint entries: {e}");
+                    return ExitCode::from(2);
+                }
+            }
+        }
+        if let Some(n_threads) = cfg.threads {
+            spec.max_threads = n_threads;
+        }
+        if let Some(fmt) = cfg.stream_format {
+            spec.output_format = fmt;
+        }
+        let cp_path = cfg.checkpoint_path.as_deref().map(Path::new);
+        let report = match execute_cluster_sweep_with_checkpoint_file(
+            &spec,
+            &cfg.backend,
+            cp_path,
+            cfg.stop_after,
+        ) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("ep-kernel-cli --sweep failed: {e}");
+                return ExitCode::from(1);
+            }
+        };
+        let streamed = &report.formatted_output;
+        if let Some(ref out_p) = cfg.output_path {
+            if let Err(e) = fs::write(out_p, streamed) {
+                eprintln!("ep-kernel-cli failed writing '{out_p}': {e}");
+                return ExitCode::from(1);
+            }
+        } else {
+            let mut stdout = io::stdout().lock();
+            if let Err(e) = stdout
+                .write_all(streamed.as_bytes())
+                .and_then(|()| stdout.flush())
+            {
+                eprintln!("ep-kernel-cli failed writing sweep output: {e}");
+                return ExitCode::from(1);
+            }
+        }
+        if cfg.fail_on_error && report.results.iter().any(|r| !r.admitted) {
+            return ExitCode::from(1);
+        }
+        return ExitCode::SUCCESS;
     }
 
     if let Some(ref resume_file) = cfg.resume_path {

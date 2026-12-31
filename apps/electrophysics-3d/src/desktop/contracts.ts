@@ -1510,6 +1510,13 @@ export type LivePayload =
       points?: number;
       fixedPortVoltages?: number[];
       acFreqHz?: number;
+    }
+  | {
+      kind: 'signoffDossierGenerate';
+      dossier?: Record<string, unknown>;
+      projectId?: string;
+      labScope?: string;
+      commitSha?: string;
     };
 
 export interface SensorEvalResultData {

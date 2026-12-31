@@ -1590,6 +1590,17 @@ pub enum LivePayload {
         #[serde(flatten)]
         request: Box<ep_circuit::VaSimRequest>,
     },
+    /// TODO V3-098: Canonical engineering signoff dossier generator & verifier.
+    SignoffDossierGenerate {
+        #[serde(default)]
+        dossier: Option<Box<crate::dossier::SignoffDossier>>,
+        #[serde(default, rename = "projectId")]
+        project_id: Option<String>,
+        #[serde(default, rename = "labScope")]
+        lab_scope: Option<String>,
+        #[serde(default, rename = "commitSha")]
+        commit_sha: Option<String>,
+    },
 }
 
 fn default_fmi_cosim_preset() -> String {
@@ -8448,6 +8459,56 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     "ep-circuit/veriloga-ad-compiler",
                     None,
                     serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::SignoffDossierGenerate {
+            dossier,
+            project_id,
+            lab_scope,
+            commit_sha,
+        } => {
+            let built = if let Some(d) = dossier {
+                Ok((**d).clone())
+            } else {
+                let pid = project_id
+                    .as_deref()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or("live_dossier");
+                let scope = lab_scope.as_deref().unwrap_or("full_system");
+                let sha = commit_sha.as_deref().unwrap_or("live-ipc");
+                let prof = req
+                    .execution_profile
+                    .map(|p| p.as_str())
+                    .unwrap_or("browser_interactive");
+                crate::dossier::build_live_summary_dossier(pid, scope, sha, prof)
+            };
+            match built.and_then(|d| {
+                let bundle = crate::dossier::render_and_seal_dossier(&d)?;
+                Ok(serde_json::json!({
+                    "dossier": d,
+                    "dossierJson": bundle.dossier_json,
+                    "dossierMd": bundle.dossier_md,
+                    "dossierHtml": bundle.dossier_html,
+                    "manifestSha256Text": bundle.manifest_sha256_text,
+                    "dossierJsonSha256": bundle.dossier_json_sha256,
+                    "manifestSha256": bundle.manifest_sha256,
+                    "verified": bundle.verified,
+                }))
+            }) {
+                Ok(val) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "ep-kernel::dossier",
+                    None,
+                    val,
                 ),
                 Err(reason) => LiveResponse::refused(
                     req,
