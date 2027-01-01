@@ -4,3 +4,4 @@ data/**/*.json -text
 benchmarks/calibration/** -text
 benchmarks/evidence/** -text
 benchmarks/v3_gallery/** -text
+tests/fixtures/external/** -text

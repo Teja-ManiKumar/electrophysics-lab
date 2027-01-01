@@ -36,9 +36,10 @@ pub use drc::{
 };
 pub use drc_rules_engine::{
     build_5000_seg_8layer_benchmark_board, build_adversarial_dfm_board, evaluate_declarative_drc,
-    parse_declarative_drc_rules, parse_sexpr_document, run_signoff_drc_dfm, ConstraintContext,
-    ConstraintMetric, CopperSliverIsland, DeclarativeDrcReport, DeclarativeDrcRule,
-    DeclarativeDrcViolation, DeclarativeRuleSet, RuleSeverity, SExpr, SignoffBoardSpec,
+    parse_declarative_drc_rules, parse_sexpr_document, parse_sexpr_located, run_signoff_drc_dfm,
+    ConstraintContext, ConstraintMetric, CopperSliverIsland, DeclarativeDrcReport,
+    DeclarativeDrcRule, DeclarativeDrcViolation, DeclarativeRuleSet, LocatedSExpr, RuleSeverity,
+    SExpr, SignoffBoardSpec,
     SignoffDiffPairRule, SignoffDrcReport, SignoffDrcViolation, SignoffPad, SignoffRuleConfig,
     SignoffSegment, SignoffSilkLine, SignoffVia, ThermalReliefPadCheck, UnplatedSlot,
 };
@@ -69,7 +70,8 @@ pub use ipc2581::{
 };
 pub use kicad_io::{
     export_fabrication_bundle, export_kicad_pcb, export_kicad_pcb_assembly, parse_kicad_pcb,
-    parse_kicad_pcb_assembly, FabricationBundle,
+    parse_kicad_pcb_assembly, parse_kicad_pcb_assembly_with_diagnostics, FabricationBundle,
+    KicadImportDiagnostic,
 };
 pub use manufacturing::{
     emit_excellon_npth_with_slots, emit_excellon_pth_with_slots, emit_gerber_x2_annotated,
@@ -127,7 +129,8 @@ pub use astar_router::{
     MultiLayerRouteNetRequest, MultiNetPathfinderConfig, MultiNetPathfinderReport,
 };
 pub use kicad_sch::{
-    export_kicad_sch, parse_kicad_sch, KicadSchLabel, KicadSchSymbol, KicadSchWire, KicadSchematic,
+    export_kicad_sch, parse_kicad_sch, parse_kicad_sch_with_diagnostics, KicadSchLabel,
+    KicadSchSymbol, KicadSchWire, KicadSchematic,
 };
 pub use pns_router::{
     audit_board_clearances_nm, generate_teardrops, generate_via_stitching_fence,

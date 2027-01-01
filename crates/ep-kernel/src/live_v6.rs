@@ -897,8 +897,8 @@ pub fn dispatch_pcb_kicad_roundtrip(
                     ProvenanceBadge::SimulatedPhysicsModel,
                 );
             };
-            match ep_pcb::parse_kicad_pcb_assembly(src, board_name) {
-                Ok(asm) => {
+            match ep_pcb::parse_kicad_pcb_assembly_with_diagnostics(src, board_name) {
+                Ok((asm, diagnostics)) => {
                     let ratsnest = ep_pcb::compute_ratsnest(&asm);
                     let drc = ep_pcb::run_assembly_drc(&asm, &ep_pcb::DrcRules::default());
                     LiveResponse::ok(
@@ -912,6 +912,7 @@ pub fn dispatch_pcb_kicad_roundtrip(
                             "assembly": asm,
                             "ratsnest": ratsnest,
                             "drc": drc,
+                            "diagnostics": diagnostics,
                         }),
                     )
                 }

@@ -1,0 +1,59 @@
+{
+  "schemaVersion": "ep-external-provenance/1",
+  "kind": "kicad",
+  "files": [
+    {
+      "file": "buck-converter.kicad_pcb",
+      "repoUrl": "https://github.com/ExTc-aShiSh/buck-converter-kicad-design",
+      "commitSha": "1b994244eb07ca2b4b6d459176448c4245a9e49d",
+      "upstreamPath": "buck converter.kicad_pcb",
+      "license": "MIT",
+      "kicadFormatVersion": "20241229 (9.0)",
+      "layerCount": 2,
+      "bytes": 304282,
+      "sha256": "b59ab4bf25c669b88e73240d8aa3a4ba754872be04bd90740669a1be2d422dfc"
+    },
+    {
+      "file": "buck-converter.kicad_sch",
+      "repoUrl": "https://github.com/ExTc-aShiSh/buck-converter-kicad-design",
+      "commitSha": "1b994244eb07ca2b4b6d459176448c4245a9e49d",
+      "upstreamPath": "buck converter.kicad_sch",
+      "license": "MIT",
+      "kicadFormatVersion": "20250114 (9.0)",
+      "bytes": 49495,
+      "sha256": "29b34f4615e0479ce4a78202e1dc31db11e19daa3faa062c7cabfa41447b3d7d"
+    },
+    {
+      "file": "stm32f4-rev2.kicad_pcb",
+      "repoUrl": "https://github.com/pms67/STM32F4-Reference-PCB",
+      "commitSha": "e0d1d8de53d43a6b82d834afdee54867cc44e89b",
+      "upstreamPath": "STM32F4_REV2.kicad_pcb",
+      "license": "MIT",
+      "kicadFormatVersion": "20171130 (5.1.6)",
+      "layerCount": 4,
+      "bytes": 279617,
+      "sha256": "3e6ba3a059c3a9430ceb4f0edfee670550ee7f8aec16f65c8e43567b3cdb618e"
+    },
+    {
+      "file": "openjbod-fan.kicad_sch",
+      "repoUrl": "https://github.com/OpenJBOD/rp2040",
+      "commitSha": "4d657ca34d95ce67ebfae65a99e9a0d66d440883",
+      "upstreamPath": "FanController.kicad_sch",
+      "license": "CERN-OHL-P-2.0",
+      "kicadFormatVersion": "20231120 (8.0)",
+      "bytes": 67939,
+      "sha256": "9eaa7b0bf1ffdaf2f954e44a5cc2c1a809228ad413d0e1d280e0dab2aa778976"
+    },
+    {
+      "file": "openjbod-top.kicad_sch",
+      "repoUrl": "https://github.com/OpenJBOD/rp2040",
+      "commitSha": "4d657ca34d95ce67ebfae65a99e9a0d66d440883",
+      "upstreamPath": "OpenJBOD-RP2040.kicad_sch",
+      "license": "CERN-OHL-P-2.0",
+      "kicadFormatVersion": "20250114 (9.0)",
+      "bytes": 99690,
+      "sha256": "0ad5de4739905c61260e3b39f1fd521951ff64c0af3584a63efffa20dbff8aaa"
+    }
+  ],
+  "totalBytes": 801023
+}

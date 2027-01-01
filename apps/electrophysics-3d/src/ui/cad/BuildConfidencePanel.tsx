@@ -67,7 +67,7 @@ export function BuildConfidencePanel({ onOpenCoInventor }: Props): React.ReactEl
     failureAttributionPct: number;
     rank: number;
   }>>([]);
-  const [backend, setBackend] = useState<string>('wasm');
+  const [backend, setBackend] = useState<string>(() => kernelClient.getStatus().backend || 'native-rust');
   const [badge, setBadge] = useState<string>('SIMULATED_PHYSICS_MODEL');
   const [evaluatedSig, setEvaluatedSig] = useState<string | null>(null);
   const [highlighted, setHighlighted] = useState<RankedFailureAttribution | null>(null);
@@ -586,6 +586,8 @@ export function BuildConfidencePanel({ onOpenCoInventor }: Props): React.ReactEl
               borderColor: isStale ? '#f59e0b' : '#38bdf8',
               color: '#fff',
               fontWeight: 700,
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
             }}
           >
             {running ? 'Running…' : report ? 'Re-Test Yield' : 'Run Stress Campaign'}

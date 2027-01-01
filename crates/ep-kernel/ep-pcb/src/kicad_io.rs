@@ -1,6 +1,7 @@
 //! Bidirectional `.kicad_pcb` S-expression exporter/parser + RS-274X Gerber & Excellon drill output.
 
-use crate::footprints::{place_footprint, FootprintPackage, PadKind, PadShape, PlacedFootprint};
+use crate::drc_rules_engine::{parse_sexpr_located, LocatedSExpr};
+use crate::footprints::{place_footprint, FootprintPackage, LocalPad, PadKind, PadShape, PlacedFootprint};
 use crate::manufacturing::PcbAssembly;
 use crate::polygon_pour::{compute_copper_pour_polygons, PourBooleanConfig};
 use crate::pours::CopperPour;
@@ -9,6 +10,383 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fmt::Write;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KicadImportDiagnostic {
+    pub line: usize,
+    pub token: String,
+    pub severity: String,
+    pub message: String,
+}
+
+fn push_diag(
+    diags: &mut Vec<KicadImportDiagnostic>,
+    line: usize,
+    token: impl Into<String>,
+    severity: &str,
+    message: impl Into<String>,
+) {
+    diags.push(KicadImportDiagnostic {
+        line,
+        token: token.into(),
+        severity: severity.to_string(),
+        message: message.into(),
+    });
+}
+
+fn parse_finite_f64_tok(node: &LocatedSExpr, idx: usize, ctx: &str) -> Result<f64, String> {
+    let items = node
+        .as_list()
+        .ok_or_else(|| format!("line {}: expected list for {ctx}", node.line()))?;
+    let atom = items
+        .get(idx)
+        .and_then(LocatedSExpr::as_atom)
+        .ok_or_else(|| format!("line {}: missing numeric arg #{idx} in {ctx}", node.line()))?;
+    let val = atom
+        .parse::<f64>()
+        .map_err(|_| format!("line {}: invalid float '{atom}' in {ctx}", node.line()))?;
+    if !val.is_finite() {
+        return Err(format!(
+            "line {}: non-finite float '{atom}' in {ctx}",
+            node.line()
+        ));
+    }
+    Ok(val)
+}
+
+fn parse_xy_node(node: &LocatedSExpr, ctx: &str) -> Result<(f64, f64), String> {
+    Ok((
+        parse_finite_f64_tok(node, 1, ctx)?,
+        parse_finite_f64_tok(node, 2, ctx)?,
+    ))
+}
+
+fn child_atom(node: &LocatedSExpr, tag: &str) -> Option<String> {
+    node.find_child(tag)?
+        .as_list()?
+        .get(1)?
+        .as_atom()
+        .map(ToString::to_string)
+}
+
+fn is_power_net_name(net: &str) -> bool {
+    let up = net.to_ascii_uppercase();
+    matches!(
+        up.as_str(),
+        "VCC" | "VDD" | "GND" | "VSS" | "AGND" | "DGND" | "5V" | "3V3" | "+5V" | "+3V3" | "+12V"
+            | "12V" | "+3.3V" | "+3.3VA" | "VBUS"
+    )
+}
+
+fn parse_kicad_root(input: &str) -> Result<LocatedSExpr, String> {
+    let docs = parse_sexpr_located(input)?;
+    let root = docs
+        .into_iter()
+        .next()
+        .ok_or_else(|| "empty .kicad_pcb document".to_string())?;
+    if root.head() != Some("kicad_pcb") {
+        return Err(format!(
+            "line {}: expected (kicad_pcb ...) root expression, found '{}'",
+            root.line(),
+            root.head().unwrap_or("<atom>")
+        ));
+    }
+    Ok(root)
+}
+
+fn detect_stackup_from_ast(root: &LocatedSExpr) -> PcbStackup {
+    let mut has_inner = false;
+    let mut board_thickness = 1.6_f64;
+    if let Some(gen) = root.find_child("general") {
+        if let Some(th) = gen.find_child("thickness") {
+            if let Ok(t) = parse_finite_f64_tok(th, 1, "(general (thickness ...))") {
+                if t > 0.0 && t <= 20.0 {
+                    board_thickness = t;
+                }
+            }
+        }
+    }
+    if let Some(layers) = root.find_child("layers") {
+        if let Some(items) = layers.as_list() {
+            for item in items.iter().skip(1) {
+                if let Some(toks) = item.as_list() {
+                    if let Some(name) = toks.get(1).and_then(LocatedSExpr::as_atom) {
+                        if matches!(name, "In1.Cu" | "In2.Cu") {
+                            has_inner = true;
+                        }
+                    }
+                } else if item.as_atom() == Some("4") {
+                    has_inner = true;
+                }
+            }
+        }
+    }
+    let mut stackup = if has_inner {
+        PcbStackup::fr4_4layer_1oz()
+    } else {
+        PcbStackup::fr4_2layer_1oz()
+    };
+    stackup.board_thickness_mm = board_thickness;
+    stackup
+}
+
+fn collect_board_bounds_from_ast(root: &LocatedSExpr, diags: &mut Vec<KicadImportDiagnostic>) -> (f64, f64) {
+    if let Some(gen) = root.find_child("general") {
+        if let Some(bs) = gen.find_child("board_size") {
+            if let Ok((w, h)) = parse_xy_node(bs, "(board_size ...)") {
+                if w > 0.0 && h > 0.0 {
+                    return (w, h);
+                }
+            }
+        }
+    }
+
+    let mut min_x = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    let mut extend = |x: f64, y: f64| {
+        if x.is_finite() && y.is_finite() {
+            min_x = min_x.min(x);
+            max_x = max_x.max(x);
+            min_y = min_y.min(y);
+            max_y = max_y.max(y);
+        }
+    };
+
+    for child in root.as_list().unwrap_or(&[]).iter().skip(1) {
+        let head = match child.head() {
+            Some(h) => h,
+            None => continue,
+        };
+        if !matches!(head, "gr_rect" | "gr_line" | "gr_arc" | "gr_circle" | "gr_poly") {
+            continue;
+        }
+        if child_atom(child, "layer").as_deref() != Some("Edge.Cuts") {
+            continue;
+        }
+        match head {
+            "gr_rect" | "gr_line" => {
+                if let (Some(st), Some(en)) = (child.find_child("start"), child.find_child("end")) {
+                    if let (Ok((x0, y0)), Ok((x1, y1))) = (parse_xy_node(st, head), parse_xy_node(en, head)) {
+                        extend(x0, y0);
+                        extend(x1, y1);
+                    }
+                }
+            }
+            "gr_arc" => {
+                if let Some(st) = child.find_child("start") {
+                    if let Ok((x, y)) = parse_xy_node(st, "gr_arc.start") {
+                        extend(x, y);
+                    }
+                }
+                if let Some(mid) = child.find_child("mid") {
+                    if let Ok((x, y)) = parse_xy_node(mid, "gr_arc.mid") {
+                        extend(x, y);
+                    }
+                }
+                if let Some(en) = child.find_child("end") {
+                    if let Ok((x, y)) = parse_xy_node(en, "gr_arc.end") {
+                        extend(x, y);
+                    }
+                }
+            }
+            "gr_circle" => {
+                if let (Some(c), Some(en)) = (child.find_child("center"), child.find_child("end")) {
+                    if let (Ok((cx, cy)), Ok((ex, ey))) = (parse_xy_node(c, "gr_circle.center"), parse_xy_node(en, "gr_circle.end")) {
+                        let r = (ex - cx).hypot(ey - cy);
+                        extend(cx - r, cy - r);
+                        extend(cx + r, cy + r);
+                    }
+                }
+            }
+            "gr_poly" => {
+                if let Some(pts) = child.find_child("pts") {
+                    for pt in pts.find_children("xy") {
+                        if let Ok((x, y)) = parse_xy_node(pt, "gr_poly.xy") {
+                            extend(x, y);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if min_x.is_finite() && max_x > min_x && max_y > min_y {
+        return (max_x - min_x, max_y - min_y);
+    }
+
+    push_diag(
+        diags,
+        root.line(),
+        "Edge.Cuts",
+        "warning",
+        "no valid Edge.Cuts outline or (board_size ...) found; defaulting to 100.0 x 80.0 mm",
+    );
+    (100.0, 80.0)
+}
+
+fn parse_board_from_root(
+    root: &LocatedSExpr,
+    name: &str,
+    stackup: PcbStackup,
+    diags: &mut Vec<KicadImportDiagnostic>,
+) -> Result<(PcbBoard, BTreeMap<usize, String>), String> {
+    let mut net_names: BTreeMap<usize, String> = BTreeMap::new();
+    let mut segments = Vec::new();
+    let mut vias = Vec::new();
+    let (width_mm, height_mm) = collect_board_bounds_from_ast(root, diags);
+
+    // Pass 1: collect all net definitions so segments/vias/zones can appear in any order.
+    for child in root.find_children("net") {
+        if let Some(items) = child.as_list() {
+            if let (Some(id_s), Some(n_s)) = (
+                items.get(1).and_then(LocatedSExpr::as_atom),
+                items.get(2).and_then(LocatedSExpr::as_atom),
+            ) {
+                if let Ok(id) = id_s.parse::<usize>() {
+                    net_names.insert(id, n_s.to_string());
+                }
+            }
+        }
+    }
+
+    // Pass 2: parse copper segments, arcs, and vias.
+    for child in root.as_list().unwrap_or(&[]).iter().skip(1) {
+        match child.head() {
+            Some("segment") => {
+                let ln = child.line();
+                let st = child
+                    .find_child("start")
+                    .ok_or_else(|| format!("line {ln}: segment missing (start x y)"))?;
+                let en = child
+                    .find_child("end")
+                    .ok_or_else(|| format!("line {ln}: segment missing (end x y)"))?;
+                let wd = child
+                    .find_child("width")
+                    .ok_or_else(|| format!("line {ln}: segment missing (width w)"))?;
+                let (x1, y1) = parse_xy_node(st, "segment.start")?;
+                let (x2, y2) = parse_xy_node(en, "segment.end")?;
+                let w = parse_finite_f64_tok(wd, 1, "segment.width")?;
+                if w <= 0.0 {
+                    return Err(format!("line {ln}: segment width must be > 0, got {w}"));
+                }
+                let layer_s = child_atom(child, "layer")
+                    .ok_or_else(|| format!("line {ln}: segment missing (layer ...)"))?;
+                let layer = CopperLayer::from_kicad_name(&layer_s).ok_or_else(|| {
+                    format!("line {ln}: unsupported copper layer '{layer_s}' in (segment ...)")
+                })?;
+                let net = if let Some(net_node) = child.find_child("net") {
+                    let arg = net_node
+                        .as_list()
+                        .and_then(|v| v.get(1))
+                        .and_then(LocatedSExpr::as_atom)
+                        .unwrap_or("0");
+                    if let Ok(net_id) = arg.parse::<usize>() {
+                        net_names.get(&net_id).cloned().unwrap_or_default()
+                    } else {
+                        arg.to_string()
+                    }
+                } else {
+                    String::new()
+                };
+                let id = child_atom(child, "tstamp")
+                    .or_else(|| child_atom(child, "uuid"))
+                    .unwrap_or_else(|| format!("seg_{}", segments.len() + 1));
+                let is_power_net = is_power_net_name(&net);
+                segments.push(TraceSegment {
+                    id,
+                    net,
+                    layer,
+                    x1_mm: x1,
+                    y1_mm: y1,
+                    x2_mm: x2,
+                    y2_mm: y2,
+                    width_mm: w,
+                    is_power_net,
+                    max_voltage_v: 5.0,
+                });
+            }
+            Some("arc") => {
+                push_diag(
+                    diags,
+                    child.line(),
+                    "arc",
+                    "warning",
+                    "copper trace (arc ...) primitive is not yet converted to curved segments; skipped",
+                );
+            }
+            Some("via") => {
+                let ln = child.line();
+                let at = child
+                    .find_child("at")
+                    .ok_or_else(|| format!("line {ln}: via missing (at x y)"))?;
+                let sz = child
+                    .find_child("size")
+                    .ok_or_else(|| format!("line {ln}: via missing (size d)"))?;
+                let dr = child
+                    .find_child("drill")
+                    .ok_or_else(|| format!("line {ln}: via missing (drill d)"))?;
+                let (x, y) = parse_xy_node(at, "via.at")?;
+                let size = parse_finite_f64_tok(sz, 1, "via.size")?;
+                let drill = parse_finite_f64_tok(dr, 1, "via.drill")?;
+                if size <= 0.0 || drill <= 0.0 {
+                    return Err(format!(
+                        "line {ln}: via size ({size}) and drill ({drill}) must be > 0"
+                    ));
+                }
+                let net_id = child_atom(child, "net")
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .unwrap_or(0);
+                let net = net_names.get(&net_id).cloned().unwrap_or_default();
+                let id = child_atom(child, "tstamp")
+                    .or_else(|| child_atom(child, "uuid"))
+                    .unwrap_or_else(|| format!("via_{}", vias.len() + 1));
+                vias.push(Via {
+                    id,
+                    net,
+                    x_mm: x,
+                    y_mm: y,
+                    drill_mm: drill,
+                    pad_diameter_mm: size,
+                });
+            }
+            Some("embedded_fonts") => {
+                push_diag(
+                    diags,
+                    child.line(),
+                    "embedded_fonts",
+                    "info",
+                    "ignored embedded font metadata",
+                );
+            }
+            Some("group") => {
+                push_diag(
+                    diags,
+                    child.line(),
+                    "group",
+                    "info",
+                    "ignored layout grouping metadata",
+                );
+            }
+            _ => {}
+        }
+    }
+
+    Ok((
+        PcbBoard {
+            name: name.to_string(),
+            width_mm,
+            height_mm,
+            stackup,
+            segments,
+            vias,
+        },
+        net_names,
+    ))
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FabricationBundle {
@@ -89,96 +467,12 @@ pub fn export_kicad_pcb(board: &PcbBoard) -> String {
     out
 }
 
-/// Parse a `.kicad_pcb` S-expression (produced by KiCad or `export_kicad_pcb`) back into `PcbBoard`.
+/// Parse a `.kicad_pcb` S-expression (KiCad 5/6/7/8/9 or `export_kicad_pcb`) into `PcbBoard`.
 pub fn parse_kicad_pcb(input: &str, name: &str, stackup: PcbStackup) -> Result<PcbBoard, String> {
-    if !input.contains("(kicad_pcb") {
-        return Err("missing (kicad_pcb root expression".to_string());
-    }
-
-    let mut net_names: BTreeMap<usize, String> = BTreeMap::new();
-    let mut segments = Vec::new();
-    let mut vias = Vec::new();
-    let mut width_mm: f64 = 100.0;
-    let mut height_mm: f64 = 80.0;
-
-    for raw_line in input.lines() {
-        let line = raw_line.trim();
-        if line.starts_with("(net ") {
-            if let Some((id, n_name)) = parse_net_line(line) {
-                net_names.insert(id, n_name);
-            }
-        } else if line.starts_with("(general ") {
-            if let Some((w, h)) = extract_pair(line, "(board_size ") {
-                width_mm = w;
-                height_mm = h;
-            }
-        } else if line.starts_with("(gr_rect ") && line.contains("Edge.Cuts") {
-            if let (Some((x0, y0)), Some((x1, y1))) =
-                (extract_pair(line, "(start "), extract_pair(line, "(end "))
-            {
-                let w = (x1 - x0).abs();
-                let h = (y1 - y0).abs();
-                if w > 0.0 && h > 0.0 {
-                    width_mm = w;
-                    height_mm = h;
-                }
-            }
-        } else if line.starts_with("(segment ") {
-            let (x1, y1) = extract_pair(line, "(start ").ok_or("segment missing start")?;
-            let (x2, y2) = extract_pair(line, "(end ").ok_or("segment missing end")?;
-            let w = extract_single_f64(line, "(width ").ok_or("segment missing width")?;
-            let layer_s = extract_quoted(line, "(layer ").ok_or("segment missing layer")?;
-            let layer = CopperLayer::from_kicad_name(&layer_s)
-                .ok_or_else(|| format!("unsupported copper layer {layer_s}"))?;
-            let net_id = extract_single_usize(line, "(net ").unwrap_or(0);
-            let net = net_names.get(&net_id).cloned().unwrap_or_default();
-            let id = extract_quoted(line, "(tstamp ")
-                .or_else(|| extract_quoted(line, "(uuid "))
-                .unwrap_or_else(|| format!("seg_{}", segments.len() + 1));
-            let is_power_net = matches!(
-                net.to_ascii_uppercase().as_str(),
-                "VCC" | "VDD" | "GND" | "VSS" | "5V" | "3V3" | "+5V" | "+3V3"
-            );
-            segments.push(TraceSegment {
-                id,
-                net,
-                layer,
-                x1_mm: x1,
-                y1_mm: y1,
-                x2_mm: x2,
-                y2_mm: y2,
-                width_mm: w,
-                is_power_net,
-                max_voltage_v: 5.0,
-            });
-        } else if line.starts_with("(via ") {
-            let (x, y) = extract_pair(line, "(at ").ok_or("via missing at")?;
-            let size = extract_single_f64(line, "(size ").ok_or("via missing size")?;
-            let drill = extract_single_f64(line, "(drill ").ok_or("via missing drill")?;
-            let net_id = extract_single_usize(line, "(net ").unwrap_or(0);
-            let net = net_names.get(&net_id).cloned().unwrap_or_default();
-            let id = extract_quoted(line, "(tstamp ")
-                .or_else(|| extract_quoted(line, "(uuid "))
-                .unwrap_or_else(|| format!("via_{}", vias.len() + 1));
-            vias.push(Via {
-                id,
-                net,
-                x_mm: x,
-                y_mm: y,
-                drill_mm: drill,
-                pad_diameter_mm: size,
-            });
-        }
-    }
-
-    Ok(PcbBoard {
-        name: name.to_string(),
-        width_mm,
-        height_mm,
-        stackup,
-        segments,
-        vias,
-    })
+    let root = parse_kicad_root(input)?;
+    let mut diags = Vec::new();
+    let (board, _nets) = parse_board_from_root(&root, name, stackup, &mut diags)?;
+    Ok(board)
 }
 
 fn mm_to_gerber_coord(mm: f64) -> i64 {
@@ -325,50 +619,6 @@ pub fn export_fabrication_bundle(board: &PcbBoard) -> FabricationBundle {
     }
 }
 
-fn parse_net_line(line: &str) -> Option<(usize, String)> {
-    let rest = line.strip_prefix("(net ")?.trim_end_matches(')');
-    let mut parts = rest.splitn(2, ' ');
-    let id = parts.next()?.parse::<usize>().ok()?;
-    let name = parts.next()?.trim().trim_matches('"').to_string();
-    Some((id, name))
-}
-
-fn extract_pair(line: &str, key: &str) -> Option<(f64, f64)> {
-    let start = line.find(key)? + key.len();
-    let end = line[start..].find(')')?;
-    let mut nums = line[start..start + end].split_whitespace();
-    let a = nums.next()?.parse::<f64>().ok()?;
-    let b = nums.next()?.parse::<f64>().ok()?;
-    Some((a, b))
-}
-
-fn extract_single_f64(line: &str, key: &str) -> Option<f64> {
-    let start = line.find(key)? + key.len();
-    let end = line[start..].find(')')?;
-    line[start..start + end].trim().parse::<f64>().ok()
-}
-
-fn extract_single_usize(line: &str, key: &str) -> Option<usize> {
-    let start = line.find(key)? + key.len();
-    let end = line[start..].find(')')?;
-    line[start..start + end].trim().parse::<usize>().ok()
-}
-
-fn extract_quoted(line: &str, key: &str) -> Option<String> {
-    let start = line.find(key)? + key.len();
-    let rest = line[start..].trim_start();
-    if let Some(after_quote) = rest.strip_prefix('"') {
-        let end = after_quote.find('"')?;
-        return Some(after_quote[..end].to_string());
-    }
-    let end = rest
-        .find(|c: char| c == ')' || c.is_whitespace())
-        .unwrap_or(rest.len());
-    if end == 0 {
-        return None;
-    }
-    Some(rest[..end].to_string())
-}
 fn parse_footprint_package(name: &str) -> FootprintPackage {
     let lower = name.to_ascii_lowercase();
     if lower.contains("0603") {
@@ -623,208 +873,322 @@ pub fn export_kicad_pcb_assembly(assembly: &PcbAssembly) -> String {
     out.push_str(")\n");
     out
 }
-/// Parse a KiCad 7/8 `.kicad_pcb` S-expression (with footprints, pads, zones, segments & vias)
-/// back into a canonical `PcbAssembly`.
-pub fn parse_kicad_pcb_assembly(input: &str, name: &str) -> Result<PcbAssembly, String> {
-    if !input.contains("(kicad_pcb") {
-        return Err("missing (kicad_pcb root expression".to_string());
-    }
-    let is_4layer = input.contains("\"In1.Cu\"")
-        || input.contains("\"In2.Cu\"")
-        || input.contains("(layers 4)");
-    let stackup = if is_4layer {
-        PcbStackup::fr4_4layer_1oz()
-    } else {
-        PcbStackup::fr4_2layer_1oz()
-    };
-    let board = parse_kicad_pcb(input, name, stackup)?;
+/// Parse a KiCad 5/6/7/8/9 `.kicad_pcb` S-expression with structured import diagnostics.
+pub fn parse_kicad_pcb_assembly_with_diagnostics(
+    input: &str,
+    name: &str,
+) -> Result<(PcbAssembly, Vec<KicadImportDiagnostic>), String> {
+    let root = parse_kicad_root(input)?;
+    let mut diags = Vec::new();
+    let stackup = detect_stackup_from_ast(&root);
+    let (board, net_names) = parse_board_from_root(&root, name, stackup, &mut diags)?;
 
     let mut footprints: Vec<PlacedFootprint> = Vec::new();
     let mut pours: Vec<CopperPour> = Vec::new();
 
-    struct FpAcc {
-        pkg_str: String,
-        bottom: bool,
-        x: f64,
-        y: f64,
-        rot: f64,
-        refdes: String,
-        value: String,
-        mpn: String,
-        pin_nets: Vec<(String, String)>,
-    }
+    for child in root.as_list().unwrap_or(&[]).iter().skip(1) {
+        match child.head() {
+            Some("footprint" | "module") => {
+                let items = child.as_list().unwrap_or(&[]);
+                let pkg_str = items
+                    .get(1)
+                    .and_then(LocatedSExpr::as_atom)
+                    .unwrap_or("R_0805")
+                    .to_string();
+                let bottom = child_atom(child, "layer").as_deref() == Some("B.Cu");
+                let (mut x, mut y, mut rot) = (0.0, 0.0, 0.0);
+                if let Some(at) = child.find_child("at") {
+                    x = parse_finite_f64_tok(at, 1, "footprint.at.x")?;
+                    y = parse_finite_f64_tok(at, 2, "footprint.at.y")?;
+                    if at.as_list().is_some_and(|v| v.len() > 3) {
+                        rot = parse_finite_f64_tok(at, 3, "footprint.at.rot").unwrap_or(0.0);
+                    }
+                }
+                let mut refdes = format!("U{}", footprints.len() + 1);
+                let mut value = String::new();
+                let mut mpn = String::new();
+                let mut pin_nets: Vec<(String, String)> = Vec::new();
+                let mut parsed_pads: Vec<LocalPad> = Vec::new();
 
-    let mut cur_fp: Option<FpAcc> = None;
-    let mut fp_depth: i32 = 0;
+                for sub in items.iter().skip(2) {
+                    match sub.head() {
+                        Some("property") => {
+                            let sl = sub.as_list().unwrap_or(&[]);
+                            let key = sl.get(1).and_then(LocatedSExpr::as_atom).unwrap_or("");
+                            let val = sl.get(2).and_then(LocatedSExpr::as_atom).unwrap_or("");
+                            match key {
+                                "Reference" => refdes = val.to_string(),
+                                "Value" => value = val.to_string(),
+                                "MPN" => mpn = val.to_string(),
+                                _ => {}
+                            }
+                        }
+                        Some("fp_text") => {
+                            let sl = sub.as_list().unwrap_or(&[]);
+                            let kind = sl.get(1).and_then(LocatedSExpr::as_atom).unwrap_or("");
+                            let val = sl.get(2).and_then(LocatedSExpr::as_atom).unwrap_or("");
+                            match kind {
+                                "reference" => refdes = val.to_string(),
+                                "value" => value = val.to_string(),
+                                _ => {}
+                            }
+                        }
+                        Some("pad") => {
+                            let pl = sub.as_list().unwrap_or(&[]);
+                            let pin = pl
+                                .get(1)
+                                .and_then(LocatedSExpr::as_atom)
+                                .unwrap_or("1")
+                                .to_string();
+                            let kind_tok = pl.get(2).and_then(LocatedSExpr::as_atom).unwrap_or("smd");
+                            let shape_tok = pl.get(3).and_then(LocatedSExpr::as_atom).unwrap_or("rect");
+                            let kind = match kind_tok {
+                                "thru_hole" | "np_thru_hole" => PadKind::ThroughHole,
+                                _ => PadKind::Smd,
+                            };
+                            let shape = match shape_tok {
+                                "circle" => PadShape::Circle,
+                                "oval" => PadShape::Oval,
+                                "rect" => PadShape::Rect,
+                                other => {
+                                    push_diag(
+                                        &mut diags,
+                                        sub.line(),
+                                        other,
+                                        "info",
+                                        format!("pad shape '{other}' on {refdes}.{pin} approximated as rect"),
+                                    );
+                                    PadShape::Rect
+                                }
+                            };
+                            let (mut px, mut py, mut prot) = (0.0, 0.0, 0.0);
+                            if let Some(pat) = sub.find_child("at") {
+                                px = parse_finite_f64_tok(pat, 1, "pad.at.x").unwrap_or(0.0);
+                                py = parse_finite_f64_tok(pat, 2, "pad.at.y").unwrap_or(0.0);
+                                if pat.as_list().is_some_and(|v| v.len() > 3) {
+                                    prot = parse_finite_f64_tok(pat, 3, "pad.at.rot").unwrap_or(0.0);
+                                }
+                            }
+                            let (mut pw, mut ph) = (0.6, 0.6);
+                            if let Some(psz) = sub.find_child("size") {
+                                pw = parse_finite_f64_tok(psz, 1, "pad.size.w").unwrap_or(0.6);
+                                ph = parse_finite_f64_tok(psz, 2, "pad.size.h").unwrap_or(pw);
+                            }
+                            // Rotate pad footprint rectangle into footprint-local axis alignment for rotated 90/270 deg pads.
+                            let rel_rot = ((prot - rot).rem_euclid(180.0) - 90.0).abs();
+                            let (eff_w, eff_h) = if rel_rot < 45.0 { (ph, pw) } else { (pw, ph) };
+                            let drill_mm = if let Some(dr) = sub.find_child("drill") {
+                                dr.as_list()
+                                    .and_then(|v| {
+                                        v.iter().skip(1).find_map(|tok| {
+                                            tok.as_atom().and_then(|s| s.parse::<f64>().ok())
+                                        })
+                                    })
+                                    .filter(|d| d.is_finite() && *d >= 0.0)
+                                    .unwrap_or(0.0)
+                            } else {
+                                0.0
+                            };
+                            if kind_tok != "np_thru_hole" {
+                                parsed_pads.push(LocalPad {
+                                    pin: pin.clone(),
+                                    kind,
+                                    shape,
+                                    x_mm: px,
+                                    y_mm: py,
+                                    width_mm: eff_w.max(0.05),
+                                    height_mm: eff_h.max(0.05),
+                                    drill_mm,
+                                });
+                            }
+                            if let Some(net_node) = sub.find_child("net") {
+                                let nl = net_node.as_list().unwrap_or(&[]);
+                                let net_name = if let Some(name_tok) =
+                                    nl.get(2).and_then(LocatedSExpr::as_atom)
+                                {
+                                    name_tok.to_string()
+                                } else if let Some(id_tok) = nl
+                                    .get(1)
+                                    .and_then(LocatedSExpr::as_atom)
+                                    .and_then(|s| s.parse::<usize>().ok())
+                                {
+                                    net_names.get(&id_tok).cloned().unwrap_or_default()
+                                } else {
+                                    String::new()
+                                };
+                                if !net_name.is_empty() {
+                                    pin_nets.push((pin, net_name));
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
 
-    let paren_delta = |s: &str| -> i32 {
-        let mut d = 0i32;
-        let mut in_str = false;
-        let mut esc = false;
-        for ch in s.chars() {
-            if esc {
-                esc = false;
-                continue;
-            }
-            match ch {
-                '\\' if in_str => esc = true,
-                '"' => in_str = !in_str,
-                '(' if !in_str => d += 1,
-                ')' if !in_str => d -= 1,
-                _ => {}
-            }
-        }
-        d
-    };
-
-    for raw_line in input.lines() {
-        let line = raw_line.trim();
-        if cur_fp.is_none() && line.starts_with("(footprint ") {
-            let pkg_str = extract_quoted(line, "(footprint ").unwrap_or_else(|| "R_0805".into());
-            let bottom = extract_quoted(line, "(layer ")
-                .map(|l| l == "B.Cu")
-                .unwrap_or(false);
-            fp_depth = paren_delta(line);
-            cur_fp = Some(FpAcc {
-                pkg_str,
-                bottom,
-                x: 0.0,
-                y: 0.0,
-                rot: 0.0,
-                refdes: format!("U{}", footprints.len() + 1),
-                value: String::new(),
-                mpn: String::new(),
-                pin_nets: Vec::new(),
-            });
-        } else if let Some(ref mut fp) = cur_fp {
-            let depth_before = fp_depth;
-            fp_depth += paren_delta(line);
-            if fp_depth <= 0 {
-                let done = cur_fp.take().unwrap();
-                let pkg = parse_footprint_package(&done.pkg_str);
-                let pairs: Vec<(&str, &str)> = done
-                    .pin_nets
+                let pkg = parse_footprint_package(&pkg_str);
+                let pairs: Vec<(&str, &str)> = pin_nets
                     .iter()
                     .map(|(p, n)| (p.as_str(), n.as_str()))
                     .collect();
-                footprints.push(place_footprint(
-                    done.refdes,
-                    done.value,
-                    done.mpn,
+                let mut placed = place_footprint(
+                    refdes,
+                    value,
+                    mpn,
                     pkg,
-                    done.x,
-                    done.y,
-                    done.rot,
-                    done.bottom,
+                    x,
+                    y,
+                    rot,
+                    bottom,
                     &pairs,
-                ));
-                fp_depth = 0;
-            } else if depth_before == 1 && line.starts_with("(at ") {
-                let inner = line.trim_start_matches("(at ").trim_end_matches(')');
-                let nums: Vec<f64> = inner
-                    .split_whitespace()
-                    .filter_map(|s| s.parse::<f64>().ok())
-                    .collect();
-                if nums.len() >= 2 {
-                    fp.x = nums[0];
-                    fp.y = nums[1];
+                );
+                // Preserve real third-party pad positions/dimensions/drills for non-ep footprints.
+                if !pkg_str.starts_with("ep:") && !parsed_pads.is_empty() {
+                    let mut min_x = f64::INFINITY;
+                    let mut max_x = f64::NEG_INFINITY;
+                    let mut min_y = f64::INFINITY;
+                    let mut max_y = f64::NEG_INFINITY;
+                    for p in &parsed_pads {
+                        min_x = min_x.min(p.x_mm - 0.5 * p.width_mm);
+                        max_x = max_x.max(p.x_mm + 0.5 * p.width_mm);
+                        min_y = min_y.min(p.y_mm - 0.5 * p.height_mm);
+                        max_y = max_y.max(p.y_mm + 0.5 * p.height_mm);
+                    }
+                    if min_x.is_finite() && max_x > min_x && max_y > min_y {
+                        placed.courtyard_w_mm = (max_x - min_x + 0.5).max(1.0);
+                        placed.courtyard_h_mm = (max_y - min_y + 0.5).max(1.0);
+                    }
+                    placed.local_pads = parsed_pads;
                 }
-                if nums.len() >= 3 {
-                    fp.rot = nums[2];
+                footprints.push(placed);
+            }
+            Some("zone") => {
+                if child.find_child("keepout").is_some() {
+                    push_diag(
+                        &mut diags,
+                        child.line(),
+                        "keepout",
+                        "info",
+                        "skipped keepout zone (non-copper)",
+                    );
+                    continue;
                 }
-            } else if line.starts_with("(layer ") && depth_before == 1 {
-                if let Some(l) = extract_quoted(line, "(layer ") {
-                    fp.bottom = l == "B.Cu";
+                let net_name = child_atom(child, "net_name").unwrap_or_else(|| {
+                    let nid = child_atom(child, "net")
+                        .and_then(|s| s.parse::<usize>().ok())
+                        .unwrap_or(0);
+                    net_names.get(&nid).cloned().unwrap_or_else(|| "GND".into())
+                });
+                let mut zone_layers: Vec<String> = Vec::new();
+                if let Some(l) = child_atom(child, "layer") {
+                    zone_layers.push(l);
                 }
-            } else if line.starts_with("(property \"Reference\"") {
-                if let Some(v) = extract_second_quoted(line) {
-                    fp.refdes = v;
+                if let Some(ls) = child.find_child("layers") {
+                    for tok in ls.as_list().unwrap_or(&[]).iter().skip(1) {
+                        if let Some(s) = tok.as_atom() {
+                            zone_layers.push(s.to_string());
+                        }
+                    }
                 }
-            } else if line.starts_with("(property \"Value\"") {
-                if let Some(v) = extract_second_quoted(line) {
-                    fp.value = v;
+                if zone_layers.is_empty() {
+                    zone_layers.push("B.Cu".to_string());
                 }
-            } else if line.starts_with("(property \"MPN\"") {
-                if let Some(v) = extract_second_quoted(line) {
-                    fp.mpn = v;
-                }
-            } else if line.starts_with("(fp_text reference ") {
-                if let Some(v) = extract_quoted(line, "(fp_text reference ") {
-                    fp.refdes = v;
-                }
-            } else if line.starts_with("(fp_text value ") {
-                if let Some(v) = extract_quoted(line, "(fp_text value ") {
-                    fp.value = v;
-                }
-            } else if line.starts_with("(pad ") {
-                let pin = line
-                    .strip_prefix("(pad \"")
-                    .and_then(|r| r.split('"').next())
-                    .unwrap_or("1")
-                    .to_string();
-                if let Some(net_pos) = line.find("(net ") {
-                    let net_slice = &line[net_pos + 5..];
-                    if let Some(q1) = net_slice.find('"') {
-                        if let Some(q2) = net_slice[q1 + 1..].find('"') {
-                            let net_name = net_slice[q1 + 1..q1 + 1 + q2].to_string();
-                            if !net_name.is_empty() {
-                                fp.pin_nets.push((pin, net_name));
+                let base_id = child_atom(child, "tstamp")
+                    .or_else(|| child_atom(child, "uuid"))
+                    .unwrap_or_else(|| format!("pour_{}", pours.len() + 1));
+                let clearance = child
+                    .find_child("connect_pads")
+                    .and_then(|cp| cp.find_child("clearance"))
+                    .and_then(|cl| parse_finite_f64_tok(cl, 1, "zone.clearance").ok())
+                    .filter(|c| *c >= 0.0)
+                    .unwrap_or(0.25);
+                let (thermal_gap, thermal_spoke) = if let Some(fill) = child.find_child("fill") {
+                    (
+                        fill.find_child("thermal_gap")
+                            .and_then(|g| parse_finite_f64_tok(g, 1, "zone.thermal_gap").ok())
+                            .filter(|v| *v >= 0.0)
+                            .unwrap_or(0.25),
+                        fill.find_child("thermal_bridge_width")
+                            .and_then(|w| parse_finite_f64_tok(w, 1, "zone.thermal_bridge_width").ok())
+                            .filter(|v| *v > 0.0)
+                            .unwrap_or(0.30),
+                    )
+                } else {
+                    (0.25, 0.30)
+                };
+
+                let mut x0 = f64::INFINITY;
+                let mut x1 = f64::NEG_INFINITY;
+                let mut y0 = f64::INFINITY;
+                let mut y1 = f64::NEG_INFINITY;
+                if let Some(poly) = child.find_child("polygon") {
+                    if let Some(pts) = poly.find_child("pts") {
+                        for pt in pts.find_children("xy") {
+                            if let Ok((px, py)) = parse_xy_node(pt, "zone.polygon.xy") {
+                                x0 = x0.min(px);
+                                x1 = x1.max(px);
+                                y0 = y0.min(py);
+                                y1 = y1.max(py);
                             }
                         }
                     }
                 }
-            }
-        } else if line.starts_with("(zone ") {
-            let net = extract_quoted(line, "(net_name ").unwrap_or_else(|| "GND".into());
-            let layer_s = extract_quoted(line, "(layer ").unwrap_or_else(|| "B.Cu".into());
-            let layer = CopperLayer::from_kicad_name(&layer_s).unwrap_or(CopperLayer::BCu);
-            let id = extract_quoted(line, "(tstamp ")
-                .or_else(|| extract_quoted(line, "(uuid "))
-                .unwrap_or_else(|| format!("pour_{}", pours.len() + 1));
-            let clearance = extract_single_f64(line, "(clearance ").unwrap_or(0.25);
-            let mut xs = Vec::new();
-            let mut ys = Vec::new();
-            let mut rest = line;
-            while let Some(pos) = rest.find("(xy ") {
-                if let Some((x, y)) = extract_pair(&rest[pos..], "(xy ") {
-                    xs.push(x);
-                    ys.push(y);
+                if !x0.is_finite() || !y0.is_finite() {
+                    push_diag(
+                        &mut diags,
+                        child.line(),
+                        "zone",
+                        "warning",
+                        "zone missing (polygon (pts ...)); skipped",
+                    );
+                    continue;
                 }
-                rest = &rest[pos + 4..];
+                for (li, layer_s) in zone_layers.iter().enumerate() {
+                    let Some(layer) = CopperLayer::from_kicad_name(layer_s) else {
+                        push_diag(
+                            &mut diags,
+                            child.line(),
+                            layer_s,
+                            "warning",
+                            format!("zone layer '{layer_s}' is outside supported 4-layer stackup; skipped"),
+                        );
+                        continue;
+                    };
+                    let id = if zone_layers.len() > 1 {
+                        format!("{base_id}_{li}")
+                    } else {
+                        base_id.clone()
+                    };
+                    pours.push(CopperPour {
+                        id,
+                        net: net_name.clone(),
+                        layer,
+                        x0_mm: x0,
+                        y0_mm: y0,
+                        x1_mm: x1,
+                        y1_mm: y1,
+                        clearance_mm: clearance,
+                        thermal_spoke_width_mm: thermal_spoke,
+                        thermal_gap_mm: thermal_gap,
+                        solid_connect: false,
+                    });
+                }
             }
-            if !xs.is_empty() {
-                let x0 = xs.iter().copied().fold(f64::INFINITY, f64::min);
-                let x1 = xs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-                let y0 = ys.iter().copied().fold(f64::INFINITY, f64::min);
-                let y1 = ys.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-                pours.push(CopperPour {
-                    id,
-                    net,
-                    layer,
-                    x0_mm: x0,
-                    y0_mm: y0,
-                    x1_mm: x1,
-                    y1_mm: y1,
-                    clearance_mm: clearance,
-                    thermal_spoke_width_mm: 0.30,
-                    thermal_gap_mm: 0.25,
-                    solid_connect: false,
-                });
-            }
+            _ => {}
         }
     }
 
-    Ok(PcbAssembly {
-        board,
-        footprints,
-        pours,
-    })
+    Ok((
+        PcbAssembly {
+            board,
+            footprints,
+            pours,
+        },
+        diags,
+    ))
 }
 
-fn extract_second_quoted(line: &str) -> Option<String> {
-    let mut parts = line.split('"');
-    let _ = parts.next()?;
-    let _ = parts.next()?;
-    let _ = parts.next()?;
-    Some(parts.next()?.to_string())
+/// Parse a KiCad 5/6/7/8/9 `.kicad_pcb` S-expression (with footprints, pads, zones, segments & vias)
+/// back into a canonical `PcbAssembly`.
+pub fn parse_kicad_pcb_assembly(input: &str, name: &str) -> Result<PcbAssembly, String> {
+    parse_kicad_pcb_assembly_with_diagnostics(input, name).map(|(asm, _)| asm)
 }

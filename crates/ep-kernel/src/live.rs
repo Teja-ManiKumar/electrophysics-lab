@@ -5282,11 +5282,7 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                 },
             };
 
-            let uses_sv_features = source.contains("`define")
-                || source.contains("`include")
-                || source.contains("`ifdef")
-                || source.contains("`ifndef")
-                || source.contains("`timescale")
+            let uses_sv_features = source.contains('`')
                 || source.contains("always_ff")
                 || source.contains("always_comb")
                 || source.contains("always_latch")

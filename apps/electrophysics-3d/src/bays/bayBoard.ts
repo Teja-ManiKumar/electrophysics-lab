@@ -136,6 +136,7 @@ export class BayBoard {
     this.breadboardBase.visible = !pcbMode;
     this.pcbBase.visible = pcbMode;
     this.pcbCadGroup.visible = pcbMode;
+    this.dynamicGroup.visible = !(pcbMode && this.pcbCadGroup.children.length > 0);
 
     const sig = JSON.stringify({
       pcbMode,
@@ -368,8 +369,9 @@ export class BayBoard {
     const S = 0.085;
     const cx = assembly.board.width_mm * 0.5;
     const cy = assembly.board.height_mm * 0.5;
-    const yTop = 0.375;
-    const yBot = 0.235;
+    // Align tracks/vias/footprints directly onto pcb-fr4-substrate (y = 0.95, h = 0.18 -> top 1.04, bot 0.86).
+    const yTop = 1.048;
+    const yBot = 0.854;
 
     // Copper tracks
     for (const seg of assembly.board.segments) {
@@ -397,10 +399,10 @@ export class BayBoard {
     // Plated vias
     for (const v of assembly.board.vias) {
       const viaMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(Math.max(0.02, (v.pad_diameter_mm * S) / 2), Math.max(0.02, (v.pad_diameter_mm * S) / 2), 0.16, 12),
+        new THREE.CylinderGeometry(Math.max(0.02, (v.pad_diameter_mm * S) / 2), Math.max(0.02, (v.pad_diameter_mm * S) / 2), 0.196, 12),
         new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.85, roughness: 0.25 })
       );
-      viaMesh.position.set((v.x_mm - cx) * S, 0.305, (v.y_mm - cy) * S);
+      viaMesh.position.set((v.x_mm - cx) * S, 0.95, (v.y_mm - cy) * S);
       viaMesh.name = `pcb-via-${v.net}-${v.id}`;
       this.pcbCadGroup.add(viaMesh);
     }
@@ -447,5 +449,6 @@ export class BayBoard {
       ring.position.set((v.xMm - cx) * S, yTop + 0.06, (v.yMm - cy) * S);
       this.pcbCadGroup.add(ring);
     }
+    this.dynamicGroup.visible = !(this.pcbCadGroup.visible && this.pcbCadGroup.children.length > 0);
   }
 }

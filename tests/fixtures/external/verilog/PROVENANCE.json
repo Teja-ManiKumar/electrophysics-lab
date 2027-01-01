@@ -1,0 +1,37 @@
+{
+  "schemaVersion": "ep-external-provenance/1",
+  "kind": "verilog",
+  "files": [
+    {
+      "file": "tt_um_example.v",
+      "repoUrl": "https://github.com/TinyTapeout/ttsky-verilog-template",
+      "commitSha": "9b7c4c5441c83268b3e53596b471a4e92a3e2ab5",
+      "upstreamPath": "src/project.v",
+      "license": "Apache-2.0",
+      "topModule": "tt_um_example",
+      "bytes": 939,
+      "sha256": "12a9f357046260ef83731e20f3c35ecc0bf698292d306e0ef080bc09ea783983"
+    },
+    {
+      "file": "bitty_alu.v",
+      "repoUrl": "https://github.com/Molidier/bitty-tt-sky130",
+      "commitSha": "3d4888b70d445fb4d54073833e57b4a45282c57d",
+      "upstreamPath": "src/alu.v",
+      "license": "Apache-2.0",
+      "topModule": "alu",
+      "bytes": 1171,
+      "sha256": "e5d1ae6c7a0ffa72cf5b25a53458038a28ad72114c784180da25a3bf0e8af897"
+    },
+    {
+      "file": "bitty_uart_tx.v",
+      "repoUrl": "https://github.com/Molidier/bitty-tt-sky130",
+      "commitSha": "3d4888b70d445fb4d54073833e57b4a45282c57d",
+      "upstreamPath": "src/uart_tx.v",
+      "license": "Apache-2.0",
+      "topModule": "uart_tx",
+      "bytes": 3974,
+      "sha256": "f2864d76fbb900d98dfc1b0a07eec8e11d9fcbbcc8f88c71ae6fa08b945d3280"
+    }
+  ],
+  "totalBytes": 6084
+}

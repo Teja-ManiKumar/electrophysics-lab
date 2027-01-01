@@ -146,7 +146,7 @@ export function MultiScaleBreadcrumbBar({
         {!compact &&
           SCALE_LEVELS.map((lvl, idx) => {
             const desc = getScaleDescriptor(lvl, {
-              branch: drilldown.branch,
+              branch: activeWorkspace === 'quantum' ? 'quantum' : 'silicon',
               deviceTrack: drilldown.deviceTrack,
             });
             const active = activeWorkspace !== 'multiphysics' && lvl === drilldown.level;

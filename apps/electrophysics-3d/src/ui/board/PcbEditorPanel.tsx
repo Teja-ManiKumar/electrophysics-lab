@@ -1138,8 +1138,17 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
       {fab && (
         <div style={{ marginTop: 8, background: '#141518', border: '1px solid rgba(255,255,255,0.09)', borderRadius: 4, padding: 7 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, fontFamily: 'monospace', marginBottom: 5 }}>
-            <span style={{ color: fab.signoffPass ? '#4ade80' : '#f87171', fontWeight: 700 }}>
-              {fab.signoffPass ? 'SIGNOFF: PASS' : `SIGNOFF: ${fab.violations.length} DRC ERR`}
+            <span
+              style={{
+                color: !fab.signoffPass ? '#f87171' : fab.unroutedCount > 0 ? '#fbbf24' : '#4ade80',
+                fontWeight: 700,
+              }}
+            >
+              {!fab.signoffPass
+                ? `SIGNOFF: ${fab.violations.length} DRC ERR`
+                : fab.unroutedCount > 0
+                  ? `DRC PASS (${fab.unroutedCount} UNROUTED)`
+                  : 'SIGNOFF: PASS'}
             </span>
             <span style={{ color: '#93c5fd' }}>
               Airwires: {fab.unroutedCount} · SHA: {fab.bundleSha256.slice(0, 10)}

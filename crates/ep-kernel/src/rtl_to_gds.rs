@@ -23,7 +23,7 @@ use ep_logic::{
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
-const MAX_MAPPED_STD_CELLS: usize = 96;
+const MAX_MAPPED_STD_CELLS: usize = 256;
 const TRACK_PITCH_NM: i32 = 380;
 const TRACK_HALF_W_NM: i32 = 90;
 const VIA_HALF_NM: i32 = 75;

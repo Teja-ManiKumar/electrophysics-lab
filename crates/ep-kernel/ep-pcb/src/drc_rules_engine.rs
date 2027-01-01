@@ -56,19 +56,86 @@ impl SExpr {
     }
 }
 
+/// Line-annotated S-expression node for accurate fail-closed diagnostics.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LocatedSExpr {
+    Atom { text: String, line: usize },
+    List { items: Vec<LocatedSExpr>, line: usize },
+}
+
+impl LocatedSExpr {
+    pub fn line(&self) -> usize {
+        match self {
+            LocatedSExpr::Atom { line, .. } | LocatedSExpr::List { line, .. } => *line,
+        }
+    }
+
+    pub fn as_atom(&self) -> Option<&str> {
+        match self {
+            LocatedSExpr::Atom { text, .. } => Some(text.as_str()),
+            LocatedSExpr::List { .. } => None,
+        }
+    }
+
+    pub fn as_list(&self) -> Option<&[LocatedSExpr]> {
+        match self {
+            LocatedSExpr::List { items, .. } => Some(items.as_slice()),
+            LocatedSExpr::Atom { .. } => None,
+        }
+    }
+
+    pub fn head(&self) -> Option<&str> {
+        self.as_list()
+            .and_then(|v| v.first())
+            .and_then(LocatedSExpr::as_atom)
+    }
+
+    pub fn find_child(&self, tag: &str) -> Option<&LocatedSExpr> {
+        self.as_list()?
+            .iter()
+            .skip(1)
+            .find(|child| child.head() == Some(tag))
+    }
+
+    pub fn find_children<'a>(&'a self, tag: &'a str) -> impl Iterator<Item = &'a LocatedSExpr> {
+        self.as_list()
+            .unwrap_or(&[])
+            .iter()
+            .skip(1)
+            .filter(move |child| child.head() == Some(tag))
+    }
+
+    pub fn into_sexpr(self) -> SExpr {
+        match self {
+            LocatedSExpr::Atom { text, .. } => SExpr::Atom(text),
+            LocatedSExpr::List { items, .. } => {
+                SExpr::List(items.into_iter().map(LocatedSExpr::into_sexpr).collect())
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Tok {
-    LParen,
-    RParen,
-    Atom(String),
+    LParen(usize),
+    RParen(usize),
+    Atom(String, usize),
 }
+
+const MAX_SEXPR_DEPTH: usize = 128;
 
 fn tokenize_sexpr(src: &str) -> Result<Vec<Tok>, String> {
     let mut out = Vec::new();
     let bytes = src.as_bytes();
     let mut i = 0usize;
+    let mut line = 1usize;
     while i < bytes.len() {
         let b = bytes[i];
+        if b == b'\n' {
+            line += 1;
+            i += 1;
+            continue;
+        }
         if b.is_ascii_whitespace() {
             i += 1;
             continue;
@@ -80,29 +147,37 @@ fn tokenize_sexpr(src: &str) -> Result<Vec<Tok>, String> {
             continue;
         }
         if b == b'(' {
-            out.push(Tok::LParen);
+            out.push(Tok::LParen(line));
             i += 1;
             continue;
         }
         if b == b')' {
-            out.push(Tok::RParen);
+            out.push(Tok::RParen(line));
             i += 1;
             continue;
         }
         if b == b'"' {
+            let start_line = line;
             i += 1;
             let mut s = String::new();
             let mut closed = false;
             while i < bytes.len() {
                 let c = bytes[i];
                 if c == b'\\' && i + 1 < bytes.len() {
-                    let next = bytes[i + 1] as char;
+                    let rest = &src[i + 1..];
+                    let Some(next) = rest.chars().next() else {
+                        break;
+                    };
+                    if next == '\n' {
+                        line += 1;
+                    }
                     s.push(match next {
                         'n' => '\n',
+                        'r' => '\r',
                         't' => '\t',
                         other => other,
                     });
-                    i += 2;
+                    i += 1 + next.len_utf8();
                     continue;
                 }
                 if c == b'"' {
@@ -110,63 +185,101 @@ fn tokenize_sexpr(src: &str) -> Result<Vec<Tok>, String> {
                     i += 1;
                     break;
                 }
-                s.push(c as char);
-                i += 1;
+                if c == b'\n' {
+                    line += 1;
+                }
+                let ch = src[i..].chars().next().ok_or_else(|| {
+                    format!("line {start_line}: invalid UTF-8 inside quoted string")
+                })?;
+                s.push(ch);
+                i += ch.len_utf8();
             }
             if !closed {
-                return Err("unterminated quoted string in S-expression".into());
+                return Err(format!(
+                    "line {start_line}: unterminated quoted string in S-expression"
+                ));
             }
-            out.push(Tok::Atom(s));
+            out.push(Tok::Atom(s, start_line));
             continue;
         }
         let start = i;
-        while i < bytes.len()
-            && !bytes[i].is_ascii_whitespace()
-            && bytes[i] != b'('
-            && bytes[i] != b')'
-            && bytes[i] != b'"'
-        {
-            i += 1;
+        let tok_line = line;
+        while i < bytes.len() {
+            let ch = src[i..].chars().next().unwrap_or(' ');
+            if ch.is_ascii_whitespace() || ch == '(' || ch == ')' || ch == '"' {
+                break;
+            }
+            i += ch.len_utf8();
         }
-        out.push(Tok::Atom(src[start..i].to_string()));
+        out.push(Tok::Atom(src[start..i].to_string(), tok_line));
     }
     Ok(out)
 }
 
-fn parse_sexpr_node(toks: &[Tok], pos: &mut usize) -> Result<SExpr, String> {
+fn parse_sexpr_node_located(
+    toks: &[Tok],
+    pos: &mut usize,
+    depth: usize,
+) -> Result<LocatedSExpr, String> {
+    if depth > MAX_SEXPR_DEPTH {
+        let ln = toks
+            .get(*pos)
+            .map(|t| match t {
+                Tok::LParen(l) | Tok::RParen(l) | Tok::Atom(_, l) => *l,
+            })
+            .unwrap_or(0);
+        return Err(format!(
+            "line {ln}: S-expression nesting depth exceeds limit {MAX_SEXPR_DEPTH}"
+        ));
+    }
     if *pos >= toks.len() {
         return Err("unexpected end of S-expression".into());
     }
     match &toks[*pos] {
-        Tok::Atom(s) => {
+        Tok::Atom(s, ln) => {
             *pos += 1;
-            Ok(SExpr::Atom(s.clone()))
+            Ok(LocatedSExpr::Atom {
+                text: s.clone(),
+                line: *ln,
+            })
         }
-        Tok::LParen => {
+        Tok::LParen(open_line) => {
+            let open_line = *open_line;
             *pos += 1;
             let mut items = Vec::new();
             while *pos < toks.len() {
-                if toks[*pos] == Tok::RParen {
+                if matches!(toks[*pos], Tok::RParen(_)) {
                     *pos += 1;
-                    return Ok(SExpr::List(items));
+                    return Ok(LocatedSExpr::List {
+                        items,
+                        line: open_line,
+                    });
                 }
-                items.push(parse_sexpr_node(toks, pos)?);
+                items.push(parse_sexpr_node_located(toks, pos, depth + 1)?);
             }
-            Err("unclosed '(' in S-expression".into())
+            Err(format!("line {open_line}: unclosed '(' in S-expression"))
         }
-        Tok::RParen => Err("unexpected ')' in S-expression".into()),
+        Tok::RParen(ln) => Err(format!("line {ln}: unexpected ')' in S-expression")),
     }
 }
 
-/// Parse one or more top-level S-expressions from text.
-pub fn parse_sexpr_document(src: &str) -> Result<Vec<SExpr>, String> {
+/// Parse one or more top-level S-expressions with source line annotations.
+pub fn parse_sexpr_located(src: &str) -> Result<Vec<LocatedSExpr>, String> {
     let toks = tokenize_sexpr(src)?;
     let mut pos = 0usize;
     let mut nodes = Vec::new();
     while pos < toks.len() {
-        nodes.push(parse_sexpr_node(&toks, &mut pos)?);
+        nodes.push(parse_sexpr_node_located(&toks, &mut pos, 0)?);
     }
     Ok(nodes)
+}
+
+/// Parse one or more top-level S-expressions from text.
+pub fn parse_sexpr_document(src: &str) -> Result<Vec<SExpr>, String> {
+    Ok(parse_sexpr_located(src)?
+        .into_iter()
+        .map(LocatedSExpr::into_sexpr)
+        .collect())
 }
 
 // ---------------------------------------------------------------------------

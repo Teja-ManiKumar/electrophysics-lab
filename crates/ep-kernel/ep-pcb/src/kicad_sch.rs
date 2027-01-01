@@ -1,5 +1,7 @@
 //! Wave 10D (#185) — Lossless KiCad 8 `.kicad_sch` S-Expression Exporter & Parser.
 
+use crate::drc_rules_engine::{parse_sexpr_located, LocatedSExpr};
+use crate::kicad_io::KicadImportDiagnostic;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
@@ -110,103 +112,162 @@ pub fn export_kicad_sch(sch: &KicadSchematic) -> String {
     out
 }
 
-fn extract_quoted_after(s: &str, key: &str) -> Option<String> {
-    let pos = s.find(key)?;
-    let rest = &s[pos + key.len()..];
-    let q0 = rest.find('"')?;
-    let after = &rest[q0 + 1..];
-    let q1 = after.find('"')?;
-    Some(after[..q1].to_string())
+fn parse_sch_f64(node: &LocatedSExpr, idx: usize, ctx: &str) -> Result<f64, String> {
+    let atom = node
+        .as_list()
+        .and_then(|v| v.get(idx))
+        .and_then(LocatedSExpr::as_atom)
+        .ok_or_else(|| format!("line {}: missing numeric arg #{idx} in {ctx}", node.line()))?;
+    let val = atom
+        .parse::<f64>()
+        .map_err(|_| format!("line {}: invalid float '{atom}' in {ctx}", node.line()))?;
+    if !val.is_finite() {
+        return Err(format!("line {}: non-finite float '{atom}' in {ctx}", node.line()));
+    }
+    Ok(val)
 }
 
-fn extract_nums_after(s: &str, key: &str, count: usize) -> Option<Vec<f64>> {
-    let pos = s.find(key)?;
-    let rest = &s[pos + key.len()..];
-    let end = rest.find(')')?;
-    let vals: Vec<f64> = rest[..end]
-        .split_whitespace()
-        .take(count)
-        .filter_map(|t| t.parse::<f64>().ok())
-        .collect();
-    if vals.len() == count {
-        Some(vals)
-    } else {
-        None
+/// Parse a KiCad 6/7/8/9 `.kicad_sch` S-expression with structured diagnostics.
+pub fn parse_kicad_sch_with_diagnostics(
+    input: &str,
+) -> Result<(KicadSchematic, Vec<KicadImportDiagnostic>), String> {
+    let docs = parse_sexpr_located(input)?;
+    let root = docs
+        .into_iter()
+        .next()
+        .ok_or_else(|| "empty .kicad_sch document".to_string())?;
+    if root.head() != Some("kicad_sch") {
+        return Err(format!(
+            "line {}: expected (kicad_sch ...) root expression, found '{}'",
+            root.line(),
+            root.head().unwrap_or("<atom>")
+        ));
     }
-}
 
-/// Parse a KiCad 8 `.kicad_sch` S-expression back into `KicadSchematic`.
-pub fn parse_kicad_sch(input: &str) -> Result<KicadSchematic, String> {
-    if !input.contains("(kicad_sch") {
-        return Err("missing (kicad_sch root expression".into());
-    }
-    let title = extract_quoted_after(input, "(title ").unwrap_or_else(|| "Untitled".into());
+    let mut diags = Vec::new();
+    let title = root
+        .find_child("title_block")
+        .and_then(|tb| tb.find_child("title"))
+        .and_then(|t| t.as_list())
+        .and_then(|v| v.get(1))
+        .and_then(LocatedSExpr::as_atom)
+        .unwrap_or("Untitled")
+        .to_string();
+
     let mut symbols = Vec::new();
     let mut wires = Vec::new();
     let mut labels = Vec::new();
 
-    let mut cur_sym: Option<KicadSchSymbol> = None;
-
-    for raw in input.lines() {
-        let line = raw.trim();
-        if line.starts_with("(symbol (lib_id ") {
-            let lib_id = extract_quoted_after(line, "(lib_id ")
-                .ok_or_else(|| "symbol missing lib_id".to_string())?;
-            let at = extract_nums_after(line, "(at ", 3)
-                .ok_or_else(|| "symbol missing (at x y rot)".to_string())?;
-            cur_sym = Some(KicadSchSymbol {
-                lib_id,
-                refdes: String::new(),
-                value: String::new(),
-                x_mm: at[0],
-                y_mm: at[1],
-                rotation_deg: at[2],
-            });
-        } else if line.starts_with("(property \"Reference\"") {
-            if let Some(ref mut sym) = cur_sym {
-                if let Some(val) = extract_quoted_after(line, "\"Reference\" ") {
-                    sym.refdes = val;
+    for child in root.as_list().unwrap_or(&[]).iter().skip(1) {
+        match child.head() {
+            Some("symbol") => {
+                // Only placed top-level symbols carry (lib_id ...); embedded (lib_symbols ...) are ignored.
+                let Some(lib_node) = child.find_child("lib_id") else {
+                    continue;
+                };
+                let lib_id = lib_node
+                    .as_list()
+                    .and_then(|v| v.get(1))
+                    .and_then(LocatedSExpr::as_atom)
+                    .ok_or_else(|| format!("line {}: symbol missing lib_id string", child.line()))?
+                    .to_string();
+                let at = child
+                    .find_child("at")
+                    .ok_or_else(|| format!("line {}: symbol missing (at x y rot)", child.line()))?;
+                let x_mm = parse_sch_f64(at, 1, "symbol.at.x")?;
+                let y_mm = parse_sch_f64(at, 2, "symbol.at.y")?;
+                let rotation_deg = if at.as_list().is_some_and(|v| v.len() > 3) {
+                    parse_sch_f64(at, 3, "symbol.at.rot").unwrap_or(0.0)
+                } else {
+                    0.0
+                };
+                let mut refdes = String::new();
+                let mut value = String::new();
+                for prop in child.find_children("property") {
+                    let pl = prop.as_list().unwrap_or(&[]);
+                    let key = pl.get(1).and_then(LocatedSExpr::as_atom).unwrap_or("");
+                    let val = pl.get(2).and_then(LocatedSExpr::as_atom).unwrap_or("");
+                    match key {
+                        "Reference" => refdes = val.to_string(),
+                        "Value" => value = val.to_string(),
+                        _ => {}
+                    }
+                }
+                symbols.push(KicadSchSymbol {
+                    lib_id,
+                    refdes,
+                    value,
+                    x_mm,
+                    y_mm,
+                    rotation_deg,
+                });
+            }
+            Some("wire") => {
+                let pts = child
+                    .find_child("pts")
+                    .ok_or_else(|| format!("line {}: wire missing (pts ...)", child.line()))?;
+                let mut coords = Vec::new();
+                for xy in pts.find_children("xy") {
+                    coords.push((
+                        parse_sch_f64(xy, 1, "wire.xy.x")?,
+                        parse_sch_f64(xy, 2, "wire.xy.y")?,
+                    ));
+                }
+                if coords.len() < 2 {
+                    return Err(format!(
+                        "line {}: wire requires at least 2 (xy ...) points",
+                        child.line()
+                    ));
+                }
+                for pair in coords.windows(2) {
+                    wires.push(KicadSchWire {
+                        x1_mm: pair[0].0,
+                        y1_mm: pair[0].1,
+                        x2_mm: pair[1].0,
+                        y2_mm: pair[1].1,
+                    });
                 }
             }
-        } else if line.starts_with("(property \"Value\"") {
-            if let Some(ref mut sym) = cur_sym {
-                if let Some(val) = extract_quoted_after(line, "\"Value\" ") {
-                    sym.value = val;
-                }
+            Some(kind @ ("label" | "global_label" | "hierarchical_label")) => {
+                let text = child
+                    .as_list()
+                    .and_then(|v| v.get(1))
+                    .and_then(LocatedSExpr::as_atom)
+                    .ok_or_else(|| format!("line {}: {kind} missing text", child.line()))?
+                    .to_string();
+                let at = child
+                    .find_child("at")
+                    .ok_or_else(|| format!("line {}: {kind} missing (at x y)", child.line()))?;
+                labels.push(KicadSchLabel {
+                    text,
+                    x_mm: parse_sch_f64(at, 1, "label.at.x")?,
+                    y_mm: parse_sch_f64(at, 2, "label.at.y")?,
+                });
             }
-        } else if line == ")" {
-            if let Some(sym) = cur_sym.take() {
-                symbols.push(sym);
+            Some(tag @ ("sheet" | "bus" | "bus_entry" | "junction" | "no_connect" | "embedded_fonts")) => {
+                diags.push(KicadImportDiagnostic {
+                    line: child.line(),
+                    token: tag.to_string(),
+                    severity: "info".to_string(),
+                    message: format!("schematic element '({tag} ...)' parsed and preserved outside flat netlist"),
+                });
             }
-        } else if line.starts_with("(wire ") {
-            let first = line.find("(xy ").ok_or("wire missing first xy")?;
-            let p1 = extract_nums_after(&line[first..], "(xy ", 2).ok_or("wire bad xy1")?;
-            let second_rel = line[first + 4..]
-                .find("(xy ")
-                .ok_or("wire missing second xy")?;
-            let p2 = extract_nums_after(&line[first + 4 + second_rel..], "(xy ", 2)
-                .ok_or("wire bad xy2")?;
-            wires.push(KicadSchWire {
-                x1_mm: p1[0],
-                y1_mm: p1[1],
-                x2_mm: p2[0],
-                y2_mm: p2[1],
-            });
-        } else if line.starts_with("(label ") {
-            let text = extract_quoted_after(line, "(label ").ok_or("label missing text")?;
-            let at = extract_nums_after(line, "(at ", 2).ok_or("label missing (at x y)")?;
-            labels.push(KicadSchLabel {
-                text,
-                x_mm: at[0],
-                y_mm: at[1],
-            });
+            _ => {}
         }
     }
 
-    Ok(KicadSchematic {
-        title,
-        symbols,
-        wires,
-        labels,
-    })
+    Ok((
+        KicadSchematic {
+            title,
+            symbols,
+            wires,
+            labels,
+        },
+        diags,
+    ))
+}
+
+/// Parse a KiCad 6/7/8/9 `.kicad_sch` S-expression back into `KicadSchematic`.
+pub fn parse_kicad_sch(input: &str) -> Result<KicadSchematic, String> {
+    parse_kicad_sch_with_diagnostics(input).map(|(sch, _)| sch)
 }

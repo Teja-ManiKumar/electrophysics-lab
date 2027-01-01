@@ -524,6 +524,7 @@ pub struct PcbKicadSchRoundtripResponse {
     pub kicad_sch_text: String,
     pub parsed: ep_pcb::KicadSchematic,
     pub lossless_verified: bool,
+    pub diagnostics: Vec<ep_pcb::KicadImportDiagnostic>,
 }
 
 pub fn dispatch_pcb_kicad_sch_roundtrip(
@@ -543,8 +544,8 @@ pub fn dispatch_pcb_kicad_sch_roundtrip(
             ProvenanceBadge::SimulatedPhysicsModel,
         );
     };
-    match ep_pcb::parse_kicad_sch(&kicad_sch_text) {
-        Ok(parsed) => {
+    match ep_pcb::parse_kicad_sch_with_diagnostics(&kicad_sch_text) {
+        Ok((parsed, diagnostics)) => {
             let lossless_verified = orig.as_ref().map(|o| o == &parsed).unwrap_or(true);
             LiveResponse::ok(
                 req,
@@ -556,6 +557,7 @@ pub fn dispatch_pcb_kicad_sch_roundtrip(
                     kicad_sch_text,
                     parsed,
                     lossless_verified,
+                    diagnostics,
                 })
                 .unwrap_or_default(),
             )

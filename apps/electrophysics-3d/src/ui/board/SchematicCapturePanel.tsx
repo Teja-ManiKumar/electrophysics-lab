@@ -125,13 +125,18 @@ export function SchematicCapturePanel({
     }
   };
 
+  const ercInputKey = useMemo(
+    () => JSON.stringify({ supplyV, components }),
+    [supplyV, components],
+  );
+
   useEffect(() => {
     void runErc(false);
     return () => {
       ercSeqRef.current += 1;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [components, supplyV]);
+  }, [ercInputKey]);
 
   const toSvgCoords = (ev: React.MouseEvent<SVGSVGElement>): SchematicPoint => {
     const svg = svgRef.current;
