@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { kernelClient } from '../../desktop/kernelClient.js';
+import { desktopBridge } from '../../desktop/bridge.js';
 import { flashToast, setCrossProbe, store } from '../../state/store.js';
 import { applyForwardAnnotation, diffSchematicAndPcb } from '../../bays/board/schematicSync.js';
 import {
@@ -151,6 +152,107 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
   const [kicadPreview, setKicadPreview] = useState<string | null>(null);
   const liveSyncDiff = useMemo(() => diffSchematicAndPcb(schematicNetlist, assembly), [schematicNetlist, assembly]);
   const kicadInputRef = useRef<HTMLInputElement | null>(null);
+  const vnaInputRef = useRef<HTMLInputElement | null>(null);
+  const [vnaResult, setVnaResult] = useState<{
+    name: string;
+    ports: number;
+    pointCount: number;
+    fMinGhz: number;
+    fMaxGhz: number;
+    passivePass: boolean;
+    maxSingularValue: number;
+    overlapPoints: number;
+    s21RmseDb: number | null;
+    s11RmseDb: number | null;
+    validationTier: string;
+    notes: string;
+  } | null>(null);
+  const [vnaError, setVnaError] = useState<string | null>(null);
+
+  const importVnaTouchstoneText = async (text: string, filename: string) => {
+    setVnaError(null);
+    const ports = /\.s1p$/i.test(filename) ? 1 : 2;
+    const simPoints = sipi?.channel.sParams.map((p) => ({
+      freqMhz: p.freqMhz,
+      s11Mag: Math.pow(10, p.s11Db / 20),
+      s11Db: p.s11Db,
+      s21Mag: Math.pow(10, p.s21Db / 20),
+      s21Db: p.s21Db,
+      passiveSum: Math.pow(10, p.s11Db / 10) + Math.pow(10, p.s21Db / 10),
+    }));
+    const resp = await kernelClient.dispatch('board', {
+      kind: 'pcbTouchstoneCompare',
+      touchstoneText: text,
+      ports,
+      simPoints: simPoints && simPoints.length >= 2 ? simPoints : undefined,
+    });
+    if (!resp.admitted || !resp.data) {
+      setVnaResult(null);
+      setVnaError(resp.reason ?? 'Touchstone import refused');
+      flashToast(`VNA import refused: ${resp.reason ?? 'invalid file'}`);
+      return;
+    }
+    const d = resp.data as {
+      parsed: { ports: number; pointCount: number; fMinGhz: number; fMaxGhz: number; passivePass: boolean; maxSingularValue: number };
+      overlapPoints: number;
+      s21RmseDb: number | null;
+      s11RmseDb: number | null;
+      validationTier: string;
+      notes: string;
+    };
+    setVnaResult({
+      name: filename,
+      ports: d.parsed.ports,
+      pointCount: d.parsed.pointCount,
+      fMinGhz: d.parsed.fMinGhz,
+      fMaxGhz: d.parsed.fMaxGhz,
+      passivePass: d.parsed.passivePass,
+      maxSingularValue: d.parsed.maxSingularValue,
+      overlapPoints: d.overlapPoints,
+      s21RmseDb: d.s21RmseDb,
+      s11RmseDb: d.s11RmseDb,
+      validationTier: d.validationTier,
+      notes: d.notes,
+    });
+    setPreviewTab('sipi');
+    flashToast(`Loaded VNA ${filename} (${d.parsed.pointCount} pts, passive=${d.parsed.passivePass})`);
+  };
+
+  const openKicadWithNativeFallback = async () => {
+    const dlg = await desktopBridge.openNativeFileDialog({
+      title: 'Import .kicad_pcb Board',
+      filters: [{ name: 'PCB Layout', extensions: ['kicad_pcb', 'txt'] }],
+    });
+    if (dlg.available) {
+      if (dlg.cancelled || !dlg.accepted || !dlg.path) return;
+      const rf = await desktopBridge.readProjectFile(dlg.path);
+      if (rf.ok) {
+        await importKicadPcbText(rf.text, rf.name.replace(/\.kicad_pcb$/i, ''));
+      } else {
+        flashToast(`PCB read failed: ${rf.reason ?? 'unknown error'}`);
+      }
+      return;
+    }
+    kicadInputRef.current?.click();
+  };
+
+  const openVnaWithNativeFallback = async () => {
+    const dlg = await desktopBridge.openNativeFileDialog({
+      title: 'Import Touchstone VNA Sweep (.s1p / .s2p)',
+      filters: [{ name: 'Touchstone S-Parameters', extensions: ['s2p', 's1p'] }],
+    });
+    if (dlg.available) {
+      if (dlg.cancelled || !dlg.accepted || !dlg.path) return;
+      const rf = await desktopBridge.readProjectFile(dlg.path);
+      if (rf.ok) {
+        await importVnaTouchstoneText(rf.text, rf.name);
+      } else {
+        setVnaError(rf.reason ?? 'VNA read failed');
+      }
+      return;
+    }
+    vnaInputRef.current?.click();
+  };
   const [tool, setTool] = useState<PcbTool>('select');
   const [activeLayer, setActiveLayer] = useState<CopperLayerId>('FCu');
   const [gridMm, setGridMm] = useState<number>(1.0);
@@ -1083,7 +1185,7 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
         <button
           data-testid="pcb-import-kicad-btn"
           disabled={busy}
-          onClick={() => kicadInputRef.current?.click()}
+          onClick={() => void openKicadWithNativeFallback()}
           style={{
             flex: 1,
             background: '#22242b',
@@ -1098,6 +1200,37 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
         >
           Import .kicad_pcb
         </button>
+        <button
+          data-testid="pcb-import-vna-btn"
+          disabled={busy}
+          onClick={() => void openVnaWithNativeFallback()}
+          style={{
+            flex: 1,
+            background: '#22242b',
+            border: '1px solid rgba(56, 189, 248, 0.35)',
+            color: '#e0f2fe',
+            borderRadius: 5,
+            padding: '4px 6px',
+            fontSize: 10.5,
+            fontWeight: 600,
+            cursor: 'pointer',
+          }}
+        >
+          Import VNA .s2p
+        </button>
+        <input
+          ref={vnaInputRef}
+          data-testid="pcb-import-vna-input"
+          type="file"
+          accept=".s1p,.s2p"
+          style={{ display: 'none' }}
+          onChange={(ev) => {
+            const file = ev.target.files?.[0];
+            if (!file) return;
+            void file.text().then((txt) => importVnaTouchstoneText(txt, file.name));
+            ev.target.value = '';
+          }}
+        />
         <input
           ref={kicadInputRef}
           data-testid="pcb-import-kicad-input"
@@ -1237,6 +1370,34 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
                 </>
               ) : (
                 <div>Click &quot;Run SI/PI + Fab Signoff&quot; to sweep S-parameters &amp; PDN Z(f).</div>
+              )}
+              {vnaError && (
+                <div data-testid="pcb-vna-error" style={{ color: '#fca5a5', marginTop: 4 }}>
+                  VNA Refused: {vnaError}
+                </div>
+              )}
+              {vnaResult && (
+                <div
+                  data-testid="pcb-vna-report"
+                  style={{
+                    marginTop: 5,
+                    padding: '4px 6px',
+                    borderRadius: 4,
+                    background: '#0b0d11',
+                    border: vnaResult.passivePass ? '1px solid rgba(52, 211, 153, 0.35)' : '1px solid rgba(248, 113, 113, 0.45)',
+                    color: '#cbd5e1',
+                  }}
+                >
+                  <div style={{ fontWeight: 700, color: vnaResult.passivePass ? '#6ee7b7' : '#fca5a5' }}>
+                    VNA {vnaResult.name} · {vnaResult.pointCount} pts ({vnaResult.fMinGhz.toFixed(2)}–{vnaResult.fMaxGhz.toFixed(2)} GHz) · σ_max={vnaResult.maxSingularValue.toFixed(4)}
+                  </div>
+                  <div>
+                    {vnaResult.overlapPoints > 0
+                      ? `Overlap=${vnaResult.overlapPoints} pts · S21 RMSE=${vnaResult.s21RmseDb?.toFixed(2) ?? '—'} dB · S11 RMSE=${vnaResult.s11RmseDb?.toFixed(2) ?? '—'} dB`
+                      : vnaResult.notes}
+                  </div>
+                  <div style={{ color: '#fcd34d', fontSize: 8.8 }}>Tier: {vnaResult.validationTier}</div>
+                </div>
               )}
             </div>
           ) : previewTab === 'drc' && fab.violations.length > 0 ? (

@@ -884,6 +884,18 @@ export function App() {
     const b = bundleRef.current;
     if (!b) return;
     b.world.setBay1Mode(state.bay1Mode);
+    if (state.workspace === 'quantum' && b.rig) {
+      if (state.bay1Mode === 'mzi') {
+        b.rig.goalTarget.set(0, 1.05, 0);
+        b.rig.goalRadius = 7.2;
+      } else if (state.bay1Mode === 'tweezer') {
+        b.rig.goalTarget.set(0, 1.15, 0);
+        b.rig.goalRadius = 9.8;
+      } else {
+        b.rig.goalTarget.set(0, 1.25, 0);
+        b.rig.goalRadius = 11.5;
+      }
+    }
     b.world.setLayerPeel(state.peelMode === 'exploded', state.peelDepth);
     b.world.setNpuAttached(state.npuAttached);
     b.world.setSandboxComponents(state.sandboxComponents, state.wires ?? []);

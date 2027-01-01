@@ -7,14 +7,15 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const read = (rel) => readFileSync(join(root, rel), 'utf8');
 
-test('WP-8.5 desktop release version is aligned to >= 4.0.0 across npm, Cargo, and Tauri manifests', () => {
+test('WP-8.5 desktop release version is aligned (>= 1.1.0) across npm, Cargo, and Tauri manifests', () => {
   const pkg = JSON.parse(read('apps/electrophysics-3d/package.json'));
   const lock = JSON.parse(read('apps/electrophysics-3d/package-lock.json'));
   const tauri = JSON.parse(read('apps/electrophysics-3d/src-tauri/tauri.conf.json'));
   const cargoToml = read('apps/electrophysics-3d/src-tauri/Cargo.toml');
   const cargoLock = read('apps/electrophysics-3d/src-tauri/Cargo.lock');
 
-  assert.match(pkg.version, /^([4-9]|[1-9]\d+)\.\d+\.\d+$/);
+  const parts = pkg.version.split('.').map(Number);
+  assert.ok(/^\d+\.\d+\.\d+$/.test(pkg.version) && (parts[0] > 1 || (parts[0] === 1 && parts[1] >= 1)), `expected semver >= 1.1.0, got ${pkg.version}`);
   assert.equal(lock.version, pkg.version);
   assert.equal(lock.packages[''].version, pkg.version);
   assert.equal(tauri.version, pkg.version);

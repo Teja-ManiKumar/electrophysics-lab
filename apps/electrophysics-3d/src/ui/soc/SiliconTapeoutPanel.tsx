@@ -9,6 +9,7 @@ import {
   formatAreaUm2,
 } from '../../bays/soc/sky130MaskInspector.mjs';
 import { VERILOG_RTL_PRESETS } from '../../bays/logic/verilogPresets.mjs';
+import { WaferCalibrationOverlay } from '../silicon/WaferCalibrationOverlay.js';
 
 type Sky130CellId =
   | 'sky130_inv1'
@@ -831,6 +832,8 @@ export function SiliconTapeoutPanel(): React.ReactElement {
             const host = maskExpanded && typeof document !== 'undefined' ? document.getElementById('ep-center-stage-host') : null;
             return host ? createPortal(viewerCard, host) : viewerCard;
           })()}
+
+          <WaferCalibrationOverlay />
 
           {/* Export Buttons */}
           <div style={{ display: 'flex', gap: 6 }}>

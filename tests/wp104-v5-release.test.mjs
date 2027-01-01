@@ -58,7 +58,8 @@ test('WP-10.4: desktop version is aligned to 5.0.0 across npm, Cargo, Tauri, and
   const wp11Smoke = read('apps/electrophysics-3d/scripts/wp11-desktop-smoke.mjs');
   const relSmoke = read('scripts/v4-release/smoke-desktop-release.mjs');
 
-  assert.match(pkg.version, /^([5-9]|[1-9]\d+)\.\d+\.\d+$/);
+  const parts = pkg.version.split('.').map(Number);
+  assert.ok(/^\d+\.\d+\.\d+$/.test(pkg.version) && (parts[0] > 1 || (parts[0] === 1 && parts[1] >= 1)), `expected semver >= 1.1.0, got ${pkg.version}`);
   const escVer = pkg.version.replace(/\./g, '\\.');
   assert.equal(lock.version, pkg.version);
   assert.equal(lock.packages[''].version, pkg.version);

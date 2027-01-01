@@ -64,6 +64,7 @@ struct CliArgs {
     invention: Option<String>,
     gallery_root: Option<String>,
     verify_dossier_dir: Option<String>,
+    benchmark_report_dir: Option<String>,
     commit_sha: Option<String>,
     ndjson: bool,
     fail_on_error: bool,
@@ -106,6 +107,7 @@ fn parse_args() -> Result<CliArgs, String> {
         invention: None,
         gallery_root: None,
         verify_dossier_dir: None,
+        benchmark_report_dir: None,
         commit_sha: None,
         ndjson: false,
         fail_on_error: false,
@@ -231,6 +233,12 @@ fn parse_args() -> Result<CliArgs, String> {
                     "missing dossier directory after --verify-dossier".to_string()
                 })?;
                 cfg.verify_dossier_dir = Some(val);
+            }
+            "--benchmark-report" => {
+                let val = args.next().ok_or_else(|| {
+                    "missing output directory after --benchmark-report".to_string()
+                })?;
+                cfg.benchmark_report_dir = Some(val);
             }
             "--commit-sha" => {
                 let val = args
@@ -425,6 +433,53 @@ fn main() -> ExitCode {
         if let Err(e) = set_default_num_threads(n_threads) {
             eprintln!("ep-kernel-cli --threads error: {e}");
             return ExitCode::from(2);
+        }
+    }
+
+    if let Some(ref bench_dir) = cfg.benchmark_report_dir {
+        match ep_kernel::run_phase_b_calibration_suite() {
+            Ok(rep) => {
+                let out_path = Path::new(bench_dir);
+                if let Err(e) = fs::create_dir_all(out_path) {
+                    eprintln!("ep-kernel-cli --benchmark-report mkdir failed: {e}");
+                    return ExitCode::from(2);
+                }
+                let json_str = serde_json::to_string_pretty(&rep).unwrap_or_default();
+                let mut rows_html = String::new();
+                for d in &rep.devices {
+                    if let Some(h) = d.splits.iter().find(|s| s.split.starts_with("holdout_")) {
+                        rows_html.push_str(&format!(
+                            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{:.2}% &rarr; {:.2}%</td><td>{:.2} &micro;A</td><td>{:.2}&times;</td><td>{}</td></tr>\n",
+                            d.foundry, d.device_id, h.point_count, h.pre_nrmse_pct, h.post_nrmse_pct, h.post_rmse_a * 1e6, d.overfit_ratio, d.validation_tier
+                        ));
+                    }
+                }
+                let html = format!(
+                    "<!doctype html><html><head><meta charset=\"utf-8\"><title>Electrophysics Lab Benchmark Report</title><style>body{{background:#0b0d11;color:#eceff4;font-family:system-ui,sans-serif;padding:24px;}}table{{border-collapse:collapse;width:100%;margin-top:16px;}}th,td{{border:1px solid #2b3444;padding:8px;text-align:left;font-size:13px;}}th{{background:#12151b;color:#38bdf8;}}</style></head><body><h1>Electrophysics Lab &mdash; Real Hardware Calibration Benchmark Report</h1><p>Schema: {} | Provenance SHA-256 verified: {} | Zero dev/holdout leakage: {} | Unmeasured user design tier: {}</p><table><thead><tr><th>Foundry</th><th>Device</th><th>Holdout N</th><th>Untuned &rarr; Calibrated NRMSE</th><th>Holdout RMSE</th><th>Overfit Ratio</th><th>Validation Tier</th></tr></thead><tbody>{}</tbody></table></body></html>\n",
+                    rep.schema_version, rep.provenance_verified, rep.zero_leakage_verified, rep.unmeasured_user_design_tier, rows_html
+                );
+                let json_path = out_path.join("report.json");
+                let html_path = out_path.join("report.html");
+                if let Err(e) = fs::write(&json_path, format!("{json_str}\n"))
+                    .and_then(|()| fs::write(&html_path, html))
+                {
+                    eprintln!("ep-kernel-cli --benchmark-report write failed: {e}");
+                    return ExitCode::from(2);
+                }
+                let jsha = sha256_file_hex(&json_path).unwrap_or_default();
+                let hsha = sha256_file_hex(&html_path).unwrap_or_default();
+                let manifest = format!("{jsha}  report.json\n{hsha}  report.html\n");
+                if let Err(e) = fs::write(out_path.join("MANIFEST.sha256"), manifest) {
+                    eprintln!("ep-kernel-cli --benchmark-report manifest failed: {e}");
+                    return ExitCode::from(2);
+                }
+                println!("Wrote benchmark report to {bench_dir}");
+                return ExitCode::SUCCESS;
+            }
+            Err(e) => {
+                eprintln!("ep-kernel-cli --benchmark-report failed: {e}");
+                return ExitCode::from(1);
+            }
         }
     }
 
