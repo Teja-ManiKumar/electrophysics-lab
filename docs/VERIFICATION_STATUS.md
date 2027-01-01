@@ -248,3 +248,20 @@ Version 1.0 delivers maximum computational physics fidelity, SHA-256-sealed publ
 - `HARDWARE_CALIBRATED` — unlocked strictly after ingesting SHA-256-sealed, non-leaking held-out physical bench measurements via `hardware_ingestion` / `calibration_fit`.
 - `PHYSICALLY_QUALIFIED` — requires independent physical lab qualification; **current Version 1.0 physical-build status remains `UNQUALIFIED_NO_GO`** until independent lab measurements are ingested.
 
+---
+
+## Phase B — Multi-Foundry Real Wafer Calibration (SKY130 + IHP SG13G2) & Touchstone VNA Engine
+
+Raw measured IC-CAP `.mdm` wafer files and `scikit-rf` `.s2p` Touchstone sweeps are SHA-256-sealed under `benchmarks/evidence/phase_b_silicon/raw/` (Apache-2.0) and `benchmarks/evidence/phase_b_rf/raw/` (BSD-3-Clause), with strict disjoint `development` / `holdout` splits evaluated live by `ep_circuit::eval_bsim4` and `ep_pcb::parse_touchstone_snp` (`tests/phase-b-real-hardware-calibration.test.mjs`, `crates/ep-kernel/tests/phase_b_real_calibration.rs`):
+
+| Foundry / Device | Holdout Split | Untuned NRMSE | Calibrated Holdout NRMSE | RMSE (A) | Overfit Ratio | Tier |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| SkyWater SKY130 `nfet_01v8` | `die_8008_10_11` (`W=0.42µm, L=0.15µm`, n=296) | 17.56% | **2.21%** | `4.71e-6` | 4.59× (~5% die shift) | `MODEL_PREDICTED_PRE_HARDWARE` |
+| SkyWater SKY130 `nfet_01v8` | `die_8436_3_4` (`W=1.0µm`, n=74) | 26.65% | **3.75%** | `1.69e-5` | cross-geometry | `MODEL_PREDICTED_PRE_HARDWARE` |
+| SkyWater SKY130 `pfet_01v8` | `die_8397_12_11` IDVD (n=222) | 34.99% | **2.02%** | `1.63e-6` | 1.87× | `HARDWARE_CALIBRATED` (VB=0 V, 303 K only) |
+| IHP SG13G2 `sg13_lv_nmos` | `S542_4` IDVD (`W=2.0µm, L=0.13µm`, n=140) | 27.73% | **1.20%** | `1.23e-5` | 1.42× | `HARDWARE_CALIBRATED` (VB=0 V, 300 K only) |
+| IHP SG13G2 `sg13_lv_nmos` | `S542_1` IDVG (`W=5.0µm`, n=114) | 14.13% | **3.10%** | `8.53e-5` | cross-geometry | `HARDWARE_CALIBRATED` (VB=0 V, 300 K only) |
+| IHP SG13G2 `sg13_lv_pmos` | `S550_4` IDVD (`W=2.0µm, L=0.13µm`, n=140) | 19.54% | **1.15%** | `6.13e-6` | 1.86× (bounds hit) | `MODEL_PREDICTED_PRE_HARDWARE` |
+
+**Unmeasured User Designs & Signoff Gate:** Custom user PCBs, fabricated chips, cryostat QPUs, full 32-bit SoCs, and any bias outside the narrow single-temperature `VB=0 V` wafer envelopes remain **`MODEL_PREDICTED_PRE_HARDWARE`** and **`UNQUALIFIED_NO_GO`** for commercial tape-out signoff.
+

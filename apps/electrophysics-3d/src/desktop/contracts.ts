@@ -1447,6 +1447,23 @@ export type LivePayload =
       kind: 'publicCalibrationScorecard';
     }
   | {
+      kind: 'siliconWaferCalibration';
+      deviceId?: 'sky130_nfet' | 'sky130_pfet' | 'ihp_nfet' | 'ihp_pmos';
+    }
+  | {
+      kind: 'pcbTouchstoneCompare';
+      touchstoneText: string;
+      ports?: number;
+      simPoints?: Array<{
+        freqMhz: number;
+        s11Mag: number;
+        s11Db: number;
+        s21Mag: number;
+        s21Db: number;
+        passiveSum: number;
+      }>;
+    }
+  | {
       kind: 'globalUqSobol';
       benchmark: 'ishigami' | 'bandgap_ptat' | 'pcb_zdiff' | 'transmon_f01';
       nBaseSamples?: number;

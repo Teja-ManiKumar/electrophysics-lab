@@ -82,9 +82,10 @@ pub use bsim::{
     Region, SoaTelemetry, SupplyRippleClass,
 };
 pub use bsim4::{
-    bsim4_card_for, bsim4_freepdk45_nfet, bsim4_freepdk45_pfet, bsim4_sky130a_nfet,
-    bsim4_sky130a_pfet, eval_bsim4, select_bsim4_bin, Bsim4Bin, Bsim4Card, Bsim4Error, Bsim4Eval,
-    Bsim4Instance,
+    bsim4_card_for, bsim4_freepdk45_nfet, bsim4_freepdk45_pfet, bsim4_ihp_sg13g2_nfet,
+    bsim4_ihp_sg13g2_pfet, bsim4_sky130a_nfet, bsim4_sky130a_nfet_wafer_cal, bsim4_sky130a_pfet,
+    bsim4_sky130a_pfet_wafer_cal, eval_bsim4, select_bsim4_bin, Bsim4Bin, Bsim4Card, Bsim4Error,
+    Bsim4Eval, Bsim4Instance,
 };
 pub use bsim_cmg::{
     bsim_cmg_asap7_nfet_rvt, bsim_cmg_asap7_pfet_rvt, bsim_cmg_card_for, eval_bsim_cmg,

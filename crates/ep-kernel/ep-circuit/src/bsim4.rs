@@ -687,3 +687,79 @@ pub fn bsim4_card_for(id: BsimModelId) -> Option<Bsim4Card> {
         BsimModelId::Asap7NfetRvt | BsimModelId::Asap7PfetRvt => None,
     }
 }
+
+/// SkyWater SKY130 `nfet_01v8` BSIM4-class card calibrated strictly on real wafer
+/// development split `die_8008_9_10` (`W=0.42 um, L=0.15 um, VB=0 V`; Apache-2.0, CoolCAD/Google).
+pub fn bsim4_sky130a_nfet_wafer_cal() -> Bsim4Card {
+    let mut c = bsim4_sky130a_nfet();
+    c.name = "sky130_fd_pr__nfet_01v8_wafer_cal".into();
+    c.vth0_v = 0.82745;
+    c.u0_m2_vs = 0.035075;
+    c.ua = 1.52e-9;
+    c.ub = 2.4e-19;
+    c.vsat_m_s = 127_600.0;
+    c.rdsw_ohm_um = 227.25;
+    c.eta0 = 0.03;
+    c.pclm = 1.9955;
+    c.pdiblc2 = 0.0005;
+    c.nfactor = 3.0;
+    c
+}
+
+/// SkyWater SKY130 `pfet_01v8` BSIM4-class card calibrated strictly on real wafer
+/// development split `die_8397_12_11` IDVG (`W=0.42 um, L=0.15 um, VB=0 V`; Apache-2.0).
+pub fn bsim4_sky130a_pfet_wafer_cal() -> Bsim4Card {
+    let mut c = bsim4_sky130a_pfet();
+    c.name = "sky130_fd_pr__pfet_01v8_wafer_cal".into();
+    c.vth0_v = 0.98;
+    c.u0_m2_vs = 0.013;
+    c.ua = 5.2e-9;
+    c.ub = 6.44e-18;
+    c.vsat_m_s = 97_000.0;
+    c.rdsw_ohm_um = 822.25;
+    c.eta0 = 0.35;
+    c.pclm = 1.2125;
+    c.pdiblc2 = 0.0254;
+    c.nfactor = 2.5;
+    c
+}
+
+/// IHP SG13G2 `sg13_lv_nmos` BSIM4-class card calibrated strictly on real wafer
+/// development split `S542_4` IDVG (`W=2.0 um, L=0.13 um, VB=0 V, 300 K`; Apache-2.0, IHP GmbH).
+pub fn bsim4_ihp_sg13g2_nfet() -> Bsim4Card {
+    let mut c = bsim4_sky130a_nfet();
+    c.name = "ihp_sg13g2_lv_nmos".into();
+    c.tnom_k = 300.15;
+    c.tox_m = 2.2e-9;
+    c.vth0_v = 0.59825;
+    c.u0_m2_vs = 0.031825;
+    c.ua = 9.2e-10;
+    c.ub = 7.96e-18;
+    c.vsat_m_s = 103_300.0;
+    c.rdsw_ohm_um = 210.0;
+    c.eta0 = 0.291;
+    c.pclm = 3.0;
+    c.pdiblc2 = 0.0;
+    c.nfactor = 3.0;
+    c
+}
+
+/// IHP SG13G2 `sg13_lv_pmos` effective BSIM4-class fit on `S550_4` IDVG (`W=2.0 um, L=0.13 um,
+/// VB=0 V, 300 K`; Apache-2.0, IHP GmbH). Note: `ua`, `rdsw`, `vsat` sit on search bounds.
+pub fn bsim4_ihp_sg13g2_pfet() -> Bsim4Card {
+    let mut c = bsim4_sky130a_pfet();
+    c.name = "ihp_sg13g2_lv_pmos".into();
+    c.tnom_k = 300.15;
+    c.tox_m = 2.2e-9;
+    c.vth0_v = 0.45;
+    c.u0_m2_vs = 0.005;
+    c.ua = 0.0;
+    c.ub = 7.28e-18;
+    c.vsat_m_s = 180_000.0;
+    c.rdsw_ohm_um = 50.0;
+    c.eta0 = 0.2095;
+    c.pclm = 3.0;
+    c.pdiblc2 = 0.101;
+    c.nfactor = 2.5;
+    c
+}

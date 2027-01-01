@@ -14,6 +14,7 @@ pub mod job_stream;
 pub mod lab_importers;
 pub mod live;
 pub mod multiscale_handoff;
+pub mod phase_b_calibration;
 pub mod public_calibration;
 pub mod rtl_to_gds;
 pub mod sidecar_gate;
@@ -129,6 +130,10 @@ pub use lab_importers::{
 };
 pub use live::{
     dispatch, dispatch_json, LivePayload, LiveRequest, LiveResponse, KERNEL_PROTOCOL_VERSION,
+};
+pub use phase_b_calibration::{
+    run_phase_b_calibration_suite, IvOverlayPoint, PhaseBCalibrationReport, RfBenchmarkEntry,
+    SplitEvalMetrics, WaferDeviceScorecard,
 };
 pub use public_calibration::{
     resolve_user_design_validation_tier, run_public_calibration_from_contents,

@@ -1,0 +1,87 @@
+{
+  "schemaVersion": "ep-phase-b-provenance/1",
+  "foundry": "SkyWater SKY130",
+  "repoUrl": "https://github.com/google/skywater-pdk-sky130-raw-data",
+  "commitSha": "1f7214f2f81a0629303947a07e1ec00a28ae8a33",
+  "license": "Apache-2.0",
+  "attribution": "CoolCAD Electronics LLC / Google SkyWater PDK raw wafer measurements",
+  "files": [
+    {
+      "file": "sky130_fd_pr__nfet_01v8_w0p42u_l0p15u_m1(8008_9_10_IDVG).mdm",
+      "split": "development",
+      "device": "nfet_01v8",
+      "wM": 4.2e-07,
+      "lM": 1.5e-07,
+      "sweepKind": "IDVG",
+      "die": "die_8008_9_10",
+      "bytes": 16320,
+      "sha256": "fc78dd0c858ee6f81b6319318b47b5813e29c482410fa34cb27310f9cbff60f4"
+    },
+    {
+      "file": "sky130_fd_pr__nfet_01v8_w0p42u_l0p15u_m1(8008_9_10_IDVD).mdm",
+      "split": "development",
+      "device": "nfet_01v8",
+      "wM": 4.2e-07,
+      "lM": 1.5e-07,
+      "sweepKind": "IDVD",
+      "die": "die_8008_9_10",
+      "bytes": 32160,
+      "sha256": "11dbcb00c6e6ef8329d0ae17c0512797a5304e40f76df9eb4a9149fee196e706"
+    },
+    {
+      "file": "sky130_fd_pr__nfet_01v8_w0p42u_l0p15u_m1(8008_10_11_IDVG).mdm",
+      "split": "holdout",
+      "device": "nfet_01v8",
+      "wM": 4.2e-07,
+      "lM": 1.5e-07,
+      "sweepKind": "IDVG",
+      "die": "die_8008_10_11",
+      "bytes": 16320,
+      "sha256": "81df4b5e90693431016fef122274e78a96fea56eac9b07fe7f52c0bad5f9c53d"
+    },
+    {
+      "file": "sky130_fd_pr__nfet_01v8_w0p42u_l0p15u_m1(8008_10_11_IDVD).mdm",
+      "split": "holdout",
+      "device": "nfet_01v8",
+      "wM": 4.2e-07,
+      "lM": 1.5e-07,
+      "sweepKind": "IDVD",
+      "die": "die_8008_10_11",
+      "bytes": 32160,
+      "sha256": "3e516c0bfdf259b067409502808c4142f399e90f9ae4c3d318cf3c404d81ecd1"
+    },
+    {
+      "file": "sky130_fd_pr__nfet_01v8_w1u_l0p15u_m1(8436_3_4_IDVG).mdm",
+      "split": "holdout_cross_geom",
+      "device": "nfet_01v8",
+      "wM": 1e-06,
+      "lM": 1.5e-07,
+      "sweepKind": "IDVG",
+      "die": "die_8436_3_4",
+      "bytes": 16320,
+      "sha256": "feffd5a04398f5fa1b91c4c19b1dad2921417697f3c4559d682a48c0bef2625a"
+    },
+    {
+      "file": "sky130_fd_pr__pfet_01v8_w0p42u_l0p15u_m1(8397_12_11_IDVG).mdm",
+      "split": "development_pmos",
+      "device": "pfet_01v8",
+      "wM": 4.2e-07,
+      "lM": 1.5e-07,
+      "sweepKind": "IDVG",
+      "die": "die_8397_12_11",
+      "bytes": 16320,
+      "sha256": "0b78442ca7c278d7b993e9413943a5d25a3feb16911a33ec3990078935be9ef1"
+    },
+    {
+      "file": "sky130_fd_pr__pfet_01v8_w0p42u_l0p15u_m1(8397_12_11_IDVD).mdm",
+      "split": "holdout_pmos",
+      "device": "pfet_01v8",
+      "wM": 4.2e-07,
+      "lM": 1.5e-07,
+      "sweepKind": "IDVD",
+      "die": "die_8397_12_11",
+      "bytes": 32160,
+      "sha256": "f75f4433aeb368bbf4a7a28a892ed312d8a4ae71d64adaabb45d9c4aeba35e3e"
+    }
+  ]
+}

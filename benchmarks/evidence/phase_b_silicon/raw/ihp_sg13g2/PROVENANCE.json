@@ -1,0 +1,70 @@
+{
+  "schemaVersion": "ep-phase-b-provenance/1",
+  "foundry": "IHP SG13G2 (130 nm)",
+  "repoUrl": "https://github.com/IHP-GmbH/IHP-Open-PDK",
+  "commitSha": "e73adb4045731ddec21634146d536380057f6a26",
+  "license": "Apache-2.0",
+  "attribution": "IHP GmbH - Leibniz Institute for High Performance Microelectronics",
+  "files": [
+    {
+      "file": "SG13_nmos~W02u0_L0u13_S542_4~dc_idvg~300K.mdm",
+      "split": "development",
+      "device": "sg13_lv_nmos",
+      "wM": 2e-06,
+      "lM": 1.3e-07,
+      "sweepKind": "IDVG",
+      "die": "site_S542_4",
+      "tempK": 300.15,
+      "bytes": 68665,
+      "sha256": "00fda93175dcd811c247cd8b0a90d8885fa0e9c332dab7f0609bd6aa5b4bebe9"
+    },
+    {
+      "file": "SG13_nmos~W02u0_L0u13_S542_4~dc_idvd~300K.mdm",
+      "split": "holdout",
+      "device": "sg13_lv_nmos",
+      "wM": 2e-06,
+      "lM": 1.3e-07,
+      "sweepKind": "IDVD",
+      "die": "site_S542_4",
+      "tempK": 300.15,
+      "bytes": 18085,
+      "sha256": "2fc22e569a2ac7df337517d14b22e2478de5095cba3ecff54e13f338ec36bcd7"
+    },
+    {
+      "file": "SG13_nmos~W05u0_L0u13_S542_1~dc_idvg~300K.mdm",
+      "split": "holdout_cross_geom",
+      "device": "sg13_lv_nmos",
+      "wM": 5e-06,
+      "lM": 1.3e-07,
+      "sweepKind": "IDVG",
+      "die": "site_S542_1",
+      "tempK": 300.15,
+      "bytes": 68665,
+      "sha256": "08c3df6a8872883e69af7db68aa0756a1b3560972affe0fd0d57ed633a43cb1c"
+    },
+    {
+      "file": "SG13_pmos~W02u0_L0u13_S550_4~dc_idvg~300K.mdm",
+      "split": "development_pmos",
+      "device": "sg13_lv_pmos",
+      "wM": 2e-06,
+      "lM": 1.3e-07,
+      "sweepKind": "IDVG",
+      "die": "site_S550_4",
+      "tempK": 300.15,
+      "bytes": 95670,
+      "sha256": "976d185311e3aeed9c2d5d3e374dd46dc00dd565d1afc630b0ab1bc88751b2d0"
+    },
+    {
+      "file": "SG13_pmos~W02u0_L0u13_S550_4~dc_idvd~300K.mdm",
+      "split": "holdout_pmos",
+      "device": "sg13_lv_pmos",
+      "wM": 2e-06,
+      "lM": 1.3e-07,
+      "sweepKind": "IDVD",
+      "die": "site_S550_4",
+      "tempK": 300.15,
+      "bytes": 18088,
+      "sha256": "3c8dbabd36ed8895ea2dd5a6fa06094c00494f56fa986cad7aa17cfbb06449b2"
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "schemaVersion": "ep-phase-b-provenance/1",
+  "source": "scikit-rf test data",
+  "repoUrl": "https://github.com/scikit-rf/scikit-rf",
+  "commitSha": "4f177de0b35c3772fe7567bee7f63a1d5c58bcc3",
+  "license": "BSD-3-Clause",
+  "attribution": "scikit-rf developers (skrf/data)",
+  "files": [
+    {
+      "file": "ntwk1.s2p",
+      "role": "passive_vna_1_10ghz",
+      "note": "Measured 2-port RF network (1-10 GHz, passive lossy, no stackup geometry metadata)",
+      "bytes": 9762,
+      "sha256": "c077eead7bb8ed89770736bbd5b108fae564a119b6b2f7d3c97d65d1e3f327d9"
+    },
+    {
+      "file": "ring slot.s2p",
+      "role": "passive_vna_75_110ghz",
+      "note": "Measured WR-10 ring slot waveguide 2-port network (75-110 GHz, passive lossy)",
+      "bytes": 26532,
+      "sha256": "bc19b5cff45992a96c1b8c58d6dd101b4860d95e1a1be888495f4ee6e1580d4c"
+    },
+    {
+      "file": "ind.s2p",
+      "role": "passive_vna_ma_1_10ghz",
+      "note": "Series inductor 2-port sweep (1-10 GHz, lowercase '# hz S ma R 50', passive lossy)",
+      "bytes": 1870,
+      "sha256": "b0fba0a8ee8dda4f470f1e45d0481434e7fa07447e68156c9ee3e8e2db44bac3"
+    }
+  ]
+}

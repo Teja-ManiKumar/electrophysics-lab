@@ -26,6 +26,7 @@ pub mod schematic_erc;
 pub mod sipi;
 pub mod stackup;
 pub mod step_io;
+pub mod touchstone;
 pub mod zip_writer;
 
 pub use breadboard::{BreadboardNetParasitics, BreadboardProfile};
@@ -153,4 +154,8 @@ pub use step_io::{
     export_assembly_step_with_cutouts, parse_step_sandboxed, validate_step_brep_solids,
     StepBoundingBoxMm, StepBrepValidationReport, StepCollisionKind, StepCollisionReport,
     StepCollisionViolation, StepReadReport, MAX_STEP_BYTES, MAX_STEP_ENTITIES,
+};
+pub use touchstone::{
+    compare_touchstone_to_simulated, parse_touchstone_snp, ComplexS, TouchstoneComparisonReport,
+    TouchstoneFormatKind, TouchstoneResidualPoint, TouchstoneSample, TouchstoneSnpReport,
 };

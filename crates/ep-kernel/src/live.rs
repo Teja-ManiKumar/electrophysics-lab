@@ -1545,6 +1545,20 @@ pub enum LivePayload {
     },
     /// TODO V3-092: Public calibration benchmark suite & honest residual scorecards.
     PublicCalibrationScorecard,
+    /// Phase B: Real SKY130 & IHP SG13G2 wafer BSIM4 calibration + Touchstone VNA benchmark suite.
+    SiliconWaferCalibration {
+        #[serde(default, rename = "deviceId")]
+        device_id: Option<String>,
+    },
+    /// Phase B3: Parse `.s1p`/`.s2p` Touchstone VNA data and compare against simulated S-parameters.
+    PcbTouchstoneCompare {
+        #[serde(rename = "touchstoneText")]
+        touchstone_text: String,
+        #[serde(default, rename = "ports")]
+        ports: Option<usize>,
+        #[serde(default, rename = "simPoints")]
+        sim_points: Option<Vec<ep_pcb::SParamPoint>>,
+    },
     /// TODO V3-093: Global uncertainty quantification & Sobol variance sensitivity attribution.
     GlobalUqSobol {
         #[serde(flatten)]
@@ -8301,6 +8315,61 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
                     "ep-kernel::public_calibration",
                     None,
                     serde_json::to_value(scorecard).unwrap_or(serde_json::Value::Null),
+                ),
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::SiliconWaferCalibration { device_id } => {
+            match crate::phase_b_calibration::run_phase_b_calibration_suite() {
+                Ok(mut rep) => {
+                    if let Some(id) = device_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                        rep.devices.retain(|d| d.device_id == id);
+                        if rep.devices.is_empty() {
+                            return LiveResponse::refused(
+                                req,
+                                backend,
+                                format!("unknown siliconWaferCalibration deviceId '{id}'"),
+                                ProvenanceBadge::SimulatedPhysicsModel,
+                            );
+                        }
+                    }
+                    LiveResponse::ok(
+                        req,
+                        backend,
+                        ProvenanceBadge::SimulatedPhysicsModel,
+                        "ep-kernel::phase_b_calibration",
+                        None,
+                        serde_json::to_value(rep).unwrap_or(serde_json::Value::Null),
+                    )
+                }
+                Err(reason) => LiveResponse::refused(
+                    req,
+                    backend,
+                    reason,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                ),
+            }
+        }
+        LivePayload::PcbTouchstoneCompare {
+            touchstone_text,
+            ports,
+            sim_points,
+        } => {
+            let n_ports = ports.unwrap_or(2);
+            let sim = sim_points.as_deref().unwrap_or(&[]);
+            match ep_pcb::compare_touchstone_to_simulated(touchstone_text, n_ports, sim) {
+                Ok(report) => LiveResponse::ok(
+                    req,
+                    backend,
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                    "ep-pcb::touchstone",
+                    None,
+                    serde_json::to_value(report).unwrap_or(serde_json::Value::Null),
                 ),
                 Err(reason) => LiveResponse::refused(
                     req,
