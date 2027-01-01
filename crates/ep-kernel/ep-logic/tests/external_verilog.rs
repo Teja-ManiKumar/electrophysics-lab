@@ -45,8 +45,7 @@ fn external_bitty_alu_compiles_via_sv_frontend() {
     assert_eq!(elab.compile_report.module_name, "alu");
     eprintln!(
         "bitty_alu: sv=OK (wires={}, opt={:?})",
-        elab.compile_report.wire_count,
-        elab.compile_report.opt_stats
+        elab.compile_report.wire_count, elab.compile_report.opt_stats
     );
 }
 
@@ -59,8 +58,7 @@ fn external_bitty_uart_tx_compiles_via_sv_frontend() {
     assert_eq!(elab.compile_report.module_name, "uart_tx");
     eprintln!(
         "bitty_uart_tx: sv=OK (wires={}, opt={:?})",
-        elab.compile_report.wire_count,
-        elab.compile_report.opt_stats
+        elab.compile_report.wire_count, elab.compile_report.opt_stats
     );
 }
 

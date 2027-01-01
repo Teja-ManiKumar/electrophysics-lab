@@ -60,7 +60,8 @@ const IHP_P_HLD_IDVD: &str = include_str!(
 
 const RF_PROV: &str = include_str!("../../../benchmarks/evidence/phase_b_rf/raw/PROVENANCE.json");
 const RF_NTWK1: &str = include_str!("../../../benchmarks/evidence/phase_b_rf/raw/ntwk1.s2p");
-const RF_RING_SLOT: &str = include_str!("../../../benchmarks/evidence/phase_b_rf/raw/ring slot.s2p");
+const RF_RING_SLOT: &str =
+    include_str!("../../../benchmarks/evidence/phase_b_rf/raw/ring slot.s2p");
 const RF_IND_NEG: &str = include_str!("../../../benchmarks/evidence/phase_b_rf/raw/ind.s2p");
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -141,7 +142,12 @@ struct WaferPoint {
     temp_k: f64,
 }
 
-fn parse_wafer_mdm_vb0(raw: &str, w_m: f64, l_m: f64, temp_k: f64) -> Result<Vec<WaferPoint>, String> {
+fn parse_wafer_mdm_vb0(
+    raw: &str,
+    w_m: f64,
+    l_m: f64,
+    temp_k: f64,
+) -> Result<Vec<WaferPoint>, String> {
     let mut pts = Vec::new();
     let mut in_db = false;
     let mut vars: BTreeMap<String, f64> = BTreeMap::new();
@@ -412,9 +418,19 @@ pub fn run_phase_b_calibration_suite() -> Result<PhaseBCalibrationReport, String
     // 1. SKY130 NMOS
     {
         let mut dev = parse_wafer_mdm_vb0(SKY_N_DEV_IDVG, 0.42e-6, 0.15e-6, 303.15)?;
-        dev.extend(parse_wafer_mdm_vb0(SKY_N_DEV_IDVD, 0.42e-6, 0.15e-6, 303.15)?);
+        dev.extend(parse_wafer_mdm_vb0(
+            SKY_N_DEV_IDVD,
+            0.42e-6,
+            0.15e-6,
+            303.15,
+        )?);
         let mut hld = parse_wafer_mdm_vb0(SKY_N_HLD_IDVG, 0.42e-6, 0.15e-6, 303.15)?;
-        hld.extend(parse_wafer_mdm_vb0(SKY_N_HLD_IDVD, 0.42e-6, 0.15e-6, 303.15)?);
+        hld.extend(parse_wafer_mdm_vb0(
+            SKY_N_HLD_IDVD,
+            0.42e-6,
+            0.15e-6,
+            303.15,
+        )?);
         let xgeom = parse_wafer_mdm_vb0(SKY_N_XGEOM_IDVG, 1.0e-6, 0.15e-6, 303.15)?;
         let pre = bsim4_sky130a_nfet();
         let post = bsim4_sky130a_nfet_wafer_cal();

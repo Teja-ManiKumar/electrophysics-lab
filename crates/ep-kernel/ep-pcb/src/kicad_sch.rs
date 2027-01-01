@@ -122,7 +122,10 @@ fn parse_sch_f64(node: &LocatedSExpr, idx: usize, ctx: &str) -> Result<f64, Stri
         .parse::<f64>()
         .map_err(|_| format!("line {}: invalid float '{atom}' in {ctx}", node.line()))?;
     if !val.is_finite() {
-        return Err(format!("line {}: non-finite float '{atom}' in {ctx}", node.line()));
+        return Err(format!(
+            "line {}: non-finite float '{atom}' in {ctx}",
+            node.line()
+        ));
     }
     Ok(val)
 }
@@ -244,12 +247,17 @@ pub fn parse_kicad_sch_with_diagnostics(
                     y_mm: parse_sch_f64(at, 2, "label.at.y")?,
                 });
             }
-            Some(tag @ ("sheet" | "bus" | "bus_entry" | "junction" | "no_connect" | "embedded_fonts")) => {
+            Some(
+                tag
+                @ ("sheet" | "bus" | "bus_entry" | "junction" | "no_connect" | "embedded_fonts"),
+            ) => {
                 diags.push(KicadImportDiagnostic {
                     line: child.line(),
                     token: tag.to_string(),
                     severity: "info".to_string(),
-                    message: format!("schematic element '({tag} ...)' parsed and preserved outside flat netlist"),
+                    message: format!(
+                        "schematic element '({tag} ...)' parsed and preserved outside flat netlist"
+                    ),
                 });
             }
             _ => {}

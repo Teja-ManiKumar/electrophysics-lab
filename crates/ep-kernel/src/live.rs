@@ -8327,7 +8327,11 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
         LivePayload::SiliconWaferCalibration { device_id } => {
             match crate::phase_b_calibration::run_phase_b_calibration_suite() {
                 Ok(mut rep) => {
-                    if let Some(id) = device_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    if let Some(id) = device_id
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
                         rep.devices.retain(|d| d.device_id == id);
                         if rep.devices.is_empty() {
                             return LiveResponse::refused(

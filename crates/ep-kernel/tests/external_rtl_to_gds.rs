@@ -27,7 +27,11 @@ fn external_tt_um_example_flows_through_rtl_to_gds() {
             r.gdsii_byte_len
         ))
     );
-    assert!(res.is_ok(), "tt_um_example rtl_to_gds failed: {:?}", res.err());
+    assert!(
+        res.is_ok(),
+        "tt_um_example rtl_to_gds failed: {:?}",
+        res.err()
+    );
 }
 
 #[test]

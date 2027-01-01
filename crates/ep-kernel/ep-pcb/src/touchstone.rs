@@ -142,7 +142,10 @@ fn max_singular_value_2x2(s11: &ComplexS, s12: &ComplexS, s21: &ComplexS, s22: &
 }
 
 /// Parse IEEE Touchstone 1.0/1.1 `.s1p` or `.s2p` text fail-closed.
-pub fn parse_touchstone_snp(raw: &str, declared_ports: usize) -> Result<TouchstoneSnpReport, String> {
+pub fn parse_touchstone_snp(
+    raw: &str,
+    declared_ports: usize,
+) -> Result<TouchstoneSnpReport, String> {
     if declared_ports != 1 && declared_ports != 2 {
         return Err(format!(
             "unsupported Touchstone port count {declared_ports} (expected 1 or 2)"

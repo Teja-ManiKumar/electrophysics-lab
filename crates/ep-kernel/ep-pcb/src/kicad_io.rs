@@ -1,7 +1,9 @@
 //! Bidirectional `.kicad_pcb` S-expression exporter/parser + RS-274X Gerber & Excellon drill output.
 
 use crate::drc_rules_engine::{parse_sexpr_located, LocatedSExpr};
-use crate::footprints::{place_footprint, FootprintPackage, LocalPad, PadKind, PadShape, PlacedFootprint};
+use crate::footprints::{
+    place_footprint, FootprintPackage, LocalPad, PadKind, PadShape, PlacedFootprint,
+};
 use crate::manufacturing::PcbAssembly;
 use crate::polygon_pour::{compute_copper_pour_polygons, PourBooleanConfig};
 use crate::pours::CopperPour;
@@ -74,8 +76,21 @@ fn is_power_net_name(net: &str) -> bool {
     let up = net.to_ascii_uppercase();
     matches!(
         up.as_str(),
-        "VCC" | "VDD" | "GND" | "VSS" | "AGND" | "DGND" | "5V" | "3V3" | "+5V" | "+3V3" | "+12V"
-            | "12V" | "+3.3V" | "+3.3VA" | "VBUS"
+        "VCC"
+            | "VDD"
+            | "GND"
+            | "VSS"
+            | "AGND"
+            | "DGND"
+            | "5V"
+            | "3V3"
+            | "+5V"
+            | "+3V3"
+            | "+12V"
+            | "12V"
+            | "+3.3V"
+            | "+3.3VA"
+            | "VBUS"
     )
 }
 
@@ -131,7 +146,10 @@ fn detect_stackup_from_ast(root: &LocatedSExpr) -> PcbStackup {
     stackup
 }
 
-fn collect_board_bounds_from_ast(root: &LocatedSExpr, diags: &mut Vec<KicadImportDiagnostic>) -> (f64, f64) {
+fn collect_board_bounds_from_ast(
+    root: &LocatedSExpr,
+    diags: &mut Vec<KicadImportDiagnostic>,
+) -> (f64, f64) {
     if let Some(gen) = root.find_child("general") {
         if let Some(bs) = gen.find_child("board_size") {
             if let Ok((w, h)) = parse_xy_node(bs, "(board_size ...)") {
@@ -160,7 +178,10 @@ fn collect_board_bounds_from_ast(root: &LocatedSExpr, diags: &mut Vec<KicadImpor
             Some(h) => h,
             None => continue,
         };
-        if !matches!(head, "gr_rect" | "gr_line" | "gr_arc" | "gr_circle" | "gr_poly") {
+        if !matches!(
+            head,
+            "gr_rect" | "gr_line" | "gr_arc" | "gr_circle" | "gr_poly"
+        ) {
             continue;
         }
         if child_atom(child, "layer").as_deref() != Some("Edge.Cuts") {
@@ -169,7 +190,9 @@ fn collect_board_bounds_from_ast(root: &LocatedSExpr, diags: &mut Vec<KicadImpor
         match head {
             "gr_rect" | "gr_line" => {
                 if let (Some(st), Some(en)) = (child.find_child("start"), child.find_child("end")) {
-                    if let (Ok((x0, y0)), Ok((x1, y1))) = (parse_xy_node(st, head), parse_xy_node(en, head)) {
+                    if let (Ok((x0, y0)), Ok((x1, y1))) =
+                        (parse_xy_node(st, head), parse_xy_node(en, head))
+                    {
                         extend(x0, y0);
                         extend(x1, y1);
                     }
@@ -194,7 +217,10 @@ fn collect_board_bounds_from_ast(root: &LocatedSExpr, diags: &mut Vec<KicadImpor
             }
             "gr_circle" => {
                 if let (Some(c), Some(en)) = (child.find_child("center"), child.find_child("end")) {
-                    if let (Ok((cx, cy)), Ok((ex, ey))) = (parse_xy_node(c, "gr_circle.center"), parse_xy_node(en, "gr_circle.end")) {
+                    if let (Ok((cx, cy)), Ok((ex, ey))) = (
+                        parse_xy_node(c, "gr_circle.center"),
+                        parse_xy_node(en, "gr_circle.end"),
+                    ) {
                         let r = (ex - cx).hypot(ey - cy);
                         extend(cx - r, cy - r);
                         extend(cx + r, cy + r);
@@ -940,8 +966,10 @@ pub fn parse_kicad_pcb_assembly_with_diagnostics(
                                 .and_then(LocatedSExpr::as_atom)
                                 .unwrap_or("1")
                                 .to_string();
-                            let kind_tok = pl.get(2).and_then(LocatedSExpr::as_atom).unwrap_or("smd");
-                            let shape_tok = pl.get(3).and_then(LocatedSExpr::as_atom).unwrap_or("rect");
+                            let kind_tok =
+                                pl.get(2).and_then(LocatedSExpr::as_atom).unwrap_or("smd");
+                            let shape_tok =
+                                pl.get(3).and_then(LocatedSExpr::as_atom).unwrap_or("rect");
                             let kind = match kind_tok {
                                 "thru_hole" | "np_thru_hole" => PadKind::ThroughHole,
                                 _ => PadKind::Smd,
@@ -966,7 +994,8 @@ pub fn parse_kicad_pcb_assembly_with_diagnostics(
                                 px = parse_finite_f64_tok(pat, 1, "pad.at.x").unwrap_or(0.0);
                                 py = parse_finite_f64_tok(pat, 2, "pad.at.y").unwrap_or(0.0);
                                 if pat.as_list().is_some_and(|v| v.len() > 3) {
-                                    prot = parse_finite_f64_tok(pat, 3, "pad.at.rot").unwrap_or(0.0);
+                                    prot =
+                                        parse_finite_f64_tok(pat, 3, "pad.at.rot").unwrap_or(0.0);
                                 }
                             }
                             let (mut pw, mut ph) = (0.6, 0.6);
@@ -1030,17 +1059,8 @@ pub fn parse_kicad_pcb_assembly_with_diagnostics(
                     .iter()
                     .map(|(p, n)| (p.as_str(), n.as_str()))
                     .collect();
-                let mut placed = place_footprint(
-                    refdes,
-                    value,
-                    mpn,
-                    pkg,
-                    x,
-                    y,
-                    rot,
-                    bottom,
-                    &pairs,
-                );
+                let mut placed =
+                    place_footprint(refdes, value, mpn, pkg, x, y, rot, bottom, &pairs);
                 // Preserve real third-party pad positions/dimensions/drills for non-ep footprints.
                 if !pkg_str.starts_with("ep:") && !parsed_pads.is_empty() {
                     let mut min_x = f64::INFINITY;
@@ -1108,7 +1128,9 @@ pub fn parse_kicad_pcb_assembly_with_diagnostics(
                             .filter(|v| *v >= 0.0)
                             .unwrap_or(0.25),
                         fill.find_child("thermal_bridge_width")
-                            .and_then(|w| parse_finite_f64_tok(w, 1, "zone.thermal_bridge_width").ok())
+                            .and_then(|w| {
+                                parse_finite_f64_tok(w, 1, "zone.thermal_bridge_width").ok()
+                            })
                             .filter(|v| *v > 0.0)
                             .unwrap_or(0.30),
                     )

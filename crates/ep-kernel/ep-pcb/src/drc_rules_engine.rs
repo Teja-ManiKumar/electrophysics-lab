@@ -59,8 +59,14 @@ impl SExpr {
 /// Line-annotated S-expression node for accurate fail-closed diagnostics.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LocatedSExpr {
-    Atom { text: String, line: usize },
-    List { items: Vec<LocatedSExpr>, line: usize },
+    Atom {
+        text: String,
+        line: usize,
+    },
+    List {
+        items: Vec<LocatedSExpr>,
+        line: usize,
+    },
 }
 
 impl LocatedSExpr {
