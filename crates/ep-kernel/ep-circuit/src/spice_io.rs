@@ -399,6 +399,15 @@ fn detect_bsim4_model(mname_upper: &str, is_pmos: bool, level: Option<f64>) -> O
             },
         );
     }
+    if mname_upper.contains("SG13") || mname_upper.contains("IHP") {
+        return Some(
+            if is_pmos || mname_upper.contains("PFET") || mname_upper.contains("PMOS") {
+                BsimModelId::IhpSg13g2Pfet
+            } else {
+                BsimModelId::IhpSg13g2Nfet
+            },
+        );
+    }
     if mname_upper.contains("SKY130")
         || mname_upper.contains("NFET_01V8")
         || mname_upper.contains("PFET_01V8")
@@ -463,7 +472,13 @@ pub fn parse_spice(source: &str) -> Result<Netlist, SpiceParseError> {
             let kv = parse_kv_params(&rest);
             match kind_tok.as_str() {
                 "D" => {
-                    let mut d = DiodeParams::default();
+                    let mut d = if name.contains("1N4148") {
+                        DiodeParams::signal_1n4148()
+                    } else if name.contains("LED") {
+                        DiodeParams::red_led()
+                    } else {
+                        DiodeParams::default()
+                    };
                     if let Some(&v) = kv.get("IS") {
                         d.is_a = v;
                     }

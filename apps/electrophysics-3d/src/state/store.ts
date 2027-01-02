@@ -288,6 +288,7 @@ export interface ProjectStatusRecord {
   name: string;
   sha: string | null;
   wires: number;
+  hasPcbAssembly?: boolean;
   message: string;
   at: string;
 }

@@ -15,10 +15,13 @@ use ep_chip::{
     export_extracted_spice, extract_layout_netlist, extract_rcx, read_gdsii, run_drc, sha256_hex,
     write_gdsii, DrcReport, LayoutCell, LayoutLibrary, MosChannelType, RcxReport, Sky130Layer,
 };
-use ep_logic::components::ComponentKind;
+use ep_logic::components::{BlockParams, ComponentKind};
+use ep_logic::engine::{Block, PortRef, Wire};
+use ep_logic::radix::Radix;
+use ep_logic::sv_frontend::compile_sv_to_rtl_ir;
 use ep_logic::{
-    analyze_static_timing, synthesize_verilog, LogicDiagram, StaticTimingReport, SynthSummary,
-    VerilogSynthOptions,
+    analyze_static_timing, bitblast_rtl_module, synthesize_verilog, AigLit, AigNode, LogicDiagram,
+    StaticTimingReport, SynthSummary, SynthesizedRtl, VerilogSynthOptions,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
@@ -785,6 +788,252 @@ fn emit_mapped_verilog(
     lines.push(String::new());
     lines.join("\n")
 }
+fn synth_via_sv_frontend_bridge(
+    verilog_source: &str,
+    clk_ps: u64,
+    primary_err: &str,
+) -> Result<SynthesizedRtl, String> {
+    let elab = compile_sv_to_rtl_ir(verilog_source, None).map_err(|sv_err| {
+        format!(
+            "Verilog synthesis failed ({primary_err}); sv_frontend elaboration failed: {sv_err}"
+        )
+    })?;
+    let aig = bitblast_rtl_module(&elab.rtl_module).map_err(|bb_err| {
+        format!(
+            "sv_frontend elaborated '{}' but AIG bit-blast failed: {bb_err}",
+            elab.top_module
+        )
+    })?;
+    let and_count = aig
+        .nodes
+        .iter()
+        .filter(|n| matches!(n, AigNode::And { .. }))
+        .count();
+    if and_count > MAX_MAPPED_STD_CELLS {
+        return Err(format!(
+            "sv_frontend elaborated '{}' into {and_count} AIG AND nodes, exceeding interactive SKY130A PnR limit ({MAX_MAPPED_STD_CELLS})",
+            elab.top_module
+        ));
+    }
+
+    let mut diagram = LogicDiagram {
+        radix: Radix::BINARY,
+        blocks: Vec::new(),
+        wires: Vec::new(),
+    };
+    let mut node_ref: BTreeMap<u32, (String, &'static str)> = BTreeMap::new();
+    let mut inv_cache: BTreeMap<u32, String> = BTreeMap::new();
+    let mut gate_count = 0usize;
+    let mut input_count = 0usize;
+
+    diagram.blocks.push(Block {
+        id: "CONST_0".into(),
+        kind: ComponentKind::Const,
+        params: BlockParams {
+            value: 0,
+            ..Default::default()
+        },
+    });
+    node_ref.insert(0, ("CONST_0".into(), "out"));
+
+    if !aig.dffs.is_empty() {
+        diagram.blocks.push(Block {
+            id: "CLK_TOP".into(),
+            kind: ComponentKind::Clock,
+            params: BlockParams {
+                period: clk_ps,
+                duty: 0.5,
+                ..Default::default()
+            },
+        });
+    }
+
+    for (idx, node) in aig.nodes.iter().enumerate() {
+        let nid = idx as u32;
+        match node {
+            AigNode::Const0 => {}
+            AigNode::Pi { name, bit } => {
+                let id = format!("IN_{name}_{bit}");
+                diagram.blocks.push(Block {
+                    id: id.clone(),
+                    kind: ComponentKind::In,
+                    params: BlockParams::default(),
+                });
+                node_ref.insert(nid, (id, "out"));
+                input_count += 1;
+            }
+            AigNode::DffOut { name, bit } => {
+                let id = format!("FF_{name}_{bit}");
+                diagram.blocks.push(Block {
+                    id: id.clone(),
+                    kind: ComponentKind::DffRst,
+                    params: BlockParams {
+                        tco: 26,
+                        t_setup: 18,
+                        t_hold: 8,
+                        init: 0,
+                        ..Default::default()
+                    },
+                });
+                node_ref.insert(nid, (id, "q"));
+            }
+            AigNode::And { .. } => {
+                let id = format!("AND_{nid}");
+                diagram.blocks.push(Block {
+                    id: id.clone(),
+                    kind: ComponentKind::And,
+                    params: BlockParams {
+                        delay: 22,
+                        ..Default::default()
+                    },
+                });
+                node_ref.insert(nid, (id, "out"));
+                gate_count += 1;
+            }
+        }
+    }
+
+    let resolve_lit = |lit: AigLit,
+                       diagram: &mut LogicDiagram,
+                       inv_cache: &mut BTreeMap<u32, String>,
+                       gate_count: &mut usize|
+     -> (String, &'static str) {
+        let base = node_ref
+            .get(&lit.node())
+            .cloned()
+            .unwrap_or_else(|| ("CONST_0".into(), "out"));
+        if !lit.is_inv() {
+            return base;
+        }
+        if let Some(inv_id) = inv_cache.get(&lit.node()) {
+            return (inv_id.clone(), "out");
+        }
+        let inv_id = format!("INV_{}", lit.node());
+        diagram.blocks.push(Block {
+            id: inv_id.clone(),
+            kind: ComponentKind::Not,
+            params: BlockParams {
+                delay: 22,
+                ..Default::default()
+            },
+        });
+        diagram.wires.push(Wire {
+            from: PortRef {
+                block: base.0,
+                port: base.1.into(),
+            },
+            to: PortRef {
+                block: inv_id.clone(),
+                port: "in".into(),
+            },
+        });
+        *gate_count += 1;
+        inv_cache.insert(lit.node(), inv_id.clone());
+        (inv_id, "out")
+    };
+
+    for (idx, node) in aig.nodes.iter().enumerate() {
+        if let AigNode::And { a, b } = node {
+            let nid = idx as u32;
+            let dst = format!("AND_{nid}");
+            let (sa, pa) = resolve_lit(*a, &mut diagram, &mut inv_cache, &mut gate_count);
+            let (sb, pb) = resolve_lit(*b, &mut diagram, &mut inv_cache, &mut gate_count);
+            diagram.wires.push(Wire {
+                from: PortRef {
+                    block: sa,
+                    port: pa.into(),
+                },
+                to: PortRef {
+                    block: dst.clone(),
+                    port: "a".into(),
+                },
+            });
+            diagram.wires.push(Wire {
+                from: PortRef {
+                    block: sb,
+                    port: pb.into(),
+                },
+                to: PortRef {
+                    block: dst,
+                    port: "b".into(),
+                },
+            });
+        }
+    }
+
+    for dff in &aig.dffs {
+        let ff_id = format!("FF_{}_{}", dff.name, dff.bit);
+        let (sd, pd) = resolve_lit(dff.d_lit, &mut diagram, &mut inv_cache, &mut gate_count);
+        diagram.wires.push(Wire {
+            from: PortRef {
+                block: sd,
+                port: pd.into(),
+            },
+            to: PortRef {
+                block: ff_id.clone(),
+                port: "d".into(),
+            },
+        });
+        diagram.wires.push(Wire {
+            from: PortRef {
+                block: "CLK_TOP".into(),
+                port: "out".into(),
+            },
+            to: PortRef {
+                block: ff_id.clone(),
+                port: "clk".into(),
+            },
+        });
+        diagram.wires.push(Wire {
+            from: PortRef {
+                block: "CONST_0".into(),
+                port: "out".into(),
+            },
+            to: PortRef {
+                block: ff_id,
+                port: "rst".into(),
+            },
+        });
+    }
+
+    let mut output_count = 0usize;
+    for (name, bit, lit) in &aig.primary_outputs {
+        let out_id = format!("OUT_{name}_{bit}");
+        diagram.blocks.push(Block {
+            id: out_id.clone(),
+            kind: ComponentKind::Probe,
+            params: BlockParams::default(),
+        });
+        let (src, port) = resolve_lit(*lit, &mut diagram, &mut inv_cache, &mut gate_count);
+        diagram.wires.push(Wire {
+            from: PortRef {
+                block: src,
+                port: port.into(),
+            },
+            to: PortRef {
+                block: out_id,
+                port: "in".into(),
+            },
+        });
+        output_count += 1;
+    }
+
+    let summary = SynthSummary {
+        module_name: elab.top_module.clone(),
+        input_count,
+        output_count,
+        gate_count,
+        dff_count: aig.dffs.len(),
+        block_count: diagram.blocks.len(),
+        wire_count: diagram.wires.len(),
+    };
+    Ok(SynthesizedRtl {
+        module_name: elab.top_module,
+        diagram,
+        summary,
+    })
+}
+
 pub fn compile_rtl_to_gds(
     verilog_source: &str,
     clock_period_ps: u64,
@@ -802,8 +1051,8 @@ pub fn compile_rtl_to_gds(
     let l = l_nm.clamp(150, 1000);
     let clk_ps = clock_period_ps.clamp(40, 50_000);
 
-    // 1. Verilog-2005 RTL synthesis
-    let synth = synthesize_verilog(
+    // 1. Verilog-2005 RTL synthesis (with sv_frontend -> AIG fallback for always @(*), #(...), etc.)
+    let synth = match synthesize_verilog(
         verilog_source,
         VerilogSynthOptions {
             clock_period_ps: clk_ps,
@@ -813,8 +1062,12 @@ pub fn compile_rtl_to_gds(
             tco_ps: 26,
             ..Default::default()
         },
-    )
-    .map_err(|e| format!("Verilog synthesis failed: {e}"))?;
+    ) {
+        Ok(s) => s,
+        Err(primary_err) => {
+            synth_via_sv_frontend_bridge(verilog_source, clk_ps, &primary_err.to_string())?
+        }
+    };
 
     let sta_base_diag = normalize_diagram_for_sta(&synth.diagram);
     let pre_route_sta = analyze_static_timing(&sta_base_diag, Some(clk_ps));

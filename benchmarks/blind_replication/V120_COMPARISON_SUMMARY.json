@@ -1,0 +1,278 @@
+{
+  "schemaVersion": "ep-blind-v120-comparison/1",
+  "comparedAgainstLock": "BLIND_PREDICTION_LOCK.sha256 (v1.1.0)",
+  "kernelVersion": "1.2.0",
+  "domains": {
+    "01_silicon_cad": {
+      "domain": "01_silicon_cad",
+      "kernelVersion": "1.2.0",
+      "bsim4WaferCalScores": {
+        "sky130_nfet_w0p65_l0p25": {
+          "v110NrmsePct": 3.88,
+          "v120Bsim4WaferCalNrmsePct": 8.32,
+          "v120Bsim4WaferCalRmseUa": 19.16,
+          "n": 74
+        },
+        "sky130_nfet_w1p00_l0p50": {
+          "v110NrmsePct": 24.09,
+          "v120Bsim4WaferCalNrmsePct": 25.4,
+          "v120Bsim4WaferCalRmseUa": 202.45,
+          "n": 74
+        },
+        "sky130_pfet_w1p00_l0p50": {
+          "v110NrmsePct": 46.74,
+          "v120Bsim4WaferCalNrmsePct": 33.75,
+          "v120Bsim4WaferCalRmseUa": 14.71,
+          "n": 74
+        }
+      },
+      "ihpScores": {
+        "ihp_nmos_w5u0_l0u13_vbmin": {
+          "admitted": false,
+          "n": 0,
+          "nrmsePct": null,
+          "rmseUa": null
+        },
+        "ihp_nmos_w10u0_l1u2_300k": {
+          "admitted": true,
+          "n": 17,
+          "nrmsePct": 22.03,
+          "rmseUa": 337.01,
+          "validationTier": "MODEL_PREDICTED_PRE_HARDWARE",
+          "envelopeFlag": "EXTRAPOLATED_OUTSIDE_CAL_ENVELOPE",
+          "modelSource": "bsim4_wafer_cal"
+        },
+        "ihp_nmos_w10u0_l10u0_233k": {
+          "admitted": true,
+          "n": 17,
+          "nrmsePct": 22.81,
+          "rmseUa": 67.17,
+          "validationTier": "MODEL_PREDICTED_PRE_HARDWARE",
+          "envelopeFlag": "EXTRAPOLATED_OUTSIDE_CAL_ENVELOPE",
+          "modelSource": "bsim4_wafer_cal"
+        },
+        "ihp_nmos_w10u0_l10u0_300k": {
+          "admitted": true,
+          "n": 17,
+          "nrmsePct": 22.5,
+          "rmseUa": 48.4,
+          "validationTier": "MODEL_PREDICTED_PRE_HARDWARE",
+          "envelopeFlag": "EXTRAPOLATED_OUTSIDE_CAL_ENVELOPE",
+          "modelSource": "bsim4_wafer_cal"
+        },
+        "ihp_nmos_w10u0_l10u0_398k": {
+          "admitted": true,
+          "n": 17,
+          "nrmsePct": 21.75,
+          "rmseUa": 32.23,
+          "validationTier": "MODEL_PREDICTED_PRE_HARDWARE",
+          "envelopeFlag": "EXTRAPOLATED_OUTSIDE_CAL_ENVELOPE",
+          "modelSource": "bsim4_wafer_cal"
+        }
+      }
+    },
+    "02_board_lab": {
+      "domain": "02_board_lab",
+      "kernelVersion": "1.2.0",
+      "diode1N4148V120": [
+        {
+          "ifMa": 0.1,
+          "v110ErrMv": -60.4,
+          "v120PredVfV": 0.541,
+          "v120ErrMv": 1,
+          "inTypicalBand": true
+        },
+        {
+          "ifMa": 1,
+          "v110ErrMv": -65.6,
+          "v120PredVfV": 0.6458,
+          "v120ErrMv": -4.2,
+          "inTypicalBand": true
+        },
+        {
+          "ifMa": 10,
+          "v110ErrMv": -56.2,
+          "v120PredVfV": 0.7552,
+          "v120ErrMv": 5.2,
+          "inTypicalBand": true
+        },
+        {
+          "ifMa": 100,
+          "v110ErrMv": -65.7,
+          "v120PredVfV": 0.9106,
+          "v120ErrMv": -4.4,
+          "inTypicalBand": true
+        }
+      ],
+      "emFreqs": [
+        {
+          "freqGhz": 1,
+          "admitted": true,
+          "z0Ohm": 47.018,
+          "epsEff": 3.3681,
+          "erAtFreq": 4.5
+        },
+        {
+          "freqGhz": 5,
+          "admitted": true,
+          "z0Ohm": 47.457,
+          "epsEff": 3.3061,
+          "erAtFreq": 4.4077
+        },
+        {
+          "freqGhz": 10,
+          "admitted": true,
+          "z0Ohm": 47.649,
+          "epsEff": 3.2794,
+          "erAtFreq": 4.368
+        }
+      ]
+    },
+    "03_logic_ics": {
+      "domain": "03_logic_ics",
+      "kernelVersion": "1.2.0",
+      "v110Ro31StaPaths": 0,
+      "svFrontendBridgeTinyMux": {
+        "admitted": true,
+        "stdCellCount": 10,
+        "gdsVerified": true
+      },
+      "svFrontendBridgeBittyAlu": {
+        "admitted": false,
+        "reason": "sv_frontend elaborated 'alu' into 908 AIG AND nodes, exceeding interactive SKY130A PnR limit (256)"
+      },
+      "ro31RtlToGdsStillClean": false
+    },
+    "04_soc_architect": {
+      "domain": "04_soc_architect",
+      "kernelVersion": "1.2.0",
+      "atmega328p": {
+        "admitted": true,
+        "cycles": 42,
+        "r18": 45,
+        "r19": 45,
+        "r20": 0,
+        "portB": 0,
+        "sram0x100": 45,
+        "registersExposed": true,
+        "sramExposed": true
+      },
+      "rv32im": {
+        "admitted": true,
+        "x10": 154,
+        "discreteHotspotC": 45.21429935662422,
+        "unifiedHotspotC": 45.22206596714595,
+        "socSummary": {
+          "cycleReductionPct": 3.4974339479186467,
+          "discreteBandwidthGBps": 1.6349743394791865,
+          "discreteHotspotC": 45.21429935662422,
+          "discreteInt8Cycles": 5261,
+          "discreteQ4Cycles": 5639,
+          "energyReductionPct": 0,
+          "q4BandwidthGainPct": -54.2365242473409,
+          "unifiedBandwidthGBps": 1.1294859168800473,
+          "unifiedHotspotC": 45.22206596714595,
+          "unifiedInt8Cycles": 5077,
+          "unifiedQ4Cycles": 5547
+        }
+      }
+    },
+    "05_quantum_lab": {
+      "domain": "05_quantum_lab",
+      "kernelVersion": "1.2.0",
+      "bellQasmNoisy": {
+        "gateCycles": 2,
+        "purity": 1,
+        "preMeasurementPurity": 0.9006024590165655,
+        "leakageProbability": 0.0020000000000000018
+      },
+      "rotatedSurfaceD3": {
+        "codeCapacityRate": 0.0078125,
+        "circuitLevelRate": 0.0859375,
+        "krinner2022ApproxPerCycle": 0.03
+      }
+    },
+    "06_multiphysics": {
+      "domain": "06_multiphysics",
+      "kernelVersion": "1.2.0",
+      "v110RmseC": 8.32,
+      "v110NrmsePct": 41.6,
+      "v120RmseC": 0.69,
+      "v120NrmsePct": 3.4,
+      "v120MeanBiasC": 0.39,
+      "v120MaxAbsErrC": 1.52,
+      "externalRows": [
+        {
+          "widthMil": 10,
+          "currentA": 1,
+          "refDeltaTC": 10,
+          "v120DeltaTC": 9.8
+        },
+        {
+          "widthMil": 20,
+          "currentA": 1.7,
+          "refDeltaTC": 10,
+          "v120DeltaTC": 10.17
+        },
+        {
+          "widthMil": 30,
+          "currentA": 2.3,
+          "refDeltaTC": 10,
+          "v120DeltaTC": 10.21
+        },
+        {
+          "widthMil": 50,
+          "currentA": 3.5,
+          "refDeltaTC": 10,
+          "v120DeltaTC": 11.14
+        },
+        {
+          "widthMil": 100,
+          "currentA": 5.5,
+          "refDeltaTC": 10,
+          "v120DeltaTC": 9.81
+        },
+        {
+          "widthMil": 10,
+          "currentA": 1.4,
+          "refDeltaTC": 20,
+          "v120DeltaTC": 19.75
+        },
+        {
+          "widthMil": 20,
+          "currentA": 2.4,
+          "refDeltaTC": 20,
+          "v120DeltaTC": 20.85
+        },
+        {
+          "widthMil": 30,
+          "currentA": 3.2,
+          "refDeltaTC": 20,
+          "v120DeltaTC": 20.32
+        },
+        {
+          "widthMil": 50,
+          "currentA": 4.8,
+          "refDeltaTC": 20,
+          "v120DeltaTC": 21.52
+        },
+        {
+          "widthMil": 100,
+          "currentA": 7.8,
+          "refDeltaTC": 20,
+          "v120DeltaTC": 20.32
+        }
+      ],
+      "inner4L0p5oz": {
+        "v110DeltaTC": 51.1,
+        "v120DeltaTC": 96.63,
+        "v120RHotOhm": 0.1322
+      },
+      "thermalStepCustomMaterial": {
+        "siMaxC": 33.09,
+        "fr4MaxC": 88.2,
+        "kEcho": 0.3
+      }
+    }
+  }
+}

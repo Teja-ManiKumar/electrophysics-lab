@@ -3,7 +3,7 @@
   "format": "invention-lab/ep-chip-soc-parity/1",
   "source": "packages/chip-engine/src/accelerators.mjs compareArchitectures (JS oracle)",
   "generator": "tests/data/gen_soc_parity.mjs (deterministic, committed)",
-  "semantics": "bytesPerElement int8=1 q4=0.5; unified zeroCopy => weightsMoved=0; bytesPerCycle = BW*1e9/(clockMHz*1e6); dmaCycles = bytesOnBus/bytesPerCycle; dequantCycles(q4) = ceil(M/P)*ceil(N/P)*P; totalCycles = compute + ceil(dma) + dequant; bandwidthGBps = bytesOnBus/(totalCycles/clockMHz/1e6)/1e9; energyPerOpPJ = alpha*V^2*1e12 (alpha int8 1.2 / q4 0.9); dynamicPowerW = ops*E*1e-12/seconds; hotspotC = 45 + P*0.8*10; deltas = (discrete-unified)/discrete*100. Floats frozen as IEEE-754 bit hex for bit-exact replay.",
+  "semantics": "bytesPerElement int8=1 q4=0.5; unified zeroCopy => weightsMoved=0; bytesPerCycle = BW*1e9/(clockMHz*1e6); dmaCycles = bytesOnBus/bytesPerCycle; dequantCycles(q4) = ceil(M/P)*ceil(N/P)*P; totalCycles = compute + ceil(dma) + dequant; bandwidthGBps = bytesOnBus/(totalCycles/clockMHz/1e6)/1e9; energyPerOpPJ = alpha*V^2 (alpha in pJ/V^2: int8 1.2 / q4 0.9); dynamicPowerW = ops*E*1e-12/seconds; hotspotC = 45 + P*0.8*10; deltas = (discrete-unified)/discrete*100. Floats frozen as IEEE-754 bit hex for bit-exact replay.",
   "badge": "SIMULATED_ARCHITECTURAL_MODEL",
   "note": "Architectural-model parity fixture — no silicon measurements."
  },
@@ -17,9 +17,9 @@
     "radix": "int8",
     "totalCycles": 5261,
     "bandwidthGBpsBits": "03cc5ddada28fa3f",
-    "energyPerOpPJBits": "000000c00b5a6642",
-    "dynamicPowerWBits": "a41be8569ef21842",
-    "hotspotCBits": "a59bfe569ef24842",
+    "energyPerOpPJBits": "fa7e6abc7493e83f",
+    "dynamicPowerWBits": "df9e204c296e9b3f",
+    "hotspotCBits": "9f204c296e9b4640",
     "bytesOnBus": 12288
    },
    "discreteQ4": {
@@ -27,9 +27,9 @@
     "radix": "q4",
     "totalCycles": 5639,
     "bandwidthGBpsBits": "61c0948bf167e83f",
-    "energyPerOpPJBits": "010000d088c36042",
-    "dynamicPowerWBits": "360e41a1e0741142",
-    "hotspotCBits": "368e57a1e0744142",
+    "energyPerOpPJBits": "3cdf4f8d976ee23f",
+    "dynamicPowerWBits": "3a66db2d9531933f",
+    "hotspotCBits": "66db2d9531934640",
     "bytesOnBus": 6144
    },
    "unifiedInt8": {
@@ -37,9 +37,9 @@
     "radix": "int8",
     "totalCycles": 5077,
     "bandwidthGBpsBits": "94ad24d35f12f23f",
-    "energyPerOpPJBits": "000000c00b5a6642",
-    "dynamicPowerWBits": "e7f914e014da1942",
-    "hotspotCBits": "e8792be014da4942",
+    "energyPerOpPJBits": "fa7e6abc7493e83f",
+    "dynamicPowerWBits": "1e263959a86c9c3f",
+    "hotspotCBits": "263959a86c9c4640",
     "bytesOnBus": 8192
    },
    "unifiedQ4": {
@@ -47,9 +47,9 @@
     "radix": "q4",
     "totalCycles": 5547,
     "bandwidthGBpsBits": "241dcd1e618ae03f",
-    "energyPerOpPJBits": "010000d088c36042",
-    "dynamicPowerWBits": "334fe407ffbe1142",
-    "hotspotCBits": "34cffa07ffbe4142",
+    "energyPerOpPJBits": "3cdf4f8d976ee23f",
+    "dynamicPowerWBits": "429feac01383933f",
+    "hotspotCBits": "9feac01383934640",
     "bytesOnBus": 4096
    },
    "delta": {
@@ -72,9 +72,9 @@
     "radix": "int8",
     "totalCycles": 37428,
     "bandwidthGBpsBits": "448982d0a66aed3f",
-    "energyPerOpPJBits": "000000c00b5a6642",
-    "dynamicPowerWBits": "30bd31fec90d1c42",
-    "hotspotCBits": "303d48fec90d4c42",
+    "energyPerOpPJBits": "fa7e6abc7493e83f",
+    "dynamicPowerWBits": "e90abfe675d89e3f",
+    "hotspotCBits": "0bbfe675d89e4640",
     "bytesOnBus": 49152
    },
    "discreteQ4": {
@@ -82,9 +82,9 @@
     "radix": "q4",
     "totalCycles": 38938,
     "bandwidthGBpsBits": "32bd7ab09d46dc3f",
-    "energyPerOpPJBits": "010000d088c36042",
-    "dynamicPowerWBits": "315ac92b76391442",
-    "hotspotCBits": "32dadf2b76394442",
+    "energyPerOpPJBits": "3cdf4f8d976ee23f",
+    "dynamicPowerWBits": "088186e2ad3c963f",
+    "hotspotCBits": "8186e2ad3c964640",
     "bytesOnBus": 24576
    },
    "unifiedInt8": {
@@ -92,9 +92,9 @@
     "radix": "int8",
     "totalCycles": 36690,
     "bandwidthGBpsBits": "77cd26f56a01e43f",
-    "energyPerOpPJBits": "000000c00b5a6642",
-    "dynamicPowerWBits": "f02f0d373f9e1c42",
-    "hotspotCBits": "f1af23373f9e4c42",
+    "energyPerOpPJBits": "fa7e6abc7493e83f",
+    "dynamicPowerWBits": "380b602f4b779f3f",
+    "hotspotCBits": "0b602f4b779f4640",
     "bytesOnBus": 32768
    },
    "unifiedQ4": {
@@ -102,9 +102,9 @@
     "radix": "q4",
     "totalCycles": 38569,
     "bandwidthGBpsBits": "06f6c1c5e907d33f",
-    "energyPerOpPJBits": "010000d088c36042",
-    "dynamicPowerWBits": "7e4308ebfe6a1442",
-    "hotspotCBits": "7ec31eebfe6a4442",
+    "energyPerOpPJBits": "3cdf4f8d976ee23f",
+    "dynamicPowerWBits": "19cc81832473963f",
+    "hotspotCBits": "cc81832473964640",
     "bytesOnBus": 16384
    },
    "delta": {
@@ -129,9 +129,9 @@
     "radix": "int8",
     "totalCycles": 5031,
     "bandwidthGBpsBits": "4ee8073d7143cf3f",
-    "energyPerOpPJBits": "000000c00b5a6642",
-    "dynamicPowerWBits": "871e186aadd0ed41",
-    "hotspotCBits": "871ecc6aadd01d42",
+    "energyPerOpPJBits": "fa7e6abc7493e83f",
+    "dynamicPowerWBits": "e897c2d81b64703f",
+    "hotspotCBits": "a630f60619844640",
     "bytesOnBus": 12288
    },
    "discreteQ4": {
@@ -139,9 +139,9 @@
     "radix": "q4",
     "totalCycles": 5524,
     "bandwidthGBpsBits": "6d10ade42879bc3f",
-    "energyPerOpPJBits": "010000d088c36042",
-    "dynamicPowerWBits": "ffd4c7029d5de441",
-    "hotspotCBits": "00d57b039d5d1442",
+    "energyPerOpPJBits": "3cdf4f8d976ee23f",
+    "dynamicPowerWBits": "ef2d59b06d64663f",
+    "hotspotCBits": "260bb68dcc824640",
     "bytesOnBus": 6144
    },
    "unifiedInt8": {
@@ -149,9 +149,9 @@
     "radix": "int8",
     "totalCycles": 5005,
     "bandwidthGBpsBits": "80dfa88458f3c43f",
-    "energyPerOpPJBits": "000000c00b5a6642",
-    "dynamicPowerWBits": "296b55e253f8ed41",
-    "hotspotCBits": "2a6b09e353f81d42",
+    "energyPerOpPJBits": "fa7e6abc7493e83f",
+    "dynamicPowerWBits": "be885e20e879703f",
+    "hotspotCBits": "a217087a1e844640",
     "bytesOnBus": 8192
    },
    "unifiedQ4": {
@@ -159,9 +159,9 @@
     "radix": "q4",
     "totalCycles": 5511,
     "bandwidthGBpsBits": "5b221a21e706b33f",
-    "energyPerOpPJBits": "010000d088c36042",
-    "dynamicPowerWBits": "7a428f6ce969e441",
-    "hotspotCBits": "7a42436de9691442",
+    "energyPerOpPJBits": "3cdf4f8d976ee23f",
+    "dynamicPowerWBits": "3d5be167f371663f",
+    "hotspotCBits": "2bfc6c3ece824640",
     "bytesOnBus": 4096
    },
    "delta": {
@@ -186,9 +186,9 @@
     "radix": "int8",
     "totalCycles": 11031,
     "bandwidthGBpsBits": "c1ec850e5dd5f53f",
-    "energyPerOpPJBits": "000000fff01c6142",
-    "dynamicPowerWBits": "bbf921f8247f1442",
-    "hotspotCBits": "bb7938f8247f4442",
+    "energyPerOpPJBits": "37894160e5d0e23f",
+    "dynamicPowerWBits": "424ad7d94b89963f",
+    "hotspotCBits": "4ad7d94b89964640",
     "bytesOnBus": 21504
    },
    "discreteQ4": {
@@ -196,9 +196,9 @@
     "radix": "q4",
     "totalCycles": 11564,
     "bandwidthGBpsBits": "dc2e260cbed3e43f",
-    "energyPerOpPJBits": "ffff7f7e69ab5942",
-    "dynamicPowerWBits": "6f52f7e5f1530d42",
-    "hotspotCBits": "705224e6f1533d42",
+    "energyPerOpPJBits": "d24d62105839dc3f",
+    "dynamicPowerWBits": "179a614f891f903f",
+    "hotspotCBits": "9a614f891f904640",
     "bytesOnBus": 10752
    },
    "unifiedInt8": {
@@ -206,9 +206,9 @@
     "radix": "int8",
     "totalCycles": 10719,
     "bandwidthGBpsBits": "acab94319c0cf03f",
-    "energyPerOpPJBits": "000000fff01c6142",
-    "dynamicPowerWBits": "f88018c2df171542",
-    "hotspotCBits": "f8002fc2df174542",
+    "energyPerOpPJBits": "37894160e5d0e23f",
+    "dynamicPowerWBits": "19848a6c3931973f",
+    "hotspotCBits": "848a6c3931974640",
     "bytesOnBus": 15360
    },
    "unifiedQ4": {
@@ -216,9 +216,9 @@
     "radix": "q4",
     "totalCycles": 11408,
     "bandwidthGBpsBits": "99981f68ee28de3f",
-    "energyPerOpPJBits": "ffff7f7e69ab5942",
-    "dynamicPowerWBits": "65c475f89cba0d42",
-    "hotspotCBits": "66c4a2f89cba3d42",
+    "energyPerOpPJBits": "d24d62105839dc3f",
+    "dynamicPowerWBits": "aa70f494fa57903f",
+    "hotspotCBits": "71f494fa57904640",
     "bytesOnBus": 7680
    },
    "delta": {
@@ -243,9 +243,9 @@
     "radix": "int8",
     "totalCycles": 2690,
     "bandwidthGBpsBits": "887361007eeafc3f",
-    "energyPerOpPJBits": "000000c00b5a6642",
-    "dynamicPowerWBits": "abb77b7609591342",
-    "hotspotCBits": "ac37927609594342",
+    "energyPerOpPJBits": "fa7e6abc7493e83f",
+    "dynamicPowerWBits": "7c81d1f6eb45953f",
+    "hotspotCBits": "81d1f6eb45954640",
     "bytesOnBus": 6945
    },
    "discreteQ4": {
@@ -253,9 +253,9 @@
     "radix": "q4",
     "totalCycles": 3046,
     "bandwidthGBpsBits": "aaff75365489e93f",
-    "energyPerOpPJBits": "010000d088c36042",
-    "dynamicPowerWBits": "488301ad3aa10942",
-    "hotspotCBits": "48832ead3aa13942",
+    "energyPerOpPJBits": "3cdf4f8d976ee23f",
+    "dynamicPowerWBits": "9be540d6252e8c3f",
+    "hotspotCBits": "7320eb12178e4640",
     "bytesOnBus": 3472.5
    },
    "unifiedInt8": {
@@ -263,9 +263,9 @@
     "radix": "int8",
     "totalCycles": 2595,
     "bandwidthGBpsBits": "4145d6acb890f73f",
-    "energyPerOpPJBits": "000000c00b5a6642",
-    "dynamicPowerWBits": "e00822ad5c0e1442",
-    "hotspotCBits": "e08838ad5c0e4442",
+    "energyPerOpPJBits": "fa7e6abc7493e83f",
+    "dynamicPowerWBits": "38abd96d4a0d963f",
+    "hotspotCBits": "abd96d4a0d964640",
     "bytesOnBus": 5460
    },
    "unifiedQ4": {
@@ -273,9 +273,9 @@
     "radix": "q4",
     "totalCycles": 2999,
     "bandwidthGBpsBits": "e1a68b440b64e43f",
-    "energyPerOpPJBits": "010000d088c36042",
-    "dynamicPowerWBits": "6fb3865a0e080a42",
-    "hotspotCBits": "70b3b35a0e083a42",
+    "energyPerOpPJBits": "3cdf4f8d976ee23f",
+    "dynamicPowerWBits": "bf5eda06359f8c3f",
+    "hotspotCBits": "2f6d839a4f8e4640",
     "bytesOnBus": 2730
    },
    "delta": {
@@ -300,9 +300,9 @@
     "radix": "int8",
     "totalCycles": 4592,
     "bandwidthGBpsBits": "fa189c8fc1f9e83f",
-    "energyPerOpPJBits": "000000c00b5a6642",
-    "dynamicPowerWBits": "b52b51bb1295fc41",
-    "hotspotCBits": "b62babbb12952c42",
+    "energyPerOpPJBits": "fa7e6abc7493e83f",
+    "dynamicPowerWBits": "22181500356d7f3f",
+    "hotspotCBits": "4605404ddb874640",
     "bytesOnBus": 5120
    },
    "discreteQ4": {
@@ -310,9 +310,9 @@
     "radix": "q4",
     "totalCycles": 4792,
     "bandwidthGBpsBits": "1ba7afa3e7eed73f",
-    "energyPerOpPJBits": "010000d088c36042",
-    "dynamicPowerWBits": "943154bdc38af441",
-    "hotspotCBits": "9531aebdc38a2442",
+    "energyPerOpPJBits": "3cdf4f8d976ee23f",
+    "dynamicPowerWBits": "a6be3da51296763f",
+    "hotspotCBits": "704fa984a5854640",
     "bytesOnBus": 2560
    },
    "unifiedInt8": {
@@ -320,9 +320,9 @@
     "radix": "int8",
     "totalCycles": 4512,
     "bandwidthGBpsBits": "134a34708b80de3f",
-    "energyPerOpPJBits": "000000c00b5a6642",
-    "dynamicPowerWBits": "f59d8dface16fd41",
-    "hotspotCBits": "f59de7face162d42",
+    "energyPerOpPJBits": "fa7e6abc7493e83f",
+    "dynamicPowerWBits": "b7aa8940dafb7f3f",
+    "hotspotCBits": "6b2290f6fe874640",
     "bytesOnBus": 3072
    },
    "unifiedQ4": {
@@ -330,9 +330,9 @@
     "radix": "q4",
     "totalCycles": 4752,
     "bandwidthGBpsBits": "4b720d7a2cf6cc3f",
-    "energyPerOpPJBits": "010000d088c36042",
-    "dynamicPowerWBits": "207cf0c107b7f441",
-    "hotspotCBits": "207c4ac207b72442",
+    "energyPerOpPJBits": "3cdf4f8d976ee23f",
+    "dynamicPowerWBits": "5d20bf54bec6763f",
+    "hotspotCBits": "c82f95afb1854640",
     "bytesOnBus": 1536
    },
    "delta": {
@@ -359,9 +359,9 @@
     "radix": "int8",
     "totalCycles": 9536,
     "bandwidthGBpsBits": "1aed1eb6be0df83f",
-    "energyPerOpPJBits": "000000c00b5a6642",
-    "dynamicPowerWBits": "67b47bd8fa861b42",
-    "hotspotCBits": "683492d8fa864b42",
+    "energyPerOpPJBits": "fa7e6abc7493e83f",
+    "dynamicPowerWBits": "097a5c7e3c449e3f",
+    "hotspotCBits": "7a5c7e3c449e4640",
     "bytesOnBus": 20480
    },
    "discreteQ4": {
@@ -369,9 +369,9 @@
     "radix": "q4",
     "totalCycles": 9824,
     "bandwidthGBpsBits": "7cee96893959e73f",
-    "energyPerOpPJBits": "010000d088c36042",
-    "dynamicPowerWBits": "af15820c4b0a1442",
-    "hotspotCBits": "b095980c4b0a4442",
+    "energyPerOpPJBits": "3cdf4f8d976ee23f",
+    "dynamicPowerWBits": "8669ca25d108963f",
+    "hotspotCBits": "6aca25d108964640",
     "bytesOnBus": 10240
    },
    "unifiedInt8": {
@@ -379,9 +379,9 @@
     "radix": "int8",
     "totalCycles": 9215,
     "bandwidthGBpsBits": "4fd25f46b2deed3f",
-    "energyPerOpPJBits": "000000c00b5a6642",
-    "dynamicPowerWBits": "ec39253c757c1c42",
-    "hotspotCBits": "edb93b3c757c4c42",
+    "energyPerOpPJBits": "fa7e6abc7493e83f",
+    "dynamicPowerWBits": "fa6b6d6e24529f3f",
+    "hotspotCBits": "6c6d6e24529f4640",
     "bytesOnBus": 12288
    },
    "unifiedQ4": {
@@ -389,9 +389,9 @@
     "radix": "q4",
     "totalCycles": 9664,
     "bandwidthGBpsBits": "4a870b2a6c7bdc3f",
-    "energyPerOpPJBits": "010000d088c36042",
-    "dynamicPowerWBits": "eeac76563b5f1442",
-    "hotspotCBits": "ef2c8d563b5f4442",
+    "energyPerOpPJBits": "3cdf4f8d976ee23f",
+    "dynamicPowerWBits": "d2c6ff3e3566963f",
+    "hotspotCBits": "c7ff3e3566964640",
     "bytesOnBus": 6144
    },
    "delta": {
@@ -417,9 +417,9 @@
     "radix": "int8",
     "totalCycles": 5127,
     "bandwidthGBpsBits": "27a93285e2d7fa3f",
-    "energyPerOpPJBits": "000000c00b5a6642",
-    "dynamicPowerWBits": "5904cf428a991942",
-    "hotspotCBits": "5a84e5428a994942",
+    "energyPerOpPJBits": "fa7e6abc7493e83f",
+    "dynamicPowerWBits": "43f6bb8ab1259c3f",
+    "hotspotCBits": "f6bb8ab1259c4640",
     "bytesOnBus": 12288
    },
    "discreteQ4": {
@@ -427,9 +427,9 @@
     "radix": "q4",
     "totalCycles": 5572,
     "bandwidthGBpsBits": "492d704412b3e83f",
-    "energyPerOpPJBits": "010000d088c36042",
-    "dynamicPowerWBits": "3468d9f19caa1142",
-    "hotspotCBits": "34e8eff19caa4142",
+    "energyPerOpPJBits": "3cdf4f8d976ee23f",
+    "dynamicPowerWBits": "d77e4068aa6c933f",
+    "hotspotCBits": "7f4068aa6c934640",
     "bytesOnBus": 6144
    },
    "unifiedInt8": {
@@ -437,9 +437,9 @@
     "radix": "int8",
     "totalCycles": 5050,
     "bandwidthGBpsBits": "fbdfba001c2bf23f",
-    "energyPerOpPJBits": "000000c00b5a6642",
-    "dynamicPowerWBits": "a553f32077fd1942",
-    "hotspotCBits": "a5d3092177fd4942",
+    "energyPerOpPJBits": "fa7e6abc7493e83f",
+    "dynamicPowerWBits": "ead1e20090939c3f",
+    "hotspotCBits": "d2e20090939c4640",
     "bytesOnBus": 8192
    },
    "unifiedQ4": {
@@ -447,9 +447,9 @@
     "radix": "q4",
     "totalCycles": 5533,
     "bandwidthGBpsBits": "064661f01795e03f",
-    "energyPerOpPJBits": "010000d088c36042",
-    "dynamicPowerWBits": "f9d489c17dca1142",
-    "hotspotCBits": "f954a0c17dca4142",
+    "energyPerOpPJBits": "3cdf4f8d976ee23f",
+    "dynamicPowerWBits": "78256b50b78f933f",
+    "hotspotCBits": "256b50b78f934640",
     "bytesOnBus": 4096
    },
    "delta": {

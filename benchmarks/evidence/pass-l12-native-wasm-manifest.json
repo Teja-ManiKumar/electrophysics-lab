@@ -51,14 +51,14 @@
               "b": "mid",
               "kind": "resistor",
               "label": "R1",
-              "r": 1000.0
+              "r": 1000
             },
             {
               "a": "mid",
               "b": "gnd",
               "kind": "resistor",
               "label": "R2",
-              "r": 1000.0
+              "r": 1000
             }
           ],
           "kind": "circuitDc",
@@ -74,8 +74,8 @@
       }
     },
     {
-      "canonicalBytes": 716,
-      "canonicalSha256": "986e3add7e2b2c361e58d46e957d48932c04b91056eebf18c6d3990d91ff06ba",
+      "canonicalBytes": 811,
+      "canonicalSha256": "d964c116a9252128785cf6b28dc9bc6696977d4a05d445fcfa3cf9063eae7730",
       "id": "silicon_thermal_8x8",
       "lab": "silicon",
       "request": {
@@ -94,8 +94,8 @@
       }
     },
     {
-      "canonicalBytes": 879,
-      "canonicalSha256": "4d3fd4ad4008d91684a4e85d2724e26bcd9fb5d4933aea7550c31fe776eb9788",
+      "canonicalBytes": 878,
+      "canonicalSha256": "348ccd699308c0e936fa99ab3ac32be2bec07811ccb9665a19c3f409a8ce48c6",
       "id": "chips_soc_step",
       "lab": "soc",
       "request": {
@@ -105,8 +105,8 @@
           "m": 16,
           "n": 16,
           "tileTempsC": [
-            72.0,
-            88.0
+            72,
+            88
           ]
         },
         "requestId": "pass-l12-chips_soc_step",
@@ -115,8 +115,8 @@
       }
     },
     {
-      "canonicalBytes": 501,
-      "canonicalSha256": "f4bc2fcb476a9e33e2a744160689cce391ca0d776971b18729ca2adb8e94c53a",
+      "canonicalBytes": 744,
+      "canonicalSha256": "14ad0d9d1fb04397a6193e34bb99cce2b49df68b4dd2009cb16d66ad2c160c06",
       "id": "chips_avr_usart",
       "lab": "soc",
       "request": {
@@ -131,14 +131,14 @@
       }
     },
     {
-      "canonicalBytes": 2068,
-      "canonicalSha256": "d825e275548334cc49fd7e7d3e0db84913cd8e278f0dad0ca1f5ea23dc476751",
+      "canonicalBytes": 1900,
+      "canonicalSha256": "4bb7e7bd180560a4f3ee7b4c51b08e29470d1ba6067caeeaaefc6f1661ee72a7",
       "id": "pcb_analyze_4l",
       "lab": "pcb",
       "request": {
         "payload": {
           "board": {
-            "height_mm": 40.0,
+            "height_mm": 40,
             "name": "pass-l12-board",
             "segments": [
               {
@@ -148,22 +148,22 @@
                 "max_voltage_v": 3.3,
                 "net": "SPI_CLK",
                 "width_mm": 0.38,
-                "x1_mm": 5.0,
-                "x2_mm": 55.0,
-                "y1_mm": 10.0,
-                "y2_mm": 10.0
+                "x1_mm": 5,
+                "x2_mm": 55,
+                "y1_mm": 10,
+                "y2_mm": 10
               },
               {
                 "id": "T_motor",
                 "is_power_net": true,
                 "layer": "FCu",
-                "max_voltage_v": 12.0,
+                "max_voltage_v": 12,
                 "net": "VMOT",
                 "width_mm": 0.2,
-                "x1_mm": 5.0,
-                "x2_mm": 55.0,
-                "y1_mm": 25.0,
-                "y2_mm": 25.0
+                "x1_mm": 5,
+                "x2_mm": 55,
+                "y1_mm": 25,
+                "y2_mm": 25
               }
             ],
             "stackup": {
@@ -172,22 +172,22 @@
               "inner_copper_um": 17.5,
               "layer_count": 4,
               "name": "FR4-4L-1oz-1.6mm",
-              "outer_copper_um": 35.0,
+              "outer_copper_um": 35,
               "outer_dielectric_h_mm": 0.2,
               "tan_delta": 0.02,
-              "tg_c": 130.0,
-              "via_plating_um": 25.0
+              "tg_c": 130,
+              "via_plating_um": 25
             },
             "vias": [],
-            "width_mm": 60.0
+            "width_mm": 60
           },
           "breadboardMode": true,
           "kind": "pcbAnalyze",
           "segmentCurrentsA": {
-            "T_motor": 3.0
+            "T_motor": 3
           },
           "signalRiseTimeNs": 0.5,
-          "tempC": 25.0
+          "tempC": 25
         },
         "requestId": "pass-l12-pcb_analyze_4l",
         "version": "ep-kernel/live/1",
@@ -205,7 +205,7 @@
           "footprint": "dip28",
           "kind": "packagerCompile",
           "name": "q4-slice-dip28",
-          "rOnTt25cOhm": 200.0,
+          "rOnTt25cOhm": 200,
           "radix": "q4",
           "ssoSwitchingOutputs": 8,
           "vDdV": 1.8
@@ -216,15 +216,15 @@
       }
     },
     {
-      "canonicalBytes": 491,
-      "canonicalSha256": "59f10d81b0a5ed775f85c06ba3217e280d3dca8caebde39ad4a9446c93609216",
+      "canonicalBytes": 594,
+      "canonicalSha256": "87eaa47cae57aabd4935f3f3ded49bdb0dfab276ec748f6cd991a6f7b61cc121",
       "id": "quantum_qasm_bell",
       "lab": "quantum",
       "request": {
         "payload": {
           "kind": "quantumQasm",
           "qasm": "OPENQASM 2.0;\nqreg q[2];\ncreg c[2];\nh q[0];\ncx q[0], q[1];\nmeasure q[0] -> c[0];\nmeasure q[1] -> c[1];",
-          "readoutFidelity": 1.0,
+          "readoutFidelity": 1,
           "seed": 7
         },
         "requestId": "pass-l12-quantum_qasm_bell",

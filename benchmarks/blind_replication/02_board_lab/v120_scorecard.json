@@ -1,0 +1,57 @@
+{
+  "domain": "02_board_lab",
+  "kernelVersion": "1.2.0",
+  "diode1N4148V120": [
+    {
+      "ifMa": 0.1,
+      "v110ErrMv": -60.4,
+      "v120PredVfV": 0.541,
+      "v120ErrMv": 1,
+      "inTypicalBand": true
+    },
+    {
+      "ifMa": 1,
+      "v110ErrMv": -65.6,
+      "v120PredVfV": 0.6458,
+      "v120ErrMv": -4.2,
+      "inTypicalBand": true
+    },
+    {
+      "ifMa": 10,
+      "v110ErrMv": -56.2,
+      "v120PredVfV": 0.7552,
+      "v120ErrMv": 5.2,
+      "inTypicalBand": true
+    },
+    {
+      "ifMa": 100,
+      "v110ErrMv": -65.7,
+      "v120PredVfV": 0.9106,
+      "v120ErrMv": -4.4,
+      "inTypicalBand": true
+    }
+  ],
+  "emFreqs": [
+    {
+      "freqGhz": 1,
+      "admitted": true,
+      "z0Ohm": 47.018,
+      "epsEff": 3.3681,
+      "erAtFreq": 4.5
+    },
+    {
+      "freqGhz": 5,
+      "admitted": true,
+      "z0Ohm": 47.457,
+      "epsEff": 3.3061,
+      "erAtFreq": 4.4077
+    },
+    {
+      "freqGhz": 10,
+      "admitted": true,
+      "z0Ohm": 47.649,
+      "epsEff": 3.2794,
+      "erAtFreq": 4.368
+    }
+  ]
+}

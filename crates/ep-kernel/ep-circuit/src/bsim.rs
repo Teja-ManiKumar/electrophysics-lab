@@ -65,6 +65,8 @@ pub enum BsimModelId {
     Sky130aPfet01v8,
     FreePdk45Nfet,
     FreePdk45Pfet,
+    IhpSg13g2Nfet,
+    IhpSg13g2Pfet,
     Asap7NfetRvt,
     Asap7PfetRvt,
 }
@@ -513,11 +515,77 @@ static ASAP7_PFET: BsimProfile = BsimProfile {
     precomp: OnceLock::new(),
 };
 
+static IHP_SG13G2_NFET: BsimProfile = BsimProfile {
+    id: BsimModelId::IhpSg13g2Nfet,
+    pdk: "IHP-SG13G2",
+    device: "sg13_lv_nmos (wafer-cal BSIM4)",
+    mosfet_type: MosfetType::N,
+    vdd_nominal_v: 1.2,
+    soa_vgs_ceiling_v: Some(1.35),
+    w_cal_um: 2.0,
+    l_cal_um: 0.13,
+    cox_f_per_m2: 3.9 * VACUUM_PERMITTIVITY_F_PER_M / 2.2e-9,
+    cgso_f_per_m: 2.4e-10,
+    cgdo_f_per_m: 2.4e-10,
+    channel_charge_scale: 0.5,
+    n_sub: 1.4,
+    vth_extracted_v: 0.59825,
+    sh_fallback: MosfetParams {
+        mosfet_type: MosfetType::N,
+        vth: 0.59825,
+        kp: 4.5e-4,
+        lambda: 0.1,
+        model: MosfetModel::ShichmanHodges,
+        w_um: 2.0,
+        l_um: 0.13,
+    },
+    temp_k: 300.15,
+    table: None,
+    probes: &[],
+    precomp: OnceLock::new(),
+};
+
+static IHP_SG13G2_PFET: BsimProfile = BsimProfile {
+    id: BsimModelId::IhpSg13g2Pfet,
+    pdk: "IHP-SG13G2",
+    device: "sg13_lv_pmos (wafer-cal BSIM4)",
+    mosfet_type: MosfetType::P,
+    vdd_nominal_v: 1.2,
+    soa_vgs_ceiling_v: Some(1.35),
+    w_cal_um: 2.0,
+    l_cal_um: 0.13,
+    cox_f_per_m2: 3.9 * VACUUM_PERMITTIVITY_F_PER_M / 2.2e-9,
+    cgso_f_per_m: 2.4e-10,
+    cgdo_f_per_m: 2.4e-10,
+    channel_charge_scale: 0.5,
+    n_sub: 1.4,
+    vth_extracted_v: 0.45,
+    sh_fallback: MosfetParams {
+        mosfet_type: MosfetType::P,
+        vth: -0.45,
+        kp: 1.5e-4,
+        lambda: 0.1,
+        model: MosfetModel::ShichmanHodges,
+        w_um: 2.0,
+        l_um: 0.13,
+    },
+    temp_k: 300.15,
+    table: None,
+    probes: &[],
+    precomp: OnceLock::new(),
+};
+
 /// ASAP7 fail-closed reason (referenced by the admission path).
 pub const ASAP7_NOT_CHARACTERIZED: &str =
     "ASAP7 nmos_rvt/pmos_rvt are BSIM-CMG (level=72) devices; \
 the pinned ngspice 47 build does not support level 72, so no ngspice-characterized table exists. \
 Refusing fail-closed instead of inventing FinFET parameters (Level-1 INSUFFICIENT_MODEL_DATA).";
+
+/// IHP SG13G2 notice when a table-only corner lookup is requested (analytical
+/// wafer-calibrated BSIM4 cards are available via `bsim4::bsim4_card_for`).
+pub const IHP_SG13G2_NO_CORNER_TABLE: &str =
+    "IHP SG13G2 sg13_lv_nmos/pmos do not carry an ngspice multi-corner lookup table; \
+evaluate via analytical wafer-calibrated BSIM4 card (bsim4::bsim4_card_for) at T=300 K, Vbs=0 V.";
 
 /// Look up a device profile by model id.
 pub fn profile(id: BsimModelId) -> &'static BsimProfile {
@@ -526,6 +594,8 @@ pub fn profile(id: BsimModelId) -> &'static BsimProfile {
         BsimModelId::Sky130aPfet01v8 => &SKY130A_PFET,
         BsimModelId::FreePdk45Nfet => &FP45_NFET,
         BsimModelId::FreePdk45Pfet => &FP45_PFET,
+        BsimModelId::IhpSg13g2Nfet => &IHP_SG13G2_NFET,
+        BsimModelId::IhpSg13g2Pfet => &IHP_SG13G2_PFET,
         BsimModelId::Asap7NfetRvt => &ASAP7_NFET,
         BsimModelId::Asap7PfetRvt => &ASAP7_PFET,
     }
@@ -1269,6 +1339,9 @@ pub fn corner_table(id: BsimModelId) -> Result<&'static PdkCornerTable, BsimErro
     match id {
         BsimModelId::Sky130aNfet01v8 | BsimModelId::Sky130aPfet01v8 => Ok(&SKY130A_CORNER_TABLE),
         BsimModelId::FreePdk45Nfet | BsimModelId::FreePdk45Pfet => Ok(&FP45_CORNER_TABLE),
+        BsimModelId::IhpSg13g2Nfet | BsimModelId::IhpSg13g2Pfet => {
+            Err(BsimError::NotCharacterized(IHP_SG13G2_NO_CORNER_TABLE))
+        }
         BsimModelId::Asap7NfetRvt | BsimModelId::Asap7PfetRvt => {
             Err(BsimError::NotCharacterized(ASAP7_NOT_CHARACTERIZED))
         }

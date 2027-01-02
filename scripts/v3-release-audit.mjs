@@ -186,7 +186,7 @@ export function runV3ReleaseAudit(root) {
       ['sha256-windows', /SHA256SUMS-windows\.txt/],
       ['sha256-linux', /SHA256SUMS-linux\.txt/],
       ['sha256-macos', /SHA256SUMS-macos\.txt/],
-      ['sha256-consolidated', /release-checksums:[\s\S]*SHA256SUMS-v1\.0-all-platforms\.txt/],
+      ['sha256-consolidated', /release-checksums:[\s\S]*SHA256SUMS-(?:\$\{\{\s*github\.ref_name\s*\}\}|v\d+\.\d+(?:\.\d+)?)-all-platforms\.txt/],
     ];
     for (const [label, re] of checks) {
       if (re.test(wf)) {

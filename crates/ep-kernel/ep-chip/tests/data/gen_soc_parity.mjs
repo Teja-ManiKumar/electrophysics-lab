@@ -62,7 +62,7 @@ const out = {
     source: 'packages/chip-engine/src/accelerators.mjs compareArchitectures (JS oracle)',
     generator: 'tests/data/gen_soc_parity.mjs (deterministic, committed)',
     semantics:
-      'bytesPerElement int8=1 q4=0.5; unified zeroCopy => weightsMoved=0; bytesPerCycle = BW*1e9/(clockMHz*1e6); dmaCycles = bytesOnBus/bytesPerCycle; dequantCycles(q4) = ceil(M/P)*ceil(N/P)*P; totalCycles = compute + ceil(dma) + dequant; bandwidthGBps = bytesOnBus/(totalCycles/clockMHz/1e6)/1e9; energyPerOpPJ = alpha*V^2*1e12 (alpha int8 1.2 / q4 0.9); dynamicPowerW = ops*E*1e-12/seconds; hotspotC = 45 + P*0.8*10; deltas = (discrete-unified)/discrete*100. Floats frozen as IEEE-754 bit hex for bit-exact replay.',
+      'bytesPerElement int8=1 q4=0.5; unified zeroCopy => weightsMoved=0; bytesPerCycle = BW*1e9/(clockMHz*1e6); dmaCycles = bytesOnBus/bytesPerCycle; dequantCycles(q4) = ceil(M/P)*ceil(N/P)*P; totalCycles = compute + ceil(dma) + dequant; bandwidthGBps = bytesOnBus/(totalCycles/clockMHz/1e6)/1e9; energyPerOpPJ = alpha*V^2 (alpha in pJ/V^2: int8 1.2 / q4 0.9); dynamicPowerW = ops*E*1e-12/seconds; hotspotC = 45 + P*0.8*10; deltas = (discrete-unified)/discrete*100. Floats frozen as IEEE-754 bit hex for bit-exact replay.',
     badge: 'SIMULATED_ARCHITECTURAL_MODEL',
     note: 'Architectural-model parity fixture — no silicon measurements.',
   },

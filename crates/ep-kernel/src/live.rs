@@ -27,10 +27,10 @@ use ep_quantum::optimizer::{
     build_experiment_bundle, run_coinventor, validate_experiment_bundle, BundleMeta,
     DragGateObjective, GateKind, NmOpts, ObjectiveFn, ParamBound, SpsaOpts,
 };
-use ep_quantum::qasm::{parse_qasm, run_qasm};
+use ep_quantum::qasm::{parse_qasm, run_qasm_with_noise, QasmNoiseConfig};
 use ep_quantum::qec::{
     admit_qec_frame, esm_bit_flip_logical_error_rate, esm_surface_logical_error_rate,
-    qec_frame_working_set_bytes, DecoderKind, PauliFrame, RotatedSurfaceCode,
+    qec_frame_working_set_bytes, CircuitLevelNoise, DecoderKind, PauliFrame, RotatedSurfaceCode,
 };
 use ep_thermal::cryo::{verified_cryostat, DilutionCryostat};
 use ep_thermal::pde::{BoundaryMode, Scheme, ThermalGrid2D};
@@ -123,6 +123,18 @@ pub enum LivePayload {
         power_w: f64,
         #[serde(rename = "drivePowerW", default = "default_drive_w")]
         drive_power_w: f64,
+        #[serde(rename = "dxM", default)]
+        dx_m: Option<f64>,
+        #[serde(rename = "thicknessM", default)]
+        thickness_m: Option<f64>,
+        #[serde(rename = "rhoCpJM3k", default)]
+        rho_cp_j_m3k: Option<f64>,
+        #[serde(rename = "kWMk", default)]
+        k_w_mk: Option<f64>,
+        #[serde(rename = "tAmbK", default)]
+        t_amb_k: Option<f64>,
+        #[serde(rename = "hWM2k", default)]
+        h_w_m2k: Option<f64>,
     },
     LogicAnalyze {
         radix: u32,
@@ -171,6 +183,18 @@ pub enum LivePayload {
         seed: u32,
         #[serde(rename = "readoutFidelity", default = "default_fidelity")]
         readout_fidelity: f64,
+        #[serde(rename = "depol1q", default)]
+        depol_1q: Option<f64>,
+        #[serde(rename = "depol2q", default)]
+        depol_2q: Option<f64>,
+        #[serde(rename = "leakage2", default)]
+        leakage_2: Option<f64>,
+        #[serde(rename = "zzCrosstalkRad", default)]
+        zz_crosstalk_rad: Option<f64>,
+        #[serde(rename = "t1S", default)]
+        t1_s: Option<f64>,
+        #[serde(rename = "t2S", default)]
+        t2_s: Option<f64>,
     },
     QuantumHybrid {
         #[serde(default = "default_hybrid_program")]
@@ -198,6 +222,14 @@ pub enum LivePayload {
         n_qubits: usize,
         #[serde(default = "default_qec_decoder")]
         decoder: String,
+        #[serde(rename = "circuitLevelNoise", default)]
+        circuit_level_noise: bool,
+        #[serde(rename = "readoutError", default)]
+        readout_error: Option<f64>,
+        #[serde(rename = "crosstalkError", default)]
+        crosstalk_error: Option<f64>,
+        #[serde(rename = "twoQubitError", default)]
+        two_qubit_error: Option<f64>,
     },
     QuantumMps {
         #[serde(rename = "nQubits")]
@@ -235,6 +267,8 @@ pub enum LivePayload {
         vgs_v: f64,
         #[serde(rename = "vdsV", default = "default_corner_bias_v")]
         vds_v: f64,
+        #[serde(rename = "vbsV", default)]
+        vbs_v: Option<f64>,
         #[serde(rename = "wUm")]
         w_um: Option<f64>,
         #[serde(rename = "lUm")]
@@ -2447,6 +2481,12 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             steps,
             power_w,
             drive_power_w,
+            dx_m,
+            thickness_m,
+            rho_cp_j_m3k,
+            k_w_mk,
+            t_amb_k,
+            h_w_m2k,
         } => dispatch_thermal_step(
             req,
             backend,
@@ -2457,6 +2497,12 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             *steps,
             *power_w,
             *drive_power_w,
+            *dx_m,
+            *thickness_m,
+            *rho_cp_j_m3k,
+            *k_w_mk,
+            *t_amb_k,
+            *h_w_m2k,
         ),
         LivePayload::LogicAnalyze { radix, gate } => {
             dispatch_logic_analyze(req, backend, *radix, gate)
@@ -2496,7 +2542,37 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             qasm,
             seed,
             readout_fidelity,
-        } => dispatch_quantum_qasm(req, backend, &controller, qasm, *seed, *readout_fidelity),
+            depol_1q,
+            depol_2q,
+            leakage_2,
+            zz_crosstalk_rad,
+            t1_s,
+            t2_s,
+        } => {
+            let has_noise = depol_1q.is_some()
+                || depol_2q.is_some()
+                || leakage_2.is_some()
+                || zz_crosstalk_rad.is_some()
+                || t1_s.is_some()
+                || t2_s.is_some();
+            let noise_cfg = has_noise.then_some(QasmNoiseConfig {
+                depol_1q: depol_1q.unwrap_or(0.0),
+                depol_2q: depol_2q.unwrap_or(0.0),
+                leakage_2: leakage_2.unwrap_or(0.0),
+                zz_crosstalk_rad: zz_crosstalk_rad.unwrap_or(0.0),
+                t1_s: *t1_s,
+                t2_s: *t2_s,
+            });
+            dispatch_quantum_qasm(
+                req,
+                backend,
+                &controller,
+                qasm,
+                *seed,
+                *readout_fidelity,
+                noise_cfg.as_ref(),
+            )
+        }
         LivePayload::QuantumHybrid {
             program,
             n_qubits,
@@ -2523,6 +2599,10 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             distance,
             n_qubits,
             decoder,
+            circuit_level_noise,
+            readout_error,
+            crosstalk_error,
+            two_qubit_error,
         } => dispatch_quantum_qec(
             req,
             backend,
@@ -2534,6 +2614,10 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             *distance,
             *n_qubits,
             decoder,
+            *circuit_level_noise,
+            *readout_error,
+            *crosstalk_error,
+            *two_qubit_error,
         ),
         LivePayload::QuantumMps {
             n_qubits,
@@ -2574,6 +2658,7 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             temp_c,
             vgs_v,
             vds_v,
+            vbs_v,
             w_um,
             l_um,
             seed,
@@ -2587,6 +2672,7 @@ pub fn dispatch(req: &LiveRequest, backend: &str) -> LiveResponse {
             *temp_c,
             *vgs_v,
             *vds_v,
+            *vbs_v,
             *w_um,
             *l_um,
             *seed,
@@ -8966,6 +9052,7 @@ fn dispatch_circuit_corner_eval(
     temp_c: f64,
     vgs_v: f64,
     vds_v: f64,
+    vbs_v_opt: Option<f64>,
     w_um_opt: Option<f64>,
     l_um_opt: Option<f64>,
     seed: Option<u64>,
@@ -8977,6 +9064,12 @@ fn dispatch_circuit_corner_eval(
         "sky130a_pfet" | "sky130_pfet" | "pfet_01v8" => ep_circuit::BsimModelId::Sky130aPfet01v8,
         "freepdk45_nfet" | "fp45_nfet" => ep_circuit::BsimModelId::FreePdk45Nfet,
         "freepdk45_pfet" | "fp45_pfet" => ep_circuit::BsimModelId::FreePdk45Pfet,
+        "ihp_sg13g2_nmos" | "ihp_sg13g2_nfet" | "sg13_lv_nmos" => {
+            ep_circuit::BsimModelId::IhpSg13g2Nfet
+        }
+        "ihp_sg13g2_pmos" | "ihp_sg13g2_pfet" | "sg13_lv_pmos" => {
+            ep_circuit::BsimModelId::IhpSg13g2Pfet
+        }
         "asap7_nfet" | "asap7_nmos" => ep_circuit::BsimModelId::Asap7NfetRvt,
         "asap7_pfet" | "asap7_pmos" => ep_circuit::BsimModelId::Asap7PfetRvt,
         other => {
@@ -9002,6 +9095,140 @@ fn dispatch_circuit_corner_eval(
     };
 
     let profile = ep_circuit::bsim_profile(model_id);
+    let w_um = w_um_opt.unwrap_or(profile.w_cal_um);
+    let l_um = l_um_opt.unwrap_or(profile.l_cal_um);
+    let vbs_v = vbs_v_opt.unwrap_or(0.0);
+
+    // Direct wafer-calibrated BSIM4 path for IHP SG13G2 (no tabulated corner deck).
+    if matches!(
+        model_id,
+        ep_circuit::BsimModelId::IhpSg13g2Nfet | ep_circuit::BsimModelId::IhpSg13g2Pfet
+    ) {
+        let Some(card) = ep_circuit::bsim4_card_for(model_id) else {
+            return LiveResponse::refused(
+                req,
+                backend,
+                "INSUFFICIENT_MODEL_DATA: missing BSIM4 card for IHP SG13G2".into(),
+                ProvenanceBadge::SimulatedPhysicsModel,
+            );
+        };
+        let is_pmos = matches!(model_id, ep_circuit::BsimModelId::IhpSg13g2Pfet);
+        let (vg, vd, vs, vb) = if is_pmos {
+            (-vgs_v.abs(), -vds_v.abs(), 0.0, vbs_v)
+        } else {
+            (vgs_v, vds_v, 0.0, vbs_v)
+        };
+        let mut inst = ep_circuit::Bsim4Instance::new(w_um * 1e-6, l_um * 1e-6);
+        inst.temp_k = temp_c + 273.15;
+        let ev = match ep_circuit::eval_bsim4(&card, &inst, vg, vd, vs, vb) {
+            Ok(ev) => ev,
+            Err(e) => {
+                return LiveResponse::refused(
+                    req,
+                    backend,
+                    format!("{e}"),
+                    ProvenanceBadge::SimulatedPhysicsModel,
+                );
+            }
+        };
+        let in_w = if is_pmos {
+            (1.5..=2.5).contains(&w_um)
+        } else {
+            (1.5..=5.5).contains(&w_um)
+        };
+        let in_l = (0.11..=0.16).contains(&l_um);
+        let in_t = (20.0..=35.0).contains(&temp_c);
+        let in_vb = vbs_v.abs() < 1e-6;
+        let in_corner = corner == ep_circuit::ProcessCorner::Tt;
+        let in_envelope = !is_pmos && in_w && in_l && in_t && in_vb && in_corner;
+        let validation_tier = if in_envelope {
+            "HARDWARE_CALIBRATED"
+        } else {
+            "MODEL_PREDICTED_PRE_HARDWARE"
+        };
+        let envelope_flag = if in_envelope {
+            "IN_CALIBRATED_ENVELOPE"
+        } else {
+            "EXTRAPOLATED_OUTSIDE_CAL_ENVELOPE"
+        };
+        let id_mag = ev.ids_a.abs();
+        let cgs_f = ev.cap_matrix_f[0][2].abs();
+        let cgd_f = ev.cap_matrix_f[0][1].abs();
+        let soa = ep_circuit::bsim_soa_check(profile, vgs_v.abs());
+        let frame = SolverFrame {
+            format: SolverFrame::FORMAT.into(),
+            frame_id: next_frame_id(),
+            t_sim_s: 0.0,
+            live: true,
+            circuits: vec![CircuitFrame {
+                id: format!("{}-{}", req.workspace_id, corner.as_str()),
+                node_voltages: vec![vb, vg, vd, vs],
+                currents: vec![id_mag],
+                vgs_max: vgs_v.abs(),
+                vgs_max_node: Some(profile.device.to_string()),
+            }],
+            thermal: ThermalFrame {
+                grid_max_c: temp_c,
+                tiles: BTreeMap::new(),
+                trace_c: temp_c,
+                junction_c: temp_c,
+                cryo_k: 0.015,
+            },
+            provenance: ProvenanceFrame {
+                badge: ProvenanceBadge::SimulatedPhysicsModel,
+                solver: format!("ep-kernel/{backend} (ep-circuit::bsim4_wafer_cal)"),
+            },
+        };
+        return LiveResponse::ok(
+            req,
+            backend,
+            ProvenanceBadge::SimulatedPhysicsModel,
+            "ep-circuit::bsim4_wafer_cal",
+            Some(frame),
+            serde_json::json!({
+                "device": device,
+                "pdk": profile.pdk,
+                "deviceLabel": card.name,
+                "modelSource": "bsim4_wafer_cal",
+                "validationTier": validation_tier,
+                "envelopeFlag": envelope_flag,
+                "corner": corner.as_str(),
+                "tempC": temp_c,
+                "vgsV": vgs_v,
+                "vdsV": vds_v,
+                "vbsV": vbs_v,
+                "wUm": w_um,
+                "lUm": l_um,
+                "vthV": ev.vth_v,
+                "idA": id_mag,
+                "idUa": id_mag * 1e6,
+                "gmS": ev.gm_s.abs(),
+                "gmUs": ev.gm_s.abs() * 1e6,
+                "gdsS": ev.gds_s.abs(),
+                "gmbS": ev.gmb_s,
+                "cgsF": cgs_f,
+                "cgdF": cgd_f,
+                "region": if vgs_v.abs() < ev.vth_v { "Subthreshold" } else if vds_v.abs() < ev.vdsat_v { "Linear" } else { "Saturation" },
+                "soa": soa.map(|s| serde_json::json!({
+                    "status": s.status(),
+                    "vgsV": s.vgs_v,
+                    "ceilingV": s.ceiling_v,
+                    "marginV": s.margin_v,
+                    "violated": s.violated,
+                    "warn": s.warn,
+                })),
+                "citation": "IHP GmbH IHP-Open-PDK SG13G2 wafer MDM (Apache-2.0); T=300 K, Vbs=0 V.",
+                "envelope": {
+                    "tnomC": card.tnom_k - 273.15,
+                    "tempMinC": 20.0,
+                    "tempMaxC": 35.0,
+                    "voltageMinV": 0.0,
+                    "voltageMaxV": 1.35,
+                },
+            }),
+        );
+    }
+
     let corner_tbl = match ep_circuit::bsim_corner_table(model_id) {
         Ok(ct) => ct,
         Err(err) => {
@@ -9013,9 +9240,6 @@ fn dispatch_circuit_corner_eval(
             );
         }
     };
-
-    let w_um = w_um_opt.unwrap_or(profile.w_cal_um);
-    let l_um = l_um_opt.unwrap_or(profile.l_cal_um);
 
     let perturbation = match seed {
         Some(s) => match ep_circuit::sample_device_perturbation(model_id, s) {
@@ -9123,6 +9347,30 @@ fn dispatch_circuit_corner_eval(
         },
     };
 
+    let bsim4_wafer_cal = ep_circuit::bsim4_card_for(model_id).and_then(|card| {
+        let mut inst = ep_circuit::Bsim4Instance::new(w_um * 1e-6, l_um * 1e-6);
+        inst.temp_k = temp_c + 273.15;
+        let vb = vbs_v;
+        let ev = ep_circuit::eval_bsim4(&card, &inst, vg, vd, vs, vb).ok()?;
+        let in_w = (0.40..=1.1).contains(&w_um);
+        let in_l = (0.13..=0.18).contains(&l_um);
+        let in_t = (20.0..=35.0).contains(&temp_c);
+        let in_vb = vbs_v.abs() < 1e-6;
+        let in_env = in_w && in_l && in_t && in_vb;
+        Some(serde_json::json!({
+            "card": card.name,
+            "idA": ev.ids_a.abs(),
+            "idUa": ev.ids_a.abs() * 1e6,
+            "gmS": ev.gm_s.abs(),
+            "gdsS": ev.gds_s.abs(),
+            "gmbS": ev.gmb_s,
+            "vthV": ev.vth_v,
+            "vbsV": vbs_v,
+            "envelopeFlag": if in_env { "IN_CALIBRATED_ENVELOPE" } else { "EXTRAPOLATED_OUTSIDE_CAL_ENVELOPE" },
+            "validationTier": "MODEL_PREDICTED_PRE_HARDWARE",
+        }))
+    });
+
     LiveResponse::ok(
         req,
         backend,
@@ -9137,6 +9385,7 @@ fn dispatch_circuit_corner_eval(
             "tempC": temp_c,
             "vgsV": vgs_v,
             "vdsV": vds_v,
+            "vbsV": vbs_v,
             "wUm": w_um,
             "lUm": l_um,
             "idA": op.i,
@@ -9147,6 +9396,7 @@ fn dispatch_circuit_corner_eval(
             "cgsF": op.cgs,
             "cgdF": op.cgd,
             "region": region_str,
+            "bsim4WaferCal": bsim4_wafer_cal,
             "soa": soa.map(|s| serde_json::json!({
                 "status": s.status(),
                 "vgsV": s.vgs_v,
@@ -10002,13 +10252,38 @@ fn dispatch_thermal_step(
     steps: usize,
     power_w: f64,
     drive_power_w: f64,
+    dx_m_opt: Option<f64>,
+    thickness_m_opt: Option<f64>,
+    rho_cp_opt: Option<f64>,
+    k_w_mk_opt: Option<f64>,
+    t_amb_k_opt: Option<f64>,
+    h_w_m2k_opt: Option<f64>,
 ) -> LiveResponse {
+    let dx_m = dx_m_opt.unwrap_or(4e-4);
+    let thickness_m = thickness_m_opt.unwrap_or(5e-4);
+    let rho_cp_j_m3k = rho_cp_opt.unwrap_or(2329.0 * 700.0);
+    let k_w_mk = k_w_mk_opt.unwrap_or(148.0);
+    let t_amb_k = t_amb_k_opt.unwrap_or(300.0);
+    let h_w_m2k = h_w_m2k_opt.unwrap_or(40.0);
+
     if !dt_s.is_finite()
         || dt_s <= 0.0
         || !power_w.is_finite()
         || power_w < 0.0
         || !drive_power_w.is_finite()
         || drive_power_w < 0.0
+        || !dx_m.is_finite()
+        || dx_m <= 0.0
+        || !thickness_m.is_finite()
+        || thickness_m <= 0.0
+        || !rho_cp_j_m3k.is_finite()
+        || rho_cp_j_m3k <= 0.0
+        || !k_w_mk.is_finite()
+        || k_w_mk <= 0.0
+        || !t_amb_k.is_finite()
+        || t_amb_k <= 0.0
+        || !h_w_m2k.is_finite()
+        || h_w_m2k < 0.0
         || steps == 0
         || steps > 2000
     {
@@ -10022,12 +10297,12 @@ fn dispatch_thermal_step(
     let mut grid = match ThermalGrid2D::new(
         cols,
         rows,
-        4e-4,
-        5e-4,
-        2329.0 * 700.0,
-        148.0,
-        300.0,
-        40.0,
+        dx_m,
+        thickness_m,
+        rho_cp_j_m3k,
+        k_w_mk,
+        t_amb_k,
+        h_w_m2k,
         BoundaryMode::DirichletAmbient,
         Scheme::BackwardEuler,
         controller,
@@ -10103,6 +10378,12 @@ fn dispatch_thermal_step(
             "cols": cols,
             "rows": rows,
             "steps": steps,
+            "dxM": dx_m,
+            "thicknessM": thickness_m,
+            "rhoCpJM3k": rho_cp_j_m3k,
+            "kWMk": k_w_mk,
+            "tAmbK": t_amb_k,
+            "hWM2k": h_w_m2k,
             "gridMaxC": max_c,
             "cryoK": cryo_k,
             "quenched": cryo_quenched,
@@ -10593,6 +10874,7 @@ fn dispatch_quantum_qasm(
     qasm: &str,
     seed: u32,
     readout_fidelity: f64,
+    noise_cfg: Option<&QasmNoiseConfig>,
 ) -> LiveResponse {
     let prog = match parse_qasm(qasm) {
         Ok(p) => p,
@@ -10605,7 +10887,8 @@ fn dispatch_quantum_qasm(
             )
         }
     };
-    match run_qasm(&prog, controller, seed, readout_fidelity) {
+    let has_noise_override = noise_cfg.is_some();
+    match run_qasm_with_noise(&prog, controller, seed, readout_fidelity, noise_cfg) {
         Ok(res) => LiveResponse::ok(
             req,
             backend,
@@ -10619,7 +10902,11 @@ fn dispatch_quantum_qasm(
                 "bits": res.classical_bits,
                 "measurements": res.measurements,
                 "cycles": res.cycles,
+                "gateCycles": res.gate_cycles,
                 "purity": res.purity,
+                "preMeasurementPurity": res.pre_measurement_purity,
+                "leakageProbability": res.leakage_probability,
+                "noiseApplied": has_noise_override,
                 "blochVectors": res.bloch_vectors,
                 "pulseFidelities": res.pulse_fidelities,
                 "badge": res.badge,
@@ -10722,8 +11009,29 @@ fn dispatch_quantum_qec(
     distance: usize,
     n_qubits: usize,
     decoder: &str,
+    circuit_level_noise: bool,
+    readout_error: Option<f64>,
+    crosstalk_error: Option<f64>,
+    two_qubit_error: Option<f64>,
 ) -> LiveResponse {
-    if !p.is_finite() || !(0.0..=0.5).contains(&p) || trials == 0 || trials > 5000 {
+    let use_circuit_level = circuit_level_noise
+        || readout_error.is_some()
+        || crosstalk_error.is_some()
+        || two_qubit_error.is_some();
+    let p_2q = two_qubit_error.unwrap_or(if use_circuit_level { p } else { 0.0 });
+    let p_ro = readout_error.unwrap_or(if use_circuit_level { p } else { 0.0 });
+    let p_xt = crosstalk_error.unwrap_or(0.0);
+    if !p.is_finite()
+        || !(0.0..=0.5).contains(&p)
+        || !p_2q.is_finite()
+        || !(0.0..=0.5).contains(&p_2q)
+        || !p_ro.is_finite()
+        || !(0.0..=0.5).contains(&p_ro)
+        || !p_xt.is_finite()
+        || !(0.0..=0.5).contains(&p_xt)
+        || trials == 0
+        || trials > 5000
+    {
         return LiveResponse::refused(
             req,
             backend,
@@ -10809,8 +11117,27 @@ fn dispatch_quantum_qec(
                     )
                 }
             };
-            let trial = surface.trial(p, p, seed, decoder_kind);
-            let rate = surface.logical_error_rate(trials.min(256), p, p, seed, decoder_kind);
+            let cl_noise = CircuitLevelNoise {
+                p_data: p,
+                p_2q,
+                p_readout: p_ro,
+                p_crosstalk: p_xt,
+            };
+            let trial = if use_circuit_level {
+                surface.trial_circuit_level(cl_noise, seed, decoder_kind)
+            } else {
+                surface.trial(p, p, seed, decoder_kind)
+            };
+            let rate = if use_circuit_level {
+                surface.logical_error_rate_circuit_level(
+                    trials.min(256),
+                    cl_noise,
+                    seed,
+                    decoder_kind,
+                )
+            } else {
+                surface.logical_error_rate(trials.min(256), p, p, seed, decoder_kind)
+            };
 
             // Bit-packed Pauli-frame sweep at requested frame_qubits (e.g. 500 qubits, zero dense allocation).
             let mut frame = match PauliFrame::new_admitted(frame_qubits, controller) {
@@ -10848,6 +11175,10 @@ fn dispatch_quantum_qec(
                     "denseAllocated": false,
                     "decoder": decoder,
                     "p": p,
+                    "noiseModel": if use_circuit_level { "circuit_level" } else { "code_capacity" },
+                    "twoQubitError": p_2q,
+                    "readoutError": p_ro,
+                    "crosstalkError": p_xt,
                     "trials": trials.min(256),
                     "logicalErrorRate": rate,
                     "zSyndrome": trial.z_syndrome,

@@ -1,0 +1,15 @@
+{
+  "domain": "03_logic_ics",
+  "kernelVersion": "1.2.0",
+  "v110Ro31StaPaths": 0,
+  "svFrontendBridgeTinyMux": {
+    "admitted": true,
+    "stdCellCount": 10,
+    "gdsVerified": true
+  },
+  "svFrontendBridgeBittyAlu": {
+    "admitted": false,
+    "reason": "sv_frontend elaborated 'alu' into 908 AIG AND nodes, exceeding interactive SKY130A PnR limit (256)"
+  },
+  "ro31RtlToGdsStillClean": false
+}

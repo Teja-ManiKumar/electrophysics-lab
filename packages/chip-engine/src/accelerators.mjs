@@ -117,7 +117,8 @@ export function compareArchitectures(workload, opts = {}) {
     const dequantCycles = radix === 'q4' ? Math.ceil(M / P) * Math.ceil(N / P) * P : 0;
     const totalCycles = computeCycles + Math.ceil(dmaCycles) + dequantCycles;
     const bandwidthGBps = bytesOnBus / (totalCycles / clockMHz / 1e6) / 1e9;
-    const energyPerOpPJ = ((alphaEnergy(radix) * vdd * vdd) * 1e12); // pJ per MAC-ish op
+    // alphaEnergy(radix) is in pJ/V^2 (equivalent switched capacitance in pF: 1.2 pF INT8 / 0.9 pF Q4).
+    const energyPerOpPJ = alphaEnergy(radix) * vdd * vdd; // pJ per MAC-ish op
     const ops = M * N * K;
     const dynamicPowerW = (ops * energyPerOpPJ * 1e-12) / (totalCycles / clockMHz / 1e6);
     // Hotspot: share of compute power into one tile thermal resistance (0.8 K/W).

@@ -162,3 +162,42 @@ fn v3_060_oracle2_5000_segment_8layer_speed_and_ipc2221b_ipc2152_onderdonk() {
         f1 / f4
     );
 }
+
+#[test]
+fn v120_four_layer_inner_half_oz_copper_thickness_regression() {
+    use ep_pcb::{evaluate_trace_pdn_thermal, CopperLayer, PcbStackup, TraceSegment};
+    let stack = PcbStackup::fr4_4layer_1oz(); // outer 35 um, inner 17.5 um (0.5 oz)
+    assert!((stack.copper_thickness_m(CopperLayer::FCu) - 35.0e-6).abs() < 1e-12);
+    assert!((stack.copper_thickness_m(CopperLayer::In1Cu) - 17.5e-6).abs() < 1e-12);
+    let seg_ext = TraceSegment {
+        id: "ext".into(),
+        net: "PWR".into(),
+        layer: CopperLayer::FCu,
+        x1_mm: 0.0,
+        y1_mm: 0.0,
+        x2_mm: 100.0,
+        y2_mm: 0.0,
+        width_mm: 0.508,
+        is_power_net: true,
+        max_voltage_v: 5.0,
+    };
+    let seg_int = TraceSegment {
+        id: "int".into(),
+        layer: CopperLayer::In1Cu,
+        ..seg_ext.clone()
+    };
+    let rep_ext = evaluate_trace_pdn_thermal(&seg_ext, &stack, 1.5, 25.0).unwrap();
+    let rep_int = evaluate_trace_pdn_thermal(&seg_int, &stack, 1.5, 25.0).unwrap();
+    assert!(
+        rep_int.r_hot_ohm > rep_ext.r_hot_ohm * 2.0,
+        "0.5 oz inner trace R ({:.4}) must exceed 2x 1 oz outer R ({:.4})",
+        rep_int.r_hot_ohm,
+        rep_ext.r_hot_ohm
+    );
+    assert!(
+        rep_int.delta_t_c > rep_ext.delta_t_c * 4.0,
+        "0.5 oz inner dT ({:.2} C) must far exceed 1 oz outer dT ({:.2} C)",
+        rep_int.delta_t_c,
+        rep_ext.delta_t_c
+    );
+}

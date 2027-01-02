@@ -145,16 +145,23 @@ test('WP-10.1: .eplab seals and restores custom board workspace while remaining 
     name: 'wp101-board-demo.eplab',
     referenceLibraryLockedAt: manifest.generatedAt,
   });
-  assert.equal(sealed.project.workspaces.length, 6);
+  assert.equal(sealed.project.workspaces.length, 7);
   const opened = await proj.validateEplabProject(sealed.project, { referenceLibraryLockedAt: manifest.generatedAt });
   assert.equal(opened.state.workspace, 'board');
   assert.equal(opened.state.board.viewMode, 'pcb');
   assert.equal(opened.state.board.supplyV, 3.3);
   assert.equal(opened.state.board.components.length, 4);
 
-  // Legacy v5 5-workspace container (without board) must still open cleanly
+  // Legacy v6 6-workspace container (without multiphysics) must still open cleanly
+  const v6 = JSON.parse(JSON.stringify(sealed.project));
+  v6.workspaces = v6.workspaces.filter((w) => w.id !== 'multiphysics');
+  v6.integrity.payloadSHA256 = await proj.sha256Hex(proj.canonicalJson(proj.sealPayloadOf(v6)));
+  const openedV6 = await proj.validateEplabProject(v6, { referenceLibraryLockedAt: manifest.generatedAt });
+  assert.equal(openedV6.state.board.components.length, 4);
+
+  // Legacy v5 5-workspace container (without board or multiphysics) must still open cleanly
   const v5 = JSON.parse(JSON.stringify(sealed.project));
-  v5.workspaces = v5.workspaces.filter((w) => w.id !== 'board');
+  v5.workspaces = v5.workspaces.filter((w) => w.id !== 'board' && w.id !== 'multiphysics');
   v5.session.workspace = 'silicon';
   v5.integrity.payloadSHA256 = await proj.sha256Hex(proj.canonicalJson(proj.sealPayloadOf(v5)));
   const openedV5 = await proj.validateEplabProject(v5, { referenceLibraryLockedAt: manifest.generatedAt });

@@ -866,8 +866,10 @@ pub fn compare_architectures(
             };
             let total_cycles = compute_cycles + dma_cycles.ceil() + dequant_cycles;
             let bandwidth_gbps = bytes_on_bus / (total_cycles / opts.clock_mhz / 1e6) / 1e9;
-            let energy_per_op_pj = alpha_energy(radix) * opts.vdd * opts.vdd * 1e12; // pJ per MAC-ish op
+            // alpha_energy() returns switching capacitance in pJ/V^2 (1.2 pJ/V^2 INT8, 0.9 pJ/V^2 Q4).
+            let energy_per_op_pj = alpha_energy(radix) * opts.vdd * opts.vdd; // pJ per MAC-ish op
             let ops = mf * nf * kf;
+            // Convert pJ -> J via 1e-12 before dividing by elapsed seconds to obtain Watts.
             let dynamic_power_w =
                 (ops * energy_per_op_pj * 1e-12) / (total_cycles / opts.clock_mhz / 1e6);
             // Hotspot: share of compute power into one tile thermal resistance (0.8 K/W).
@@ -916,6 +918,7 @@ pub fn compare_architectures(
 
 /// Relative switching energy factor — JS `alphaEnergy(radix)`.
 #[must_use]
+/// Effective per-op switching energy factor in pJ/V^2 (equivalent pF per MAC-ish op).
 pub fn alpha_energy(radix: &str) -> f64 {
     if radix == "q4" {
         0.9

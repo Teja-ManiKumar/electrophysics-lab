@@ -830,6 +830,15 @@ pub struct RotatedSurfaceCode {
     n_frame: usize,
 }
 
+/// Circuit-level noise rates for the rotated surface code.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CircuitLevelNoise {
+    pub p_data: f64,
+    pub p_2q: f64,
+    pub p_readout: f64,
+    pub p_crosstalk: f64,
+}
+
 impl RotatedSurfaceCode {
     /// Fail-closed constructor: geometry validation + ep-core arena
     /// admission for the per-trial frame.
@@ -1501,6 +1510,141 @@ impl RotatedSurfaceCode {
     ) -> f64 {
         let failures = (0..trials as u32)
             .filter(|i| self.trial(p_x, p_z, seed.wrapping_add(*i), kind).failed)
+            .count();
+        failures as f64 / trials as f64
+    }
+
+    /// Circuit-level noisy trial folding 2Q CNOT gate errors (propagating hook errors
+    /// through ancilla extraction), nearest-neighbor crosstalk, and ancilla readout
+    /// assignment flips into the rotated surface code.
+    pub fn trial_circuit_level(
+        &self,
+        noise: CircuitLevelNoise,
+        seed: u32,
+        kind: DecoderKind,
+    ) -> SurfaceTrial {
+        let CircuitLevelNoise {
+            p_data,
+            p_2q,
+            p_readout,
+            p_crosstalk,
+        } = noise;
+        let mut frame = PauliFrame::new_unchecked(self.n_frame);
+        let mut rng = Mulberry32::new(seed);
+        for q in 0..self.n_data {
+            if rng.next_f64() < p_data {
+                frame.inject_x(q);
+            }
+        }
+        for q in 0..self.n_data {
+            if rng.next_f64() < p_data {
+                frame.inject_z(q);
+            }
+        }
+        // Correlated nearest-neighbor crosstalk along the data lattice.
+        if p_crosstalk > 0.0 {
+            for q in 0..self.n_data.saturating_sub(1) {
+                if rng.next_f64() < p_crosstalk {
+                    frame.inject_x(q);
+                    frame.inject_x(q + 1);
+                }
+                if rng.next_f64() < p_crosstalk {
+                    frame.inject_z(q);
+                    frame.inject_z(q + 1);
+                }
+            }
+        }
+        // Ancilla syndrome extraction with per-CNOT 2Q depolarizing errors.
+        for q in self.n_data..self.n_frame {
+            frame.clear(q);
+        }
+        let mut z_syn = vec![0u8; self.z_stabs.len()];
+        for (i, supp) in self.z_stabs.iter().enumerate() {
+            let anc = self.n_data + i;
+            for &q in supp {
+                frame.cnot(q, anc);
+                if p_2q > 0.0 && rng.next_f64() < p_2q {
+                    let r = rng.next_f64();
+                    if r < 0.25 {
+                        frame.inject_x(q);
+                    } else if r < 0.50 {
+                        frame.inject_x(anc);
+                    } else if r < 0.75 {
+                        frame.inject_z(q);
+                    } else {
+                        frame.inject_x(q);
+                        frame.inject_x(anc);
+                    }
+                }
+            }
+            let mut bit = frame.read_z(anc, 0);
+            if p_readout > 0.0 && rng.next_f64() < p_readout {
+                bit ^= 1;
+            }
+            z_syn[i] = bit;
+        }
+        let x_base = self.n_data + self.z_stabs.len();
+        let mut x_syn = vec![0u8; self.x_stabs.len()];
+        for (i, supp) in self.x_stabs.iter().enumerate() {
+            let anc = x_base + i;
+            frame.hadamard(anc);
+            for &q in supp {
+                frame.cnot(anc, q);
+                if p_2q > 0.0 && rng.next_f64() < p_2q {
+                    let r = rng.next_f64();
+                    if r < 0.25 {
+                        frame.inject_z(q);
+                    } else if r < 0.50 {
+                        frame.inject_z(anc);
+                    } else if r < 0.75 {
+                        frame.inject_x(q);
+                    } else {
+                        frame.inject_z(q);
+                        frame.inject_z(anc);
+                    }
+                }
+            }
+            frame.hadamard(anc);
+            let mut bit = frame.read_z(anc, 0);
+            if p_readout > 0.0 && rng.next_f64() < p_readout {
+                bit ^= 1;
+            }
+            x_syn[i] = bit;
+        }
+        let corr_x = self.decode_sector(PauliSector::X, &z_syn, kind);
+        let corr_z = self.decode_sector(PauliSector::Z, &x_syn, kind);
+        for &q in &corr_x {
+            frame.inject_x(q);
+        }
+        for &q in &corr_z {
+            frame.inject_z(q);
+        }
+        let z_flip = frame.parity_z(&self.logical_z_col) == 1;
+        let x_flip = frame.parity_x(&self.logical_x_row) == 1;
+        SurfaceTrial {
+            z_logical_flip: z_flip,
+            x_logical_flip: x_flip,
+            failed: z_flip || x_flip,
+            z_syndrome: z_syn,
+            x_syndrome: x_syn,
+            x_correction_weight: corr_x.len(),
+            z_correction_weight: corr_z.len(),
+        }
+    }
+
+    /// Seeded circuit-level logical error rate over `trials` trials.
+    pub fn logical_error_rate_circuit_level(
+        &self,
+        trials: usize,
+        noise: CircuitLevelNoise,
+        seed: u32,
+        kind: DecoderKind,
+    ) -> f64 {
+        let failures = (0..trials as u32)
+            .filter(|i| {
+                self.trial_circuit_level(noise, seed.wrapping_add(*i), kind)
+                    .failed
+            })
             .count();
         failures as f64 / trials as f64
     }

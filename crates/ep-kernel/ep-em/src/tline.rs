@@ -89,6 +89,8 @@ pub struct TransmissionLineReport {
     pub ind_matrix_nh_per_m: Vec<Vec<f64>>,
     pub z0_ohm: f64,
     pub eps_eff: f64,
+    pub er_at_freq: f64,
+    pub effective_tan_delta: f64,
     pub velocity_m_per_s: f64,
     pub delay_ps_per_mm: f64,
     pub z_even_ohm: Option<f64>,
@@ -126,6 +128,35 @@ fn invert_small_matrix(a: &[Vec<f64>]) -> Result<Vec<Vec<f64>>, String> {
             "matrix inversion supports up to 2 conductors (got {n})"
         )),
     }
+}
+
+/// Causal Djordjevic-Sarkar wideband dielectric dispersion model for PCB laminates.
+/// Anchored at `f_ref = 1 GHz` so `er'(1 GHz) == er_ref` and `tan_delta(1 GHz) == tan_delta_ref`,
+/// with `f_low = 1 kHz` and `f_high = 1 THz`.
+pub fn djordjevic_sarkar_dielectric(er_ref: f64, tan_delta_ref: f64, freq_hz: f64) -> (f64, f64) {
+    if er_ref <= 1.0 || tan_delta_ref <= 0.0 || freq_hz <= 0.0 {
+        return (er_ref, tan_delta_ref);
+    }
+    let f_ref = 1.0e9_f64;
+    let f_low = 1.0e3_f64;
+    let f_high = 1.0e12_f64;
+    let ln_band = (f_high / f_low).ln();
+    let e_double_prime_ref = er_ref * tan_delta_ref;
+    // Match imaginary part at f_ref: delta_er = (pi / 2) * e''(f_ref) * ln(f_high / f_low) / (atan(f_high/f_ref) - atan(f_low/f_ref))
+    let atan_span_ref = (f_high / f_ref).atan() - (f_low / f_ref).atan();
+    let delta_er = (e_double_prime_ref * ln_band / atan_span_ref.max(1e-6)).max(0.0);
+    let er_inf = (er_ref
+        - (delta_er / (2.0 * ln_band))
+            * ((f_high * f_high + f_ref * f_ref) / (f_low * f_low + f_ref * f_ref)).ln())
+    .max(1.0);
+    let er_f = (er_inf
+        + (delta_er / (2.0 * ln_band))
+            * ((f_high * f_high + freq_hz * freq_hz) / (f_low * f_low + freq_hz * freq_hz)).ln())
+    .max(1.0);
+    let atan_span_f = (f_high / freq_hz).atan() - (f_low / freq_hz).atan();
+    let e_double_prime_f = (delta_er / ln_band) * atan_span_f;
+    let tan_d_f = (e_double_prime_f / er_f).max(0.0);
+    (er_f, tan_d_f)
 }
 
 /// Construct the exact (dielectric, vacuum) 2D FVM grids for a transmission line cross-section.
@@ -330,7 +361,19 @@ pub fn build_tline_grids(req: &TransmissionLineRequest) -> Result<(Grid2D, Grid2
 pub fn extract_transmission_line_2d(
     req: &TransmissionLineRequest,
 ) -> Result<TransmissionLineReport, String> {
-    let (grid_diel, grid_vac) = build_tline_grids(req)?;
+    let (er_eval, tan_delta_eval) = if req.kind == CrossSectionKind::Microstrip
+        && req.freq_ghz > 0.0
+        && req.substrate_er > 1.0
+        && req.tan_delta > 0.0
+    {
+        djordjevic_sarkar_dielectric(req.substrate_er, req.tan_delta, req.freq_ghz * 1e9)
+    } else {
+        (req.substrate_er, req.tan_delta)
+    };
+    let mut eff_req = req.clone();
+    eff_req.substrate_er = er_eval;
+    eff_req.tan_delta = tan_delta_eval;
+    let (grid_diel, grid_vac) = build_tline_grids(&eff_req)?;
     let w = req.trace_width_mm * 1e-3;
     let t = req.copper_thickness_mm * 1e-3;
     let nx = grid_diel.nx();
@@ -397,9 +440,9 @@ pub fn extract_transmission_line_2d(
     let r_per_m = rho_cu / (w * skin_depth.min(t));
     let alpha_c = r_per_m / (2.0 * z_line);
     let alpha_d = (PI * f_hz / C0_M_PER_S)
-        * (req.substrate_er / (req.substrate_er - 1.0).max(0.1))
+        * (er_eval / (er_eval - 1.0).max(0.1))
         * ((eps_eff - 1.0).max(0.0) / eps_eff.sqrt())
-        * req.tan_delta;
+        * tan_delta_eval;
     let alpha = alpha_c + alpha_d;
     let beta = 2.0 * PI * f_hz / velocity;
 
@@ -443,6 +486,8 @@ pub fn extract_transmission_line_2d(
             .collect(),
         z0_ohm,
         eps_eff,
+        er_at_freq: er_eval,
+        effective_tan_delta: tan_delta_eval,
         velocity_m_per_s: velocity,
         delay_ps_per_mm,
         z_even_ohm: z_even,

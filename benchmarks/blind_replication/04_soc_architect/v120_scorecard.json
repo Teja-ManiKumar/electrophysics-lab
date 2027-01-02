@@ -1,0 +1,34 @@
+{
+  "domain": "04_soc_architect",
+  "kernelVersion": "1.2.0",
+  "atmega328p": {
+    "admitted": true,
+    "cycles": 42,
+    "r18": 45,
+    "r19": 45,
+    "r20": 0,
+    "portB": 0,
+    "sram0x100": 45,
+    "registersExposed": true,
+    "sramExposed": true
+  },
+  "rv32im": {
+    "admitted": true,
+    "x10": 154,
+    "discreteHotspotC": 45.21429935662422,
+    "unifiedHotspotC": 45.22206596714595,
+    "socSummary": {
+      "cycleReductionPct": 3.4974339479186467,
+      "discreteBandwidthGBps": 1.6349743394791865,
+      "discreteHotspotC": 45.21429935662422,
+      "discreteInt8Cycles": 5261,
+      "discreteQ4Cycles": 5639,
+      "energyReductionPct": 0,
+      "q4BandwidthGainPct": -54.2365242473409,
+      "unifiedBandwidthGBps": 1.1294859168800473,
+      "unifiedHotspotC": 45.22206596714595,
+      "unifiedInt8Cycles": 5077,
+      "unifiedQ4Cycles": 5547
+    }
+  }
+}

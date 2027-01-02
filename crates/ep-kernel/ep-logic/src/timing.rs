@@ -164,6 +164,8 @@ pub struct StaticTimingReport {
     pub hold_slack_ps: Option<i64>,
     pub timing_met: bool,
     pub paths_analyzed: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ring_oscillator_freq_mhz: Option<f64>,
 }
 
 /// Static Timing Analysis (STA) across all launch -> combinational cone -> capture paths.
@@ -283,6 +285,95 @@ pub fn analyze_static_timing(
     }
 
     let reg_paths: Vec<&TimingPath> = all_paths.iter().filter(|p| p.is_reg_to_reg).collect();
+
+    // Detect odd-inversion combinational cycles (e.g. ring oscillators) when no
+    // sequential reg-to-reg paths exist.
+    let mut ring_cycles: Vec<(u64, Vec<String>)> = Vec::new();
+    if reg_paths.is_empty() {
+        let mut sorted_ids: Vec<&str> = diagram.blocks.iter().map(|b| b.id.as_str()).collect();
+        sorted_ids.sort_unstable();
+        let is_inv = |kind: ComponentKind| {
+            matches!(
+                kind,
+                ComponentKind::Not
+                    | ComponentKind::Nand
+                    | ComponentKind::Nor
+                    | ComponentKind::Xnor
+                    | ComponentKind::Q4Inv
+                    | ComponentKind::TernaryInv
+            )
+        };
+        let mut seen_cycle_keys: std::collections::BTreeSet<String> =
+            std::collections::BTreeSet::new();
+        for start_id in sorted_ids {
+            let Some(&start_blk) = blocks.get(start_id) else {
+                continue;
+            };
+            if start_blk.kind.is_edge_clocked()
+                || matches!(
+                    start_blk.kind,
+                    ComponentKind::In
+                        | ComponentKind::Const
+                        | ComponentKind::Clock
+                        | ComponentKind::Probe
+                )
+            {
+                continue;
+            }
+            let mut stack: Vec<(&str, u64, usize, Vec<String>)> = vec![(
+                start_id,
+                start_blk.params.delay,
+                usize::from(is_inv(start_blk.kind)),
+                vec![start_id.to_string()],
+            )];
+            while let Some((curr_id, delay_ps, invs, path)) = stack.pop() {
+                if path.len() > 256 || ring_cycles.len() >= 16 {
+                    break;
+                }
+                let Some(edges) = fanout.get(curr_id) else {
+                    continue;
+                };
+                for &(next_id, _) in edges {
+                    if next_id == start_id && invs % 2 == 1 && delay_ps > 0 {
+                        let mut canon = path.clone();
+                        canon.sort();
+                        let key = canon.join("|");
+                        if seen_cycle_keys.insert(key) {
+                            ring_cycles.push((delay_ps, path.clone()));
+                        }
+                        continue;
+                    }
+                    if path.iter().any(|p| p == next_id) {
+                        continue;
+                    }
+                    let Some(&next_blk) = blocks.get(next_id) else {
+                        continue;
+                    };
+                    if next_blk.kind.is_edge_clocked()
+                        || matches!(
+                            next_blk.kind,
+                            ComponentKind::In
+                                | ComponentKind::Const
+                                | ComponentKind::Clock
+                                | ComponentKind::Probe
+                        )
+                    {
+                        continue;
+                    }
+                    let mut next_path = path.clone();
+                    next_path.push(next_id.to_string());
+                    stack.push((
+                        next_id,
+                        delay_ps.saturating_add(next_blk.params.delay),
+                        invs + usize::from(is_inv(next_blk.kind)),
+                        next_path,
+                    ));
+                }
+            }
+        }
+    }
+
+    let worst_ring = ring_cycles.iter().max_by_key(|(d, _)| *d);
     let crit_pool: Vec<&TimingPath> = if !reg_paths.is_empty() {
         reg_paths.clone()
     } else {
@@ -294,12 +385,32 @@ pub fn analyze_static_timing(
         .copied()
         .max_by_key(|p| p.total_required_ps);
 
-    let (critical_path_ps, critical_path_blocks) = match worst {
-        Some(p) => (p.total_required_ps, p.blocks.clone()),
-        None => (0, Vec::new()),
-    };
+    let (critical_path_ps, critical_path_blocks, ring_oscillator_freq_mhz) =
+        if let Some((ring_delay_ps, ring_blocks)) = worst_ring {
+            if worst.is_none_or(|p| *ring_delay_ps >= p.total_required_ps) {
+                (
+                    *ring_delay_ps,
+                    ring_blocks.clone(),
+                    Some(1.0e6 / (2.0 * (*ring_delay_ps as f64))),
+                )
+            } else {
+                let p = worst.unwrap();
+                (
+                    p.total_required_ps,
+                    p.blocks.clone(),
+                    Some(1.0e6 / (2.0 * (*ring_delay_ps as f64))),
+                )
+            }
+        } else {
+            match worst {
+                Some(p) => (p.total_required_ps, p.blocks.clone(), None),
+                None => (0, Vec::new(), None),
+            }
+        };
 
-    let f_max_mhz = if critical_path_ps > 0 {
+    let f_max_mhz = if let Some(f_ro) = ring_oscillator_freq_mhz {
+        Some(f_ro)
+    } else if critical_path_ps > 0 {
         Some(1.0e6 / (critical_path_ps as f64))
     } else {
         None
@@ -333,7 +444,8 @@ pub fn analyze_static_timing(
         setup_slack_ps,
         hold_slack_ps,
         timing_met,
-        paths_analyzed: all_paths.len(),
+        paths_analyzed: all_paths.len() + ring_cycles.len(),
+        ring_oscillator_freq_mhz,
     }
 }
 // ============================================================================

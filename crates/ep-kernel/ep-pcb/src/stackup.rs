@@ -90,8 +90,10 @@ impl PcbStackup {
     pub fn copper_thickness_m(&self, layer: CopperLayer) -> f64 {
         let um = if layer.is_external() {
             self.outer_copper_um
+        } else if self.inner_copper_um > 0.0 {
+            self.inner_copper_um
         } else {
-            self.inner_copper_um.max(self.outer_copper_um)
+            self.outer_copper_um
         };
         um * 1e-6
     }

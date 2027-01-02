@@ -509,8 +509,8 @@ fn zero_copy_vs_dma_deltas_are_the_declared_architectural_wins() {
     assert_eq!(alpha_energy("int8"), 1.2);
     assert_eq!(alpha_energy("q4"), 0.9);
     assert!(
-        (r.discrete_int8.energy_per_op_pj - 1.2 * 0.64 * 1e12).abs() < 1e-6,
-        "α·V² at 0.8 V"
+        (r.discrete_int8.energy_per_op_pj - 1.2 * 0.64).abs() < 1e-12,
+        "α·V² (pJ/V² * V²) at 0.8 V"
     );
     // The discrete arm moves strictly more bytes on the same interface — its
     // achieved bandwidth (bytes / total time) is higher precisely because it
@@ -885,4 +885,31 @@ fn dvfs_loop_couples_to_a_live_ep_thermal_grid() {
     // Frequency actually moved with the thermal state.
     assert!(dvfs.freq_mhz() < 700.0 || dvfs.runaway_latched());
     let _ = (Farad::new(0.0), Hertz::new(0.0)); // power units stay linked to ep-chip's model
+}
+
+#[test]
+fn v120_compare_architectures_hotspot_is_physically_bounded() {
+    let opts = CompareOptions::default();
+    for (m, n, k) in [(32, 32, 32), (64, 64, 64), (128, 128, 128), (64, 128, 64)] {
+        let r = compare_architectures(m, n, k, &opts).expect("compare succeeds");
+        for (name, arm) in [
+            ("discrete_int8", &r.discrete_int8),
+            ("discrete_q4", &r.discrete_q4),
+            ("unified_int8", &r.unified_int8),
+            ("unified_q4", &r.unified_q4),
+        ] {
+            assert!(
+                arm.dynamic_power_w.is_finite()
+                    && arm.dynamic_power_w > 0.0
+                    && arm.dynamic_power_w < 20.0,
+                "{m}x{n}x{k} {name}: dynamic_power_w={}",
+                arm.dynamic_power_w
+            );
+            assert!(
+                arm.hotspot_c.is_finite() && (20.0..=200.0).contains(&arm.hotspot_c),
+                "{m}x{n}x{k} {name}: hotspot_c={} out of [20, 200] C",
+                arm.hotspot_c
+            );
+        }
+    }
 }

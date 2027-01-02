@@ -160,11 +160,11 @@ jobs:
           path: all-artifacts
       - name: Consolidate cross-platform SHA-256 checksum manifest
         run: |
-          find all-artifacts -type f -name 'SHA256SUMS-*.txt' | sort | xargs cat > SHA256SUMS-v1.0-all-platforms.txt
-          cat SHA256SUMS-v1.0-all-platforms.txt
+          find all-artifacts -type f -name 'SHA256SUMS-*.txt' | sort | xargs cat > "SHA256SUMS-${{ github.ref_name }}-all-platforms.txt"
+          cat "SHA256SUMS-${{ github.ref_name }}-all-platforms.txt"
       - name: Upload consolidated SHA-256 release manifest
         uses: actions/upload-artifact@v7
         with:
           name: electrophysics-lab-sha256sums-${{ github.sha }}
           if-no-files-found: error
-          path: SHA256SUMS-v1.0-all-platforms.txt
+          path: SHA256SUMS-${{ github.ref_name }}-all-platforms.txt

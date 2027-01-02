@@ -30,25 +30,10 @@ pub fn evaluate_trace_pdn_thermal(
     t_amb_c: f64,
 ) -> Result<TraceThermalReport, String> {
     let i_abs = current_rms_a.abs();
-    let width_mils: f64 = seg.width_mm / 0.0254;
     let thick_m = stackup.copper_thickness_m(seg.layer);
-    let thick_mils: f64 = (thick_m * 1e3) / 0.0254;
-    let area_mils2: f64 = (width_mils * thick_mils).max(1e-6);
-
-    // IPC-2221 / IPC-2152 thermal constant (external = 0.048, internal = 0.024)
-    let k: f64 = if seg.layer.is_external() {
-        0.048
-    } else {
-        0.024
-    };
-    let delta_t_c: f64 = if i_abs > 0.0 {
-        ep_core::det_powf(
-            i_abs / (k * ep_core::det_powf(area_mils2, 0.725)),
-            1.0 / 0.44,
-        )
-    } else {
-        0.0
-    };
+    let area_mm2 = (seg.width_mm * thick_m * 1e3).max(1e-9);
+    // IPC-2152 (2009) steady-state temperature rise correlation (replaces legacy IPC-2221 curve).
+    let delta_t_c: f64 = crate::drc::ipc2152_delta_t_c(i_abs, area_mm2, !seg.layer.is_external())?;
     let steady_temp_c = t_amb_c + delta_t_c;
 
     // Self-consistent hot resistance at steady_temp_c

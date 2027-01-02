@@ -678,12 +678,18 @@ pub fn bsim4_freepdk45_pfet() -> Bsim4Card {
 }
 
 /// Return the calibrated analytical BSIM4 card for a characterized `BsimModelId`.
+///
+/// SKY130A and IHP SG13G2 resolve to the Phase B wafer-calibrated cards (Apache-2.0
+/// CoolCAD/Google and IHP GmbH splits). Raw pre-calibration baseline cards remain
+/// accessible via [`bsim4_sky130a_nfet`] / [`bsim4_sky130a_pfet`].
 pub fn bsim4_card_for(id: BsimModelId) -> Option<Bsim4Card> {
     match id {
-        BsimModelId::Sky130aNfet01v8 => Some(bsim4_sky130a_nfet()),
-        BsimModelId::Sky130aPfet01v8 => Some(bsim4_sky130a_pfet()),
+        BsimModelId::Sky130aNfet01v8 => Some(bsim4_sky130a_nfet_wafer_cal()),
+        BsimModelId::Sky130aPfet01v8 => Some(bsim4_sky130a_pfet_wafer_cal()),
         BsimModelId::FreePdk45Nfet => Some(bsim4_freepdk45_nfet()),
         BsimModelId::FreePdk45Pfet => Some(bsim4_freepdk45_pfet()),
+        BsimModelId::IhpSg13g2Nfet => Some(bsim4_ihp_sg13g2_nfet()),
+        BsimModelId::IhpSg13g2Pfet => Some(bsim4_ihp_sg13g2_pfet()),
         BsimModelId::Asap7NfetRvt | BsimModelId::Asap7PfetRvt => None,
     }
 }

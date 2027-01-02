@@ -230,12 +230,34 @@ export function App() {
       }
     }
     const prevSeq = Number(store.get().projectStatus?.seq ?? 0);
+    const loadedBoard = loaded.state.board as Record<string, unknown> | undefined;
+    const hasPcbAssembly = Boolean(loadedBoard && loadedBoard.pcbAssembly);
+    const loadedWs = (loaded.state.workspace as string | undefined) ?? store.get().workspace;
+    const wsDefaultLevel: Record<string, { level: ScaleLevel; branch: ScaleBranch; net: string }> = {
+      quantum: { level: 'die', branch: 'quantum', net: 'xy_drive' },
+      silicon: { level: 'die', branch: 'silicon', net: 'sky130_nmos' },
+      logic: { level: 'device', branch: 'silicon', net: 'q4_bus' },
+      soc: { level: 'package', branch: 'silicon', net: 'rv32_noc' },
+      board: { level: 'pcb', branch: 'silicon', net: 'buck_sw' },
+      multiphysics: { level: 'system', branch: 'silicon', net: 'dae_bus' },
+    };
+    const wsMeta = wsDefaultLevel[loadedWs] ?? wsDefaultLevel.quantum;
+    const curDrill = store.get().drilldown;
+    const nextDrilldown = transitionScaleLevel(curDrill, wsMeta.level, {
+      branch: wsMeta.branch,
+      deviceTrack: curDrill.deviceTrack,
+      activeNetId: wsMeta.net,
+      railVoltageV: Number(loaded.state.vddSlider ?? store.get().vddSlider),
+      junctionTempC: store.get().physics?.junctionC ?? curDrill.junctionTempC,
+      scratchpad: restoredScratchpad,
+    }).state;
     const statusRecord = {
       seq: prevSeq + 1,
       kind: 'opened' as const,
       name: loaded.name,
       sha: shaShort,
       wires: loaded.wires.length,
+      hasPcbAssembly,
       message: msg,
       at: new Date().toISOString(),
     };
@@ -243,8 +265,20 @@ export function App() {
     if (lab) {
       lab.projectLastOpen = { ...statusRecord, status: 'opened' };
     }
-    // Single atomic state + durable projectStatus + toast commit.
-    commitWithToast({ ...(loaded.state as Partial<LabState>), wires: loaded.wires, scratchpad: restoredScratchpad, projectStatus: statusRecord }, msg, 12000);
+    const nextBoard = loadedBoard ? { ...loadedBoard, pcbAssembly: hasPcbAssembly ? loadedBoard.pcbAssembly : null } : undefined;
+    // Single atomic state + durable projectStatus + toast + drilldown sync commit.
+    commitWithToast(
+      {
+        ...(loaded.state as Partial<LabState>),
+        ...(nextBoard ? { board: nextBoard as unknown as LabState['board'] } : {}),
+        wires: loaded.wires,
+        scratchpad: restoredScratchpad,
+        drilldown: nextDrilldown,
+        projectStatus: statusRecord,
+      },
+      msg,
+      12000,
+    );
   };
   const saveProjectAction = async () => {
     try {
@@ -1201,6 +1235,8 @@ export function App() {
         }
         integrityOk={state.integrity.allVerified}
         bannerText={state.toast ?? (state.projectStatus?.kind === 'refused' ? state.projectStatus.message : null)}
+        activeProjectName={state.projectStatus && state.projectStatus.kind !== 'refused' ? state.projectStatus.name : null}
+        activeProjectSha={state.projectStatus && state.projectStatus.kind !== 'refused' ? state.projectStatus.sha : null}
         recorderSlot={<RecorderControl viewport={bundleRef} renderHook={recorderRender} />}
         academySlot={<Suspense fallback={null}><AcademyDrawer progress={academyProgress} buttonStyle={{ ...toolBtn, height: 24, padding: '2px 8px', fontSize: 11.5 }} /></Suspense>}
       />

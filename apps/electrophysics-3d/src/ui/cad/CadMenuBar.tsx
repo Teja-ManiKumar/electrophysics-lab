@@ -36,6 +36,8 @@ interface Props {
   integrityText: string;
   integrityOk: boolean;
   bannerText: string | null;
+  activeProjectName?: string | null;
+  activeProjectSha?: string | null;
   recorderSlot: React.ReactNode;
   academySlot: React.ReactNode;
 }
@@ -583,6 +585,36 @@ export function CadMenuBar(props: Props): React.ReactElement {
           {props.academySlot}
         </div>
 
+        {/* Active Project Indicator Pill */}
+        {props.activeProjectName && (
+          <span
+            data-testid="active-project-badge"
+            className="ep-mono-num"
+            title={`Active project: ${props.activeProjectName}${props.activeProjectSha ? ` (SHA-256 ${props.activeProjectSha}…)` : ''}`}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              marginLeft: 6,
+              padding: '2px 8px',
+              borderRadius: 'var(--ep-radius-sm)',
+              background: 'var(--ep-bg-elevated)',
+              border: '1px solid var(--ep-border-strong)',
+              color: 'var(--ep-text-primary)',
+              fontSize: 10,
+              maxWidth: 200,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+            }}
+          >
+            <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--ep-ok)', flexShrink: 0 }} />
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{props.activeProjectName}</span>
+            {props.activeProjectSha && <span style={{ color: 'var(--ep-text-muted)' }}>#{props.activeProjectSha}</span>}
+          </span>
+        )}
+
         {/* Toast Notification */}
         {props.bannerText && (
           <span
@@ -590,10 +622,14 @@ export function CadMenuBar(props: Props): React.ReactElement {
             className="ep-mono-num"
             style={{
               marginLeft: 8,
-              maxWidth: 260,
+              maxWidth: 420,
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               whiteSpace: 'nowrap',
+              padding: '2px 8px',
+              borderRadius: 'var(--ep-radius-sm)',
+              background: /refused|failed|mismatch/i.test(props.bannerText) ? 'rgba(248,113,113,0.12)' : 'rgba(52,211,153,0.12)',
+              border: /refused|failed|mismatch/i.test(props.bannerText) ? '1px solid rgba(248,113,113,0.35)' : '1px solid rgba(52,211,153,0.35)',
               color: /refused|failed|mismatch/i.test(props.bannerText) ? 'var(--ep-err)' : 'var(--ep-ok)',
               fontSize: 10.5,
             }}

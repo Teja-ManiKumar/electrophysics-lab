@@ -130,10 +130,14 @@ test('Blind Replication WASM: live kernel reproduces locked blind predictions bi
   assert.equal(w1.admitted, true);
   assert.ok(Math.abs(w1.data.idA - target1.idA) < 1e-12, `D1 drift: ${w1.data.idA} vs ${target1.idA}`);
 
-  // Domain 1: confirm IHP SG13G2 remains honestly unsupported via CircuitCornerEval in v1.1.0
-  const w1Ihp = await dispatchWasm('silicon', { kind: 'circuitCornerEval', device: 'ihp_sg13g2_nmos', corner: 'TT', tempC: 27.0, vgsV: 1.2, vdsV: 1.2, wUm: 5.0, lUm: 0.13 });
-  assert.equal(w1Ihp.admitted, false);
-  assert.match(w1Ihp.reason, /INSUFFICIENT_MODEL_DATA/);
+  // Domain 1: v1.2.0 wires IHP SG13G2 wafer-calibrated BSIM4 into CircuitCornerEval
+  const w1Ihp = await dispatchWasm('silicon', { kind: 'circuitCornerEval', device: 'ihp_sg13g2_nmos', corner: 'TT', tempC: 27.0, vgsV: 1.2, vdsV: 1.2, wUm: 2.0, lUm: 0.13 });
+  assert.equal(w1Ihp.admitted, true);
+  assert.equal(w1Ihp.data.modelSource, 'bsim4_wafer_cal');
+  assert.equal(w1Ihp.data.validationTier, 'HARDWARE_CALIBRATED');
+  const w1IhpExt = await dispatchWasm('silicon', { kind: 'circuitCornerEval', device: 'ihp_sg13g2_nmos', corner: 'TT', tempC: 85.0, vgsV: 1.2, vdsV: 1.2, vbsV: -0.5, wUm: 5.0, lUm: 1.2 });
+  assert.equal(w1IhpExt.admitted, true);
+  assert.equal(w1IhpExt.data.validationTier, 'MODEL_PREDICTED_PRE_HARDWARE');
 
   // Domain 2: WR-2.2 Touchstone passivity audit matches locked 201 pts
   const wr2p2 = readFileSync(path.join(baseDir, '02_board_lab', 'raw', 'skrf_wr2p2_line.s2p'), 'utf8');
@@ -180,5 +184,8 @@ test('Blind Replication WASM: live kernel reproduces locked blind predictions bi
     segmentCurrentsA: { ext20_50mil: 4.8 },
   });
   assert.equal(w6.admitted, true);
-  assert.ok(Math.abs(w6.data.thermalReports[0].delta_t_c - seg50.delta_t_c) < 1e-6);
+  // v1.2.0 IPC-2152 (2009) correlation cuts error on ext20_50mil (ref 20.0 C) sharply below locked v1.1.0 legacy curve (seg50.delta_t_c = 32.85 C)
+  const v120DeltaT = w6.data.thermalReports[0].delta_t_c;
+  assert.ok(Math.abs(v120DeltaT - 20.0) < 3.0, `IPC-2152 v1.2.0 deltaT=${v120DeltaT} too far from 20 C`);
+  assert.ok(Math.abs(v120DeltaT - 20.0) < Math.abs(seg50.delta_t_c - 20.0), 'v1.2.0 must strictly beat v1.1.0 residual');
 });

@@ -504,6 +504,10 @@ pub fn dispatch_avr_run(
             "adcLastCode": adc_last,
             "pb5Mode": pb5_mode,
             "pd6Mode": pd6_mode,
+            "portB": mcu.data[PORTB],
+            "portD": mcu.data[PORTD],
+            "registers": &mcu.data[0..32],
+            "sramPreview": &mcu.data[0x100..0x140],
             "bodEvents": mcu.bod_events,
         }),
     )

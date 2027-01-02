@@ -1,0 +1,68 @@
+{
+  "domain": "01_silicon_cad",
+  "kernelVersion": "1.2.0",
+  "bsim4WaferCalScores": {
+    "sky130_nfet_w0p65_l0p25": {
+      "v110NrmsePct": 3.88,
+      "v120Bsim4WaferCalNrmsePct": 8.32,
+      "v120Bsim4WaferCalRmseUa": 19.16,
+      "n": 74
+    },
+    "sky130_nfet_w1p00_l0p50": {
+      "v110NrmsePct": 24.09,
+      "v120Bsim4WaferCalNrmsePct": 25.4,
+      "v120Bsim4WaferCalRmseUa": 202.45,
+      "n": 74
+    },
+    "sky130_pfet_w1p00_l0p50": {
+      "v110NrmsePct": 46.74,
+      "v120Bsim4WaferCalNrmsePct": 33.75,
+      "v120Bsim4WaferCalRmseUa": 14.71,
+      "n": 74
+    }
+  },
+  "ihpScores": {
+    "ihp_nmos_w5u0_l0u13_vbmin": {
+      "admitted": false,
+      "n": 0,
+      "nrmsePct": null,
+      "rmseUa": null
+    },
+    "ihp_nmos_w10u0_l1u2_300k": {
+      "admitted": true,
+      "n": 17,
+      "nrmsePct": 22.03,
+      "rmseUa": 337.01,
+      "validationTier": "MODEL_PREDICTED_PRE_HARDWARE",
+      "envelopeFlag": "EXTRAPOLATED_OUTSIDE_CAL_ENVELOPE",
+      "modelSource": "bsim4_wafer_cal"
+    },
+    "ihp_nmos_w10u0_l10u0_233k": {
+      "admitted": true,
+      "n": 17,
+      "nrmsePct": 22.81,
+      "rmseUa": 67.17,
+      "validationTier": "MODEL_PREDICTED_PRE_HARDWARE",
+      "envelopeFlag": "EXTRAPOLATED_OUTSIDE_CAL_ENVELOPE",
+      "modelSource": "bsim4_wafer_cal"
+    },
+    "ihp_nmos_w10u0_l10u0_300k": {
+      "admitted": true,
+      "n": 17,
+      "nrmsePct": 22.5,
+      "rmseUa": 48.4,
+      "validationTier": "MODEL_PREDICTED_PRE_HARDWARE",
+      "envelopeFlag": "EXTRAPOLATED_OUTSIDE_CAL_ENVELOPE",
+      "modelSource": "bsim4_wafer_cal"
+    },
+    "ihp_nmos_w10u0_l10u0_398k": {
+      "admitted": true,
+      "n": 17,
+      "nrmsePct": 21.75,
+      "rmseUa": 32.23,
+      "validationTier": "MODEL_PREDICTED_PRE_HARDWARE",
+      "envelopeFlag": "EXTRAPOLATED_OUTSIDE_CAL_ENVELOPE",
+      "modelSource": "bsim4_wafer_cal"
+    }
+  }
+}

@@ -1,0 +1,82 @@
+{
+  "domain": "06_multiphysics",
+  "kernelVersion": "1.2.0",
+  "v110RmseC": 8.32,
+  "v110NrmsePct": 41.6,
+  "v120RmseC": 0.69,
+  "v120NrmsePct": 3.4,
+  "v120MeanBiasC": 0.39,
+  "v120MaxAbsErrC": 1.52,
+  "externalRows": [
+    {
+      "widthMil": 10,
+      "currentA": 1,
+      "refDeltaTC": 10,
+      "v120DeltaTC": 9.8
+    },
+    {
+      "widthMil": 20,
+      "currentA": 1.7,
+      "refDeltaTC": 10,
+      "v120DeltaTC": 10.17
+    },
+    {
+      "widthMil": 30,
+      "currentA": 2.3,
+      "refDeltaTC": 10,
+      "v120DeltaTC": 10.21
+    },
+    {
+      "widthMil": 50,
+      "currentA": 3.5,
+      "refDeltaTC": 10,
+      "v120DeltaTC": 11.14
+    },
+    {
+      "widthMil": 100,
+      "currentA": 5.5,
+      "refDeltaTC": 10,
+      "v120DeltaTC": 9.81
+    },
+    {
+      "widthMil": 10,
+      "currentA": 1.4,
+      "refDeltaTC": 20,
+      "v120DeltaTC": 19.75
+    },
+    {
+      "widthMil": 20,
+      "currentA": 2.4,
+      "refDeltaTC": 20,
+      "v120DeltaTC": 20.85
+    },
+    {
+      "widthMil": 30,
+      "currentA": 3.2,
+      "refDeltaTC": 20,
+      "v120DeltaTC": 20.32
+    },
+    {
+      "widthMil": 50,
+      "currentA": 4.8,
+      "refDeltaTC": 20,
+      "v120DeltaTC": 21.52
+    },
+    {
+      "widthMil": 100,
+      "currentA": 7.8,
+      "refDeltaTC": 20,
+      "v120DeltaTC": 20.32
+    }
+  ],
+  "inner4L0p5oz": {
+    "v110DeltaTC": 51.1,
+    "v120DeltaTC": 96.63,
+    "v120RHotOhm": 0.1322
+  },
+  "thermalStepCustomMaterial": {
+    "siMaxC": 33.09,
+    "fr4MaxC": 88.2,
+    "kEcho": 0.3
+  }
+}

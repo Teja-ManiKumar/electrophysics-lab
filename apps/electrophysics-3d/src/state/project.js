@@ -43,7 +43,8 @@ export const EPLAB_FORMAT = 'invention-lab/eplab-project/1';
 export const AUTOSAVE_KEY = 'eplab.autosave.v1';
 
 /** Workspace ids in the container (schema enum, fixed order for round-trips). */
-export const WORKSPACE_IDS = ['quantum', 'silicon', 'logic', 'soc', 'board', 'library'];
+export const WORKSPACE_IDS = ['quantum', 'silicon', 'logic', 'soc', 'board', 'multiphysics', 'library'];
+export const LEGACY_V6_WORKSPACE_IDS = ['quantum', 'silicon', 'logic', 'soc', 'board', 'library'];
 export const LEGACY_V5_WORKSPACE_IDS = ['quantum', 'silicon', 'logic', 'soc', 'library'];
 export const LEGACY_V4_WORKSPACE_IDS = ['quantum', 'silicon', 'soc', 'library'];
 
@@ -341,10 +342,11 @@ function requireSealedContainer(json) {
   if (
     !Array.isArray(json.workspaces) ||
     (json.workspaces.length !== WORKSPACE_IDS.length
+      && json.workspaces.length !== LEGACY_V6_WORKSPACE_IDS.length
       && json.workspaces.length !== LEGACY_V5_WORKSPACE_IDS.length
       && json.workspaces.length !== LEGACY_V4_WORKSPACE_IDS.length)
   ) {
-    throw new EplabValidationError(`Open refused: workspaces must list ${WORKSPACE_IDS.length} workspaces (or ${LEGACY_V5_WORKSPACE_IDS.length}/${LEGACY_V4_WORKSPACE_IDS.length} legacy workspaces)`);
+    throw new EplabValidationError(`Open refused: workspaces must list ${WORKSPACE_IDS.length} workspaces (or ${LEGACY_V6_WORKSPACE_IDS.length}/${LEGACY_V5_WORKSPACE_IDS.length}/${LEGACY_V4_WORKSPACE_IDS.length} legacy workspaces)`);
   }
   /** @type {string[]} */
   const seen = [];

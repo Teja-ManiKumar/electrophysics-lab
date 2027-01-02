@@ -66,10 +66,10 @@ impl Default for DiodeParams {
 }
 
 impl DiodeParams {
-    /// Classic 1N4148 fast-switching silicon signal diode.
+    /// Classic 1N4148 fast-switching silicon signal diode (Vishay Doc 81857, 25 C typical).
     pub fn signal_1n4148() -> Self {
         Self {
-            is_a: 2.52e-9,
+            is_a: 6.5e-10,
             n: 1.752,
             vt_v: VT_300K,
             rs_ohm: 0.568,

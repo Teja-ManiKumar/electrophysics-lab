@@ -95,3 +95,26 @@ Both sealed `.eplab` files (`01_silicon_cad/design.eplab` and `02_board_lab/desi
 | **P2** | **Recalibrate `DiodeParams::signal_1n4148()` `IS`** (and add datasheet-selectable diode vendor cards + dispersive `εr(f)` in `ep-em::tline_2d`) | `crates/ep-kernel/ep-circuit/src/devices.rs:69`, `ep-em/src/tline.rs` | Eliminates **`−62 mV`** 1N4148 forward-drop offset across `0.1–100 mA` |
 | **P2** | **Fix `.eplab` open UX bugs** (stale `QPU Cryo Die` crumb, silent `4L USB Preset` PCB leak, loaded project-name toast, `'multiphysics'` workspace enum, `3D Only` mode) | `apps/electrophysics-3d/src/state/project.js`, `MultiScaleBreadcrumbBar.tsx`, `BoardStudio.tsx` | Closes real outside-user blank-canvas friction |
 | **P3** | **Ingest public raw SKY130 RO frequency CSV & FR-4 VNA microstrip `.s2p` with known geometry** (plus packaged 1.8 V RISC-V power measurement) | `benchmarks/blind_replication/` | Clears the remaining `BLOCKED_NO_PUBLIC_RAW_DATA` cells honestly |
+
+---
+
+## `v1.1.0` vs. `v1.2.0` Post-Closure Residual Reduction Table
+
+Re-scored via `scripts/blind-replication/run-v120-comparison.mjs` against the **immutable, cryptographically verified `v1.1.0` `BLIND_PREDICTION_LOCK.sha256`** (all 6 `blind_prediction.json` baselines remain untouched; outputs saved separately in `v120_scorecard.json` and `V120_COMPARISON_SUMMARY.json`).
+
+| Domain | Metric | `v1.1.0` Locked Baseline | `v1.2.0` Post-Closure | Honest Delta / Status |
+| --- | --- | --- | --- | --- |
+| **1. Silicon CAD** | `sky130_pfet W=1.00µm, L=0.50µm` NRMSE (`n=74`) | `46.74%` (`20.37 µA`) | **`33.75%`** (`14.71 µA` via `bsim4_wafer_cal`) | **`−12.99 pp`** *(single-geom fit still out-of-envelope)* |
+| **1. Silicon CAD** | `sky130_nfet W=0.65µm, L=0.25µm` NRMSE (`n=74`) | `3.88%` (table) | `3.88%` (table) / `8.32%` (`bsim4_wafer_cal` overlay) | Both exposed; `MODEL_PREDICTED_PRE_HARDWARE` out-of-envelope |
+| **1. Silicon CAD** | `ihp_sg13g2_nmos` live IPC (`CircuitCornerEval`) | Refused (`INSUFFICIENT_MODEL_DATA`) | **Live (`bsim4_wafer_cal`)**: `21.75–22.81%` NRMSE (`L=1.2/10 µm`, `-40..125 °C`) | Unlocked w/ honest `EXTRAPOLATED_OUTSIDE_CAL_ENVELOPE` flag (`Vbs=-1.2 V` slice remains unmeasured/outside) |
+| **2. Board Lab** | `1N4148 VF` error vs Vishay Doc 81857 (`0.1 / 1 / 10 / 100 mA`) | `−60.4 / −65.6 / −56.2 / −65.7 mV` (`0/4` in band) | **`+1.0 / −4.2 / +5.2 / −4.4 mV`** (`4/4` in band) | **`12.6×` max-error cut** (`spice_io` `.MODEL 1N4148 D` + `IS=6.5e-10`) |
+| **2. Board Lab** | FR-4 microstrip dispersion (`εr(f)` @ `1 / 5 / 10 GHz`) | Constant `εr = 4.5000`, `Z0 = 47.47 Ω` | Causal Djordjevic-Sarkar: **`4.5000 / 4.4077 / 4.3680`** (`Z0 = 47.02 / 47.46 / 47.65 Ω`) | Dispersion active; physical VNA FR-4 `.s2p` still P3 |
+| **3. Logic & ICs** | 31-stage ring-oscillator STA | `0` paths, `0 ps` | Odd-inversion cycle STA (`paths ≥ 1`, `f_osc = 1/(2·N·t_stage)`) | Blind spot closed (`ro31`: `31 × t_stage`); raw silicon CSV still P3 |
+| **3. Logic & ICs** | `sv_frontend` → `rtl_to_gds` (`always @(*)`, `#(...)`) | Rejected directly by `verilog_synth` | `tiny_mux`: **10 std cells, GDS verified**; `bitty_alu.v`: honest refusal (`908 > 256` limit) | Bridged cleanly & fail-closed |
+| **4. SoC Architect** | `compare_architectures` hotspot temp (`64×64×64`) | **`13,762,560,045 °C`** (`10¹²×` bug) | **`45.21 °C`** discrete / **`45.22 °C`** unified | **P0 unit bug eliminated** (`soc.rs` + `accelerators.mjs`) |
+| **4. SoC Architect** | `avrRun` state observability (`ATmega328P`) | `cycles=42`, regs/SRAM missing | `cycles=42`, **`r18=45, r19=45, r20=0, SRAM[0x100]=45`** | Full 32-reg, `PORTB/D`, 64 B SRAM preview exposed |
+| **5. Quantum Lab** | Bell `run_qasm` decoherence telemetry | `purity=1.0`, `cycles=0` | `gateCycles=2`, **`preMeasurementPurity=0.9006`**, `leakageProbability=0.002` | Lindblad `T1/T2` + depol + `|2>` + ZZ crosstalk coupled |
+| **5. Quantum Lab** | `d=3` rotated surface code (`p=0.015`, Krinner ~`3.0%`) | `0.78%` (code-capacity) | `0.78%` default / **`8.59%`** circuit-level (`p_2q=0.62%, p_ro=3.8%, p_xt=0.2%`) | No longer `3.8×` optimistic; readout-error dominated (honestly disclosed) |
+| **6. Multiphysics** | IPC-2152 external 1 oz FR-4 ΔT (`n=10`, ref `10 & 20 °C`) | `RMSE 8.32 °C` (**`41.6%` NRMSE**), max `+12.85 °C` | **`RMSE 0.69 °C` (`3.4%` NRMSE)**, bias `+0.39 °C`, max **`1.52 °C`** | **`12.1×` RMSE reduction** |
+| **6. Multiphysics** | 4L `0.5 oz` (`17.5 µm`) inner trace (`20 mil, 1.5 A`) | `51.1 °C` (forced `35 µm` bug!) | **`96.63 °C`** (`R_hot = 0.1322 Ω`, `121.6 °C` @ `25 °C` amb) | **P0 `stackup.rs:94` bug eliminated** |
+| **6. Multiphysics** | `thermalStep` custom material (`Si` vs `FR-4`) | Hardcoded Si (`33.09 °C` always) | `Si`: `33.09 °C` vs `FR-4 (k=0.3)`: **`88.20 °C`** (`kEcho=0.3`) | Full `(dx, t, ρ·cp, k, T_amb, h)` parameterization |

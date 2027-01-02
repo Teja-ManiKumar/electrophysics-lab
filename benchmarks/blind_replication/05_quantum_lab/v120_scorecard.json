@@ -1,0 +1,15 @@
+{
+  "domain": "05_quantum_lab",
+  "kernelVersion": "1.2.0",
+  "bellQasmNoisy": {
+    "gateCycles": 2,
+    "purity": 1,
+    "preMeasurementPurity": 0.9006024590165655,
+    "leakageProbability": 0.0020000000000000018
+  },
+  "rotatedSurfaceD3": {
+    "codeCapacityRate": 0.0078125,
+    "circuitLevelRate": 0.0859375,
+    "krinner2022ApproxPerCycle": 0.03
+  }
+}

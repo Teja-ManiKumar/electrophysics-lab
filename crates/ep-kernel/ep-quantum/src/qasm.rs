@@ -1078,6 +1078,25 @@ fn resolve_index(
 // Execution — QHAL program → Lindblad kernel (the "run" side of the IDE).
 // ---------------------------------------------------------------------------
 
+/// Optional hardware noise overlay applied during OpenQASM execution.
+/// When omitted (`None`), `run_qasm` uses the sealed 04-JSON uniform T1/T2 idle model.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QasmNoiseConfig {
+    /// Per-single-qubit-gate depolarizing probability in `[0, 1]`.
+    pub depol_1q: f64,
+    /// Per-two-qubit-gate depolarizing probability applied to each participating qubit in `[0, 1]`.
+    pub depol_2q: f64,
+    /// Per-two-qubit-gate `|2>` leakage probability (tracked via population attenuation) in `[0, 1]`.
+    pub leakage_2: f64,
+    /// Residual coherent ZZ crosstalk rotation angle (radians) after each 2Q gate.
+    pub zz_crosstalk_rad: f64,
+    /// Optional T1 override in seconds (defaults to sealed 04-JSON calibration).
+    pub t1_s: Option<f64>,
+    /// Optional T2 override in seconds (defaults to sealed 04-JSON calibration).
+    pub t2_s: Option<f64>,
+}
+
 /// Execution result of one QHAL program run on the kernel.
 #[derive(Debug, Clone, Serialize)]
 pub struct QasmRunResult {
@@ -1087,12 +1106,22 @@ pub struct QasmRunResult {
     pub measurements: usize,
     /// Number of DRAG integration substeps.
     pub cycles: usize,
+    /// Number of discrete 1Q/2Q gate cycles executed.
+    #[serde(rename = "gateCycles")]
+    pub gate_cycles: usize,
     pub pulse_fidelities: Vec<PulseFidelity>,
     /// Final per-qubit Bloch vectors `⟨σx⟩,⟨σy⟩,⟨σz⟩` (Lindblad state).
     #[serde(rename = "blochVectors")]
     pub bloch_vectors: Vec<[f64; 3]>,
-    /// Final density-matrix purity (DRAG-pulse runs decay below 1).
+    /// Final density-matrix purity (projective measurement collapses measured qubits to pure states).
     pub purity: f64,
+    /// Density-matrix purity immediately before the first projective measurement
+    /// (captures accumulated T1/T2, depolarizing, and crosstalk decoherence).
+    #[serde(rename = "preMeasurementPurity")]
+    pub pre_measurement_purity: f64,
+    /// Estimated cumulative `|2>` leakage probability across 2Q gates (`0.0` when leakage noise disabled).
+    #[serde(rename = "leakageProbability")]
+    pub leakage_probability: f64,
     /// Honesty badge: `SIMULATED_NOISY_QUANTUM`.
     pub badge: &'static str,
 }
@@ -1243,6 +1272,60 @@ fn pulse_fidelity_vs_x(
     Ok((total / 6.0).clamp(0.0, 1.0))
 }
 
+/// Apply exact single-qubit depolarizing channel:
+/// `rho -> (1 - p) rho + (p / 3) (X rho X + Y rho Y + Z rho Z)`.
+fn apply_depolarizing_1q(rho: &mut DensityMatrix, q: usize, p: f64) {
+    if p <= 0.0 {
+        return;
+    }
+    let keep = 1.0 - p;
+    let w = p / 3.0;
+    let mut rx = rho.clone();
+    rx.apply_op1(q, Gate1Kind::X.op2(0.0));
+    let mut ry = rho.clone();
+    ry.apply_op1(q, Gate1Kind::Y.op2(0.0));
+    let mut rz = rho.clone();
+    rz.apply_op1(q, Gate1Kind::Z.op2(0.0));
+    for i in 0..rho.re.len() {
+        rho.re[i] = keep * rho.re[i] + w * (rx.re[i] + ry.re[i] + rz.re[i]);
+        rho.im[i] = keep * rho.im[i] + w * (rx.im[i] + ry.im[i] + rz.im[i]);
+    }
+}
+
+/// Apply coherent two-qubit residual ZZ crosstalk phase `exp(-i * theta * Z_a Z_b / 2)`.
+fn apply_zz_crosstalk(rho: &mut DensityMatrix, a: usize, b: usize, theta_rad: f64) {
+    if theta_rad.abs() <= 1e-15 {
+        return;
+    }
+    let d = rho.d;
+    let ma = 1usize << a;
+    let mb = 1usize << b;
+    let zz_sign = |idx: usize| -> f64 {
+        let ba = usize::from(idx & ma != 0);
+        let bb = usize::from(idx & mb != 0);
+        if ba == bb {
+            1.0
+        } else {
+            -1.0
+        }
+    };
+    for i in 0..d {
+        let zi = zz_sign(i);
+        for j in 0..d {
+            let zj = zz_sign(j);
+            let phi = -0.5 * theta_rad * (zi - zj);
+            if phi.abs() > 1e-15 {
+                let (s, c) = phi.sin_cos();
+                let off = i * d + j;
+                let re = rho.re[off];
+                let im = rho.im[off];
+                rho.re[off] = re * c - im * s;
+                rho.im[off] = re * s + im * c;
+            }
+        }
+    }
+}
+
 /// Execute a parsed QHAL program on the interactive Lindblad kernel with a
 /// seeded readout. Deterministic: the same program + seed + fidelity always
 /// produce identical classical bits (mulberry32 consumption order is fixed).
@@ -1256,12 +1339,39 @@ pub fn run_qasm(
     seed: u32,
     readout_fidelity: f64,
 ) -> Result<QasmRunResult, String> {
+    run_qasm_with_noise(program, controller, seed, readout_fidelity, None)
+}
+
+/// Execute a parsed QHAL program with an optional explicit hardware noise overlay
+/// (depolarizing 1Q/2Q channels, `|2>` leakage attenuation, coherent ZZ crosstalk,
+/// and T1/T2 overrides). Passing `None` preserves bit-exact parity with [`run_qasm`].
+pub fn run_qasm_with_noise(
+    program: &QhalProgram,
+    controller: &AdmissionController,
+    seed: u32,
+    readout_fidelity: f64,
+    noise_cfg: Option<&QasmNoiseConfig>,
+) -> Result<QasmRunResult, String> {
     program.admit_interactive(controller)?;
     if program.n_classical > MAX_CLASSICAL_BITS || !(0.0..=1.0).contains(&readout_fidelity) {
         return Err(
             "QASM execution requires a bounded classical register and readout fidelity in [0, 1]"
                 .into(),
         );
+    }
+    if let Some(nc) = noise_cfg {
+        let valid_p = |p: f64| p.is_finite() && (0.0..=1.0).contains(&p);
+        if !valid_p(nc.depol_1q) || !valid_p(nc.depol_2q) || !valid_p(nc.leakage_2) {
+            return Err("QASM noise probabilities must lie in [0, 1]".into());
+        }
+        if !nc.zz_crosstalk_rad.is_finite() {
+            return Err("QASM ZZ crosstalk angle must be finite".into());
+        }
+        if nc.t1_s.is_some_and(|v| !v.is_finite() || v <= 0.0)
+            || nc.t2_s.is_some_and(|v| !v.is_finite() || v <= 0.0)
+        {
+            return Err("QASM T1/T2 overrides must be finite and > 0".into());
+        }
     }
     let n = program.n_qubits;
     for stmt in &program.statements {
@@ -1295,7 +1405,12 @@ pub fn run_qasm(
         }
     }
     let cal = calibration().map_err(|error| error.to_string())?;
-    let noise = NoiseModel::uniform(n, cal.t1_s, cal.t2_s);
+    let t1_s = noise_cfg.and_then(|nc| nc.t1_s).unwrap_or(cal.t1_s);
+    let t2_s = noise_cfg
+        .and_then(|nc| nc.t2_s)
+        .unwrap_or(cal.t2_s)
+        .min(2.0 * t1_s);
+    let noise = NoiseModel::uniform(n, t1_s, t2_s);
     let mut sim =
         LindbladSim::new_interactive(program.n_qubits, noise, controller).map_err(|d| d.reason)?;
     sim.reset(InitialState::Zeros).map_err(|d| d.reason)?;
@@ -1303,23 +1418,24 @@ pub fn run_qasm(
     let mut bits = vec![0_u8; program.n_classical];
     let mut measurements = 0usize;
     let mut cycles = 0usize;
+    let mut gate_cycles = 0usize;
+    let mut pre_measurement_purity: Option<f64> = None;
+    let mut leakage_survival = 1.0_f64;
     let mut pulse_fidelities = Vec::new();
 
     for stmt in &program.statements {
         match stmt {
             QhalStatement::Gate1 { gate, theta, q, .. } => {
                 sim.rho.apply_op1(*q, gate.op2(*theta));
+                gate_cycles += 1;
                 if matches!(
                     gate,
                     Gate1Kind::H | Gate1Kind::X | Gate1Kind::Y | Gate1Kind::Rx | Gate1Kind::Ry
                 ) {
-                    idle(
-                        &mut sim.rho,
-                        n,
-                        cal.gate_1q_duration_ns * 1e-9,
-                        cal.t1_s,
-                        cal.t2_s,
-                    );
+                    idle(&mut sim.rho, n, cal.gate_1q_duration_ns * 1e-9, t1_s, t2_s);
+                }
+                if let Some(nc) = noise_cfg {
+                    apply_depolarizing_1q(&mut sim.rho, *q, nc.depol_1q);
                 }
             }
             QhalStatement::Gate2 {
@@ -1332,15 +1448,20 @@ pub fn run_qasm(
                     Gate2Kind::Cx => apply_cx(&mut sim.rho, *control, *target),
                     Gate2Kind::Cz => apply_cz(&mut sim.rho, *control, *target),
                 }
-                idle(
-                    &mut sim.rho,
-                    n,
-                    cal.gate_2q_duration_ns * 1e-9,
-                    cal.t1_s,
-                    cal.t2_s,
-                );
+                gate_cycles += 1;
+                idle(&mut sim.rho, n, cal.gate_2q_duration_ns * 1e-9, t1_s, t2_s);
+                if let Some(nc) = noise_cfg {
+                    apply_zz_crosstalk(&mut sim.rho, *control, *target, nc.zz_crosstalk_rad);
+                    let eff_p = (nc.depol_2q + nc.leakage_2).min(1.0);
+                    apply_depolarizing_1q(&mut sim.rho, *control, eff_p);
+                    apply_depolarizing_1q(&mut sim.rho, *target, eff_p);
+                    leakage_survival *= 1.0 - nc.leakage_2;
+                }
             }
             QhalStatement::Measure { q, c, .. } => {
+                if pre_measurement_purity.is_none() {
+                    pre_measurement_purity = Some(sim.rho.purity());
+                }
                 let (_, bit) = measure_qubit(&mut sim.rho, *q, &mut rng, readout_fidelity);
                 bits[*c] = bit;
                 measurements += 1;
@@ -1363,17 +1484,17 @@ pub fn run_qasm(
                 };
                 run_drag(&mut sim, *q, &params);
                 cycles += DRAG_STEPS;
+                gate_cycles += 1;
                 pulse_fidelities.push(PulseFidelity {
                     line: *line,
                     qubit: *q,
-                    average_fidelity_vs_x: pulse_fidelity_vs_x(
-                        &params, cal.t1_s, cal.t2_s, controller,
-                    )?,
+                    average_fidelity_vs_x: pulse_fidelity_vs_x(&params, t1_s, t2_s, controller)?,
                 });
             }
         }
     }
 
+    let final_purity = sim.rho.purity();
     let bloch_vectors: Vec<[f64; 3]> = (0..program.n_qubits)
         .map(|k| {
             let (x, y, z) = sim.rho.bloch_vector(k);
@@ -1384,8 +1505,11 @@ pub fn run_qasm(
         classical_bits: bits,
         measurements,
         cycles,
+        gate_cycles,
         pulse_fidelities,
-        purity: sim.rho.purity(),
+        purity: final_purity,
+        pre_measurement_purity: pre_measurement_purity.unwrap_or(final_purity),
+        leakage_probability: (1.0 - leakage_survival).clamp(0.0, 1.0),
         bloch_vectors,
         badge: "SIMULATED_NOISY_QUANTUM",
     })

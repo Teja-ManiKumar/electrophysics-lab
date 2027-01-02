@@ -117,6 +117,13 @@ function snapMm(val: number, grid: number): number {
 }
 
 export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement {
+  const [pcbEmptyForProject, setPcbEmptyForProject] = useState<string | null>(() => {
+    const cur = store.get();
+    if (!cur.board.pcbAssembly && cur.projectStatus?.kind === 'opened' && cur.projectStatus.hasPcbAssembly === false) {
+      return cur.projectStatus.name;
+    }
+    return null;
+  });
   const [assembly, setAssemblyState] = useState<PcbAssembly>(() => {
     const saved = store.get().board.pcbAssembly as PcbAssembly | null | undefined;
     return ensurePcbUuids(
@@ -140,6 +147,7 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
     const nextRev = computePcbRevisionHash(next);
     assemblyRef.current = next;
     boardRevisionRef.current = nextRev;
+    setPcbEmptyForProject(null);
     setAssemblyState(next);
     setFab((f) => (f && f.boardRevision === nextRev ? f : null));
     setSipi((s) => (s && s.boardRevision === nextRev ? s : null));
@@ -403,18 +411,34 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
 
   // Auto-evaluate initial layout once mounted and sync with persisted store snapshots
   useEffect(() => {
-    const curBoard = store.get().board;
-    if (!curBoard.pcbAssembly) {
-      store.set({ board: { ...curBoard, pcbAssembly: assemblyRef.current as unknown as Record<string, unknown> } });
+    const initState = store.get();
+    const curBoard = initState.board;
+    const openedWithoutPcb =
+      !curBoard.pcbAssembly &&
+      initState.projectStatus?.kind === 'opened' &&
+      initState.projectStatus.hasPcbAssembly === false;
+    if (openedWithoutPcb) {
+      setPcbEmptyForProject(initState.projectStatus?.name ?? 'loaded project');
+    } else {
+      if (!curBoard.pcbAssembly) {
+        store.set({ board: { ...curBoard, pcbAssembly: assemblyRef.current as unknown as Record<string, unknown> } });
+      }
+      void runManufacture(assemblyRef.current, false);
     }
-    void runManufacture(assemblyRef.current, false);
     return store.subscribe(() => {
-      const saved = store.get().board.pcbAssembly as PcbAssembly | null | undefined;
-      if (!saved || !saved.board || !Array.isArray(saved.footprints)) return;
+      const snap = store.get();
+      const saved = snap.board.pcbAssembly as PcbAssembly | null | undefined;
+      if (!saved || !saved.board || !Array.isArray(saved.footprints)) {
+        if (snap.projectStatus?.kind === 'opened' && snap.projectStatus.hasPcbAssembly === false) {
+          setPcbEmptyForProject(snap.projectStatus.name);
+        }
+        return;
+      }
       const savedRev = computePcbRevisionHash(saved);
       if (savedRev !== boardRevisionRef.current) {
         assemblyRef.current = saved;
         boardRevisionRef.current = savedRev;
+        setPcbEmptyForProject(null);
         setAssemblyState(saved);
         setFab(null);
         setSipi(null);
@@ -706,6 +730,74 @@ export function PcbEditorPanel({ schematicNetlist }: Props): React.ReactElement 
   const padMargin = 4;
   const vb = `${-padMargin} ${-padMargin} ${assembly.board.width_mm + padMargin * 2} ${assembly.board.height_mm + padMargin * 2}`;
   const selectedFp = assembly.footprints.find((f) => f.refdes === selectedRef) ?? null;
+
+  if (pcbEmptyForProject) {
+    return (
+      <div
+        data-testid="pcb-empty-project-state"
+        style={{
+          background: 'var(--ep-bg-elevated)',
+          border: '1px solid var(--ep-border-strong)',
+          borderRadius: 8,
+          padding: 16,
+          color: 'var(--ep-text-primary)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 10,
+        }}
+      >
+        <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ep-accent-text)' }}>
+          No PCB Layout Synced Yet
+        </div>
+        <div style={{ fontSize: 11.5, color: 'var(--ep-text-secondary)', lineHeight: 1.45 }}>
+          Opened <span className="ep-mono-num" style={{ color: 'var(--ep-text-primary)' }}>{pcbEmptyForProject}</span> without a saved <span className="ep-mono-num">pcbAssembly</span>. Sync from its schematic netlist or explicitly load a starter layout.
+        </div>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <button
+            data-testid="pcb-empty-sync-schematic"
+            onClick={() => {
+              const next = buildPcbFromSchematicNetlist(schematicNetlist);
+              setAssembly(next);
+              setSelectedRef(next.footprints[0]?.refdes ?? null);
+              void runManufacture(next, true);
+            }}
+            style={{
+              background: 'var(--ep-accent)',
+              color: '#081018',
+              border: 'none',
+              borderRadius: 4,
+              fontSize: 11,
+              fontWeight: 600,
+              padding: '5px 10px',
+              cursor: 'pointer',
+            }}
+          >
+            Sync Schematic
+          </button>
+          <button
+            data-testid="pcb-empty-load-preset"
+            onClick={() => {
+              const preset = createUsbMcu4LayerPreset();
+              setAssembly(preset);
+              setSelectedRef(preset.footprints[0]?.refdes ?? null);
+              void runManufacture(preset, true);
+            }}
+            style={{
+              background: 'var(--ep-bg-panel)',
+              color: 'var(--ep-text-primary)',
+              border: '1px solid var(--ep-border-strong)',
+              borderRadius: 4,
+              fontSize: 11,
+              padding: '5px 10px',
+              cursor: 'pointer',
+            }}
+          >
+            Load 4L USB Preset
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

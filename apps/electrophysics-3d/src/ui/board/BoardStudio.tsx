@@ -491,9 +491,9 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
       setMcuRunning(false);
     }
   };
-  const [stageLayout, setStageLayout] = useState<'split' | 'full'>('split');
+  const [stageLayout, setStageLayout] = useState<'split' | 'full' | '3d'>('split');
   const activeViewMeta = netlist.views[board.viewMode];
-  const centerStageVisible = board.viewMode === 'pcb' || board.viewMode === 'schematic';
+  const centerStageVisible = (board.viewMode === 'pcb' || board.viewMode === 'schematic') && stageLayout !== '3d';
 
   useEffect(() => {
     window.dispatchEvent(
@@ -644,7 +644,43 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
         </div>
       )}
 
-      {(board.viewMode === 'pcb' || board.viewMode === 'schematic') && (() => {
+      {(board.viewMode === 'pcb' || board.viewMode === 'schematic') && stageLayout === '3d' && (() => {
+        const reopenBtn = (
+          <div
+            style={{
+              position: 'absolute',
+              top: 52,
+              left: 14,
+              pointerEvents: 'auto',
+              zIndex: 89,
+              display: 'flex',
+              gap: 4,
+            }}
+          >
+            <button
+              data-testid="board-stage-reopen-split"
+              onClick={() => setStageLayout('split')}
+              style={{
+                background: 'var(--ep-bg-glass)',
+                backdropFilter: 'blur(12px)',
+                color: 'var(--ep-text-primary)',
+                border: '1px solid var(--ep-border-strong)',
+                borderRadius: 6,
+                padding: '4px 10px',
+                fontSize: 11,
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Show 2D {board.viewMode === 'pcb' ? 'PCB' : 'Schematic'} (Split)
+            </button>
+          </div>
+        );
+        const host = typeof document !== 'undefined' ? document.getElementById('ep-center-stage-host') : null;
+        return host ? createPortal(reopenBtn, host) : reopenBtn;
+      })()}
+
+      {(board.viewMode === 'pcb' || board.viewMode === 'schematic') && stageLayout !== '3d' && (() => {
         const stageContent = (
           <div
             data-testid="board-center-stage"
@@ -721,12 +757,13 @@ export function BoardStudio({ onClose }: Props): React.ReactElement {
                   </button>
                 </div>
                 <button
-                  onClick={() => setBoard({ viewMode: 'breadboard' }, false)}
-                  title="Return to 3D Breadboard View"
+                  data-testid="board-stage-3d-only"
+                  onClick={() => setStageLayout('3d')}
+                  title={`Maximize 3D ${board.viewMode === 'pcb' ? 'PCB' : 'View'} (hide 2D editor)`}
                   style={{
-                    background: '#22242b',
-                    color: '#d1d5db',
-                    border: '1px solid rgba(255,255,255,0.1)',
+                    background: 'var(--ep-bg-elevated)',
+                    color: 'var(--ep-text-primary)',
+                    border: '1px solid var(--ep-border-strong)',
                     borderRadius: 4,
                     padding: '2px 7px',
                     fontSize: 10.5,
