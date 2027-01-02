@@ -1,0 +1,58 @@
+{
+  "schemaVersion": "ep-blind-truth/1",
+  "domain": "06_multiphysics",
+  "evidenceClass": "PUBLISHED_HARDWARE_MEASUREMENT",
+  "ipc2152Citation": "IPC-2152 (2009), Standard for Determining Current-Carrying Capacity in Printed Board Design (1 oz external FR-4, still air, no plane baseline curves)",
+  "points": [
+    {
+      "widthMil": 10,
+      "currentA": 1,
+      "refDeltaTC": 10
+    },
+    {
+      "widthMil": 20,
+      "currentA": 1.7,
+      "refDeltaTC": 10
+    },
+    {
+      "widthMil": 30,
+      "currentA": 2.3,
+      "refDeltaTC": 10
+    },
+    {
+      "widthMil": 50,
+      "currentA": 3.5,
+      "refDeltaTC": 10
+    },
+    {
+      "widthMil": 100,
+      "currentA": 5.5,
+      "refDeltaTC": 10
+    },
+    {
+      "widthMil": 10,
+      "currentA": 1.4,
+      "refDeltaTC": 20
+    },
+    {
+      "widthMil": 20,
+      "currentA": 2.4,
+      "refDeltaTC": 20
+    },
+    {
+      "widthMil": 30,
+      "currentA": 3.2,
+      "refDeltaTC": 20
+    },
+    {
+      "widthMil": 50,
+      "currentA": 4.8,
+      "refDeltaTC": 20
+    },
+    {
+      "widthMil": 100,
+      "currentA": 7.8,
+      "refDeltaTC": 20
+    }
+  ]
+}

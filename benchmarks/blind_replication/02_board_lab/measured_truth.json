@@ -1,0 +1,11 @@
+{
+  "schemaVersion": "ep-blind-truth/1",
+  "domain": "02_board_lab",
+  "evidenceClass": "PUBLISHED_HARDWARE_MEASUREMENT + REAL_HARDWARE_RAW_FILE",
+  "vishay1n4148Citation": "Vishay Semiconductors 1N4148 Datasheet, Doc No. 81857, Fig. 2 Typical Forward Current vs. Forward Voltage at Tamb=25 C",
+  "ihpDiodeFile": "raw/ihp_diode_fwd_300K.mdm (Apache-2.0, IHP GmbH)",
+  "ihpDiodeMaxAbsIbA": 0.024416,
+  "wr2p2File": "raw/skrf_wr2p2_line.s2p (BSD-3-Clause, scikit-rf — diagnostic passivity audit only)",
+  "microstripNote": "Hammerstad-Jensen analytical Z0=49.4 Ohm / eps_eff=3.40 reference (no public raw FR-4 VNA .s2p with exact board geometry vendored)",
+  "provenanceFiles": 2
+}

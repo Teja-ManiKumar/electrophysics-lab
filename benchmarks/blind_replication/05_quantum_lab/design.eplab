@@ -1,0 +1,74 @@
+{
+  "format": "invention-lab/eplab-project/1",
+  "formatVersion": 1,
+  "createdAt": "2027-01-02T06:30:00.000Z",
+  "modifiedAt": "2027-01-02T06:30:00.000Z",
+  "name": "blind-d5-transmon-sycamore-krinner",
+  "workspaces": [
+    {
+      "id": "quantum",
+      "components": [],
+      "wires": [],
+      "probes": [],
+      "quantumCircuit": {
+        "pulses": {
+          "amplitude": 0.5,
+          "sigmaNs": 12.5,
+          "beta": -0.2
+        },
+        "modality": "fridge"
+      },
+      "studioConfig": {
+        "qasm": "OPENQASM 2.0;\nqreg q[2];\ncreg c[2];\nh q[0];\ncx q[0], q[1];\nmeasure q[0] -> c[0];\nmeasure q[1] -> c[1];",
+        "readoutFidelity": 0.962
+      }
+    },
+    {
+      "id": "silicon",
+      "components": [],
+      "wires": [],
+      "probes": []
+    },
+    {
+      "id": "logic",
+      "components": [],
+      "wires": [],
+      "probes": []
+    },
+    {
+      "id": "soc",
+      "components": [],
+      "wires": [],
+      "probes": []
+    },
+    {
+      "id": "board",
+      "components": [],
+      "wires": [],
+      "probes": []
+    },
+    {
+      "id": "library",
+      "components": [],
+      "wires": [],
+      "probes": []
+    }
+  ],
+  "experiments": [],
+  "autoSave": false,
+  "session": {
+    "workspace": "quantum",
+    "vddSlider": 1.8,
+    "drivePowerMW": 0,
+    "bay1Mode": "fridge",
+    "npuAttached": false,
+    "peelDepth": 0,
+    "sandboxOpen": false,
+    "activeBay": 1
+  },
+  "integrity": {
+    "payloadSHA256": "61cd0c8c04e42d2495ea02f4efe857acd88f590217ce94a8fa24b55e44ccdaf3",
+    "algorithm": "SHA-256",
+    "referenceLibraryLockedAt": "2026-12-04T10:06:54.000Z"
+  }
+}

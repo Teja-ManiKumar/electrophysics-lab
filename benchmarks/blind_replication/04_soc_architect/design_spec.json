@@ -1,0 +1,51 @@
+{
+  "schemaVersion": "ep-blind-design-spec/1",
+  "domain": "04_soc_architect",
+  "title": "Bare-Metal ATmega328P MUL/SRAM/PORTB Firmware & RV32IM MAC Kernel",
+  "builtFromScratch": true,
+  "atmega328p": {
+    "mcu": "ATmega328P",
+    "fCpuHz": 16000000,
+    "vCcV": 5,
+    "programWordsHex": [
+      "0xe005",
+      "0xe013",
+      "0xe020",
+      "0xe0a0",
+      "0xe0b1",
+      "0x9f01",
+      "0x0d20",
+      "0x950a",
+      "0xf7e1",
+      "0x932c",
+      "0xbb25",
+      "0x913c",
+      "0x1323",
+      "0xef4f",
+      "0x9598"
+    ],
+    "intelHex": ":1000000005E013E020E0A0E0B1E0019F200D0A959B\n:0E001000E1F72C9325BB3C9123134FEF9895FD\n:00000001FF\n",
+    "algorithm": "acc = sum_{i=1..5}(3*i); store SRAM[0x0100], OUT PORTB, verify LD+CPSE"
+  },
+  "rv32im": {
+    "isa": "RV32IM",
+    "programWordsHex": [
+      "0x00600293",
+      "0x00000313",
+      "0x00328393",
+      "0x02728433",
+      "0x00830333",
+      "0xfff28293",
+      "0xfe0298e3",
+      "0x00030533",
+      "0x00100073"
+    ],
+    "algorithm": "acc = sum_{i=1..6}(i*(i+3)) -> x10; EBREAK",
+    "gemmTile": {
+      "m": 4,
+      "n": 4,
+      "k": 4
+    },
+    "nominalTileTempC": 65
+  }
+}

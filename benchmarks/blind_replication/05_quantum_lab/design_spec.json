@@ -1,0 +1,66 @@
+{
+  "schemaVersion": "ep-blind-design-spec/1",
+  "domain": "05_quantum_lab",
+  "title": "2-Qubit Superconducting Transmon Bell + GRAPE X(pi/2) + d=3 Rotated Surface Code + Bluefors XLD400 Cryo Budget",
+  "builtFromScratch": true,
+  "bellQasm": "OPENQASM 2.0;\nqreg q[2];\ncreg c[2];\nh q[0];\ncx q[0], q[1];\nmeasure q[0] -> c[0];\nmeasure q[1] -> c[1];",
+  "readoutFidelity": 0.962,
+  "qec": {
+    "code": "rotated_surface",
+    "distance": 3,
+    "pPhysical": 0.015,
+    "trials": 1000,
+    "seed": 42,
+    "decoder": "mwpm"
+  },
+  "grapeControl": {
+    "preset": "transmon_xpi2_grape",
+    "uMax": 0.25
+  },
+  "cryoStack": {
+    "driveLine": {
+      "qubit_freq_hz": 5500000000,
+      "room_temp_k": 300,
+      "input_power_dbm": -10,
+      "active_lines": 53,
+      "stages": [
+        {
+          "name": "50K",
+          "temp_k": 50,
+          "attenuation_db": 0,
+          "cooling_capacity_w": 40
+        },
+        {
+          "name": "4K",
+          "temp_k": 4,
+          "attenuation_db": 20,
+          "cooling_capacity_w": 1.5
+        },
+        {
+          "name": "Still_0.8K",
+          "temp_k": 0.8,
+          "attenuation_db": 0,
+          "cooling_capacity_w": 0.1
+        },
+        {
+          "name": "CP_0.1K",
+          "temp_k": 0.1,
+          "attenuation_db": 10,
+          "cooling_capacity_w": 0.1
+        },
+        {
+          "name": "MXC_15mK",
+          "temp_k": 0.015,
+          "attenuation_db": 20,
+          "cooling_capacity_w": 0.012
+        }
+      ]
+    },
+    "iqImbalance": {
+      "gain_mismatch": 0.02,
+      "phase_skew_rad": 0.026,
+      "dc_offset_i": 0.005,
+      "dc_offset_q": 0.005
+    }
+  }
+}

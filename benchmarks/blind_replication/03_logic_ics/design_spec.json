@@ -1,0 +1,13 @@
+{
+  "schemaVersion": "ep-blind-design-spec/1",
+  "domain": "03_logic_ics",
+  "title": "SKY130 31-Stage Inverter Chain, Parity/Majority ALU & TT07 Reset-Bug Logic Model",
+  "builtFromScratch": true,
+  "verilogModules": {
+    "invChain31": "module ro_chain31(input a, output y);\n  wire n1;\n  wire n2;\n  wire n3;\n  wire n4;\n  wire n5;\n  wire n6;\n  wire n7;\n  wire n8;\n  wire n9;\n  wire n10;\n  wire n11;\n  wire n12;\n  wire n13;\n  wire n14;\n  wire n15;\n  wire n16;\n  wire n17;\n  wire n18;\n  wire n19;\n  wire n20;\n  wire n21;\n  wire n22;\n  wire n23;\n  wire n24;\n  wire n25;\n  wire n26;\n  wire n27;\n  wire n28;\n  wire n29;\n  wire n30;\n  assign n1 = ~a;\n  assign n2 = ~n1;\n  assign n3 = ~n2;\n  assign n4 = ~n3;\n  assign n5 = ~n4;\n  assign n6 = ~n5;\n  assign n7 = ~n6;\n  assign n8 = ~n7;\n  assign n9 = ~n8;\n  assign n10 = ~n9;\n  assign n11 = ~n10;\n  assign n12 = ~n11;\n  assign n13 = ~n12;\n  assign n14 = ~n13;\n  assign n15 = ~n14;\n  assign n16 = ~n15;\n  assign n17 = ~n16;\n  assign n18 = ~n17;\n  assign n19 = ~n18;\n  assign n20 = ~n19;\n  assign n21 = ~n20;\n  assign n22 = ~n21;\n  assign n23 = ~n22;\n  assign n24 = ~n23;\n  assign n25 = ~n24;\n  assign n26 = ~n25;\n  assign n27 = ~n26;\n  assign n28 = ~n27;\n  assign n29 = ~n28;\n  assign n30 = ~n29;\n  assign y = ~n30;\nendmodule",
+    "tt07ResetBug": "module tt07_puf_reset_bug(input clk, input rst_n, input en, output q);\n  wire gated_d;\n  assign gated_d = en & ~rst_n;\n  assign q = gated_d;\nendmodule",
+    "parityAlu": "module parity_alu(input a, input b, input c, input d, output y_xor, output y_maj);\n  wire t1, t2;\n  assign t1 = a ^ b;\n  assign t2 = c ^ d;\n  assign y_xor = t1 ^ t2;\n  assign y_maj = (a & b) | (b & c) | (a & c);\nendmodule"
+  },
+  "clockPeriodPs": 2000,
+  "gateDelayPs": 40
+}

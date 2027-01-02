@@ -1,0 +1,5080 @@
+{
+  "schemaVersion": "ep-blind-scorecard/1",
+  "domain": "03_logic_ics",
+  "evidenceClass": "BLOCKED_NO_PUBLIC_RAW_DATA",
+  "ro31LogicTimingAdmitted": true,
+  "ro31LogicTimingReason": null,
+  "ro31RtlToGdsAdmitted": true,
+  "ro31RtlToGdsReason": null,
+  "ro31StaSummary": {
+    "clockPeriodPs": 2000,
+    "criticalPathBlocks": [],
+    "criticalPathPs": 0,
+    "fMaxMhz": null,
+    "holdSlackPs": null,
+    "minRegToRegArrivalPs": null,
+    "pathsAnalyzed": 0,
+    "setupSlackPs": 2000,
+    "timingMet": true
+  },
+  "parityAluRtlToGds": {
+    "admitted": true,
+    "reason": null,
+    "data": {
+      "drc": {
+        "cellName": "sky130_rtl_parity_alu",
+        "clean": true,
+        "rectsChecked": 1010,
+        "violations": []
+      },
+      "lvs": {
+        "clean": true,
+        "expectedNmos": 39,
+        "expectedPmos": 39,
+        "extractedNmos": 39,
+        "extractedPmos": 39,
+        "layoutDevices": 78,
+        "matchedDevices": 78,
+        "mismatches": [],
+        "schematicDevices": 78
+      },
+      "rcx": {
+        "cellName": "sky130_rtl_parity_alu",
+        "couplingCaps": [
+          {
+            "capFf": 0.010723791661099902,
+            "layerPair": "LI1-LI1",
+            "netA": "G_AND_4",
+            "netB": "G_AND_5"
+          },
+          {
+            "capFf": 0.11731919430417634,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_4",
+            "netB": "G_AND_5"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_AND_4",
+            "netB": "G_AND_5"
+          },
+          {
+            "capFf": 0.12508028151716086,
+            "layerPair": "MET2-MET2",
+            "netA": "G_AND_4",
+            "netB": "G_AND_5"
+          },
+          {
+            "capFf": 0.08029427839350517,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_4",
+            "netB": "STIM_a_0"
+          },
+          {
+            "capFf": 0.04851112652940937,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_4",
+            "netB": "STIM_b_0"
+          },
+          {
+            "capFf": 0.034754239901666414,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_4",
+            "netB": "STIM_c_0"
+          },
+          {
+            "capFf": 0.0005658747249173411,
+            "layerPair": "LI1-LI1",
+            "netA": "G_AND_4",
+            "netB": "STIM_d_0"
+          },
+          {
+            "capFf": 0.027075977597809883,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_4",
+            "netB": "STIM_d_0"
+          },
+          {
+            "capFf": 0.02153014067423798,
+            "layerPair": "MET2-MET2",
+            "netA": "G_AND_4",
+            "netB": "STIM_d_0"
+          },
+          {
+            "capFf": 0.021899314556464426,
+            "layerPair": "LI1-LI1",
+            "netA": "G_AND_4",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.19233925846904948,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_4",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.011050026374399998,
+            "layerPair": "MET1-MET2",
+            "netA": "G_AND_4",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.009407982830819617,
+            "layerPair": "LI1-LI1",
+            "netA": "G_AND_4",
+            "netB": "VSS"
+          },
+          {
+            "capFf": 0.007133131224227932,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_4",
+            "netB": "VSS"
+          },
+          {
+            "capFf": 0.0045533175539860474,
+            "layerPair": "LI1-LI1",
+            "netA": "G_AND_4",
+            "netB": "n_G_AND_4_nand"
+          },
+          {
+            "capFf": 0.016391943194349768,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_4",
+            "netB": "n_G_AND_4_nand"
+          },
+          {
+            "capFf": 0.13975018583096288,
+            "layerPair": "MET2-MET2",
+            "netA": "G_AND_4",
+            "netB": "n_G_AND_4_nand"
+          },
+          {
+            "capFf": 0.001201181931419632,
+            "layerPair": "LI1-LI1",
+            "netA": "G_AND_4",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.006427510625940334,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_4",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_AND_4",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.06991501236312006,
+            "layerPair": "MET2-MET2",
+            "netA": "G_AND_4",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.0009692705684227723,
+            "layerPair": "LI1-LI1",
+            "netA": "G_AND_4",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.03246139790197859,
+            "layerPair": "MET2-MET2",
+            "netA": "G_AND_4",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.003964305721918111,
+            "layerPair": "LI1-LI1",
+            "netA": "G_AND_4",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.0007267893823516534,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_4",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.027129164846359393,
+            "layerPair": "MET2-MET2",
+            "netA": "G_AND_4",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.17243738813913298,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_5",
+            "netB": "STIM_a_0"
+          },
+          {
+            "capFf": 0.05946116832383898,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_5",
+            "netB": "STIM_b_0"
+          },
+          {
+            "capFf": 0.03592445586231938,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_5",
+            "netB": "STIM_c_0"
+          },
+          {
+            "capFf": 0.02573692360285567,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_5",
+            "netB": "STIM_d_0"
+          },
+          {
+            "capFf": 0.0167219265726403,
+            "layerPair": "LI1-LI1",
+            "netA": "G_AND_5",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.06079856057679462,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_5",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.011050026374399998,
+            "layerPair": "MET1-MET2",
+            "netA": "G_AND_5",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.00836096328632015,
+            "layerPair": "LI1-LI1",
+            "netA": "G_AND_5",
+            "netB": "VSS"
+          },
+          {
+            "capFf": 0.007133131224227932,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_5",
+            "netB": "VSS"
+          },
+          {
+            "capFf": 0.0005675149415113043,
+            "layerPair": "LI1-LI1",
+            "netA": "G_AND_5",
+            "netB": "n_G_AND_4_nand"
+          },
+          {
+            "capFf": 0.0020430537894406955,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_5",
+            "netB": "n_G_AND_4_nand"
+          },
+          {
+            "capFf": 0.02510282777301983,
+            "layerPair": "MET2-MET2",
+            "netA": "G_AND_5",
+            "netB": "n_G_AND_4_nand"
+          },
+          {
+            "capFf": 0.0045533175539860474,
+            "layerPair": "LI1-LI1",
+            "netA": "G_AND_5",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.016391943194349768,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_5",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.16294017299941962,
+            "layerPair": "MET2-MET2",
+            "netA": "G_AND_5",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.00750670511441781,
+            "layerPair": "LI1-LI1",
+            "netA": "G_AND_5",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.022813217763348603,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_5",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.14890412813430107,
+            "layerPair": "MET2-MET2",
+            "netA": "G_AND_5",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.002356200426810326,
+            "layerPair": "LI1-LI1",
+            "netA": "G_AND_7",
+            "netB": "G_OR_6"
+          },
+          {
+            "capFf": 0.0062933353335449995,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_7",
+            "netB": "G_OR_6"
+          },
+          {
+            "capFf": 0.07743800466869136,
+            "layerPair": "MET2-MET2",
+            "netA": "G_AND_7",
+            "netB": "G_OR_6"
+          },
+          {
+            "capFf": 0.008179579443148972,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_7",
+            "netB": "G_OR_8"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_AND_7",
+            "netB": "G_OR_8"
+          },
+          {
+            "capFf": 0.0005827162345875,
+            "layerPair": "LI1-LI1",
+            "netA": "G_AND_7",
+            "netB": "G_XOR_1"
+          },
+          {
+            "capFf": 0.7969673213738977,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_7",
+            "netB": "G_XOR_1"
+          },
+          {
+            "capFf": 0.016575039561599995,
+            "layerPair": "MET1-MET2",
+            "netA": "G_AND_7",
+            "netB": "G_XOR_1"
+          },
+          {
+            "capFf": 0.8441460460728358,
+            "layerPair": "MET2-MET2",
+            "netA": "G_AND_7",
+            "netB": "G_XOR_1"
+          },
+          {
+            "capFf": 0.31016944796859797,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_7",
+            "netB": "G_XOR_2"
+          },
+          {
+            "capFf": 0.016575039561599995,
+            "layerPair": "MET1-MET2",
+            "netA": "G_AND_7",
+            "netB": "G_XOR_2"
+          },
+          {
+            "capFf": 0.28892729060203115,
+            "layerPair": "MET2-MET2",
+            "netA": "G_AND_7",
+            "netB": "G_XOR_2"
+          },
+          {
+            "capFf": 0.012174582709690145,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_7",
+            "netB": "G_XOR_3"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_AND_7",
+            "netB": "G_XOR_3"
+          },
+          {
+            "capFf": 0.25750230406421626,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_7",
+            "netB": "STIM_a_0"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_AND_7",
+            "netB": "STIM_a_0"
+          },
+          {
+            "capFf": 0.023075562889665002,
+            "layerPair": "MET2-MET2",
+            "netA": "G_AND_7",
+            "netB": "STIM_a_0"
+          },
+          {
+            "capFf": 0.00119385765135,
+            "layerPair": "LI1-LI1",
+            "netA": "G_AND_7",
+            "netB": "STIM_b_0"
+          },
+          {
+            "capFf": 0.1712663894253291,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_7",
+            "netB": "STIM_b_0"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "G_AND_7",
+            "netB": "STIM_b_0"
+          },
+          {
+            "capFf": 0.06521237268097085,
+            "layerPair": "MET2-MET2",
+            "netA": "G_AND_7",
+            "netB": "STIM_b_0"
+          },
+          {
+            "capFf": 0.11098711537840988,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_7",
+            "netB": "STIM_c_0"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "G_AND_7",
+            "netB": "STIM_c_0"
+          },
+          {
+            "capFf": 0.020294786812052094,
+            "layerPair": "MET2-MET2",
+            "netA": "G_AND_7",
+            "netB": "STIM_c_0"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "G_AND_7",
+            "netB": "STIM_d_0"
+          },
+          {
+            "capFf": 0.019805275467465494,
+            "layerPair": "LI1-LI1",
+            "netA": "G_AND_7",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 1.957158308270629,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_7",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.011050026374399998,
+            "layerPair": "MET1-MET2",
+            "netA": "G_AND_7",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.00836096328632015,
+            "layerPair": "LI1-LI1",
+            "netA": "G_AND_7",
+            "netB": "VSS"
+          },
+          {
+            "capFf": 0.007133131224227932,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_7",
+            "netB": "VSS"
+          },
+          {
+            "capFf": 0.0045533175539860474,
+            "layerPair": "LI1-LI1",
+            "netA": "G_AND_7",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.016391943194349768,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_7",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_AND_7",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.13975018583096288,
+            "layerPair": "MET2-MET2",
+            "netA": "G_AND_7",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.004449833064122727,
+            "layerPair": "LI1-LI1",
+            "netA": "G_AND_7",
+            "netB": "n_G_OR_8_nor"
+          },
+          {
+            "capFf": 0.024159897603730232,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_7",
+            "netB": "n_G_OR_8_nor"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "G_AND_7",
+            "netB": "n_G_OR_8_nor"
+          },
+          {
+            "capFf": 0.12571414096584438,
+            "layerPair": "MET2-MET2",
+            "netA": "G_AND_7",
+            "netB": "n_G_OR_8_nor"
+          },
+          {
+            "capFf": 0.0011739264479651672,
+            "layerPair": "LI1-LI1",
+            "netA": "G_AND_7",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "G_AND_7",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.04461200319887149,
+            "layerPair": "MET2-MET2",
+            "netA": "G_AND_7",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.003964305721918111,
+            "layerPair": "LI1-LI1",
+            "netA": "G_AND_7",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.0007267893823516534,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_7",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "G_AND_7",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.05312269023403397,
+            "layerPair": "MET2-MET2",
+            "netA": "G_AND_7",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.0046617298767,
+            "layerPair": "LI1-LI1",
+            "netA": "G_AND_7",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.010882165642844457,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_7",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "G_AND_7",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "G_AND_7",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.010125589810396424,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_7",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "G_AND_7",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.010125589810396424,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_7",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "G_AND_7",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.010125589810396424,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_7",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "G_AND_7",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.09276608196850251,
+            "layerPair": "MET2-MET2",
+            "netA": "G_AND_7",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.010125589810396424,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_7",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "G_AND_7",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.010125589810396424,
+            "layerPair": "MET1-MET1",
+            "netA": "G_AND_7",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "G_AND_7",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.19454952685427998,
+            "layerPair": "MET2-MET2",
+            "netA": "G_AND_7",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.0167219265726403,
+            "layerPair": "LI1-LI1",
+            "netA": "G_OR_6",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.03975417999054891,
+            "layerPair": "MET1-MET1",
+            "netA": "G_OR_6",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.011050026374399998,
+            "layerPair": "MET1-MET2",
+            "netA": "G_OR_6",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.0232175178220006,
+            "layerPair": "MET2-MET2",
+            "netA": "G_OR_6",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.00836096328632015,
+            "layerPair": "LI1-LI1",
+            "netA": "G_OR_6",
+            "netB": "VSS"
+          },
+          {
+            "capFf": 0.007133131224227932,
+            "layerPair": "MET1-MET1",
+            "netA": "G_OR_6",
+            "netB": "VSS"
+          },
+          {
+            "capFf": 0.0045533175539860474,
+            "layerPair": "LI1-LI1",
+            "netA": "G_OR_6",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.028734686135333372,
+            "layerPair": "MET1-MET1",
+            "netA": "G_OR_6",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.19372862054598564,
+            "layerPair": "MET2-MET2",
+            "netA": "G_OR_6",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.004026142618717855,
+            "layerPair": "LI1-LI1",
+            "netA": "G_OR_6",
+            "netB": "n_G_OR_8_nor"
+          },
+          {
+            "capFf": 0.0007565758324480327,
+            "layerPair": "MET1-MET1",
+            "netA": "G_OR_6",
+            "netB": "n_G_OR_8_nor"
+          },
+          {
+            "capFf": 0.03844942275768338,
+            "layerPair": "MET2-MET2",
+            "netA": "G_OR_6",
+            "netB": "n_G_OR_8_nor"
+          },
+          {
+            "capFf": 0.017621338933926,
+            "layerPair": "MET1-MET1",
+            "netA": "G_OR_8",
+            "netB": "G_XOR_1"
+          },
+          {
+            "capFf": 0.006076323770319311,
+            "layerPair": "MET1-MET1",
+            "netA": "G_OR_8",
+            "netB": "G_XOR_2"
+          },
+          {
+            "capFf": 0.003964305721918111,
+            "layerPair": "LI1-LI1",
+            "netA": "G_OR_8",
+            "netB": "G_XOR_3"
+          },
+          {
+            "capFf": 0.0007267893823516534,
+            "layerPair": "MET1-MET1",
+            "netA": "G_OR_8",
+            "netB": "G_XOR_3"
+          },
+          {
+            "capFf": 0.03671900916414226,
+            "layerPair": "MET2-MET2",
+            "netA": "G_OR_8",
+            "netB": "G_XOR_3"
+          },
+          {
+            "capFf": 0.008927905755165494,
+            "layerPair": "LI1-LI1",
+            "netA": "G_OR_8",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.006634474847138007,
+            "layerPair": "MET1-MET1",
+            "netA": "G_OR_8",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.005525013187199999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_OR_8",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.002922278430170149,
+            "layerPair": "LI1-LI1",
+            "netA": "G_OR_8",
+            "netB": "VSS"
+          },
+          {
+            "capFf": 0.004341670810538506,
+            "layerPair": "MET1-MET1",
+            "netA": "G_OR_8",
+            "netB": "VSS"
+          },
+          {
+            "capFf": 0.0026300505871531344,
+            "layerPair": "MET1-MET1",
+            "netA": "G_OR_8",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.0045533175539860474,
+            "layerPair": "LI1-LI1",
+            "netA": "G_OR_8",
+            "netB": "n_G_OR_8_nor"
+          },
+          {
+            "capFf": 0.016391943194349768,
+            "layerPair": "MET1-MET1",
+            "netA": "G_OR_8",
+            "netB": "n_G_OR_8_nor"
+          },
+          {
+            "capFf": 0.18613016016787637,
+            "layerPair": "MET2-MET2",
+            "netA": "G_OR_8",
+            "netB": "n_G_OR_8_nor"
+          },
+          {
+            "capFf": 0.0005658747249173411,
+            "layerPair": "LI1-LI1",
+            "netA": "G_OR_8",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.028675514871801682,
+            "layerPair": "MET2-MET2",
+            "netA": "G_OR_8",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.003200759972974987,
+            "layerPair": "LI1-LI1",
+            "netA": "G_XOR_1",
+            "netB": "G_XOR_2"
+          },
+          {
+            "capFf": 1.4275231859503348,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_1",
+            "netB": "G_XOR_2"
+          },
+          {
+            "capFf": 0.016575039561599995,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_1",
+            "netB": "G_XOR_2"
+          },
+          {
+            "capFf": 1.0242956983008598,
+            "layerPair": "MET2-MET2",
+            "netA": "G_XOR_1",
+            "netB": "G_XOR_2"
+          },
+          {
+            "capFf": 0.006076323770319311,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_1",
+            "netB": "G_XOR_3"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_1",
+            "netB": "G_XOR_3"
+          },
+          {
+            "capFf": 0.20702903131730793,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_1",
+            "netB": "STIM_a_0"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_1",
+            "netB": "STIM_a_0"
+          },
+          {
+            "capFf": 0.027198782590953107,
+            "layerPair": "MET2-MET2",
+            "netA": "G_XOR_1",
+            "netB": "STIM_a_0"
+          },
+          {
+            "capFf": 0.12508003975420687,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_1",
+            "netB": "STIM_b_0"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_1",
+            "netB": "STIM_b_0"
+          },
+          {
+            "capFf": 0.023075562889665002,
+            "layerPair": "MET2-MET2",
+            "netA": "G_XOR_1",
+            "netB": "STIM_b_0"
+          },
+          {
+            "capFf": 0.08960958071943179,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_1",
+            "netB": "STIM_c_0"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_1",
+            "netB": "STIM_c_0"
+          },
+          {
+            "capFf": 0.02129088570552537,
+            "layerPair": "MET2-MET2",
+            "netA": "G_XOR_1",
+            "netB": "STIM_c_0"
+          },
+          {
+            "capFf": 0.06981211521165036,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_1",
+            "netB": "STIM_d_0"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_1",
+            "netB": "STIM_d_0"
+          },
+          {
+            "capFf": 0.020294786812052094,
+            "layerPair": "MET2-MET2",
+            "netA": "G_XOR_1",
+            "netB": "STIM_d_0"
+          },
+          {
+            "capFf": 0.021435575686875645,
+            "layerPair": "LI1-LI1",
+            "netA": "G_XOR_1",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.331247319926887,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_1",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.016575039561599995,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_1",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.006779730437118494,
+            "layerPair": "LI1-LI1",
+            "netA": "G_XOR_1",
+            "netB": "VSS"
+          },
+          {
+            "capFf": 0.02558589665007572,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_1",
+            "netB": "VSS"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_1",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.22393784895197624,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_1",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.0046617298767,
+            "layerPair": "LI1-LI1",
+            "netA": "G_XOR_1",
+            "netB": "n_G_OR_8_nor"
+          },
+          {
+            "capFf": 0.07345355568406253,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_1",
+            "netB": "n_G_OR_8_nor"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_1",
+            "netB": "n_G_OR_8_nor"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_1",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.0009692705684227723,
+            "layerPair": "LI1-LI1",
+            "netA": "G_XOR_1",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.12498856685691698,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_1",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_1",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.051843688882286194,
+            "layerPair": "MET2-MET2",
+            "netA": "G_XOR_1",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.004449833064122727,
+            "layerPair": "LI1-LI1",
+            "netA": "G_XOR_1",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.02205664193090057,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_1",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_1",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.20077646785321743,
+            "layerPair": "MET2-MET2",
+            "netA": "G_XOR_1",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.0007648150578960938,
+            "layerPair": "LI1-LI1",
+            "netA": "G_XOR_1",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.00744623674691542,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_1",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_1",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.03659282700206616,
+            "layerPair": "MET2-MET2",
+            "netA": "G_XOR_1",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.00119385765135,
+            "layerPair": "LI1-LI1",
+            "netA": "G_XOR_1",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_1",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.0631011756110112,
+            "layerPair": "MET2-MET2",
+            "netA": "G_XOR_1",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.001801909374397826,
+            "layerPair": "LI1-LI1",
+            "netA": "G_XOR_1",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_1",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.08168589072223639,
+            "layerPair": "MET2-MET2",
+            "netA": "G_XOR_1",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.0039112769235352726,
+            "layerPair": "LI1-LI1",
+            "netA": "G_XOR_1",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.0062933353335449995,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_1",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_1",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.2306675247223482,
+            "layerPair": "MET2-MET2",
+            "netA": "G_XOR_1",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.0009692705684227723,
+            "layerPair": "LI1-LI1",
+            "netA": "G_XOR_1",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_1",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.03986763917087663,
+            "layerPair": "MET2-MET2",
+            "netA": "G_XOR_1",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_1",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.10726032394563652,
+            "layerPair": "MET2-MET2",
+            "netA": "G_XOR_1",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.0006877962113163934,
+            "layerPair": "LI1-LI1",
+            "netA": "G_XOR_2",
+            "netB": "G_XOR_3"
+          },
+          {
+            "capFf": 0.020097405294665017,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_2",
+            "netB": "G_XOR_3"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_2",
+            "netB": "G_XOR_3"
+          },
+          {
+            "capFf": 0.565980624330147,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_2",
+            "netB": "STIM_a_0"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_2",
+            "netB": "STIM_a_0"
+          },
+          {
+            "capFf": 0.046990237157136,
+            "layerPair": "MET2-MET2",
+            "netA": "G_XOR_2",
+            "netB": "STIM_a_0"
+          },
+          {
+            "capFf": 0.19516573252763691,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_2",
+            "netB": "STIM_b_0"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_2",
+            "netB": "STIM_b_0"
+          },
+          {
+            "capFf": 0.027198782590953107,
+            "layerPair": "MET2-MET2",
+            "netA": "G_XOR_2",
+            "netB": "STIM_b_0"
+          },
+          {
+            "capFf": 0.11791263006878062,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_2",
+            "netB": "STIM_c_0"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_2",
+            "netB": "STIM_c_0"
+          },
+          {
+            "capFf": 0.023075562889665002,
+            "layerPair": "MET2-MET2",
+            "netA": "G_XOR_2",
+            "netB": "STIM_c_0"
+          },
+          {
+            "capFf": 0.08447472004927567,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_2",
+            "netB": "STIM_d_0"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_2",
+            "netB": "STIM_d_0"
+          },
+          {
+            "capFf": 0.02129088570552537,
+            "layerPair": "MET2-MET2",
+            "netA": "G_XOR_2",
+            "netB": "STIM_d_0"
+          },
+          {
+            "capFf": 0.02464529133968548,
+            "layerPair": "LI1-LI1",
+            "netA": "G_XOR_2",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.20229638558698482,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_2",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.016575039561599995,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_2",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.006779730437118494,
+            "layerPair": "LI1-LI1",
+            "netA": "G_XOR_2",
+            "netB": "VSS"
+          },
+          {
+            "capFf": 0.02558589665007572,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_2",
+            "netB": "VSS"
+          },
+          {
+            "capFf": 0.06581170050350546,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_2",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_2",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.020294786812052094,
+            "layerPair": "MET2-MET2",
+            "netA": "G_XOR_2",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.3151007898037014,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_2",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.062321501289133115,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_2",
+            "netB": "n_G_OR_8_nor"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_2",
+            "netB": "n_G_OR_8_nor"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_2",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.13638690901951253,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_2",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_2",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.10625491749194581,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_2",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_2",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.004692902538489484,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_2",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_2",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.0009692705684227723,
+            "layerPair": "LI1-LI1",
+            "netA": "G_XOR_2",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_2",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.05783171373799099,
+            "layerPair": "MET2-MET2",
+            "netA": "G_XOR_2",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.005057884787170553,
+            "layerPair": "LI1-LI1",
+            "netA": "G_XOR_2",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.02205664193090057,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_2",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_2",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.2532975554350731,
+            "layerPair": "MET2-MET2",
+            "netA": "G_XOR_2",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.006962796825781321,
+            "layerPair": "LI1-LI1",
+            "netA": "G_XOR_2",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.031103311472871507,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_2",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.016575039561599995,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_2",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.35453945095618916,
+            "layerPair": "MET2-MET2",
+            "netA": "G_XOR_2",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.0023877153027,
+            "layerPair": "LI1-LI1",
+            "netA": "G_XOR_2",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_2",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.12620235122202242,
+            "layerPair": "MET2-MET2",
+            "netA": "G_XOR_2",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.0015773222914705985,
+            "layerPair": "LI1-LI1",
+            "netA": "G_XOR_2",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_2",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.15384885252989275,
+            "layerPair": "MET2-MET2",
+            "netA": "G_XOR_2",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.02464529133968548,
+            "layerPair": "LI1-LI1",
+            "netA": "G_XOR_3",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.013942158277392,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_3",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.005525013187199999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_3",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.006779730437118494,
+            "layerPair": "LI1-LI1",
+            "netA": "G_XOR_3",
+            "netB": "VSS"
+          },
+          {
+            "capFf": 0.015624832552249656,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_3",
+            "netB": "VSS"
+          },
+          {
+            "capFf": 0.017621338933926,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_3",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.0013542536587142588,
+            "layerPair": "LI1-LI1",
+            "netA": "G_XOR_3",
+            "netB": "n_G_OR_8_nor"
+          },
+          {
+            "capFf": 0.007208866734229249,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_3",
+            "netB": "n_G_OR_8_nor"
+          },
+          {
+            "capFf": 0.07767773897404114,
+            "layerPair": "MET2-MET2",
+            "netA": "G_XOR_3",
+            "netB": "n_G_OR_8_nor"
+          },
+          {
+            "capFf": 0.00367111227790125,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_3",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.0026300505871531344,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_3",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.002048992899293721,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_3",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.0009692705684227723,
+            "layerPair": "LI1-LI1",
+            "netA": "G_XOR_3",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.06381973859369577,
+            "layerPair": "MET2-MET2",
+            "netA": "G_XOR_3",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.004449833064122727,
+            "layerPair": "LI1-LI1",
+            "netA": "G_XOR_3",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.02205664193090057,
+            "layerPair": "MET1-MET1",
+            "netA": "G_XOR_3",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "G_XOR_3",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.24715644219013086,
+            "layerPair": "MET2-MET2",
+            "netA": "G_XOR_3",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.004261112465421094,
+            "layerPair": "LI1-LI1",
+            "netA": "STIM_a_0",
+            "netB": "STIM_b_0"
+          },
+          {
+            "capFf": 2.7550386534121056,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_a_0",
+            "netB": "STIM_b_0"
+          },
+          {
+            "capFf": 0.020718799451999996,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_a_0",
+            "netB": "STIM_b_0"
+          },
+          {
+            "capFf": 0.9384665916567032,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_a_0",
+            "netB": "STIM_b_0"
+          },
+          {
+            "capFf": 0.002512963761658594,
+            "layerPair": "LI1-LI1",
+            "netA": "STIM_a_0",
+            "netB": "STIM_c_0"
+          },
+          {
+            "capFf": 0.7541197032835054,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_a_0",
+            "netB": "STIM_c_0"
+          },
+          {
+            "capFf": 0.020718799451999996,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_a_0",
+            "netB": "STIM_c_0"
+          },
+          {
+            "capFf": 0.3677351928752188,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_a_0",
+            "netB": "STIM_c_0"
+          },
+          {
+            "capFf": 0.32952603065923125,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_a_0",
+            "netB": "STIM_d_0"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_a_0",
+            "netB": "STIM_d_0"
+          },
+          {
+            "capFf": 0.1360059691527225,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_a_0",
+            "netB": "STIM_d_0"
+          },
+          {
+            "capFf": 0.49922812432366526,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_a_0",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.022100052748799996,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_a_0",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.09724102138231817,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_a_0",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.019922128195652127,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_a_0",
+            "netB": "VSS"
+          },
+          {
+            "capFf": 0.09280371254141259,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_a_0",
+            "netB": "VSS"
+          },
+          {
+            "capFf": 0.0009692705684227723,
+            "layerPair": "LI1-LI1",
+            "netA": "STIM_a_0",
+            "netB": "n_G_AND_4_nand"
+          },
+          {
+            "capFf": 0.10225887163859686,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_a_0",
+            "netB": "n_G_AND_4_nand"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_a_0",
+            "netB": "n_G_AND_4_nand"
+          },
+          {
+            "capFf": 0.045855664026581415,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_a_0",
+            "netB": "n_G_AND_4_nand"
+          },
+          {
+            "capFf": 0.00119385765135,
+            "layerPair": "LI1-LI1",
+            "netA": "STIM_a_0",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.07195867920138663,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_a_0",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_a_0",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.05581289392949624,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_a_0",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.0009692705684227723,
+            "layerPair": "LI1-LI1",
+            "netA": "STIM_a_0",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.20445512302511865,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_a_0",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_a_0",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.12901535878228051,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_a_0",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_a_0",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.0610795026170414,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_a_0",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.0039112769235352726,
+            "layerPair": "LI1-LI1",
+            "netA": "STIM_a_0",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.18031137513784745,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_a_0",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.016575039561599995,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_a_0",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.20236192329279767,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_a_0",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.0009692705684227723,
+            "layerPair": "LI1-LI1",
+            "netA": "STIM_a_0",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_a_0",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.051843688882286194,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_a_0",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_a_0",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.016575039561599995,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_a_0",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_a_0",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_a_0",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_a_0",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_a_0",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_a_0",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.032865195630735,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_a_0",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.0017481487037625,
+            "layerPair": "LI1-LI1",
+            "netA": "STIM_b_0",
+            "netB": "STIM_c_0"
+          },
+          {
+            "capFf": 2.2307775978972506,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_b_0",
+            "netB": "STIM_c_0"
+          },
+          {
+            "capFf": 0.020718799451999996,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_b_0",
+            "netB": "STIM_c_0"
+          },
+          {
+            "capFf": 0.817294481983044,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_b_0",
+            "netB": "STIM_c_0"
+          },
+          {
+            "capFf": 0.5674129006474367,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_b_0",
+            "netB": "STIM_d_0"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_b_0",
+            "netB": "STIM_d_0"
+          },
+          {
+            "capFf": 0.23610858078955035,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_b_0",
+            "netB": "STIM_d_0"
+          },
+          {
+            "capFf": 0.3316545460949272,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_b_0",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.022100052748799996,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_b_0",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.018042154549822702,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_b_0",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.019922128195652127,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_b_0",
+            "netB": "VSS"
+          },
+          {
+            "capFf": 0.005643690715472728,
+            "layerPair": "LI1-LI1",
+            "netA": "STIM_b_0",
+            "netB": "n_G_AND_4_nand"
+          },
+          {
+            "capFf": 0.1647929835931087,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_b_0",
+            "netB": "n_G_AND_4_nand"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_b_0",
+            "netB": "n_G_AND_4_nand"
+          },
+          {
+            "capFf": 0.2638776434642286,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_b_0",
+            "netB": "n_G_AND_4_nand"
+          },
+          {
+            "capFf": 0.0009692705684227723,
+            "layerPair": "LI1-LI1",
+            "netA": "STIM_b_0",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.09236487181073506,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_b_0",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_b_0",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.051843688882286194,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_b_0",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.37159339975733,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_b_0",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_b_0",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.17079544275511788,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_b_0",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_b_0",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.0831596947556991,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_b_0",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.006806033490933053,
+            "layerPair": "LI1-LI1",
+            "netA": "STIM_b_0",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.21865292332059738,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_b_0",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.016575039561599995,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_b_0",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.4061651166932432,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_b_0",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.1482592719274671,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_b_0",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.0009692705684227723,
+            "layerPair": "LI1-LI1",
+            "netA": "STIM_b_0",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_b_0",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.05783171373799099,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_b_0",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.016575039561599995,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_b_0",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_b_0",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_b_0",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_b_0",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_b_0",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_b_0",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.0017481487037625,
+            "layerPair": "LI1-LI1",
+            "netA": "STIM_c_0",
+            "netB": "STIM_d_0"
+          },
+          {
+            "capFf": 1.7155632119243667,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_c_0",
+            "netB": "STIM_d_0"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_c_0",
+            "netB": "STIM_d_0"
+          },
+          {
+            "capFf": 0.8277489843950532,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_c_0",
+            "netB": "STIM_d_0"
+          },
+          {
+            "capFf": 0.12092616576977554,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_c_0",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.022100052748799996,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_c_0",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.019922128195652127,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_c_0",
+            "netB": "VSS"
+          },
+          {
+            "capFf": 0.000608051723047826,
+            "layerPair": "LI1-LI1",
+            "netA": "STIM_c_0",
+            "netB": "n_G_AND_4_nand"
+          },
+          {
+            "capFf": 0.1828684106115145,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_c_0",
+            "netB": "n_G_AND_4_nand"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_c_0",
+            "netB": "n_G_AND_4_nand"
+          },
+          {
+            "capFf": 0.03699145653511134,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_c_0",
+            "netB": "n_G_AND_4_nand"
+          },
+          {
+            "capFf": 0.005057884787170553,
+            "layerPair": "LI1-LI1",
+            "netA": "STIM_c_0",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.15098260883338493,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_c_0",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_c_0",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.2609579115567855,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_c_0",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.005643690715472728,
+            "layerPair": "LI1-LI1",
+            "netA": "STIM_c_0",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.5469374355051392,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_c_0",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_c_0",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.5084739880302142,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_c_0",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.03532073474020604,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_c_0",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_c_0",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.1227200390041275,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_c_0",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.0007648150578960938,
+            "layerPair": "LI1-LI1",
+            "netA": "STIM_c_0",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.23482007463289783,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_c_0",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_c_0",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.13893221039333098,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_c_0",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.16625676925932312,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_c_0",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.00119385765135,
+            "layerPair": "LI1-LI1",
+            "netA": "STIM_c_0",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.12952562256249595,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_c_0",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.07767773897404114,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_c_0",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.002717419272185272,
+            "layerPair": "LI1-LI1",
+            "netA": "STIM_c_0",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.0062933353335449995,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_c_0",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.016575039561599995,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_c_0",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.17943408389872934,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_c_0",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.0009692705684227723,
+            "layerPair": "LI1-LI1",
+            "netA": "STIM_c_0",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_c_0",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.06381973859369577,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_c_0",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_c_0",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_c_0",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_c_0",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_c_0",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.004664546631912508,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_d_0",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.011050026374399998,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_d_0",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.009961064097826064,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_d_0",
+            "netB": "VSS"
+          },
+          {
+            "capFf": 0.144327156982632,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_d_0",
+            "netB": "n_G_AND_4_nand"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_d_0",
+            "netB": "n_G_AND_4_nand"
+          },
+          {
+            "capFf": 0.05287032590988181,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_d_0",
+            "netB": "n_G_AND_4_nand"
+          },
+          {
+            "capFf": 0.09345964656253036,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_d_0",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_d_0",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.000608051723047826,
+            "layerPair": "LI1-LI1",
+            "netA": "STIM_d_0",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 1.1236925052914972,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_d_0",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_d_0",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.6936502865290355,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_d_0",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.0500962016600597,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_d_0",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_d_0",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.21411807571601382,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_d_0",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.4239312476312947,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_d_0",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_d_0",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.1227200390041275,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_d_0",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.19850228531223185,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_d_0",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.14221059246249446,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_d_0",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.006962796825781321,
+            "layerPair": "LI1-LI1",
+            "netA": "STIM_d_0",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.14189528467039628,
+            "layerPair": "MET1-MET1",
+            "netA": "STIM_d_0",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.016575039561599995,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_d_0",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.43978075255940174,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_d_0",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.00119385765135,
+            "layerPair": "LI1-LI1",
+            "netA": "STIM_d_0",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.08496602065555611,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_d_0",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.0009692705684227723,
+            "layerPair": "LI1-LI1",
+            "netA": "STIM_d_0",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_d_0",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.06980776344940055,
+            "layerPair": "MET2-MET2",
+            "netA": "STIM_d_0",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_d_0",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_d_0",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "STIM_d_0",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.028620853196483723,
+            "layerPair": "LI1-LI1",
+            "netA": "VDD",
+            "netB": "VSS"
+          },
+          {
+            "capFf": 0.011050026374399998,
+            "layerPair": "MET1-MET2",
+            "netA": "VDD",
+            "netB": "VSS"
+          },
+          {
+            "capFf": 1.337543536222764,
+            "layerPair": "MET2-MET2",
+            "netA": "VDD",
+            "netB": "VSS"
+          },
+          {
+            "capFf": 0.02464529133968548,
+            "layerPair": "LI1-LI1",
+            "netA": "VDD",
+            "netB": "n_G_AND_4_nand"
+          },
+          {
+            "capFf": 0.01676863870789642,
+            "layerPair": "MET1-MET1",
+            "netA": "VDD",
+            "netB": "n_G_AND_4_nand"
+          },
+          {
+            "capFf": 0.011050026374399998,
+            "layerPair": "MET1-MET2",
+            "netA": "VDD",
+            "netB": "n_G_AND_4_nand"
+          },
+          {
+            "capFf": 0.02464529133968548,
+            "layerPair": "LI1-LI1",
+            "netA": "VDD",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.01676863870789642,
+            "layerPair": "MET1-MET1",
+            "netA": "VDD",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.011050026374399998,
+            "layerPair": "MET1-MET2",
+            "netA": "VDD",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.02464529133968548,
+            "layerPair": "LI1-LI1",
+            "netA": "VDD",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.01676863870789642,
+            "layerPair": "MET1-MET1",
+            "netA": "VDD",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.011050026374399998,
+            "layerPair": "MET1-MET2",
+            "netA": "VDD",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.0026820911619369866,
+            "layerPair": "LI1-LI1",
+            "netA": "VDD",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.014510309741727206,
+            "layerPair": "MET1-MET1",
+            "netA": "VDD",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.011050026374399998,
+            "layerPair": "MET1-MET2",
+            "netA": "VDD",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.03529062708944091,
+            "layerPair": "MET2-MET2",
+            "netA": "VDD",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.013559460874236987,
+            "layerPair": "LI1-LI1",
+            "netA": "VDD",
+            "netB": "n_G_OR_8_nor"
+          },
+          {
+            "capFf": 0.014297876481523156,
+            "layerPair": "MET1-MET1",
+            "netA": "VDD",
+            "netB": "n_G_OR_8_nor"
+          },
+          {
+            "capFf": 0.011050026374399998,
+            "layerPair": "MET1-MET2",
+            "netA": "VDD",
+            "netB": "n_G_OR_8_nor"
+          },
+          {
+            "capFf": 0.021435575686875645,
+            "layerPair": "LI1-LI1",
+            "netA": "VDD",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.01860670490930451,
+            "layerPair": "MET1-MET1",
+            "netA": "VDD",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.016575039561599995,
+            "layerPair": "MET1-MET2",
+            "netA": "VDD",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.056041552679896224,
+            "layerPair": "MET2-MET2",
+            "netA": "VDD",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.021435575686875645,
+            "layerPair": "LI1-LI1",
+            "netA": "VDD",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.016274431593348255,
+            "layerPair": "MET1-MET1",
+            "netA": "VDD",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.011050026374399998,
+            "layerPair": "MET1-MET2",
+            "netA": "VDD",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.021435575686875645,
+            "layerPair": "LI1-LI1",
+            "netA": "VDD",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.016274431593348255,
+            "layerPair": "MET1-MET1",
+            "netA": "VDD",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.011050026374399998,
+            "layerPair": "MET1-MET2",
+            "netA": "VDD",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.02464529133968548,
+            "layerPair": "LI1-LI1",
+            "netA": "VDD",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.01860670490930451,
+            "layerPair": "MET1-MET1",
+            "netA": "VDD",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.016575039561599995,
+            "layerPair": "MET1-MET2",
+            "netA": "VDD",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.02464529133968548,
+            "layerPair": "LI1-LI1",
+            "netA": "VDD",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.016274431593348255,
+            "layerPair": "MET1-MET1",
+            "netA": "VDD",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.011050026374399998,
+            "layerPair": "MET1-MET2",
+            "netA": "VDD",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.02464529133968548,
+            "layerPair": "LI1-LI1",
+            "netA": "VDD",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.016274431593348255,
+            "layerPair": "MET1-MET1",
+            "netA": "VDD",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.011050026374399998,
+            "layerPair": "MET1-MET2",
+            "netA": "VDD",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.02464529133968548,
+            "layerPair": "LI1-LI1",
+            "netA": "VDD",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.01860670490930451,
+            "layerPair": "MET1-MET1",
+            "netA": "VDD",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.016575039561599995,
+            "layerPair": "MET1-MET2",
+            "netA": "VDD",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.02464529133968548,
+            "layerPair": "LI1-LI1",
+            "netA": "VDD",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.016274431593348255,
+            "layerPair": "MET1-MET1",
+            "netA": "VDD",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.011050026374399998,
+            "layerPair": "MET1-MET2",
+            "netA": "VDD",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.021435575686875645,
+            "layerPair": "LI1-LI1",
+            "netA": "VDD",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.016274431593348255,
+            "layerPair": "MET1-MET1",
+            "netA": "VDD",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.011050026374399998,
+            "layerPair": "MET1-MET2",
+            "netA": "VDD",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.006779730437118494,
+            "layerPair": "LI1-LI1",
+            "netA": "VSS",
+            "netB": "n_G_AND_4_nand"
+          },
+          {
+            "capFf": 0.01963252868505443,
+            "layerPair": "MET1-MET1",
+            "netA": "VSS",
+            "netB": "n_G_AND_4_nand"
+          },
+          {
+            "capFf": 0.006779730437118494,
+            "layerPair": "LI1-LI1",
+            "netA": "VSS",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.01963252868505443,
+            "layerPair": "MET1-MET1",
+            "netA": "VSS",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.006779730437118494,
+            "layerPair": "LI1-LI1",
+            "netA": "VSS",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.10321181450833003,
+            "layerPair": "MET1-MET1",
+            "netA": "VSS",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.011909967943052904,
+            "layerPair": "LI1-LI1",
+            "netA": "VSS",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.03941336685821621,
+            "layerPair": "MET1-MET1",
+            "netA": "VSS",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.013514825769457822,
+            "layerPair": "LI1-LI1",
+            "netA": "VSS",
+            "netB": "n_G_OR_8_nor"
+          },
+          {
+            "capFf": 0.024604066315315684,
+            "layerPair": "MET1-MET1",
+            "netA": "VSS",
+            "netB": "n_G_OR_8_nor"
+          },
+          {
+            "capFf": 0.006779730437118494,
+            "layerPair": "LI1-LI1",
+            "netA": "VSS",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.2867073877831706,
+            "layerPair": "MET1-MET1",
+            "netA": "VSS",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.007826749981617958,
+            "layerPair": "LI1-LI1",
+            "netA": "VSS",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.020605364601162687,
+            "layerPair": "MET1-MET1",
+            "netA": "VSS",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.006779730437118494,
+            "layerPair": "LI1-LI1",
+            "netA": "VSS",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.020605364601162687,
+            "layerPair": "MET1-MET1",
+            "netA": "VSS",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.007826749981617958,
+            "layerPair": "LI1-LI1",
+            "netA": "VSS",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.19913544034550718,
+            "layerPair": "MET1-MET1",
+            "netA": "VSS",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.006779730437118494,
+            "layerPair": "LI1-LI1",
+            "netA": "VSS",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.020605364601162687,
+            "layerPair": "MET1-MET1",
+            "netA": "VSS",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.006779730437118494,
+            "layerPair": "LI1-LI1",
+            "netA": "VSS",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.0917639057360105,
+            "layerPair": "MET1-MET1",
+            "netA": "VSS",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.006779730437118494,
+            "layerPair": "LI1-LI1",
+            "netA": "VSS",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.07816618514425026,
+            "layerPair": "MET1-MET1",
+            "netA": "VSS",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.006779730437118494,
+            "layerPair": "LI1-LI1",
+            "netA": "VSS",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.06555182553116724,
+            "layerPair": "MET1-MET1",
+            "netA": "VSS",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.0013410455809684933,
+            "layerPair": "LI1-LI1",
+            "netA": "VSS",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.031393939458668405,
+            "layerPair": "MET1-MET1",
+            "netA": "VSS",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.0014586334350226925,
+            "layerPair": "LI1-LI1",
+            "netA": "n_G_AND_4_nand",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.4973899034493007,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_AND_4_nand",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_AND_4_nand",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.05766524806877323,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_AND_4_nand",
+            "netB": "n_G_AND_5_nand"
+          },
+          {
+            "capFf": 0.10315282971994448,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_AND_4_nand",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_AND_4_nand",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.0006877962113163934,
+            "layerPair": "LI1-LI1",
+            "netA": "n_G_AND_4_nand",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.10473493799933588,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_AND_4_nand",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.0013542536587142588,
+            "layerPair": "LI1-LI1",
+            "netA": "n_G_AND_4_nand",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.013475285904893544,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_AND_4_nand",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_AND_4_nand",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.08496602065555611,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_AND_4_nand",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.0006877962113163934,
+            "layerPair": "LI1-LI1",
+            "netA": "n_G_AND_5_nand",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.42832509059728396,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_AND_5_nand",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_AND_5_nand",
+            "netB": "n_G_AND_7_nand"
+          },
+          {
+            "capFf": 0.00015307172729462688,
+            "layerPair": "LI1-LI1",
+            "netA": "n_G_AND_5_nand",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.0005510582182606566,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_AND_5_nand",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.12892596690248437,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_AND_5_nand",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.034754239901666414,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_AND_5_nand",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_AND_5_nand",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.36753078347902796,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_AND_7_nand",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_AND_7_nand",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 0.6528286519330679,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_AND_7_nand",
+            "netB": "n_G_OR_6_nor"
+          },
+          {
+            "capFf": 1.8446127548559104,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_AND_7_nand",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_AND_7_nand",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.27657824594367847,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_AND_7_nand",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.0013542536587142588,
+            "layerPair": "LI1-LI1",
+            "netA": "n_G_AND_7_nand",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.5174753890655674,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_AND_7_nand",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.09225430233707109,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_AND_7_nand",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.00015307172729462688,
+            "layerPair": "LI1-LI1",
+            "netA": "n_G_AND_7_nand",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.2643466976160219,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_AND_7_nand",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_AND_7_nand",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.0006877962113163934,
+            "layerPair": "LI1-LI1",
+            "netA": "n_G_AND_7_nand",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.3379275383725742,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_AND_7_nand",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.016575039561599995,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_AND_7_nand",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.06849490549067581,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_AND_7_nand",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.12479342467603186,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_AND_7_nand",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_AND_7_nand",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_AND_7_nand",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_AND_7_nand",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_AND_7_nand",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_AND_7_nand",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.00015307172729462688,
+            "layerPair": "LI1-LI1",
+            "netA": "n_G_OR_6_nor",
+            "netB": "n_G_OR_8_nor"
+          },
+          {
+            "capFf": 0.6856854981968595,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_OR_6_nor",
+            "netB": "n_G_OR_8_nor"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_OR_6_nor",
+            "netB": "n_G_OR_8_nor"
+          },
+          {
+            "capFf": 0.3994170158356559,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_OR_6_nor",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_OR_6_nor",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.6528286519330679,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_OR_6_nor",
+            "netB": "n_G_XOR_1_x1"
+          },
+          {
+            "capFf": 0.4836464372423203,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_OR_6_nor",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_OR_6_nor",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.2690943383998552,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_OR_6_nor",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.27839268107417814,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_OR_6_nor",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_OR_6_nor",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.155934864375615,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_OR_6_nor",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.13773000546057101,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_OR_6_nor",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_OR_6_nor",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.10695539054422745,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_OR_6_nor",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.18053418673244015,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_OR_6_nor",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_OR_6_nor",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.07961800980112743,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_OR_6_nor",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.1329406107279855,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_OR_6_nor",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_OR_6_nor",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_OR_6_nor",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_OR_6_nor",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.0011796450602624999,
+            "layerPair": "LI1-LI1",
+            "netA": "n_G_OR_8_nor",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.598757133392496,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_OR_8_nor",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_OR_8_nor",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.09762461515502947,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_OR_8_nor",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.000304025861523913,
+            "layerPair": "LI1-LI1",
+            "netA": "n_G_OR_8_nor",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.1839629037130006,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_OR_8_nor",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_OR_8_nor",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.051304227183574046,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_OR_8_nor",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.08408595265097626,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_OR_8_nor",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_OR_8_nor",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.05034668266836,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_OR_8_nor",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_OR_8_nor",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.024490343701082096,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_OR_8_nor",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_OR_8_nor",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_OR_8_nor",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.06246017022766466,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_OR_8_nor",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.004449833064122727,
+            "layerPair": "LI1-LI1",
+            "netA": "n_G_XOR_1_x1",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 1.6717496106974965,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_1_x1",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_1_x1",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.31672640369550104,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_XOR_1_x1",
+            "netB": "n_G_XOR_1_x2"
+          },
+          {
+            "capFf": 0.004449833064122727,
+            "layerPair": "LI1-LI1",
+            "netA": "n_G_XOR_1_x1",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.4806744122145247,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_1_x1",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_1_x1",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.31672640369550104,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_XOR_1_x1",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 1.1225387271470142,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_1_x1",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.016575039561599995,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_1_x1",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.12936300407842502,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_XOR_1_x1",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.16970088312345225,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_1_x1",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_1_x1",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.10976747674787789,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_1_x1",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_1_x1",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_1_x1",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_1_x1",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_1_x1",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.0017481487037625,
+            "layerPair": "LI1-LI1",
+            "netA": "n_G_XOR_1_x2",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 2.7682284353819937,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_1_x2",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_1_x2",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.9652256911129738,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_XOR_1_x2",
+            "netB": "n_G_XOR_1_x3"
+          },
+          {
+            "capFf": 0.41622817826687275,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_1_x2",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_1_x2",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.027198782590953107,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_XOR_1_x2",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.6826038440274285,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_1_x2",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_1_x2",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.155934864375615,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_XOR_1_x2",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.3971258973628592,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_1_x2",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_1_x2",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.10695539054422745,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_XOR_1_x2",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.04249220988773407,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_1_x2",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_1_x2",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.16124714909331714,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_1_x2",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_1_x2",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.07591030836431023,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_XOR_1_x2",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.11791466279983151,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_1_x2",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_1_x2",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.000608051723047826,
+            "layerPair": "LI1-LI1",
+            "netA": "n_G_XOR_1_x3",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 1.238947949330559,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_1_x3",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_1_x3",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.10696276205738464,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_XOR_1_x3",
+            "netB": "n_G_XOR_2_x1"
+          },
+          {
+            "capFf": 0.0014526112692124873,
+            "layerPair": "LI1-LI1",
+            "netA": "n_G_XOR_1_x3",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 1.724525211381014,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_1_x3",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_1_x3",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.3440465426730528,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_XOR_1_x3",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.6371760901255173,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_1_x3",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_1_x3",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.155934864375615,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_XOR_1_x3",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.054542239557389995,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_1_x3",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_1_x3",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.30401728870165495,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_1_x3",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_1_x3",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.10219625138652177,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_XOR_1_x3",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.15611228842316102,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_1_x3",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_1_x3",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.07591030836431023,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_XOR_1_x3",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.005057884787170553,
+            "layerPair": "LI1-LI1",
+            "netA": "n_G_XOR_2_x1",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 1.2547112559279143,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_2_x1",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_2_x1",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.4500990681619761,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_XOR_2_x1",
+            "netB": "n_G_XOR_2_x2"
+          },
+          {
+            "capFf": 0.004449833064122727,
+            "layerPair": "LI1-LI1",
+            "netA": "n_G_XOR_2_x1",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.3805597443797399,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_2_x1",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_2_x1",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.38629636520087124,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_XOR_2_x1",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.08082477858734637,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_2_x1",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_2_x1",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.09756235273296626,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_2_x1",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_2_x1",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.053566528652964414,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_2_x1",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_2_x1",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.0024359449150788935,
+            "layerPair": "LI1-LI1",
+            "netA": "n_G_XOR_2_x2",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 2.3830350451963604,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_2_x2",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_2_x2",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.9542484635803644,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_XOR_2_x2",
+            "netB": "n_G_XOR_2_x3"
+          },
+          {
+            "capFf": 0.1260113810463838,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_2_x2",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_2_x2",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.5483460235784683,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_2_x2",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_2_x2",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.24710383332631863,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_XOR_2_x2",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.3047088420087283,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_2_x2",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_2_x2",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.14264893422702,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_XOR_2_x2",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.0006877962113163934,
+            "layerPair": "LI1-LI1",
+            "netA": "n_G_XOR_2_x3",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.36790907139525203,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_2_x3",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_2_x3",
+            "netB": "n_G_XOR_3_x1"
+          },
+          {
+            "capFf": 0.0007648150578960938,
+            "layerPair": "LI1-LI1",
+            "netA": "n_G_XOR_2_x3",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 1.4580473446374491,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_2_x3",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_2_x3",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.8330293975939324,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_XOR_2_x3",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.5029182696765573,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_2_x3",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_2_x3",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.24710383332631863,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_XOR_2_x3",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.005745680998486946,
+            "layerPair": "LI1-LI1",
+            "netA": "n_G_XOR_3_x1",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.19697009643077257,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_3_x1",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.008287519780799998,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_3_x1",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.5311595638499148,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_XOR_3_x1",
+            "netB": "n_G_XOR_3_x2"
+          },
+          {
+            "capFf": 0.004449833064122727,
+            "layerPair": "LI1-LI1",
+            "netA": "n_G_XOR_3_x1",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.02205664193090057,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_3_x1",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.004143759890399999,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_3_x1",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.45586632670624133,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_XOR_3_x1",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.0024359449150788935,
+            "layerPair": "LI1-LI1",
+            "netA": "n_G_XOR_3_x2",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 1.7385975070413529,
+            "layerPair": "MET1-MET1",
+            "netA": "n_G_XOR_3_x2",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.012431279671199997,
+            "layerPair": "MET1-MET2",
+            "netA": "n_G_XOR_3_x2",
+            "netB": "n_G_XOR_3_x3"
+          },
+          {
+            "capFf": 0.9432712360477545,
+            "layerPair": "MET2-MET2",
+            "netA": "n_G_XOR_3_x2",
+            "netB": "n_G_XOR_3_x3"
+          }
+        ],
+        "nets": {
+          "G_AND_4": {
+            "couplingCapFf": 1.0194622184605537,
+            "elmoreDelayPs": 3.031463603996506,
+            "gateCapFf": 1.5724799999999999,
+            "liconCuts": 3,
+            "mconCuts": 2,
+            "net": "G_AND_4",
+            "resistanceOhm": 1048.5626785714287,
+            "totalCapFf": 5.782131418460553,
+            "via1Cuts": 4,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 3.1901892
+          },
+          "G_AND_5": {
+            "couplingCapFf": 1.045714452599162,
+            "elmoreDelayPs": 3.044502724712728,
+            "gateCapFf": 1.5724799999999999,
+            "liconCuts": 3,
+            "mconCuts": 2,
+            "net": "G_AND_5",
+            "resistanceOhm": 1048.5904563492065,
+            "totalCapFf": 5.806848052599162,
+            "via1Cuts": 4,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 3.1886536000000003
+          },
+          "G_AND_7": {
+            "couplingCapFf": 5.958850300019317,
+            "elmoreDelayPs": 7.467064664503544,
+            "gateCapFf": 1.5724799999999999,
+            "liconCuts": 3,
+            "mconCuts": 2,
+            "net": "G_AND_7",
+            "resistanceOhm": 1074.2849007936509,
+            "totalCapFf": 13.901460700019317,
+            "via1Cuts": 6,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 6.370130400000002
+          },
+          "G_OR_6": {
+            "couplingCapFf": 0.4625740511433389,
+            "elmoreDelayPs": 2.701862593850811,
+            "gateCapFf": 1.5724799999999999,
+            "liconCuts": 3,
+            "mconCuts": 2,
+            "net": "G_OR_6",
+            "resistanceOhm": 1048.0418452380954,
+            "totalCapFf": 5.1560204511433385,
+            "via1Cuts": 4,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 3.1209664000000004
+          },
+          "G_OR_8": {
+            "couplingCapFf": 0.34472931043650284,
+            "elmoreDelayPs": 0.31034775628514705,
+            "gateCapFf": 0,
+            "liconCuts": 2,
+            "mconCuts": 1,
+            "net": "G_OR_8",
+            "resistanceOhm": 225.98722222222224,
+            "totalCapFf": 2.746595610436503,
+            "via1Cuts": 2,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 2.4018663
+          },
+          "G_XOR_1": {
+            "couplingCapFf": 6.530865500755131,
+            "elmoreDelayPs": 15.733515831259266,
+            "gateCapFf": 3.1449599999999998,
+            "liconCuts": 4,
+            "mconCuts": 4,
+            "net": "G_XOR_1",
+            "resistanceOhm": 1920.1975126262628,
+            "totalCapFf": 16.38739320075513,
+            "via1Cuts": 8,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 6.7115677
+          },
+          "G_XOR_2": {
+            "couplingCapFf": 6.298248117977311,
+            "elmoreDelayPs": 15.398512244338887,
+            "gateCapFf": 3.1449599999999998,
+            "liconCuts": 4,
+            "mconCuts": 4,
+            "net": "G_XOR_2",
+            "resistanceOhm": 1919.3711237373736,
+            "totalCapFf": 16.045372417977312,
+            "via1Cuts": 8,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 6.6021643
+          },
+          "G_XOR_3": {
+            "couplingCapFf": 0.6142025580221799,
+            "elmoreDelayPs": 0.39847461397894324,
+            "gateCapFf": 0,
+            "liconCuts": 2,
+            "mconCuts": 2,
+            "net": "G_XOR_3",
+            "resistanceOhm": 235.21396103896106,
+            "totalCapFf": 3.3881884580221797,
+            "via1Cuts": 2,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 2.7739859
+          },
+          "STIM_a_0": {
+            "couplingCapFf": 8.719338603181601,
+            "elmoreDelayPs": 38.14064713228293,
+            "gateCapFf": 6.28992,
+            "liconCuts": 4,
+            "mconCuts": 4,
+            "net": "STIM_a_0",
+            "resistanceOhm": 3486.2115476190465,
+            "totalCapFf": 21.880856403181603,
+            "via1Cuts": 10,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 6.8715978000000035
+          },
+          "STIM_b_0": {
+            "couplingCapFf": 10.876754912955695,
+            "elmoreDelayPs": 41.51826416332082,
+            "gateCapFf": 6.28992,
+            "liconCuts": 4,
+            "mconCuts": 4,
+            "net": "STIM_b_0",
+            "resistanceOhm": 3484.600436507936,
+            "totalCapFf": 23.8295695129557,
+            "via1Cuts": 10,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 6.662894600000002
+          },
+          "STIM_c_0": {
+            "couplingCapFf": 10.352476061654993,
+            "elmoreDelayPs": 39.86111007293362,
+            "gateCapFf": 6.28992,
+            "liconCuts": 4,
+            "mconCuts": 4,
+            "net": "STIM_c_0",
+            "resistanceOhm": 3481.392103174602,
+            "totalCapFf": 22.899523461654997,
+            "via1Cuts": 10,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 6.257127400000003
+          },
+          "STIM_d_0": {
+            "couplingCapFf": 8.236502085741341,
+            "elmoreDelayPs": 14.124875486961724,
+            "gateCapFf": 3.1449599999999998,
+            "liconCuts": 2,
+            "mconCuts": 2,
+            "net": "STIM_d_0",
+            "resistanceOhm": 1810.6703571428573,
+            "totalCapFf": 15.60181888574134,
+            "via1Cuts": 6,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 4.220356799999999
+          },
+          "VDD": {
+            "couplingCapFf": 6.391246621928742,
+            "elmoreDelayPs": 97.14701825409303,
+            "gateCapFf": 0,
+            "liconCuts": 37,
+            "mconCuts": 37,
+            "net": "VDD",
+            "resistanceOhm": 3188.824528903907,
+            "totalCapFf": 60.92967322192879,
+            "via1Cuts": 3,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 54.538426600000044
+          },
+          "VSS": {
+            "couplingCapFf": 2.8216347370560144,
+            "elmoreDelayPs": 21.357788389324696,
+            "gateCapFf": 0,
+            "liconCuts": 24,
+            "mconCuts": 24,
+            "net": "VSS",
+            "resistanceOhm": 1456.4044146825424,
+            "totalCapFf": 29.329474937056034,
+            "via1Cuts": 3,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 26.507840200000018
+          },
+          "n_G_AND_4_nand": {
+            "couplingCapFf": 2.17467109240288,
+            "elmoreDelayPs": 4.295240441900163,
+            "gateCapFf": 1.5724799999999999,
+            "liconCuts": 3,
+            "mconCuts": 3,
+            "net": "n_G_AND_4_nand",
+            "resistanceOhm": 1065.383104256854,
+            "totalCapFf": 8.063278692402879,
+            "via1Cuts": 4,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 4.3161276
+          },
+          "n_G_AND_5_nand": {
+            "couplingCapFf": 2.3245427951921416,
+            "elmoreDelayPs": 4.3709774846994955,
+            "gateCapFf": 1.5724799999999999,
+            "liconCuts": 3,
+            "mconCuts": 3,
+            "net": "n_G_AND_5_nand",
+            "resistanceOhm": 1065.3622709235208,
+            "totalCapFf": 8.20561719519214,
+            "via1Cuts": 4,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 4.3085944
+          },
+          "n_G_AND_7_nand": {
+            "couplingCapFf": 9.370608316552461,
+            "elmoreDelayPs": 9.714111440182732,
+            "gateCapFf": 1.5724799999999999,
+            "liconCuts": 3,
+            "mconCuts": 3,
+            "net": "n_G_AND_7_nand",
+            "resistanceOhm": 1086.521993145743,
+            "totalCapFf": 17.88111331655246,
+            "via1Cuts": 6,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 6.938025
+          },
+          "n_G_OR_6_nor": {
+            "couplingCapFf": 6.380331613996501,
+            "elmoreDelayPs": 8.322463278242994,
+            "gateCapFf": 1.5724799999999999,
+            "liconCuts": 3,
+            "mconCuts": 3,
+            "net": "n_G_OR_6_nor",
+            "resistanceOhm": 1093.7172961760461,
+            "totalCapFf": 15.2186736139965,
+            "via1Cuts": 6,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 7.265862000000001
+          },
+          "n_G_OR_8_nor": {
+            "couplingCapFf": 2.598414724013496,
+            "elmoreDelayPs": 4.553496370369623,
+            "gateCapFf": 1.5724799999999999,
+            "liconCuts": 3,
+            "mconCuts": 3,
+            "net": "n_G_OR_8_nor",
+            "resistanceOhm": 1069.6756295093794,
+            "totalCapFf": 8.513789124013497,
+            "via1Cuts": 4,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 4.342894400000001
+          },
+          "n_G_XOR_1_x1": {
+            "couplingCapFf": 10.261984989875991,
+            "elmoreDelayPs": 21.479532694819902,
+            "gateCapFf": 3.1449599999999998,
+            "liconCuts": 4,
+            "mconCuts": 4,
+            "net": "n_G_XOR_1_x1",
+            "resistanceOhm": 1937.1211237373739,
+            "totalCapFf": 22.17675748987599,
+            "via1Cuts": 8,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 8.7698125
+          },
+          "n_G_XOR_1_x2": {
+            "couplingCapFf": 11.120278848013191,
+            "elmoreDelayPs": 11.237747171349373,
+            "gateCapFf": 1.5724799999999999,
+            "liconCuts": 3,
+            "mconCuts": 3,
+            "net": "n_G_XOR_1_x2",
+            "resistanceOhm": 1095.6394173881674,
+            "totalCapFf": 20.51358684801319,
+            "via1Cuts": 6,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 7.8208280000000014
+          },
+          "n_G_XOR_1_x3": {
+            "couplingCapFf": 11.356181182353112,
+            "elmoreDelayPs": 11.197790948351178,
+            "gateCapFf": 1.5724799999999999,
+            "liconCuts": 3,
+            "mconCuts": 3,
+            "net": "n_G_XOR_1_x3",
+            "resistanceOhm": 1093.5005284992785,
+            "totalCapFf": 20.480631982353113,
+            "via1Cuts": 6,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 7.551970800000001
+          },
+          "n_G_XOR_2_x1": {
+            "couplingCapFf": 7.8654111176224735,
+            "elmoreDelayPs": 18.275996606357655,
+            "gateCapFf": 3.1449599999999998,
+            "liconCuts": 4,
+            "mconCuts": 4,
+            "net": "n_G_XOR_2_x1",
+            "resistanceOhm": 1930.4475126262628,
+            "totalCapFf": 18.934466217622475,
+            "via1Cuts": 8,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 7.924095100000002
+          },
+          "n_G_XOR_2_x2": {
+            "couplingCapFf": 10.47216437583294,
+            "elmoreDelayPs": 10.62972897918348,
+            "gateCapFf": 1.5724799999999999,
+            "liconCuts": 3,
+            "mconCuts": 3,
+            "net": "n_G_XOR_2_x2",
+            "resistanceOhm": 1092.4380284992785,
+            "totalCapFf": 19.46056197583294,
+            "via1Cuts": 6,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 7.415917600000001
+          },
+          "n_G_XOR_2_x3": {
+            "couplingCapFf": 9.856224184400663,
+            "elmoreDelayPs": 10.20690698839666,
+            "gateCapFf": 1.5724799999999999,
+            "liconCuts": 3,
+            "mconCuts": 3,
+            "net": "n_G_XOR_2_x3",
+            "resistanceOhm": 1091.3477507215007,
+            "totalCapFf": 18.70514138440066,
+            "via1Cuts": 6,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 7.2764372
+          },
+          "n_G_XOR_3_x1": {
+            "couplingCapFf": 2.96047089402939,
+            "elmoreDelayPs": 11.161087204442492,
+            "gateCapFf": 3.1449599999999998,
+            "liconCuts": 4,
+            "mconCuts": 4,
+            "net": "n_G_XOR_3_x1",
+            "resistanceOhm": 1911.5308459595963,
+            "totalCapFf": 11.677642794029389,
+            "via1Cuts": 6,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 5.572211899999998
+          },
+          "n_G_XOR_3_x2": {
+            "couplingCapFf": 7.788713374023934,
+            "elmoreDelayPs": 8.835532923777883,
+            "gateCapFf": 1.5724799999999999,
+            "liconCuts": 3,
+            "mconCuts": 3,
+            "net": "n_G_XOR_3_x2",
+            "resistanceOhm": 1088.1602507215007,
+            "totalCapFf": 16.239396574023935,
+            "via1Cuts": 6,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 6.8782032
+          },
+          "n_G_XOR_3_x3": {
+            "couplingCapFf": 5.863822820004953,
+            "elmoreDelayPs": 7.704622358607684,
+            "gateCapFf": 1.5724799999999999,
+            "liconCuts": 3,
+            "mconCuts": 3,
+            "net": "n_G_XOR_3_x3",
+            "resistanceOhm": 1087.0699729437229,
+            "totalCapFf": 14.175025620004956,
+            "via1Cuts": 6,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 6.7387228000000015
+          },
+          "net_0": {
+            "couplingCapFf": 0,
+            "elmoreDelayPs": 0.005174613333333335,
+            "gateCapFf": 0,
+            "liconCuts": 0,
+            "mconCuts": 0,
+            "net": "net_0",
+            "resistanceOhm": 12.190476190476192,
+            "totalCapFf": 0.84896,
+            "via1Cuts": 0,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 0.84896
+          },
+          "net_1": {
+            "couplingCapFf": 0,
+            "elmoreDelayPs": 0.005174613333333335,
+            "gateCapFf": 0,
+            "liconCuts": 0,
+            "mconCuts": 0,
+            "net": "net_1",
+            "resistanceOhm": 12.190476190476192,
+            "totalCapFf": 0.84896,
+            "via1Cuts": 0,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 0.84896
+          },
+          "net_10": {
+            "couplingCapFf": 0,
+            "elmoreDelayPs": 0.005174613333333335,
+            "gateCapFf": 0,
+            "liconCuts": 0,
+            "mconCuts": 0,
+            "net": "net_10",
+            "resistanceOhm": 12.190476190476192,
+            "totalCapFf": 0.84896,
+            "via1Cuts": 0,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 0.84896
+          },
+          "net_11": {
+            "couplingCapFf": 0,
+            "elmoreDelayPs": 0.005174613333333335,
+            "gateCapFf": 0,
+            "liconCuts": 0,
+            "mconCuts": 0,
+            "net": "net_11",
+            "resistanceOhm": 12.190476190476192,
+            "totalCapFf": 0.84896,
+            "via1Cuts": 0,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 0.84896
+          },
+          "net_12": {
+            "couplingCapFf": 0,
+            "elmoreDelayPs": 0.005174613333333335,
+            "gateCapFf": 0,
+            "liconCuts": 0,
+            "mconCuts": 0,
+            "net": "net_12",
+            "resistanceOhm": 12.190476190476192,
+            "totalCapFf": 0.84896,
+            "via1Cuts": 0,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 0.84896
+          },
+          "net_13": {
+            "couplingCapFf": 0,
+            "elmoreDelayPs": 0.007032480000000001,
+            "gateCapFf": 0,
+            "liconCuts": 0,
+            "mconCuts": 0,
+            "net": "net_13",
+            "resistanceOhm": 10.5,
+            "totalCapFf": 1.33952,
+            "via1Cuts": 0,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 1.33952
+          },
+          "net_14": {
+            "couplingCapFf": 0,
+            "elmoreDelayPs": 0.005174613333333335,
+            "gateCapFf": 0,
+            "liconCuts": 0,
+            "mconCuts": 0,
+            "net": "net_14",
+            "resistanceOhm": 12.190476190476192,
+            "totalCapFf": 0.84896,
+            "via1Cuts": 0,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 0.84896
+          },
+          "net_15": {
+            "couplingCapFf": 0,
+            "elmoreDelayPs": 0.005174613333333335,
+            "gateCapFf": 0,
+            "liconCuts": 0,
+            "mconCuts": 0,
+            "net": "net_15",
+            "resistanceOhm": 12.190476190476192,
+            "totalCapFf": 0.84896,
+            "via1Cuts": 0,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 0.84896
+          },
+          "net_16": {
+            "couplingCapFf": 0,
+            "elmoreDelayPs": 0.005174613333333335,
+            "gateCapFf": 0,
+            "liconCuts": 0,
+            "mconCuts": 0,
+            "net": "net_16",
+            "resistanceOhm": 12.190476190476192,
+            "totalCapFf": 0.84896,
+            "via1Cuts": 0,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 0.84896
+          },
+          "net_2": {
+            "couplingCapFf": 0,
+            "elmoreDelayPs": 0.005174613333333335,
+            "gateCapFf": 0,
+            "liconCuts": 0,
+            "mconCuts": 0,
+            "net": "net_2",
+            "resistanceOhm": 12.190476190476192,
+            "totalCapFf": 0.84896,
+            "via1Cuts": 0,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 0.84896
+          },
+          "net_3": {
+            "couplingCapFf": 0,
+            "elmoreDelayPs": 0.005174613333333335,
+            "gateCapFf": 0,
+            "liconCuts": 0,
+            "mconCuts": 0,
+            "net": "net_3",
+            "resistanceOhm": 12.190476190476192,
+            "totalCapFf": 0.84896,
+            "via1Cuts": 0,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 0.84896
+          },
+          "net_4": {
+            "couplingCapFf": 0,
+            "elmoreDelayPs": 0.005174613333333335,
+            "gateCapFf": 0,
+            "liconCuts": 0,
+            "mconCuts": 0,
+            "net": "net_4",
+            "resistanceOhm": 12.190476190476192,
+            "totalCapFf": 0.84896,
+            "via1Cuts": 0,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 0.84896
+          },
+          "net_5": {
+            "couplingCapFf": 0,
+            "elmoreDelayPs": 0.007032480000000001,
+            "gateCapFf": 0,
+            "liconCuts": 0,
+            "mconCuts": 0,
+            "net": "net_5",
+            "resistanceOhm": 10.5,
+            "totalCapFf": 1.33952,
+            "via1Cuts": 0,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 1.33952
+          },
+          "net_6": {
+            "couplingCapFf": 0,
+            "elmoreDelayPs": 0.005174613333333335,
+            "gateCapFf": 0,
+            "liconCuts": 0,
+            "mconCuts": 0,
+            "net": "net_6",
+            "resistanceOhm": 12.190476190476192,
+            "totalCapFf": 0.84896,
+            "via1Cuts": 0,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 0.84896
+          },
+          "net_7": {
+            "couplingCapFf": 0,
+            "elmoreDelayPs": 0.005174613333333335,
+            "gateCapFf": 0,
+            "liconCuts": 0,
+            "mconCuts": 0,
+            "net": "net_7",
+            "resistanceOhm": 12.190476190476192,
+            "totalCapFf": 0.84896,
+            "via1Cuts": 0,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 0.84896
+          },
+          "net_8": {
+            "couplingCapFf": 0,
+            "elmoreDelayPs": 0.005174613333333335,
+            "gateCapFf": 0,
+            "liconCuts": 0,
+            "mconCuts": 0,
+            "net": "net_8",
+            "resistanceOhm": 12.190476190476192,
+            "totalCapFf": 0.84896,
+            "via1Cuts": 0,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 0.84896
+          },
+          "net_9": {
+            "couplingCapFf": 0,
+            "elmoreDelayPs": 0.005174613333333335,
+            "gateCapFf": 0,
+            "liconCuts": 0,
+            "mconCuts": 0,
+            "net": "net_9",
+            "resistanceOhm": 12.190476190476192,
+            "totalCapFf": 0.84896,
+            "via1Cuts": 0,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 0.84896
+          }
+        },
+        "totalCapacitanceFf": 479.34404956024565,
+        "totalCouplingCapFf": 85.03320993012291,
+        "worstElmoreDelayPs": 41.51826416332082,
+        "worstNet": "STIM_b_0"
+      },
+      "gdsiiByteLen": 27540
+    }
+  },
+  "sky130Inv3Tapeout": {
+    "admitted": true,
+    "reason": null,
+    "data": {
+      "drc": {
+        "cellName": "sky130_inv3_chain",
+        "clean": true,
+        "rectsChecked": 78,
+        "violations": []
+      },
+      "lvs": {
+        "cellName": "sky130_inv3_chain",
+        "clean": true,
+        "layoutDevices": 6,
+        "matchedDevices": 6,
+        "mismatches": [],
+        "netMapping": {
+          "A": "A",
+          "VDD": "VDD",
+          "VSS": "VSS",
+          "Y": "Y",
+          "n1": "net_0",
+          "n2": "net_1"
+        },
+        "schematicDevices": 6
+      },
+      "rcx": {
+        "cellName": "sky130_inv3_chain",
+        "couplingCaps": [
+          {
+            "capFf": 0.0033425183514263893,
+            "layerPair": "MET1-MET1",
+            "netA": "A",
+            "netB": "VDD"
+          },
+          {
+            "capFf": 0.005130872119068534,
+            "layerPair": "MET1-MET1",
+            "netA": "A",
+            "netB": "VSS"
+          },
+          {
+            "capFf": 0.0053241547776923465,
+            "layerPair": "LI1-LI1",
+            "netA": "A",
+            "netB": "net_0"
+          },
+          {
+            "capFf": 0.019166957199692445,
+            "layerPair": "MET1-MET1",
+            "netA": "A",
+            "netB": "net_0"
+          },
+          {
+            "capFf": 0.0005675149415113043,
+            "layerPair": "LI1-LI1",
+            "netA": "A",
+            "netB": "net_1"
+          },
+          {
+            "capFf": 0.0020430537894406955,
+            "layerPair": "MET1-MET1",
+            "netA": "A",
+            "netB": "net_1"
+          },
+          {
+            "capFf": 0.007991536931485715,
+            "layerPair": "LI1-LI1",
+            "netA": "VDD",
+            "netB": "VSS"
+          },
+          {
+            "capFf": 0.005844556860340298,
+            "layerPair": "LI1-LI1",
+            "netA": "VDD",
+            "netB": "Y"
+          },
+          {
+            "capFf": 0.0033425183514263893,
+            "layerPair": "MET1-MET1",
+            "netA": "VDD",
+            "netB": "Y"
+          },
+          {
+            "capFf": 0.018815965661639233,
+            "layerPair": "LI1-LI1",
+            "netA": "VDD",
+            "netB": "net_0"
+          },
+          {
+            "capFf": 0.006685036702852779,
+            "layerPair": "MET1-MET1",
+            "netA": "VDD",
+            "netB": "net_0"
+          },
+          {
+            "capFf": 0.0167219265726403,
+            "layerPair": "LI1-LI1",
+            "netA": "VDD",
+            "netB": "net_1"
+          },
+          {
+            "capFf": 0.006685036702852779,
+            "layerPair": "MET1-MET1",
+            "netA": "VDD",
+            "netB": "net_1"
+          },
+          {
+            "capFf": 0.002922278430170149,
+            "layerPair": "LI1-LI1",
+            "netA": "VSS",
+            "netB": "Y"
+          },
+          {
+            "capFf": 0.005130872119068534,
+            "layerPair": "MET1-MET1",
+            "netA": "VSS",
+            "netB": "Y"
+          },
+          {
+            "capFf": 0.009407982830819617,
+            "layerPair": "LI1-LI1",
+            "netA": "VSS",
+            "netB": "net_0"
+          },
+          {
+            "capFf": 0.010261744238137069,
+            "layerPair": "MET1-MET1",
+            "netA": "VSS",
+            "netB": "net_0"
+          },
+          {
+            "capFf": 0.00836096328632015,
+            "layerPair": "LI1-LI1",
+            "netA": "VSS",
+            "netB": "net_1"
+          },
+          {
+            "capFf": 0.010261744238137069,
+            "layerPair": "MET1-MET1",
+            "netA": "VSS",
+            "netB": "net_1"
+          },
+          {
+            "capFf": 0.0005675149415113043,
+            "layerPair": "LI1-LI1",
+            "netA": "Y",
+            "netB": "net_0"
+          },
+          {
+            "capFf": 0.0020430537894406955,
+            "layerPair": "MET1-MET1",
+            "netA": "Y",
+            "netB": "net_0"
+          },
+          {
+            "capFf": 0.010720015343636442,
+            "layerPair": "LI1-LI1",
+            "netA": "Y",
+            "netB": "net_1"
+          },
+          {
+            "capFf": 0.019166957199692445,
+            "layerPair": "MET1-MET1",
+            "netA": "Y",
+            "netB": "net_1"
+          },
+          {
+            "capFf": 0.011490852567342742,
+            "layerPair": "LI1-LI1",
+            "netA": "net_0",
+            "netB": "net_1"
+          },
+          {
+            "capFf": 0.021941971205035122,
+            "layerPair": "MET1-MET1",
+            "netA": "net_0",
+            "netB": "net_1"
+          },
+          {
+            "capFf": 0.014384766476674285,
+            "layerPair": "MET2-MET2",
+            "netA": "net_0",
+            "netB": "net_1"
+          }
+        ],
+        "nets": {
+          "A": {
+            "couplingCapFf": 0.03557507117883171,
+            "elmoreDelayPs": 0.8724942158526593,
+            "gateCapFf": 1.5724799999999999,
+            "liconCuts": 1,
+            "mconCuts": 1,
+            "net": "A",
+            "resistanceOhm": 869.1290043290043,
+            "totalCapFf": 2.007743871178832,
+            "via1Cuts": 0,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 0.3996888
+          },
+          "VDD": {
+            "couplingCapFf": 0.06942909613466389,
+            "elmoreDelayPs": 0.6831656020823529,
+            "gateCapFf": 0,
+            "liconCuts": 3,
+            "mconCuts": 3,
+            "net": "VDD",
+            "resistanceOhm": 310.8460416666668,
+            "totalCapFf": 4.395523896134665,
+            "via1Cuts": 0,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 4.326094800000001
+          },
+          "VSS": {
+            "couplingCapFf": 0.059467994193206836,
+            "elmoreDelayPs": 0.3440145627831085,
+            "gateCapFf": 0,
+            "liconCuts": 3,
+            "mconCuts": 3,
+            "net": "VSS",
+            "resistanceOhm": 231.89747023809522,
+            "totalCapFf": 2.966953994193207,
+            "via1Cuts": 0,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 2.907486
+          },
+          "Y": {
+            "couplingCapFf": 0.04973776703528626,
+            "elmoreDelayPs": 0.21027877999171682,
+            "gateCapFf": 0,
+            "liconCuts": 2,
+            "mconCuts": 1,
+            "net": "Y",
+            "resistanceOhm": 198.00666666666666,
+            "totalCapFf": 2.1239565670352865,
+            "via1Cuts": 0,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 2.0742188
+          },
+          "net_0": {
+            "couplingCapFf": 0.12009000039083764,
+            "elmoreDelayPs": 1.8821681741661482,
+            "gateCapFf": 1.5724799999999999,
+            "liconCuts": 3,
+            "mconCuts": 2,
+            "net": "net_0",
+            "resistanceOhm": 878.8553138528139,
+            "totalCapFf": 4.283226475390838,
+            "via1Cuts": 2,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 2.5906564750000003
+          },
+          "net_1": {
+            "couplingCapFf": 0.12234480232328333,
+            "elmoreDelayPs": 1.883158996496156,
+            "gateCapFf": 1.5724799999999999,
+            "liconCuts": 3,
+            "mconCuts": 2,
+            "net": "net_1",
+            "resistanceOhm": 878.8553138528139,
+            "totalCapFf": 4.285481277323283,
+            "via1Cuts": 2,
+            "via2Cuts": 0,
+            "via3Cuts": 0,
+            "via4Cuts": 0,
+            "wireCapFf": 2.5906564750000003
+          }
+        },
+        "totalCapacitanceFf": 20.06288608125611,
+        "totalCouplingCapFf": 0.22832236562805489,
+        "worstElmoreDelayPs": 1.883158996496156,
+        "worstNet": "net_1"
+      },
+      "keys": [
+        "bboxNm",
+        "cellHierarchy",
+        "drc",
+        "drcOverlays",
+        "gdsRoundTripVerified",
+        "gdsiiBase64",
+        "gdsiiByteLen",
+        "gdsiiSha256",
+        "labels",
+        "layerStats",
+        "lvs",
+        "rcx",
+        "rects",
+        "signoffPass",
+        "spiceNetlist",
+        "spiceSha256",
+        "topCell"
+      ]
+    }
+  },
+  "tt07ResetBugSimAdmitted": true,
+  "honestTier": "MODEL_PREDICTED_PRE_HARDWARE"
+}

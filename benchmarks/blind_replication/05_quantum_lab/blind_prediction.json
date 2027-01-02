@@ -1,0 +1,168 @@
+{
+  "schemaVersion": "ep-blind-prediction/1",
+  "domain": "05_quantum_lab",
+  "kernelVersion": "1.1.0",
+  "lockedAt": "2027-01-02T06:30:00.000Z",
+  "eplabSha256": "d307e72927be2947d91e4acba48015323bcc2606eb38e0572ad9de5bf2995404",
+  "eplabPayloadSha256": "61cd0c8c04e42d2495ea02f4efe857acd88f590217ce94a8fa24b55e44ccdaf3",
+  "bellQasm": {
+    "admitted": true,
+    "reason": null,
+    "data": {
+      "badge": "SIMULATED_NOISY_QUANTUM",
+      "bits": [
+        1,
+        1
+      ],
+      "blochVectors": [
+        [
+          0,
+          0,
+          -1
+        ],
+        [
+          0,
+          0,
+          -1
+        ]
+      ],
+      "cycles": 0,
+      "measurements": 2,
+      "nClassical": 2,
+      "nQubits": 2,
+      "pulseFidelities": [],
+      "purity": 1,
+      "statementCount": 4
+    }
+  },
+  "grapeXpi2": {
+    "admitted": true,
+    "reason": null,
+    "data": {
+      "gateFidelity": 0.9999999999582642,
+      "keys": [
+        "controls",
+        "dtNs",
+        "gateFidelity",
+        "gateName",
+        "iterations",
+        "leakageL1",
+        "maxAbsControl",
+        "method",
+        "nControls",
+        "nSlices",
+        "openpulseQasm3",
+        "uMax",
+        "worstCaseRobustFidelity"
+      ]
+    }
+  },
+  "rotatedSurfaceD3": {
+    "admitted": true,
+    "reason": null,
+    "data": {
+      "code": "rotated_surface",
+      "decoder": "mwpm",
+      "denseAllocated": false,
+      "distance": 3,
+      "frameQubits": 17,
+      "frameXErrors": 1,
+      "frameZErrors": 0,
+      "logicalErrorRate": 0.0078125,
+      "nDataQubits": 9,
+      "p": 0.015,
+      "surfaceFrameQubits": 17,
+      "trialFailed": false,
+      "trials": 256,
+      "workingSetBytes": 40,
+      "xCorrectionWeight": 0,
+      "xLogicalFlip": false,
+      "xSyndrome": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "zCorrectionWeight": 0,
+      "zLogicalFlip": false,
+      "zSyndrome": [
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "cryoStack": {
+    "admitted": true,
+    "reason": null,
+    "data": {
+      "driveLine": {
+        "n_photons_300k": 1136.0429345941814,
+        "n_photons_mxc": 0.026565176793609608,
+        "power_at_mxc_w": 9.999999999999999e-10,
+        "quench_stage": null,
+        "quench_triggered": false,
+        "stages": [
+          {
+            "attenuation_db": 0,
+            "cooling_capacity_w": 40,
+            "n_photons_out": 1136.0429345941814,
+            "name": "50K",
+            "quenched": false,
+            "rf_dissipated_w": 0,
+            "temp_k": 50,
+            "total_stage_load_w": 0
+          },
+          {
+            "attenuation_db": 20,
+            "cooling_capacity_w": 1.5,
+            "n_photons_out": 25.873238861019964,
+            "name": "4K",
+            "quenched": false,
+            "rf_dissipated_w": 0.00009900000000000001,
+            "temp_k": 4,
+            "total_stage_load_w": 0.005247000000000001
+          },
+          {
+            "attenuation_db": 0,
+            "cooling_capacity_w": 0.1,
+            "n_photons_out": 25.873238861019964,
+            "name": "Still_0.8K",
+            "quenched": false,
+            "rf_dissipated_w": 0,
+            "temp_k": 0.8,
+            "total_stage_load_w": 0
+          },
+          {
+            "attenuation_db": 10,
+            "cooling_capacity_w": 0.1,
+            "n_photons_out": 2.6565154237839326,
+            "name": "CP_0.1K",
+            "quenched": false,
+            "rf_dissipated_w": 9e-7,
+            "temp_k": 0.1,
+            "total_stage_load_w": 0.0000477
+          },
+          {
+            "attenuation_db": 20,
+            "cooling_capacity_w": 0.012,
+            "n_photons_out": 0.026565176793609608,
+            "name": "MXC_15mK",
+            "quenched": false,
+            "rf_dissipated_w": 9.9e-8,
+            "temp_k": 0.015,
+            "total_stage_load_w": 0.000005247
+          }
+        ],
+        "total_attenuation_db": 50
+      },
+      "iqIrrDb": 35.734096245339614,
+      "readout": null,
+      "unitISampleDistorted": [
+        1.005,
+        0.03151701218099007
+      ]
+    }
+  }
+}

@@ -1,0 +1,137 @@
+{
+  "schemaVersion": "ep-blind-scorecard/1",
+  "domain": "06_multiphysics",
+  "evidenceClass": "PUBLISHED_HARDWARE_MEASUREMENT",
+  "ipc2152Comparisons": [
+    {
+      "segmentId": "ext10_10mil",
+      "widthMil": 10,
+      "currentA": 1,
+      "ipc2152RefDeltaTC": 10,
+      "predDeltaTC": 13.18,
+      "errC": 3.18,
+      "errPct": 31.8,
+      "rHotOhm": 0.2025,
+      "powerW": 0.2025
+    },
+    {
+      "segmentId": "ext10_20mil",
+      "widthMil": 20,
+      "currentA": 1.7,
+      "ipc2152RefDeltaTC": 10,
+      "predDeltaTC": 14.05,
+      "errC": 4.05,
+      "errPct": 40.5,
+      "rHotOhm": 0.1016,
+      "powerW": 0.2935
+    },
+    {
+      "segmentId": "ext10_30mil",
+      "widthMil": 30,
+      "currentA": 2.3,
+      "ipc2152RefDeltaTC": 10,
+      "predDeltaTC": 14.32,
+      "errC": 4.32,
+      "errPct": 43.2,
+      "rHotOhm": 0.0678,
+      "powerW": 0.3585
+    },
+    {
+      "segmentId": "ext10_50mil",
+      "widthMil": 50,
+      "currentA": 3.5,
+      "ipc2152RefDeltaTC": 10,
+      "predDeltaTC": 16.03,
+      "errC": 6.03,
+      "errPct": 60.3,
+      "rHotOhm": 0.0409,
+      "powerW": 0.5013
+    },
+    {
+      "segmentId": "ext10_100mil",
+      "widthMil": 100,
+      "currentA": 5.5,
+      "ipc2152RefDeltaTC": 10,
+      "predDeltaTC": 14.29,
+      "errC": 4.29,
+      "errPct": 42.9,
+      "rHotOhm": 0.0203,
+      "powerW": 0.615
+    },
+    {
+      "segmentId": "ext20_10mil",
+      "widthMil": 10,
+      "currentA": 1.4,
+      "ipc2152RefDeltaTC": 20,
+      "predDeltaTC": 28.32,
+      "errC": 8.32,
+      "errPct": 41.6,
+      "rHotOhm": 0.2137,
+      "powerW": 0.4189
+    },
+    {
+      "segmentId": "ext20_20mil",
+      "widthMil": 20,
+      "currentA": 2.4,
+      "ipc2152RefDeltaTC": 20,
+      "predDeltaTC": 30.77,
+      "errC": 10.77,
+      "errPct": 53.9,
+      "rHotOhm": 0.1078,
+      "powerW": 0.6208
+    },
+    {
+      "segmentId": "ext20_30mil",
+      "widthMil": 30,
+      "currentA": 3.2,
+      "ipc2152RefDeltaTC": 20,
+      "predDeltaTC": 30.33,
+      "errC": 10.33,
+      "errPct": 51.7,
+      "rHotOhm": 0.0717,
+      "powerW": 0.7346
+    },
+    {
+      "segmentId": "ext20_50mil",
+      "widthMil": 50,
+      "currentA": 4.8,
+      "ipc2152RefDeltaTC": 20,
+      "predDeltaTC": 32.85,
+      "errC": 12.85,
+      "errPct": 64.3,
+      "rHotOhm": 0.0434,
+      "powerW": 1.0004
+    },
+    {
+      "segmentId": "ext20_100mil",
+      "widthMil": 100,
+      "currentA": 7.8,
+      "ipc2152RefDeltaTC": 20,
+      "predDeltaTC": 31.61,
+      "errC": 11.61,
+      "errPct": 58,
+      "rHotOhm": 0.0216,
+      "powerW": 1.3151
+    }
+  ],
+  "rmseC": 8.32,
+  "nrmsePct": 41.6,
+  "maxAbsErrC": 12.85,
+  "meanBiasC": 7.58,
+  "inner4LCopperBugProbe": {
+    "segmentId": "in1_0p5oz_20mil",
+    "predDeltaTC": 51.1,
+    "expectedDeltaTC_if17p5umUsed": 160.1,
+    "ratioError": 0.319,
+    "rootCause": "crates/ep-kernel/ep-pcb/src/stackup.rs:94 uses inner_copper_um.max(outer_copper_um), forcing 35 um instead of 17.5 um"
+  },
+  "thermalPdeStep": {
+    "cols": 16,
+    "cryoK": 0.015,
+    "gridMaxC": 34.80052738877134,
+    "quenched": false,
+    "rows": 16,
+    "steps": 100
+  },
+  "honestTier": "MODEL_PREDICTED_PRE_HARDWARE"
+}

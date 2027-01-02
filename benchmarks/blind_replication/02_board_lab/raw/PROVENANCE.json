@@ -1,0 +1,29 @@
+{
+  "schemaVersion": "ep-blind-provenance/1",
+  "files": [
+    {
+      "file": "ihp_diode_fwd_300K.mdm",
+      "role": "silicon_pn_diode_fwd_300k",
+      "repoUrl": "https://github.com/IHP-GmbH/IHP-Open-PDK",
+      "commitSha": "e73adb4045731ddec21634146d536380057f6a26",
+      "license": "Apache-2.0",
+      "attribution": "IHP GmbH",
+      "evidenceClass": "REAL_HARDWARE_RAW_FILE",
+      "note": "Real silicon PN diode forward I-V sweep at 300 K (SG13_nmosXm1Y3 S350B_1)",
+      "bytes": 5737,
+      "sha256": "8cd9f2be6009d2082cd652060e77cbaed07b2d48e700851cf8028966c6794bf6"
+    },
+    {
+      "file": "skrf_wr2p2_line.s2p",
+      "role": "wr2p2_waveguide_passivity_audit",
+      "repoUrl": "https://github.com/scikit-rf/scikit-rf",
+      "commitSha": "4f177de0b35c3772fe7567bee7f63a1d5c58bcc3",
+      "license": "BSD-3-Clause",
+      "attribution": "scikit-rf developers",
+      "evidenceClass": "REAL_HARDWARE_RAW_FILE",
+      "note": "Real measured WR-2.2 rectangular waveguide 2-port VNA sweep (used strictly for Touchstone passivity/reciprocity audit \u2014 NOT compared against quasi-TEM microstrip)",
+      "bytes": 17026,
+      "sha256": "14284439e536aa8c72e850d858c2fc948eb95d1a42c42724cec090ad284dcc51"
+    }
+  ]
+}

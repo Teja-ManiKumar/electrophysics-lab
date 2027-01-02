@@ -1,0 +1,44 @@
+{
+  "schemaVersion": "ep-blind-design-spec/1",
+  "domain": "06_multiphysics",
+  "title": "IPC-2152 1 oz External Copper Trace Joule Self-Heating + 4L Inner Copper Thickness Probe + Thermal PDE Step",
+  "builtFromScratch": true,
+  "tAmbC": 25,
+  "copperThicknessUm": 35,
+  "traceLengthMm": 100,
+  "widthsMil": [
+    10,
+    20,
+    30,
+    50,
+    100
+  ],
+  "currents10C_A": [
+    1,
+    1.7,
+    2.3,
+    3.5,
+    5.5
+  ],
+  "currents20C_A": [
+    1.4,
+    2.4,
+    3.2,
+    4.8,
+    7.8
+  ],
+  "innerProbe4L": {
+    "outerCopperUm": 35,
+    "innerCopperUm": 17.5,
+    "widthMil": 20,
+    "currentA": 1.5
+  },
+  "thermalStepProbe": {
+    "cols": 16,
+    "rows": 16,
+    "dtS": 0.01,
+    "steps": 100,
+    "powerW": 1,
+    "drivePowerW": 0
+  }
+}

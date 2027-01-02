@@ -1,0 +1,90 @@
+{
+  "schemaVersion": "ep-blind-prediction/1",
+  "domain": "04_soc_architect",
+  "kernelVersion": "1.1.0",
+  "lockedAt": "2027-01-02T06:30:00.000Z",
+  "eplabSha256": "5ab554e34ff860b25ca0232b1f302ad3654e7878d7a45e086b80b89b062919da",
+  "eplabPayloadSha256": "ce39fca243a7427018c71e460680bceb478415b5e75630ad98ef0a7adb3a4236",
+  "atmega328p": {
+    "admitted": true,
+    "reason": null,
+    "data": {
+      "adcLastCode": 0,
+      "bodEvents": [],
+      "cycles": 42,
+      "flashSha256": "6131327cc979bd0e74b8a23a096933d4015bcd6f69e19d6b63bd9d9362508c2b",
+      "halted": true,
+      "instructionsExecuted": 30,
+      "mcusr": 1,
+      "pb5Mode": "InputHighZ",
+      "pc": 15,
+      "pd6Mode": "InputHighZ",
+      "sreg": 2,
+      "usartTx": "",
+      "vCcV": 5
+    }
+  },
+  "rv32im": {
+    "admitted": true,
+    "reason": null,
+    "data": {
+      "cycles": 38,
+      "dvfs": {
+        "action": "Hold",
+        "freqAfterMhz": 1800,
+        "freqBeforeMhz": 1800,
+        "tJunctionC": 65
+      },
+      "dvfsAction": "Hold",
+      "pc": 700,
+      "regs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        154,
+        4,
+        4,
+        0,
+        154,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "soc": {
+        "cycleReductionPct": 5,
+        "discreteBandwidthGBps": 1.68,
+        "discreteHotspotC": 13762560045,
+        "discreteInt8Cycles": 20,
+        "discreteQ4Cycles": 27,
+        "energyReductionPct": 0,
+        "q4BandwidthGainPct": -64.81481481481481,
+        "unifiedBandwidthGBps": 1.1789473684210527,
+        "unifiedHotspotC": 14486905308.157894,
+        "unifiedInt8Cycles": 19,
+        "unifiedQ4Cycles": 27
+      },
+      "stepsExecuted": 200
+    }
+  }
+}

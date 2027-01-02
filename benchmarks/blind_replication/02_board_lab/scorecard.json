@@ -1,0 +1,120 @@
+{
+  "schemaVersion": "ep-blind-scorecard/1",
+  "domain": "02_board_lab",
+  "evidenceClass": "PUBLISHED_HARDWARE_MEASUREMENT + REAL_HARDWARE_RAW_FILE",
+  "diode1N4148VsVishay": [
+    {
+      "ifMa": 0.1,
+      "datasheetTypVfV": 0.54,
+      "datasheetBandV": [
+        0.52,
+        0.56
+      ],
+      "predVfV": 0.4796,
+      "errMv": -60.4,
+      "inTypicalBand": false
+    },
+    {
+      "ifMa": 1,
+      "datasheetTypVfV": 0.65,
+      "datasheetBandV": [
+        0.62,
+        0.68
+      ],
+      "predVfV": 0.5844,
+      "errMv": -65.6,
+      "inTypicalBand": false
+    },
+    {
+      "ifMa": 10,
+      "datasheetTypVfV": 0.75,
+      "datasheetBandV": [
+        0.72,
+        0.78
+      ],
+      "predVfV": 0.6938,
+      "errMv": -56.2,
+      "inTypicalBand": false
+    },
+    {
+      "ifMa": 100,
+      "datasheetTypVfV": 0.915,
+      "datasheetBandV": [
+        0.85,
+        0.98
+      ],
+      "predVfV": 0.8493,
+      "errMv": -65.7,
+      "inTypicalBand": false
+    }
+  ],
+  "diode1N4148SweepKeys": [
+    "points",
+    "probeNode",
+    "sourceLabel"
+  ],
+  "genericSiDiodeVsIhpWafer": {
+    "n": 56,
+    "rmseMa": 33.655,
+    "nrmsePct": 326.7,
+    "maxTruthMa": 24.416,
+    "note": "Generic SPICE3 diode lacks IHP S350B_1 junction area/perimeter & series resistance scaling"
+  },
+  "fr4Microstrip2dEm": [
+    {
+      "freqGhz": 1,
+      "predZ0Ohm": 47.47,
+      "predEpsEff": 3.363,
+      "predS21Db": -0.331,
+      "refZ0Ohm": 49.4,
+      "z0ErrPct": -3.9,
+      "epsEffErrPct": -1.09
+    },
+    {
+      "freqGhz": 2,
+      "predZ0Ohm": 47.47,
+      "predEpsEff": 3.363,
+      "predS21Db": -0.649,
+      "refZ0Ohm": 49.4,
+      "z0ErrPct": -3.9,
+      "epsEffErrPct": -1.09
+    },
+    {
+      "freqGhz": 5,
+      "predZ0Ohm": 47.47,
+      "predEpsEff": 3.363,
+      "predS21Db": -1.566,
+      "refZ0Ohm": 49.4,
+      "z0ErrPct": -3.9,
+      "epsEffErrPct": -1.09
+    }
+  ],
+  "wr2p2TouchstoneAudit": {
+    "admitted": true,
+    "pointCount": 201,
+    "passivePass": true,
+    "maxSingularValue": 1.0000000000005915,
+    "keys": [
+      "maxAbsS11ErrDb",
+      "maxAbsS21ErrDb",
+      "notes",
+      "overlapPoints",
+      "parsed",
+      "residuals",
+      "s11RmseDb",
+      "s21RmseDb",
+      "validationTier"
+    ]
+  },
+  "rcLowPass": {
+    "exactFcHz": 1591.55,
+    "meas": {
+      "dcGainDb": -0.00017145789049611104,
+      "f3dbHz": 1590.9325368385557,
+      "peakGainDb": -0.00017145789049611104,
+      "phaseMarginDeg": null,
+      "unityGainHz": null
+    }
+  },
+  "honestTier": "MODEL_PREDICTED_PRE_HARDWARE"
+}

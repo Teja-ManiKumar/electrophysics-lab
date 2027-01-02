@@ -1,0 +1,186 @@
+{
+  "schemaVersion": "ep-blind-prediction/1",
+  "domain": "06_multiphysics",
+  "kernelVersion": "1.1.0",
+  "lockedAt": "2027-01-02T06:30:00.000Z",
+  "eplabSha256": "8a11d33ccacc45779045222107c04bbe3faf369b117be9907329f56bc59a014c",
+  "eplabPayloadSha256": "856618e11c21048deb8f22536f9793e2d43e8a7534a68a18a2584eac584f7a23",
+  "ipc2152External1oz": {
+    "admitted": true,
+    "reason": null,
+    "thermalReports": [
+      {
+        "current_rms_a": 1,
+        "delta_t_c": 13.18352460695376,
+        "exceeds_tg_warning": false,
+        "failure_codes": [],
+        "ir_drop_v": 0.20248086646399913,
+        "net": "N_ext10_10mil",
+        "power_w": 0.20248086646399913,
+        "r_hot_ohm": 0.20248086646399913,
+        "segment_id": "ext10_10mil",
+        "steady_temp_c": 38.18352460695376,
+        "thermal_delamination_fail": false,
+        "vault_flags": []
+      },
+      {
+        "current_rms_a": 1.4,
+        "delta_t_c": 28.323094810021868,
+        "exceeds_tg_warning": false,
+        "failure_codes": [],
+        "ir_drop_v": 0.2992145513659353,
+        "net": "N_ext20_10mil",
+        "power_w": 0.4189003719123094,
+        "r_hot_ohm": 0.21372467954709665,
+        "segment_id": "ext20_10mil",
+        "steady_temp_c": 53.32309481002187,
+        "thermal_delamination_fail": false,
+        "vault_flags": []
+      },
+      {
+        "current_rms_a": 1.7,
+        "delta_t_c": 14.052828589754084,
+        "exceeds_tg_warning": false,
+        "failure_codes": [],
+        "ir_drop_v": 0.17265750687951,
+        "net": "N_ext10_20mil",
+        "power_w": 0.293517761695167,
+        "r_hot_ohm": 0.10156323934088825,
+        "segment_id": "ext10_20mil",
+        "steady_temp_c": 39.052828589754085,
+        "thermal_delamination_fail": false,
+        "vault_flags": []
+      },
+      {
+        "current_rms_a": 2.4,
+        "delta_t_c": 30.77036577233171,
+        "exceeds_tg_warning": false,
+        "failure_codes": [],
+        "ir_drop_v": 0.25865065416988664,
+        "net": "N_ext20_20mil",
+        "power_w": 0.6207615700077279,
+        "r_hot_ohm": 0.10777110590411944,
+        "segment_id": "ext20_20mil",
+        "steady_temp_c": 55.770365772331715,
+        "thermal_delamination_fail": false,
+        "vault_flags": []
+      },
+      {
+        "current_rms_a": 2.3,
+        "delta_t_c": 14.321039696361026,
+        "exceeds_tg_warning": false,
+        "failure_codes": [],
+        "ir_drop_v": 0.15588301592538,
+        "net": "N_ext10_30mil",
+        "power_w": 0.358530936628374,
+        "r_hot_ohm": 0.06777522431538262,
+        "segment_id": "ext10_30mil",
+        "steady_temp_c": 39.32103969636103,
+        "thermal_delamination_fail": false,
+        "vault_flags": []
+      },
+      {
+        "current_rms_a": 3.2,
+        "delta_t_c": 30.334298976544872,
+        "exceeds_tg_warning": false,
+        "failure_codes": [],
+        "ir_drop_v": 0.229566245286868,
+        "net": "N_ext20_30mil",
+        "power_w": 0.7346119849179777,
+        "r_hot_ohm": 0.07173945165214625,
+        "segment_id": "ext20_30mil",
+        "steady_temp_c": 55.33429897654487,
+        "thermal_delamination_fail": false,
+        "vault_flags": []
+      },
+      {
+        "current_rms_a": 3.5,
+        "delta_t_c": 16.02647010576815,
+        "exceeds_tg_warning": false,
+        "failure_codes": [],
+        "ir_drop_v": 0.1432145800178208,
+        "net": "N_ext10_50mil",
+        "power_w": 0.5012510300623728,
+        "r_hot_ohm": 0.040918451433663086,
+        "segment_id": "ext10_50mil",
+        "steady_temp_c": 41.026470105768155,
+        "thermal_delamination_fail": false,
+        "vault_flags": []
+      },
+      {
+        "current_rms_a": 4.8,
+        "delta_t_c": 32.854520610718424,
+        "exceeds_tg_warning": false,
+        "failure_codes": [],
+        "ir_drop_v": 0.20840646337514054,
+        "net": "N_ext20_50mil",
+        "power_w": 1.0003510242006746,
+        "r_hot_ohm": 0.04341801320315428,
+        "segment_id": "ext20_50mil",
+        "steady_temp_c": 57.854520610718424,
+        "thermal_delamination_fail": false,
+        "vault_flags": []
+      },
+      {
+        "current_rms_a": 5.5,
+        "delta_t_c": 14.287187277519319,
+        "exceeds_tg_warning": false,
+        "failure_codes": [],
+        "ir_drop_v": 0.11181529234022516,
+        "net": "N_ext10_100mil",
+        "power_w": 0.6149841078712384,
+        "r_hot_ohm": 0.020330053152768212,
+        "segment_id": "ext10_100mil",
+        "steady_temp_c": 39.28718727751932,
+        "thermal_delamination_fail": false,
+        "vault_flags": []
+      },
+      {
+        "current_rms_a": 7.8,
+        "delta_t_c": 31.60763450935245,
+        "exceeds_tg_warning": false,
+        "failure_codes": [],
+        "ir_drop_v": 0.1686079451007816,
+        "net": "N_ext20_100mil",
+        "power_w": 1.3151419717860964,
+        "r_hot_ohm": 0.021616403218048922,
+        "segment_id": "ext20_100mil",
+        "steady_temp_c": 56.60763450935245,
+        "thermal_delamination_fail": false,
+        "vault_flags": []
+      }
+    ]
+  },
+  "ipc2152Inner4L0p5oz": {
+    "admitted": true,
+    "reason": null,
+    "thermalReports": [
+      {
+        "current_rms_a": 1.5,
+        "delta_t_c": 51.09550412148112,
+        "exceeds_tg_warning": false,
+        "failure_codes": [],
+        "ir_drop_v": 0.17297792095711484,
+        "net": "N_in1",
+        "power_w": 0.25946688143567226,
+        "r_hot_ohm": 0.11531861397140988,
+        "segment_id": "in1_0p5oz_20mil",
+        "steady_temp_c": 76.09550412148113,
+        "thermal_delamination_fail": false,
+        "vault_flags": []
+      }
+    ]
+  },
+  "thermalPdeStep": {
+    "admitted": true,
+    "reason": null,
+    "data": {
+      "cols": 16,
+      "cryoK": 0.015,
+      "gridMaxC": 34.80052738877134,
+      "quenched": false,
+      "rows": 16,
+      "steps": 100
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": "ep-blind-truth/1",
+  "domain": "04_soc_architect",
+  "evidenceClass": "ISA_SILICON_SPEC_ORACLE",
+  "atmega328pDatasheet": {
+    "citation": "Microchip ATmega328P Complete Datasheet (DS40002061B), Section 36 Instruction Set Summary",
+    "expectedAcc": 45,
+    "expectedCyclesBeforeBreak": 41,
+    "expectedSkippedR20": 0,
+    "note": "BREAK instruction halts simulation; R18==0x2D, R19==0x2D, SRAM[0x0100]==0x2D, PORTB==0x2D."
+  },
+  "rv32imSpec": {
+    "citation": "RISC-V Unprivileged ISA Specification v2.2 (RV32I 2.1 + M 2.0)",
+    "expectedX10": 154,
+    "expectedInstructionsRetired": 33
+  },
+  "siliconPowerNote": "BLOCKED_NO_PUBLIC_RAW_DATA for packaged 1.8 V SKY130 RV32IM silicon mW/MHz trace; arXiv:2502.06588 covers 300 mV subthreshold synthesized cores."
+}

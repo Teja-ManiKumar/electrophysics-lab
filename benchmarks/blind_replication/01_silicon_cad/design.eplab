@@ -1,0 +1,115 @@
+{
+  "format": "invention-lab/eplab-project/1",
+  "formatVersion": 1,
+  "createdAt": "2027-01-02T06:30:00.000Z",
+  "modifiedAt": "2027-01-02T06:30:00.000Z",
+  "name": "blind-d1-sky130-ihp-mosfet",
+  "workspaces": [
+    {
+      "id": "quantum",
+      "components": [],
+      "wires": [],
+      "probes": [],
+      "quantumCircuit": {
+        "pulses": {
+          "amplitude": 0.5,
+          "sigmaNs": 20,
+          "beta": -0.2
+        },
+        "modality": "fridge"
+      }
+    },
+    {
+      "id": "silicon",
+      "components": [
+        {
+          "id": "m1",
+          "kind": "nmos",
+          "nodes": [
+            "d",
+            "g",
+            "s",
+            "b"
+          ],
+          "position": [
+            -1.5,
+            0,
+            0
+          ],
+          "params": {
+            "wUm": 0.65,
+            "lUm": 0.25
+          }
+        },
+        {
+          "id": "m2",
+          "kind": "pmos",
+          "nodes": [
+            "d",
+            "g",
+            "s",
+            "b"
+          ],
+          "position": [
+            1.5,
+            0,
+            0
+          ],
+          "params": {
+            "wUm": 1,
+            "lUm": 0.5
+          }
+        }
+      ],
+      "wires": [],
+      "probes": [],
+      "studioConfig": {
+        "cellKind": "sky130_inv1",
+        "wNNm": 420,
+        "wPNm": 840,
+        "lNm": 150
+      }
+    },
+    {
+      "id": "logic",
+      "components": [],
+      "wires": [],
+      "probes": []
+    },
+    {
+      "id": "soc",
+      "components": [],
+      "wires": [],
+      "probes": []
+    },
+    {
+      "id": "board",
+      "components": [],
+      "wires": [],
+      "probes": []
+    },
+    {
+      "id": "library",
+      "components": [],
+      "wires": [],
+      "probes": []
+    }
+  ],
+  "experiments": [],
+  "autoSave": false,
+  "session": {
+    "workspace": "silicon",
+    "vddSlider": 1.8,
+    "drivePowerMW": 0,
+    "bay1Mode": "fridge",
+    "npuAttached": false,
+    "peelDepth": 0,
+    "sandboxOpen": false,
+    "activeBay": 2
+  },
+  "integrity": {
+    "payloadSHA256": "822c27b02ed78a7e6b1cab28b6e7d4e77544b98faa22e3fe419282decd698439",
+    "algorithm": "SHA-256",
+    "referenceLibraryLockedAt": "2026-12-04T10:06:54.000Z"
+  }
+}

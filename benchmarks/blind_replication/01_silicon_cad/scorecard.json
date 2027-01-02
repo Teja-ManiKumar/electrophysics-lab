@@ -1,0 +1,270 @@
+{
+  "schemaVersion": "ep-blind-scorecard/1",
+  "domain": "01_silicon_cad",
+  "evidenceClass": "REAL_HARDWARE_RAW_FILE",
+  "deviceScores": {
+    "sky130_nfet_w0p65_l0p25": {
+      "status": "SCORED_BLIND",
+      "allPoints": {
+        "n": 74,
+        "rmseUa": 8.9334,
+        "nrmsePct": 3.88,
+        "maxAbsErrUa": 36.5396,
+        "maxTruthUa": 230.2,
+        "meanBiasUa": -3.5591
+      },
+      "highFieldVgsGe1p55": {
+        "n": 12,
+        "nrmsePct": 8.89,
+        "meanBiasUa": -14.6883
+      },
+      "tier": "MODEL_PREDICTED_PRE_HARDWARE"
+    },
+    "sky130_nfet_w1p00_l0p50": {
+      "status": "SCORED_BLIND",
+      "allPoints": {
+        "n": 74,
+        "rmseUa": 192.0336,
+        "nrmsePct": 24.09,
+        "maxAbsErrUa": 648.1204,
+        "maxTruthUa": 797.09,
+        "meanBiasUa": -104.8307
+      },
+      "highFieldVgsGe1p55": {
+        "n": 12,
+        "nrmsePct": 49.81,
+        "meanBiasUa": -324.1273
+      },
+      "tier": "MODEL_PREDICTED_PRE_HARDWARE"
+    },
+    "sky130_pfet_w1p00_l0p50": {
+      "status": "SCORED_BLIND",
+      "allPoints": {
+        "n": 74,
+        "rmseUa": 20.3694,
+        "nrmsePct": 46.74,
+        "maxAbsErrUa": 60.1787,
+        "maxTruthUa": 43.578,
+        "meanBiasUa": 2.3916
+      },
+      "highFieldVgsGe1p55": {
+        "n": 12,
+        "nrmsePct": 56.84,
+        "meanBiasUa": -20.6554
+      },
+      "tier": "MODEL_PREDICTED_PRE_HARDWARE"
+    },
+    "ihp_nmos_w5u0_l0u13_vbmin": {
+      "status": "UNSUPPORTED_IN_V1_1_IPC",
+      "reason": "INSUFFICIENT_MODEL_DATA: unknown device family 'ihp_sg13g2_nmos'",
+      "measuredRows": 140,
+      "measuredMaxIdUa": 2569.6,
+      "tier": "MODEL_PREDICTED_PRE_HARDWARE"
+    },
+    "ihp_nmos_w10u0_l1u2_300k": {
+      "status": "UNSUPPORTED_IN_V1_1_IPC",
+      "reason": "INSUFFICIENT_MODEL_DATA: unknown device family 'ihp_sg13g2_nmos'",
+      "measuredRows": 570,
+      "measuredMaxIdUa": 1648,
+      "tier": "MODEL_PREDICTED_PRE_HARDWARE"
+    },
+    "ihp_nmos_w10u0_l10u0_233k": {
+      "status": "UNSUPPORTED_IN_V1_1_IPC",
+      "reason": "INSUFFICIENT_MODEL_DATA: unknown device family 'ihp_sg13g2_nmos'",
+      "measuredRows": 570,
+      "measuredMaxIdUa": 318.3,
+      "tier": "MODEL_PREDICTED_PRE_HARDWARE"
+    },
+    "ihp_nmos_w10u0_l10u0_300k": {
+      "status": "UNSUPPORTED_IN_V1_1_IPC",
+      "reason": "INSUFFICIENT_MODEL_DATA: unknown device family 'ihp_sg13g2_nmos'",
+      "measuredRows": 570,
+      "measuredMaxIdUa": 232.24,
+      "tier": "MODEL_PREDICTED_PRE_HARDWARE"
+    },
+    "ihp_nmos_w10u0_l10u0_398k": {
+      "status": "UNSUPPORTED_IN_V1_1_IPC",
+      "reason": "INSUFFICIENT_MODEL_DATA: unknown device family 'ihp_sg13g2_nmos'",
+      "measuredRows": 570,
+      "measuredMaxIdUa": 159.56,
+      "tier": "MODEL_PREDICTED_PRE_HARDWARE"
+    }
+  },
+  "spiceLevel54Score": {
+    "n": 37,
+    "rmse": 0.000013391062629310017,
+    "nrmsePct": 5.817142758171163,
+    "maxAbsErr": 0.00003874157959586638,
+    "maxTruthAbs": 0.0002302,
+    "meanBias": -0.000006493398468431913
+  },
+  "inverterTapeout": {
+    "admitted": true,
+    "drc": {
+      "cellName": "sky130_inv1",
+      "clean": true,
+      "rectsChecked": 24,
+      "violations": []
+    },
+    "lvs": {
+      "cellName": "sky130_inv1",
+      "clean": true,
+      "layoutDevices": 2,
+      "matchedDevices": 2,
+      "mismatches": [],
+      "netMapping": {
+        "A": "A",
+        "VDD": "VDD",
+        "VSS": "VSS",
+        "Y": "Y"
+      },
+      "schematicDevices": 2
+    },
+    "rcx": {
+      "cellName": "sky130_inv1",
+      "couplingCaps": [
+        {
+          "capFf": 0.0033425183514263893,
+          "layerPair": "MET1-MET1",
+          "netA": "A",
+          "netB": "VDD"
+        },
+        {
+          "capFf": 0.005130872119068534,
+          "layerPair": "MET1-MET1",
+          "netA": "A",
+          "netB": "VSS"
+        },
+        {
+          "capFf": 0.0045533175539860474,
+          "layerPair": "LI1-LI1",
+          "netA": "A",
+          "netB": "Y"
+        },
+        {
+          "capFf": 0.016391943194349768,
+          "layerPair": "MET1-MET1",
+          "netA": "A",
+          "netB": "Y"
+        },
+        {
+          "capFf": 0.002663845643828572,
+          "layerPair": "LI1-LI1",
+          "netA": "VDD",
+          "netB": "VSS"
+        },
+        {
+          "capFf": 0.005844556860340298,
+          "layerPair": "LI1-LI1",
+          "netA": "VDD",
+          "netB": "Y"
+        },
+        {
+          "capFf": 0.0033425183514263893,
+          "layerPair": "MET1-MET1",
+          "netA": "VDD",
+          "netB": "Y"
+        },
+        {
+          "capFf": 0.002922278430170149,
+          "layerPair": "LI1-LI1",
+          "netA": "VSS",
+          "netB": "Y"
+        },
+        {
+          "capFf": 0.005130872119068534,
+          "layerPair": "MET1-MET1",
+          "netA": "VSS",
+          "netB": "Y"
+        }
+      ],
+      "nets": {
+        "A": {
+          "couplingCapFf": 0.02941865121883074,
+          "elmoreDelayPs": 0.8698188542776257,
+          "gateCapFf": 1.5724799999999999,
+          "liconCuts": 1,
+          "mconCuts": 1,
+          "net": "A",
+          "resistanceOhm": 869.1290043290043,
+          "totalCapFf": 2.0015874512188305,
+          "via1Cuts": 0,
+          "via2Cuts": 0,
+          "via3Cuts": 0,
+          "via4Cuts": 0,
+          "wireCapFf": 0.3996888
+        },
+        "VDD": {
+          "couplingCapFf": 0.015193439207021648,
+          "elmoreDelayPs": 0.17996228313099494,
+          "gateCapFf": 0,
+          "liconCuts": 1,
+          "mconCuts": 1,
+          "net": "VDD",
+          "resistanceOhm": 246.99312500000002,
+          "totalCapFf": 1.4572250392070218,
+          "via1Cuts": 0,
+          "via2Cuts": 0,
+          "via3Cuts": 0,
+          "via4Cuts": 0,
+          "wireCapFf": 1.4420316000000002
+        },
+        "VSS": {
+          "couplingCapFf": 0.01584786831213579,
+          "elmoreDelayPs": 0.10868447910741173,
+          "gateCapFf": 0,
+          "liconCuts": 1,
+          "mconCuts": 1,
+          "net": "VSS",
+          "resistanceOhm": 220.67693452380954,
+          "totalCapFf": 0.9850098683121359,
+          "via1Cuts": 0,
+          "via2Cuts": 0,
+          "via3Cuts": 0,
+          "via4Cuts": 0,
+          "wireCapFf": 0.9691620000000001
+        },
+        "Y": {
+          "couplingCapFf": 0.03818548650934119,
+          "elmoreDelayPs": 0.2091350657120465,
+          "gateCapFf": 0,
+          "liconCuts": 2,
+          "mconCuts": 1,
+          "net": "Y",
+          "resistanceOhm": 198.00666666666666,
+          "totalCapFf": 2.1124042865093413,
+          "via1Cuts": 0,
+          "via2Cuts": 0,
+          "via3Cuts": 0,
+          "via4Cuts": 0,
+          "wireCapFf": 2.0742188
+        }
+      },
+      "totalCapacitanceFf": 6.55622664524733,
+      "totalCouplingCapFf": 0.04932272262366468,
+      "worstElmoreDelayPs": 0.8698188542776257,
+      "worstNet": "A"
+    },
+    "gdsiiByteLen": 1816,
+    "keys": [
+      "bboxNm",
+      "cellHierarchy",
+      "drc",
+      "drcOverlays",
+      "gdsRoundTripVerified",
+      "gdsiiBase64",
+      "gdsiiByteLen",
+      "gdsiiSha256",
+      "labels",
+      "layerStats",
+      "lvs",
+      "rcx",
+      "rects",
+      "signoffPass",
+      "spiceNetlist",
+      "spiceSha256",
+      "topCell"
+    ]
+  },
+  "honestTier": "MODEL_PREDICTED_PRE_HARDWARE"
+}

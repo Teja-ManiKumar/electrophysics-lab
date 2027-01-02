@@ -1,0 +1,11 @@
+{
+  "schemaVersion": "ep-blind-truth/1",
+  "domain": "03_logic_ics",
+  "evidenceClass": "BLOCKED_NO_PUBLIC_RAW_DATA",
+  "tt07SiliconBugOracle": {
+    "source": "https://github.com/nikodemetrashvili2010-bit/tt-ro-puf (extraction/README.md, Apache-2.0, DOI 10.5281/zenodo.25575461, real TT07 chip tested 2026-12-24)",
+    "ttUmPufExpectedOutputHex": "0x00",
+    "ttUmLitneet64SureMatch": "430/430"
+  },
+  "sky130RoFrequencyNote": "BLOCKED_NO_PUBLIC_RAW_DATA: no permissively licensed raw measured SKY130 silicon RO frequency CSV with exact stage count, wire capacitance, VDD, and temperature was available. Pre-silicon tt-ro-puf Arm B simulation (566.05 MHz) is explicitly NOT treated as silicon ground truth."
+}

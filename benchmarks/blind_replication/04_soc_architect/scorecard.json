@@ -1,0 +1,56 @@
+{
+  "schemaVersion": "ep-blind-scorecard/1",
+  "domain": "04_soc_architect",
+  "evidenceClass": "ISA_SILICON_SPEC_ORACLE",
+  "atmega328p": {
+    "admitted": true,
+    "halted": true,
+    "predCycles": 42,
+    "expectedCycles": 41,
+    "cycleDelta": 1,
+    "predInstructions": 30,
+    "predR18": null,
+    "predR19": null,
+    "predR20": null,
+    "predPortB": null,
+    "keys": [
+      "adcLastCode",
+      "bodEvents",
+      "cycles",
+      "flashSha256",
+      "halted",
+      "instructionsExecuted",
+      "mcusr",
+      "pb5Mode",
+      "pc",
+      "pd6Mode",
+      "sreg",
+      "usartTx",
+      "vCcV"
+    ]
+  },
+  "rv32im": {
+    "admitted": true,
+    "predSteps": 200,
+    "predCycles": 38,
+    "expectedInstructions": 33,
+    "predX10": 154,
+    "expectedX10": 154,
+    "exactMatchX10": true,
+    "dvfsAction": "Hold",
+    "socSummary": {
+      "cycleReductionPct": 5,
+      "discreteBandwidthGBps": 1.68,
+      "discreteHotspotC": 13762560045,
+      "discreteInt8Cycles": 20,
+      "discreteQ4Cycles": 27,
+      "energyReductionPct": 0,
+      "q4BandwidthGainPct": -64.81481481481481,
+      "unifiedBandwidthGBps": 1.1789473684210527,
+      "unifiedHotspotC": 14486905308.157894,
+      "unifiedInt8Cycles": 19,
+      "unifiedQ4Cycles": 27
+    }
+  },
+  "honestTier": "MODEL_PREDICTED_PRE_HARDWARE"
+}

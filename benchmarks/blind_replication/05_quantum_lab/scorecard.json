@@ -1,0 +1,100 @@
+{
+  "schemaVersion": "ep-blind-scorecard/1",
+  "domain": "05_quantum_lab",
+  "evidenceClass": "PUBLISHED_HARDWARE_MEASUREMENT",
+  "bellQasm": {
+    "purity": 1,
+    "bits": [
+      1,
+      1
+    ],
+    "cycles": 0,
+    "pulseFidelities": [],
+    "sycamore1QErrRef": 0.0016
+  },
+  "grapeXpi2": {
+    "gateFidelity": 0.9999999999582642,
+    "pred1QErr": 0,
+    "sycamore1QErrRef": 0.0016,
+    "note": "GRAPE ideal closed-system pulse error excludes T1/T2 decoherence, 1/f flux noise, and TLS defects"
+  },
+  "rotatedSurfaceD3": {
+    "admitted": true,
+    "predLogicalErrorRate": 0.0078125,
+    "krinner2022ApproxPerCycle": 0.03,
+    "deltaFromPublished": -0.0222,
+    "pPhysicalUsed": 0.015
+  },
+  "cryoStack": {
+    "admitted": true,
+    "data": {
+      "driveLine": {
+        "n_photons_300k": 1136.0429345941814,
+        "n_photons_mxc": 0.026565176793609608,
+        "power_at_mxc_w": 9.999999999999999e-10,
+        "quench_stage": null,
+        "quench_triggered": false,
+        "stages": [
+          {
+            "attenuation_db": 0,
+            "cooling_capacity_w": 40,
+            "n_photons_out": 1136.0429345941814,
+            "name": "50K",
+            "quenched": false,
+            "rf_dissipated_w": 0,
+            "temp_k": 50,
+            "total_stage_load_w": 0
+          },
+          {
+            "attenuation_db": 20,
+            "cooling_capacity_w": 1.5,
+            "n_photons_out": 25.873238861019964,
+            "name": "4K",
+            "quenched": false,
+            "rf_dissipated_w": 0.00009900000000000001,
+            "temp_k": 4,
+            "total_stage_load_w": 0.005247000000000001
+          },
+          {
+            "attenuation_db": 0,
+            "cooling_capacity_w": 0.1,
+            "n_photons_out": 25.873238861019964,
+            "name": "Still_0.8K",
+            "quenched": false,
+            "rf_dissipated_w": 0,
+            "temp_k": 0.8,
+            "total_stage_load_w": 0
+          },
+          {
+            "attenuation_db": 10,
+            "cooling_capacity_w": 0.1,
+            "n_photons_out": 2.6565154237839326,
+            "name": "CP_0.1K",
+            "quenched": false,
+            "rf_dissipated_w": 9e-7,
+            "temp_k": 0.1,
+            "total_stage_load_w": 0.0000477
+          },
+          {
+            "attenuation_db": 20,
+            "cooling_capacity_w": 0.012,
+            "n_photons_out": 0.026565176793609608,
+            "name": "MXC_15mK",
+            "quenched": false,
+            "rf_dissipated_w": 9.9e-8,
+            "temp_k": 0.015,
+            "total_stage_load_w": 0.000005247
+          }
+        ],
+        "total_attenuation_db": 50
+      },
+      "iqIrrDb": 35.734096245339614,
+      "readout": null,
+      "unitISampleDistorted": [
+        1.005,
+        0.03151701218099007
+      ]
+    }
+  },
+  "honestTier": "MODEL_PREDICTED_PRE_HARDWARE"
+}

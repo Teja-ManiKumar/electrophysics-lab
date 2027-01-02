@@ -3,5 +3,6 @@ data/**/*.json -text
 *.html -text
 benchmarks/calibration/** -text
 benchmarks/evidence/** -text
+benchmarks/blind_replication/** -text
 benchmarks/v3_gallery/** -text
 tests/fixtures/external/** -text

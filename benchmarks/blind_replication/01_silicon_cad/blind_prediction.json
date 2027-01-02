@@ -1,0 +1,2655 @@
+{
+  "schemaVersion": "ep-blind-prediction/1",
+  "domain": "01_silicon_cad",
+  "kernelVersion": "1.1.0",
+  "lockedAt": "2027-01-02T06:30:00.000Z",
+  "eplabSha256": "484abb651bfd3ab1ddae2f468d1d5f93ea0f6a06da33847972c0555116a4fbd7",
+  "eplabPayloadSha256": "822c27b02ed78a7e6b1cab28b6e7d4e77544b98faa22e3fe419282decd698439",
+  "cornerModelPredictions": {
+    "sky130_nfet_w0p65_l0p25": [
+      {
+        "vdsV": 0.1,
+        "vgsV": 0,
+        "admitted": true,
+        "idA": 8.055833845354491e-15,
+        "vthV": null,
+        "gmS": 1.0114560806327667e-13,
+        "reason": null,
+        "sampleKeys": [
+          "cgdF",
+          "cgsF",
+          "citation",
+          "corner",
+          "device",
+          "deviceLabel",
+          "effectiveSeed",
+          "envelope",
+          "gdsS",
+          "gmS",
+          "gmUs",
+          "idA",
+          "idUa",
+          "lUm",
+          "passiveMultiplier",
+          "pdk",
+          "perturbation",
+          "region",
+          "seed",
+          "soa",
+          "supplyMultiplier",
+          "tempC",
+          "vdsV",
+          "vgsV",
+          "wUm"
+        ],
+        "rawSample": {
+          "cgdF": 1.5920845954737415e-16,
+          "cgsF": 5.3551822550928386e-20,
+          "citation": "SKY130A sky130_fd_pr__nfet_01v8 / pfet_01v8 tt/ss/ff corners @ f62031a1be9aefe902d6d54cddd6f59b57627436",
+          "corner": "TT",
+          "device": "sky130a_nfet",
+          "deviceLabel": "sky130_fd_pr__nfet_01v8 (tt, bin 0)",
+          "effectiveSeed": 0,
+          "envelope": {
+            "tempMaxC": 125,
+            "tempMinC": -40,
+            "tnomC": 30,
+            "voltageMaxV": 1.95,
+            "voltageMinV": 0
+          },
+          "gdsS": 2.3959775595416408e-14,
+          "gmS": 1.0114560806327667e-13,
+          "gmUs": 1.0114560806327666e-7,
+          "idA": 8.055833845354491e-15,
+          "idUa": 8.055833845354491e-9,
+          "lUm": 0.25,
+          "passiveMultiplier": 1,
+          "pdk": "SKY130A",
+          "perturbation": {
+            "deltaVthV": 0,
+            "mobilityMult": 1,
+            "toxMult": 1
+          },
+          "region": "Cutoff",
+          "seed": null,
+          "soa": {
+            "ceilingV": 1.95,
+            "marginV": 1.95,
+            "status": "OK",
+            "vgsV": 0,
+            "violated": false,
+            "warn": false
+          },
+          "supplyMultiplier": 1,
+          "tempC": 27,
+          "vdsV": 0.1,
+          "vgsV": 0,
+          "wUm": 0.65
+        }
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.05,
+        "admitted": true,
+        "idA": 1.4342178147031143e-14,
+        "vthV": null,
+        "gmS": 2.1773155854575885e-13,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.1,
+        "admitted": true,
+        "idA": 4.7230697289228194e-14,
+        "vthV": null,
+        "gmS": 1.2435038507371376e-12,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.15,
+        "admitted": true,
+        "idA": 1.7790192441081264e-13,
+        "vthV": null,
+        "gmS": 5.365615110146444e-12,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.2,
+        "admitted": true,
+        "idA": 1.1667110515134323e-12,
+        "vthV": null,
+        "gmS": 3.963100529449808e-11,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.25,
+        "admitted": true,
+        "idA": 4.730829384093848e-12,
+        "vthV": null,
+        "gmS": 1.2849127918640808e-10,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.3,
+        "admitted": true,
+        "idA": 1.8813506419954936e-11,
+        "vthV": null,
+        "gmS": 5.190659438758017e-10,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.35,
+        "admitted": true,
+        "idA": 7.458644287877328e-11,
+        "vthV": null,
+        "gmS": 2.0488494420053112e-9,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.4,
+        "admitted": true,
+        "idA": 2.9327154297072807e-10,
+        "vthV": null,
+        "gmS": 7.985930611779253e-9,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.45,
+        "admitted": true,
+        "idA": 1.1349020634684638e-9,
+        "vthV": null,
+        "gmS": 3.039481684099331e-8,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.5,
+        "admitted": true,
+        "idA": 4.2648422031896976e-9,
+        "vthV": null,
+        "gmS": 1.1084571181172226e-7,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.55,
+        "admitted": true,
+        "idA": 1.5243849972108994e-8,
+        "vthV": null,
+        "gmS": 3.7699630118587225e-7,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.6,
+        "admitted": true,
+        "idA": 5.053097606724794e-8,
+        "vthV": null,
+        "gmS": 0.0000011627008522664793,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.65,
+        "admitted": true,
+        "idA": 1.5235259406627315e-7,
+        "vthV": null,
+        "gmS": 0.000003203411294272642,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.7,
+        "admitted": true,
+        "idA": 4.1527188466255345e-7,
+        "vthV": null,
+        "gmS": 0.000007862701922274784,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.75,
+        "admitted": true,
+        "idA": 0.0000010172237492572963,
+        "vthV": null,
+        "gmS": 0.000016849401331993006,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.8,
+        "admitted": true,
+        "idA": 0.0000021913013547210496,
+        "vthV": null,
+        "gmS": 0.000030071246863908825,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.85,
+        "admitted": true,
+        "idA": 0.000004060831030165686,
+        "vthV": null,
+        "gmS": 0.00004351496778129579,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.9,
+        "admitted": true,
+        "idA": 0.0000065071933728301095,
+        "vthV": null,
+        "gmS": 0.00005283012484021321,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.95,
+        "admitted": true,
+        "idA": 0.000009293349995832037,
+        "vthV": null,
+        "gmS": 0.00005752243898309479,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1,
+        "admitted": true,
+        "idA": 0.000012227324770606411,
+        "vthV": null,
+        "gmS": 0.00005915903241653715,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.05,
+        "admitted": true,
+        "idA": 0.000015193836619074408,
+        "vthV": null,
+        "gmS": 0.000059148771313187064,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.1,
+        "admitted": true,
+        "idA": 0.00001813739418060167,
+        "vthV": null,
+        "gmS": 0.00005831180888385491,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.15,
+        "admitted": true,
+        "idA": 0.00002102347825954902,
+        "vthV": null,
+        "gmS": 0.000056988771813984384,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.2,
+        "admitted": true,
+        "idA": 0.000023837710730969096,
+        "vthV": null,
+        "gmS": 0.000055462353624994696,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.25,
+        "admitted": true,
+        "idA": 0.000026571811277161613,
+        "vthV": null,
+        "gmS": 0.00005380919095171695,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.3,
+        "admitted": true,
+        "idA": 0.000029221097723114506,
+        "vthV": null,
+        "gmS": 0.00005208438986353397,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.35,
+        "admitted": true,
+        "idA": 0.00003178285857316714,
+        "vthV": null,
+        "gmS": 0.00005031794323089573,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.4,
+        "admitted": true,
+        "idA": 0.00003425554501024197,
+        "vthV": null,
+        "gmS": 0.000048528583026302035,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.45,
+        "admitted": true,
+        "idA": 0.00003663837432106101,
+        "vthV": null,
+        "gmS": 0.0000467293228747384,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.5,
+        "admitted": true,
+        "idA": 0.00003893112249827662,
+        "vthV": null,
+        "gmS": 0.000044930023791786485,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.55,
+        "admitted": true,
+        "idA": 0.00004113400197935246,
+        "vthV": null,
+        "gmS": 0.00004313859184585793,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.6,
+        "admitted": true,
+        "idA": 0.00004324625816668267,
+        "vthV": null,
+        "gmS": 0.000041709390918993977,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.65,
+        "admitted": true,
+        "idA": 0.0000453151670100775,
+        "vthV": null,
+        "gmS": 0.000040173381974717294,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.7,
+        "admitted": true,
+        "idA": 0.000047254118311998,
+        "vthV": null,
+        "gmS": 0.000037809484196714004,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.75,
+        "admitted": true,
+        "idA": 0.000049105224927632236,
+        "vthV": null,
+        "gmS": 0.00003615374878732873,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.8,
+        "admitted": true,
+        "idA": 0.00005086767125734818,
+        "vthV": null,
+        "gmS": 0.00003559182405534757,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0,
+        "admitted": true,
+        "idA": 6.32329689589338e-14,
+        "vthV": null,
+        "gmS": 1.0305323056935386e-12,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.05,
+        "admitted": true,
+        "idA": 1.334784527852352e-13,
+        "vthV": null,
+        "gmS": 2.686326341611399e-12,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.1,
+        "admitted": true,
+        "idA": 7.68945875216532e-13,
+        "vthV": null,
+        "gmS": 2.555850580818443e-11,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.15,
+        "admitted": true,
+        "idA": 2.9352131372348637e-12,
+        "vthV": null,
+        "gmS": 7.63145474544832e-11,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.2,
+        "admitted": true,
+        "idA": 1.1010323179378035e-11,
+        "vthV": null,
+        "gmS": 2.9126009489331303e-10,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.25,
+        "admitted": true,
+        "idA": 4.130992953134396e-11,
+        "vthV": null,
+        "gmS": 1.0916880961803014e-9,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.3,
+        "admitted": true,
+        "idA": 1.5467911225181242e-10,
+        "vthV": null,
+        "gmS": 4.078223932186342e-9,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.35,
+        "admitted": true,
+        "idA": 5.767807217423182e-10,
+        "vthV": null,
+        "gmS": 1.513829800800225e-8,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.4,
+        "admitted": true,
+        "idA": 2.1336827241187086e-9,
+        "vthV": null,
+        "gmS": 5.551690324476631e-8,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.45,
+        "admitted": true,
+        "idA": 7.775639260974063e-9,
+        "vthV": null,
+        "gmS": 1.9904613894996327e-7,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.5,
+        "admitted": true,
+        "idA": 2.7569221687195972e-8,
+        "vthV": null,
+        "gmS": 6.850639977783097e-7,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.55,
+        "admitted": true,
+        "idA": 9.318427974097452e-8,
+        "vthV": null,
+        "gmS": 0.0000021988997579736674,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.6,
+        "admitted": true,
+        "idA": 2.916590235543651e-7,
+        "vthV": null,
+        "gmS": 0.000006331974312011249,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.65,
+        "admitted": true,
+        "idA": 8.180957139176407e-7,
+        "vthV": null,
+        "gmS": 0.000015729025811560583,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.7,
+        "admitted": true,
+        "idA": 0.000002005736812572727,
+        "vthV": null,
+        "gmS": 0.00003291796485058103,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.75,
+        "admitted": true,
+        "idA": 0.000004264025957305475,
+        "vthV": null,
+        "gmS": 0.000058049479730824394,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.8,
+        "admitted": true,
+        "idA": 0.000007920750143432745,
+        "vthV": null,
+        "gmS": 0.00008775107103075976,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.85,
+        "admitted": true,
+        "idA": 0.000013069504972280318,
+        "vthV": null,
+        "gmS": 0.00011665491554413849,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.9,
+        "admitted": true,
+        "idA": 0.00001954934746552393,
+        "vthV": null,
+        "gmS": 0.00014059210592863594,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.95,
+        "admitted": true,
+        "idA": 0.000027065921507017675,
+        "vthV": null,
+        "gmS": 0.0001583673547308096,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1,
+        "admitted": true,
+        "idA": 0.00003532896426307973,
+        "vthV": null,
+        "gmS": 0.00017092096908677106,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.05,
+        "admitted": true,
+        "idA": 0.00004411669098029648,
+        "vthV": null,
+        "gmS": 0.00017976522591872714,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.1,
+        "admitted": true,
+        "idA": 0.0000532781501733324,
+        "vthV": null,
+        "gmS": 0.0001861481530811022,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.15,
+        "admitted": true,
+        "idA": 0.00006271365385301026,
+        "vthV": null,
+        "gmS": 0.00019089618000509855,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.2,
+        "admitted": true,
+        "idA": 0.00007235575447772786,
+        "vthV": null,
+        "gmS": 0.0001945123571360086,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.25,
+        "admitted": true,
+        "idA": 0.00008215641947161878,
+        "vthV": null,
+        "gmS": 0.00019729998829566594,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.3,
+        "admitted": true,
+        "idA": 0.0000920795096591581,
+        "vthV": null,
+        "gmS": 0.0001994492629017837,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.35,
+        "admitted": true,
+        "idA": 0.00010209658728186593,
+        "vthV": null,
+        "gmS": 0.00020108763873899184,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.4,
+        "admitted": true,
+        "idA": 0.00011218457139114563,
+        "vthV": null,
+        "gmS": 0.0002023068477586182,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.45,
+        "admitted": true,
+        "idA": 0.00012232436246147012,
+        "vthV": null,
+        "gmS": 0.00020317690090367383,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.5,
+        "admitted": true,
+        "idA": 0.00013249996897724624,
+        "vthV": null,
+        "gmS": 0.0002037534311684413,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.55,
+        "admitted": true,
+        "idA": 0.00014269790509599417,
+        "vthV": null,
+        "gmS": 0.00020408177521929165,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.6,
+        "admitted": true,
+        "idA": 0.0001529067438333807,
+        "vthV": null,
+        "gmS": 0.0002041994096642348,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.65,
+        "admitted": true,
+        "idA": 0.00016311676747279066,
+        "vthV": null,
+        "gmS": 0.00020413756627072407,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.7,
+        "admitted": true,
+        "idA": 0.00017331968730857392,
+        "vthV": null,
+        "gmS": 0.00020392240299304488,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.75,
+        "admitted": true,
+        "idA": 0.00018350841231926028,
+        "vthV": null,
+        "gmS": 0.00020357589617706442,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.8,
+        "admitted": true,
+        "idA": 0.00019366044106585773,
+        "vthV": null,
+        "gmS": 0.00020742441612414954,
+        "reason": null
+      }
+    ],
+    "sky130_nfet_w1p00_l0p50": [
+      {
+        "vdsV": 0.1,
+        "vgsV": 0,
+        "admitted": true,
+        "idA": 6.196795265657301e-15,
+        "vthV": null,
+        "gmS": 7.78043138948282e-14,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.05,
+        "admitted": true,
+        "idA": 1.1032444728485496e-14,
+        "vthV": null,
+        "gmS": 1.6748581426596834e-13,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.1,
+        "admitted": true,
+        "idA": 3.633130560709861e-14,
+        "vthV": null,
+        "gmS": 9.56541423643952e-13,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.15,
+        "admitted": true,
+        "idA": 1.3684763416216355e-13,
+        "vthV": null,
+        "gmS": 4.127396238574187e-12,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.2,
+        "admitted": true,
+        "idA": 8.974700396257172e-13,
+        "vthV": null,
+        "gmS": 3.048538868807544e-11,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.25,
+        "admitted": true,
+        "idA": 3.639099526226037e-12,
+        "vthV": null,
+        "gmS": 9.883944552800619e-11,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.3,
+        "admitted": true,
+        "idA": 1.447192801534995e-11,
+        "vthV": null,
+        "gmS": 3.9928149528907815e-10,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.35,
+        "admitted": true,
+        "idA": 5.73741868298256e-11,
+        "vthV": null,
+        "gmS": 1.5760380323117779e-9,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.4,
+        "admitted": true,
+        "idA": 2.2559349459286773e-10,
+        "vthV": null,
+        "gmS": 6.143023547522502e-9,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.45,
+        "admitted": true,
+        "idA": 8.730015872834335e-10,
+        "vthV": null,
+        "gmS": 2.3380628339225624e-8,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.5,
+        "admitted": true,
+        "idA": 3.280647848607459e-9,
+        "vthV": null,
+        "gmS": 8.526593216286327e-8,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.55,
+        "admitted": true,
+        "idA": 1.1726038440083842e-8,
+        "vthV": null,
+        "gmS": 2.8999715475836324e-7,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.6,
+        "admitted": true,
+        "idA": 3.886998159019072e-8,
+        "vthV": null,
+        "gmS": 8.943852709742149e-7,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.65,
+        "admitted": true,
+        "idA": 1.1719430312790241e-7,
+        "vthV": null,
+        "gmS": 0.0000024641625340558782,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.7,
+        "admitted": true,
+        "idA": 3.1943991127888724e-7,
+        "vthV": null,
+        "gmS": 0.000006048232247903678,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.75,
+        "admitted": true,
+        "idA": 7.824798071209971e-7,
+        "vthV": null,
+        "gmS": 0.000012961077947686925,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.8,
+        "admitted": true,
+        "idA": 0.0000016856164267084995,
+        "vthV": null,
+        "gmS": 0.00002313172835685294,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.85,
+        "admitted": true,
+        "idA": 0.000003123716177050527,
+        "vthV": null,
+        "gmS": 0.000033473052139458295,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.9,
+        "admitted": true,
+        "idA": 0.000005005533363715468,
+        "vthV": null,
+        "gmS": 0.00004063855756939477,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 0.95,
+        "admitted": true,
+        "idA": 0.000007148730766024643,
+        "vthV": null,
+        "gmS": 0.000044248029986995994,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1,
+        "admitted": true,
+        "idA": 0.000009405634438928006,
+        "vthV": null,
+        "gmS": 0.000045506948012720884,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.05,
+        "admitted": true,
+        "idA": 0.000011687566630057235,
+        "vthV": null,
+        "gmS": 0.00004549905485629774,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.1,
+        "admitted": true,
+        "idA": 0.000013951841677385897,
+        "vthV": null,
+        "gmS": 0.00004485523760296531,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.15,
+        "admitted": true,
+        "idA": 0.000016171906353499243,
+        "vthV": null,
+        "gmS": 0.000043837516779987984,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.2,
+        "admitted": true,
+        "idA": 0.00001833670056228392,
+        "vthV": null,
+        "gmS": 0.000042663348942303615,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.25,
+        "admitted": true,
+        "idA": 0.000020439854828585852,
+        "vthV": null,
+        "gmS": 0.00004139168534747457,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.3,
+        "admitted": true,
+        "idA": 0.000022477767479318848,
+        "vthV": null,
+        "gmS": 0.000040064915279641515,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.35,
+        "admitted": true,
+        "idA": 0.000024448352748590104,
+        "vthV": null,
+        "gmS": 0.0000387061101776121,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.4,
+        "admitted": true,
+        "idA": 0.00002635041923864767,
+        "vthV": null,
+        "gmS": 0.00003732967925100156,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.45,
+        "admitted": true,
+        "idA": 0.00002818336486235462,
+        "vthV": null,
+        "gmS": 0.000035945632980567994,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.5,
+        "admitted": true,
+        "idA": 0.00002994701730636663,
+        "vthV": null,
+        "gmS": 0.00003456155676291267,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.55,
+        "admitted": true,
+        "idA": 0.00003164153998411727,
+        "vthV": null,
+        "gmS": 0.000033183532189121484,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.6,
+        "admitted": true,
+        "idA": 0.000033266352435909744,
+        "vthV": null,
+        "gmS": 0.0000320841468607646,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.65,
+        "admitted": true,
+        "idA": 0.000034857820776982684,
+        "vthV": null,
+        "gmS": 0.0000309026015190133,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.7,
+        "admitted": true,
+        "idA": 0.00003634932177846,
+        "vthV": null,
+        "gmS": 0.000029084218612856924,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.75,
+        "admitted": true,
+        "idA": 0.00003777324994433248,
+        "vthV": null,
+        "gmS": 0.00002781057599025287,
+        "reason": null
+      },
+      {
+        "vdsV": 0.1,
+        "vgsV": 1.8,
+        "admitted": true,
+        "idA": 0.00003912897789026783,
+        "vthV": null,
+        "gmS": 0.000027378326196421207,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0,
+        "admitted": true,
+        "idA": 4.864074535302599e-14,
+        "vthV": null,
+        "gmS": 7.927171582257989e-13,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.05,
+        "admitted": true,
+        "idA": 1.0267573291171937e-13,
+        "vthV": null,
+        "gmS": 2.066404878162614e-12,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.1,
+        "admitted": true,
+        "idA": 5.914968270896399e-13,
+        "vthV": null,
+        "gmS": 1.966038908321879e-11,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.15,
+        "admitted": true,
+        "idA": 2.2578562594114337e-12,
+        "vthV": null,
+        "gmS": 5.870349804191014e-11,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.2,
+        "admitted": true,
+        "idA": 8.469479368752334e-12,
+        "vthV": null,
+        "gmS": 2.2404622684101004e-10,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.25,
+        "admitted": true,
+        "idA": 3.1776868870264587e-11,
+        "vthV": null,
+        "gmS": 8.397600739848472e-10,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.3,
+        "admitted": true,
+        "idA": 1.1898393250139417e-10,
+        "vthV": null,
+        "gmS": 3.1370953324510316e-9,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.35,
+        "admitted": true,
+        "idA": 4.436774782633216e-10,
+        "vthV": null,
+        "gmS": 1.1644844621540191e-8,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.4,
+        "admitted": true,
+        "idA": 1.6412944031682372e-9,
+        "vthV": null,
+        "gmS": 4.270531018828177e-8,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.45,
+        "admitted": true,
+        "idA": 5.981260969980048e-9,
+        "vthV": null,
+        "gmS": 1.531124145768948e-7,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.5,
+        "admitted": true,
+        "idA": 2.1207093605535363e-8,
+        "vthV": null,
+        "gmS": 5.269723059833152e-7,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.55,
+        "admitted": true,
+        "idA": 7.168021518536501e-8,
+        "vthV": null,
+        "gmS": 0.0000016914613522874364,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.6,
+        "admitted": true,
+        "idA": 2.243530950418193e-7,
+        "vthV": null,
+        "gmS": 0.000004870749470777884,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.65,
+        "admitted": true,
+        "idA": 6.29304395321262e-7,
+        "vthV": null,
+        "gmS": 0.000012099250624277371,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.7,
+        "admitted": true,
+        "idA": 0.00000154287447120979,
+        "vthV": null,
+        "gmS": 0.000025321511423523868,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.75,
+        "admitted": true,
+        "idA": 0.0000032800199671580577,
+        "vthV": null,
+        "gmS": 0.00004465344594678799,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.8,
+        "admitted": true,
+        "idA": 0.000006092884725717495,
+        "vthV": null,
+        "gmS": 0.00006750082386981518,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.85,
+        "admitted": true,
+        "idA": 0.00001005346536329255,
+        "vthV": null,
+        "gmS": 0.00008973455041856807,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.9,
+        "admitted": true,
+        "idA": 0.000015037959588864559,
+        "vthV": null,
+        "gmS": 0.00010814777379125841,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 0.95,
+        "admitted": true,
+        "idA": 0.000020819939620782824,
+        "vthV": null,
+        "gmS": 0.00012182104210062276,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1,
+        "admitted": true,
+        "idA": 0.000027176126356215176,
+        "vthV": null,
+        "gmS": 0.00013147766852828543,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.05,
+        "admitted": true,
+        "idA": 0.000033935916138689595,
+        "vthV": null,
+        "gmS": 0.00013828094301440545,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.1,
+        "admitted": true,
+        "idA": 0.000040983192441024925,
+        "vthV": null,
+        "gmS": 0.00014319088698546323,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.15,
+        "admitted": true,
+        "idA": 0.000048241272194623274,
+        "vthV": null,
+        "gmS": 0.00014684321538853734,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.2,
+        "admitted": true,
+        "idA": 0.00005565827267517527,
+        "vthV": null,
+        "gmS": 0.000149624890104622,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.25,
+        "admitted": true,
+        "idA": 0.00006319724574739906,
+        "vthV": null,
+        "gmS": 0.00015176922176589685,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.3,
+        "admitted": true,
+        "idA": 0.0000708303920455062,
+        "vthV": null,
+        "gmS": 0.000153422509924449,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.35,
+        "admitted": true,
+        "idA": 0.00007853583637066609,
+        "vthV": null,
+        "gmS": 0.0001546827990299937,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.4,
+        "admitted": true,
+        "idA": 0.0000862958241470351,
+        "vthV": null,
+        "gmS": 0.000155620652122014,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.45,
+        "admitted": true,
+        "idA": 0.00009409566343190009,
+        "vthV": null,
+        "gmS": 0.00015628992377205678,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.5,
+        "admitted": true,
+        "idA": 0.00010192305305942019,
+        "vthV": null,
+        "gmS": 0.00015673340859110867,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.55,
+        "admitted": true,
+        "idA": 0.00010976761930461091,
+        "vthV": null,
+        "gmS": 0.00015698598093791664,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.6,
+        "admitted": true,
+        "idA": 0.00011762057217952361,
+        "vthV": null,
+        "gmS": 0.0001570764689724883,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.65,
+        "admitted": true,
+        "idA": 0.00012547443651753128,
+        "vthV": null,
+        "gmS": 0.00015702889713132618,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.7,
+        "admitted": true,
+        "idA": 0.0001333228363912107,
+        "vthV": null,
+        "gmS": 0.0001568633869177268,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.75,
+        "admitted": true,
+        "idA": 0.00014116031716866176,
+        "vthV": null,
+        "gmS": 0.00015659684321312644,
+        "reason": null
+      },
+      {
+        "vdsV": 1.8,
+        "vgsV": 1.8,
+        "admitted": true,
+        "idA": 0.00014896957005065977,
+        "vthV": null,
+        "gmS": 0.0001595572431724227,
+        "reason": null
+      }
+    ],
+    "sky130_pfet_w1p00_l0p50": [
+      {
+        "vdsV": -0.1,
+        "vgsV": -1.8,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -1.75,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -1.7,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -1.65,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -1.6,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -1.55,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -1.5,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -1.45,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -1.4,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -1.35,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -1.3,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -1.25,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -1.2,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -1.15,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -1.1,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -1.05,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -1,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -0.95,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -0.9,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -0.85,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -0.8,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -0.75,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -0.7,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -0.65,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -0.6,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -0.55,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -0.5,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -0.45,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -0.4,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -0.35,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -0.3,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -0.25,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -0.2,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -0.15,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -0.1,
+        "admitted": true,
+        "idA": 4.052854264106113e-13,
+        "vthV": null,
+        "gmS": 1.0500540429715994e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": -0.05,
+        "admitted": true,
+        "idA": 1.3687208478725457e-12,
+        "vthV": null,
+        "gmS": 3.504581078441659e-11,
+        "reason": null
+      },
+      {
+        "vdsV": -0.1,
+        "vgsV": 0,
+        "admitted": true,
+        "idA": 4.824217643624671e-12,
+        "vthV": null,
+        "gmS": 1.1847515988999954e-10,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -1.8,
+        "admitted": true,
+        "idA": 1.7882061476764514e-11,
+        "vthV": null,
+        "gmS": 3.9602202109482177e-10,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -1.75,
+        "admitted": true,
+        "idA": 5.071189381178435e-11,
+        "vthV": null,
+        "gmS": 1.0801724437685508e-9,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -1.7,
+        "admitted": true,
+        "idA": 1.3927000541737548e-10,
+        "vthV": null,
+        "gmS": 2.6586667610335224e-9,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -1.65,
+        "admitted": true,
+        "idA": 3.4366756294660367e-10,
+        "vthV": null,
+        "gmS": 5.890131435486644e-9,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -1.6,
+        "admitted": true,
+        "idA": 7.773463800388435e-10,
+        "vthV": null,
+        "gmS": 1.2196844663766075e-8,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -1.55,
+        "admitted": true,
+        "idA": 1.6581732749676604e-9,
+        "vthV": null,
+        "gmS": 2.451235388382913e-8,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -1.5,
+        "admitted": true,
+        "idA": 3.4204844469541183e-9,
+        "vthV": null,
+        "gmS": 4.89409319491854e-8,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -1.45,
+        "admitted": true,
+        "idA": 6.9501006041726795e-9,
+        "vthV": null,
+        "gmS": 9.832115014343684e-8,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -1.4,
+        "admitted": true,
+        "idA": 1.4097840714195065e-8,
+        "vthV": null,
+        "gmS": 2.0043634210365836e-7,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -1.35,
+        "admitted": true,
+        "idA": 2.884250386676509e-8,
+        "vthV": null,
+        "gmS": 4.167765708126428e-7,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -1.3,
+        "admitted": true,
+        "idA": 5.986461932219165e-8,
+        "vthV": null,
+        "gmS": 8.80019826316552e-7,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -1.25,
+        "admitted": true,
+        "idA": 1.2541957756740982e-7,
+        "vthV": null,
+        "gmS": 0.0000018413688164373572,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -1.2,
+        "admitted": true,
+        "idA": 2.593079336261395e-7,
+        "vthV": null,
+        "gmS": 0.0000036498757535972192,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -1.15,
+        "admitted": true,
+        "idA": 5.112888026937187e-7,
+        "vthV": null,
+        "gmS": 0.000006554666228049353,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -1.1,
+        "admitted": true,
+        "idA": 9.353937369708373e-7,
+        "vthV": null,
+        "gmS": 0.000010473392019092531,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -1.05,
+        "admitted": true,
+        "idA": 0.0000015736457938750188,
+        "vthV": null,
+        "gmS": 0.000015053644232791266,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -1,
+        "admitted": true,
+        "idA": 0.000002449392731944358,
+        "vthV": null,
+        "gmS": 0.00001993405587899222,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -0.95,
+        "admitted": true,
+        "idA": 0.0000035712444327398736,
+        "vthV": null,
+        "gmS": 0.000024884464542135744,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -0.9,
+        "admitted": true,
+        "idA": 0.000004939550745636575,
+        "vthV": null,
+        "gmS": 0.00002979067455761256,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -0.85,
+        "admitted": true,
+        "idA": 0.000006550699278807526,
+        "vthV": null,
+        "gmS": 0.000034598516135237566,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -0.8,
+        "admitted": true,
+        "idA": 0.000008399005239411595,
+        "vthV": null,
+        "gmS": 0.00003927522274711139,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -0.75,
+        "admitted": true,
+        "idA": 0.000010477262876989457,
+        "vthV": null,
+        "gmS": 0.00004379202468851351,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -0.7,
+        "admitted": true,
+        "idA": 0.000012776779412710632,
+        "vthV": null,
+        "gmS": 0.00004811882848699084,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -0.65,
+        "admitted": true,
+        "idA": 0.00001528729735456325,
+        "vthV": null,
+        "gmS": 0.00005222404838993972,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -0.6,
+        "admitted": true,
+        "idA": 0.00001799695939634799,
+        "vthV": null,
+        "gmS": 0.00005607609290624761,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -0.55,
+        "admitted": true,
+        "idA": 0.000020892355546512726,
+        "vthV": null,
+        "gmS": 0.0000596450732450504,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -0.5,
+        "admitted": true,
+        "idA": 0.000023958648892357334,
+        "vthV": null,
+        "gmS": 0.00006290424661410135,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -0.45,
+        "admitted": true,
+        "idA": 0.000027179763126665997,
+        "vthV": null,
+        "gmS": 0.00006583106429018913,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -0.4,
+        "admitted": true,
+        "idA": 0.000030538611348322915,
+        "vthV": null,
+        "gmS": 0.00006840784965935355,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -0.35,
+        "admitted": true,
+        "idA": 0.00003401828850616553,
+        "vthV": null,
+        "gmS": 0.00007035876537396099,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -0.3,
+        "admitted": true,
+        "idA": 0.00003756393655023798,
+        "vthV": null,
+        "gmS": 0.00007205986107045198,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -0.25,
+        "admitted": true,
+        "idA": 0.000041234759228117596,
+        "vthV": null,
+        "gmS": 0.00007417591518739442,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -0.2,
+        "admitted": true,
+        "idA": 0.00004497161837772147,
+        "vthV": null,
+        "gmS": 0.0000752217581245375,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -0.15,
+        "admitted": true,
+        "idA": 0.00004875431060073586,
+        "vthV": null,
+        "gmS": 0.00007595563076200902,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -0.1,
+        "admitted": true,
+        "idA": 0.000052564876088079544,
+        "vthV": null,
+        "gmS": 0.00007627837777159203,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": -0.05,
+        "admitted": true,
+        "idA": 0.000056378848293895165,
+        "vthV": null,
+        "gmS": 0.00007623218547233336,
+        "reason": null
+      },
+      {
+        "vdsV": -1.8,
+        "vgsV": 0,
+        "admitted": true,
+        "idA": 0.00006018015070563217,
+        "vthV": null,
+        "gmS": 0.00007805193572892813,
+        "reason": null
+      }
+    ]
+  },
+  "ihpIpcSupportProbe": {
+    "ihp_nmos_w5u0_l0u13_vbmin": {
+      "admitted": false,
+      "reason": "INSUFFICIENT_MODEL_DATA: unknown device family 'ihp_sg13g2_nmos'"
+    },
+    "ihp_nmos_w10u0_l1u2_300k": {
+      "admitted": false,
+      "reason": "INSUFFICIENT_MODEL_DATA: unknown device family 'ihp_sg13g2_nmos'"
+    },
+    "ihp_nmos_w10u0_l10u0_233k": {
+      "admitted": false,
+      "reason": "INSUFFICIENT_MODEL_DATA: unknown device family 'ihp_sg13g2_nmos'"
+    },
+    "ihp_nmos_w10u0_l10u0_300k": {
+      "admitted": false,
+      "reason": "INSUFFICIENT_MODEL_DATA: unknown device family 'ihp_sg13g2_nmos'"
+    },
+    "ihp_nmos_w10u0_l10u0_398k": {
+      "admitted": false,
+      "reason": "INSUFFICIENT_MODEL_DATA: unknown device family 'ihp_sg13g2_nmos'"
+    }
+  },
+  "spiceLevel54Probe": {
+    "admitted": true,
+    "reason": null,
+    "sweep": {
+      "points": [
+        {
+          "nodeVoltages": {
+            "d": 1.7999999999981386,
+            "g": 0,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7999999999981386,
+          "sweepV": 0
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7999999999980716,
+            "g": 0.049999999999999996,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7999999999980716,
+          "sweepV": 0.049999999999999996
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7999999999977059,
+            "g": 0.09999999999999999,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7999999999977059,
+          "sweepV": 0.09999999999999999
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7999999999958884,
+            "g": 0.15,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7999999999958884,
+          "sweepV": 0.15
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7999999999906904,
+            "g": 0.19999999999999998,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7999999999906904,
+          "sweepV": 0.19999999999999998
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.799999999974573,
+            "g": 0.25,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.799999999974573,
+          "sweepV": 0.25
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7999999999237601,
+            "g": 0.3,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7999999999237601,
+          "sweepV": 0.3
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7999999997624743,
+            "g": 0.35000000000000003,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7999999997624743,
+          "sweepV": 0.35000000000000003
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7999999977097945,
+            "g": 0.39999999999999997,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7999999977097945,
+          "sweepV": 0.39999999999999997
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7999999916704879,
+            "g": 0.45,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7999999916704879,
+          "sweepV": 0.45
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.799999970545645,
+            "g": 0.5,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.799999970545645,
+          "sweepV": 0.5
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7999999008631233,
+            "g": 0.55,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7999999008631233,
+          "sweepV": 0.55
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7999996916496201,
+            "g": 0.6,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7999996916496201,
+          "sweepV": 0.6
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.799999142130976,
+            "g": 0.65,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.799999142130976,
+          "sweepV": 0.65
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7999979160117823,
+            "g": 0.7000000000000001,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7999979160117823,
+          "sweepV": 0.7000000000000001
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7999956097699072,
+            "g": 0.75,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7999956097699072,
+          "sweepV": 0.75
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7999919116314929,
+            "g": 0.7999999999999999,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7999919116314929,
+          "sweepV": 0.7999999999999999
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7999867466159667,
+            "g": 0.85,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7999867466159667,
+          "sweepV": 0.85
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7999802863576604,
+            "g": 0.9,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7999802863576604,
+          "sweepV": 0.9
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7999728244489412,
+            "g": 0.9500000000000001,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7999728244489412,
+          "sweepV": 0.9500000000000001
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7999646437903818,
+            "g": 1,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7999646437903818,
+          "sweepV": 1
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7999559580655795,
+            "g": 1.05,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7999559580655795,
+          "sweepV": 1.05
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7999469120198754,
+            "g": 1.1,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7999469120198754,
+          "sweepV": 1.1
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7999376012300508,
+            "g": 1.15,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7999376012300508,
+          "sweepV": 1.15
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7999280905371284,
+            "g": 1.2,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7999280905371284,
+          "sweepV": 1.2
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7999184262913435,
+            "g": 1.25,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7999184262913435,
+          "sweepV": 1.25
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7999086435000027,
+            "g": 1.3,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7999086435000027,
+          "sweepV": 1.3
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7998987697436168,
+            "g": 1.35,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7998987697436168,
+          "sweepV": 1.35
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.799888827481821,
+            "g": 1.4000000000000001,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.799888827481821,
+          "sweepV": 1.4000000000000001
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7998788353068185,
+            "g": 1.4500000000000002,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7998788353068185,
+          "sweepV": 1.4500000000000002
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7998688087949437,
+            "g": 1.5,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7998688087949437,
+          "sweepV": 1.5
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7998587610869892,
+            "g": 1.55,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7998587610869892,
+          "sweepV": 1.55
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7998487033205912,
+            "g": 1.5999999999999999,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7998487033205912,
+          "sweepV": 1.5999999999999999
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7998386449694557,
+            "g": 1.65,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7998386449694557,
+          "sweepV": 1.65
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7998285941157284,
+            "g": 1.7,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7998285941157284,
+          "sweepV": 1.7
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.7998185576750112,
+            "g": 1.75,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.7998185576750112,
+          "sweepV": 1.75
+        },
+        {
+          "nodeVoltages": {
+            "d": 1.799808541579596,
+            "g": 1.8,
+            "gnd": 0,
+            "vdd": 1.8
+          },
+          "probeV": 1.799808541579596,
+          "sweepV": 1.8
+        }
+      ],
+      "probeNode": "d",
+      "sourceLabel": "Vgs"
+    }
+  },
+  "inverterTapeout": {
+    "admitted": true,
+    "drc": {
+      "cellName": "sky130_inv1",
+      "clean": true,
+      "rectsChecked": 24,
+      "violations": []
+    },
+    "lvs": {
+      "cellName": "sky130_inv1",
+      "clean": true,
+      "layoutDevices": 2,
+      "matchedDevices": 2,
+      "mismatches": [],
+      "netMapping": {
+        "A": "A",
+        "VDD": "VDD",
+        "VSS": "VSS",
+        "Y": "Y"
+      },
+      "schematicDevices": 2
+    },
+    "rcx": {
+      "cellName": "sky130_inv1",
+      "couplingCaps": [
+        {
+          "capFf": 0.0033425183514263893,
+          "layerPair": "MET1-MET1",
+          "netA": "A",
+          "netB": "VDD"
+        },
+        {
+          "capFf": 0.005130872119068534,
+          "layerPair": "MET1-MET1",
+          "netA": "A",
+          "netB": "VSS"
+        },
+        {
+          "capFf": 0.0045533175539860474,
+          "layerPair": "LI1-LI1",
+          "netA": "A",
+          "netB": "Y"
+        },
+        {
+          "capFf": 0.016391943194349768,
+          "layerPair": "MET1-MET1",
+          "netA": "A",
+          "netB": "Y"
+        },
+        {
+          "capFf": 0.002663845643828572,
+          "layerPair": "LI1-LI1",
+          "netA": "VDD",
+          "netB": "VSS"
+        },
+        {
+          "capFf": 0.005844556860340298,
+          "layerPair": "LI1-LI1",
+          "netA": "VDD",
+          "netB": "Y"
+        },
+        {
+          "capFf": 0.0033425183514263893,
+          "layerPair": "MET1-MET1",
+          "netA": "VDD",
+          "netB": "Y"
+        },
+        {
+          "capFf": 0.002922278430170149,
+          "layerPair": "LI1-LI1",
+          "netA": "VSS",
+          "netB": "Y"
+        },
+        {
+          "capFf": 0.005130872119068534,
+          "layerPair": "MET1-MET1",
+          "netA": "VSS",
+          "netB": "Y"
+        }
+      ],
+      "nets": {
+        "A": {
+          "couplingCapFf": 0.02941865121883074,
+          "elmoreDelayPs": 0.8698188542776257,
+          "gateCapFf": 1.5724799999999999,
+          "liconCuts": 1,
+          "mconCuts": 1,
+          "net": "A",
+          "resistanceOhm": 869.1290043290043,
+          "totalCapFf": 2.0015874512188305,
+          "via1Cuts": 0,
+          "via2Cuts": 0,
+          "via3Cuts": 0,
+          "via4Cuts": 0,
+          "wireCapFf": 0.3996888
+        },
+        "VDD": {
+          "couplingCapFf": 0.015193439207021648,
+          "elmoreDelayPs": 0.17996228313099494,
+          "gateCapFf": 0,
+          "liconCuts": 1,
+          "mconCuts": 1,
+          "net": "VDD",
+          "resistanceOhm": 246.99312500000002,
+          "totalCapFf": 1.4572250392070218,
+          "via1Cuts": 0,
+          "via2Cuts": 0,
+          "via3Cuts": 0,
+          "via4Cuts": 0,
+          "wireCapFf": 1.4420316000000002
+        },
+        "VSS": {
+          "couplingCapFf": 0.01584786831213579,
+          "elmoreDelayPs": 0.10868447910741173,
+          "gateCapFf": 0,
+          "liconCuts": 1,
+          "mconCuts": 1,
+          "net": "VSS",
+          "resistanceOhm": 220.67693452380954,
+          "totalCapFf": 0.9850098683121359,
+          "via1Cuts": 0,
+          "via2Cuts": 0,
+          "via3Cuts": 0,
+          "via4Cuts": 0,
+          "wireCapFf": 0.9691620000000001
+        },
+        "Y": {
+          "couplingCapFf": 0.03818548650934119,
+          "elmoreDelayPs": 0.2091350657120465,
+          "gateCapFf": 0,
+          "liconCuts": 2,
+          "mconCuts": 1,
+          "net": "Y",
+          "resistanceOhm": 198.00666666666666,
+          "totalCapFf": 2.1124042865093413,
+          "via1Cuts": 0,
+          "via2Cuts": 0,
+          "via3Cuts": 0,
+          "via4Cuts": 0,
+          "wireCapFf": 2.0742188
+        }
+      },
+      "totalCapacitanceFf": 6.55622664524733,
+      "totalCouplingCapFf": 0.04932272262366468,
+      "worstElmoreDelayPs": 0.8698188542776257,
+      "worstNet": "A"
+    },
+    "gdsiiByteLen": 1816,
+    "keys": [
+      "bboxNm",
+      "cellHierarchy",
+      "drc",
+      "drcOverlays",
+      "gdsRoundTripVerified",
+      "gdsiiBase64",
+      "gdsiiByteLen",
+      "gdsiiSha256",
+      "labels",
+      "layerStats",
+      "lvs",
+      "rcx",
+      "rects",
+      "signoffPass",
+      "spiceNetlist",
+      "spiceSha256",
+      "topCell"
+    ]
+  }
+}

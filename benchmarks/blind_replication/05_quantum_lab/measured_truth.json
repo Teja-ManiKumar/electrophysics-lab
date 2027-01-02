@@ -1,0 +1,24 @@
+{
+  "schemaVersion": "ep-blind-truth/1",
+  "domain": "05_quantum_lab",
+  "evidenceClass": "PUBLISHED_HARDWARE_MEASUREMENT",
+  "googleSycamore2019": {
+    "citation": "Arute et al., \"Quantum supremacy using a programmable superconducting processor\", Nature 574, 505-510 (2019), DOI: 10.1038/s41586-019-1666-5",
+    "meanT1Us": 15,
+    "sim1QError": 0.0016,
+    "sim2QError": 0.0062,
+    "simReadoutError": 0.038,
+    "impliedBellPairFidelityNoCrosstalk": 0.9182
+  },
+  "ethZurichSurfaceD3_2022": {
+    "citation": "Krinner et al., \"Realizing repeated quantum error correction in a distance-three surface code\", Nature 605, 669-674 (2022), DOI: 10.1038/s41586-022-04566-8 (arXiv:2112.03708)",
+    "nQubits": 17,
+    "cycleTimeUs": 1.1,
+    "publishedLogicalErrorPerCycleApprox": 0.03
+  },
+  "blueforsXld400": {
+    "citation": "Bluefors XLD400 datasheet (cited in data/reference-library/04_quantum_hardware_modalities.json)",
+    "mxc15mKCoolingCapacityW": 0.012,
+    "stage4KCoolingCapacityW": 1.5
+  }
+}

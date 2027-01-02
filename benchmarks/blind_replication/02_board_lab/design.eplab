@@ -1,0 +1,96 @@
+{
+  "format": "invention-lab/eplab-project/1",
+  "formatVersion": 1,
+  "createdAt": "2027-01-02T06:30:00.000Z",
+  "modifiedAt": "2027-01-02T06:30:00.000Z",
+  "name": "blind-d2-diode-rc-microstrip",
+  "workspaces": [
+    {
+      "id": "quantum",
+      "components": [],
+      "wires": [],
+      "probes": [],
+      "quantumCircuit": {
+        "pulses": {
+          "amplitude": 0.5,
+          "sigmaNs": 20,
+          "beta": -0.2
+        },
+        "modality": "fridge"
+      }
+    },
+    {
+      "id": "silicon",
+      "components": [],
+      "wires": [],
+      "probes": []
+    },
+    {
+      "id": "logic",
+      "components": [],
+      "wires": [],
+      "probes": []
+    },
+    {
+      "id": "soc",
+      "components": [],
+      "wires": [],
+      "probes": []
+    },
+    {
+      "id": "board",
+      "components": [],
+      "wires": [],
+      "probes": [],
+      "boardCircuit": {
+        "viewMode": "pcb",
+        "supplyV": 5,
+        "components": [
+          {
+            "id": "R1",
+            "kind": "resistor",
+            "label": "1k",
+            "value": 1000
+          },
+          {
+            "id": "D1",
+            "kind": "diode",
+            "label": "1N4148",
+            "value": 0.7
+          },
+          {
+            "id": "C1",
+            "kind": "capacitor",
+            "label": "100nF",
+            "value": 1e-7
+          }
+        ],
+        "jumpers": [],
+        "selectedProbeNet": "out"
+      }
+    },
+    {
+      "id": "library",
+      "components": [],
+      "wires": [],
+      "probes": []
+    }
+  ],
+  "experiments": [],
+  "autoSave": false,
+  "session": {
+    "workspace": "board",
+    "vddSlider": 1.8,
+    "drivePowerMW": 0,
+    "bay1Mode": "fridge",
+    "npuAttached": false,
+    "peelDepth": 0,
+    "sandboxOpen": false,
+    "activeBay": 4
+  },
+  "integrity": {
+    "payloadSHA256": "f9ad59db43c764c629362bee43eb301dcf98faf284b01d9f57eef8ac9e327e2f",
+    "algorithm": "SHA-256",
+    "referenceLibraryLockedAt": "2026-12-04T10:06:54.000Z"
+  }
+}

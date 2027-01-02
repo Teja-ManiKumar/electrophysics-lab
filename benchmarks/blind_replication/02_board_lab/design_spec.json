@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "ep-blind-design-spec/1",
+  "domain": "02_board_lab",
+  "title": "Discrete 1N4148 Diode I-V + 1k/100nF RC Filter + FR-4 50-ohm Microstrip",
+  "builtFromScratch": true,
+  "diode1N4148": {
+    "part": "1N4148",
+    "seriesResistorOhm": 1,
+    "sweepCurrentsMa": [
+      0.1,
+      1,
+      10,
+      100
+    ],
+    "tempC": 25,
+    "modelSource": "ep-circuit shipped DiodeParams::signal_1n4148() (IS=2.52e-9, N=1.752, RS=0.568)"
+  },
+  "genericSiDiode": {
+    "modelSource": "ep-circuit default SPICE3 DiodeParams (IS=1e-14, N=1.0, RS=0.5)",
+    "sweepV": {
+      "start": 0,
+      "stop": 1,
+      "points": 101
+    }
+  },
+  "rcLowPass": {
+    "rOhm": 1000,
+    "cF": 1e-7,
+    "fStartHz": 10,
+    "fStopHz": 100000,
+    "points": 41
+  },
+  "fr4Microstrip": {
+    "kind": "microstrip",
+    "traceWidthMm": 3,
+    "copperThicknessMm": 0.035,
+    "substrateHeightMm": 1.6,
+    "substrateEr": 4.5,
+    "tanDelta": 0.02,
+    "lengthMm": 100,
+    "freqsGhz": [
+      1,
+      2,
+      5
+    ]
+  },
+  "touchstoneAuditFile": "raw/skrf_wr2p2_line.s2p"
+}

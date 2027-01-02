@@ -1,0 +1,85 @@
+{
+  "format": "invention-lab/eplab-project/1",
+  "formatVersion": 1,
+  "createdAt": "2027-01-02T06:30:00.000Z",
+  "modifiedAt": "2027-01-02T06:30:00.000Z",
+  "name": "blind-d4-avr-rv32im-baremetal",
+  "workspaces": [
+    {
+      "id": "quantum",
+      "components": [],
+      "wires": [],
+      "probes": [],
+      "quantumCircuit": {
+        "pulses": {
+          "amplitude": 0.5,
+          "sigmaNs": 20,
+          "beta": -0.2
+        },
+        "modality": "fridge"
+      }
+    },
+    {
+      "id": "silicon",
+      "components": [],
+      "wires": [],
+      "probes": []
+    },
+    {
+      "id": "logic",
+      "components": [],
+      "wires": [],
+      "probes": []
+    },
+    {
+      "id": "soc",
+      "components": [],
+      "wires": [],
+      "probes": [],
+      "studioConfig": {
+        "isa": "RV32IM",
+        "programWords": [
+          6292115,
+          787,
+          3310483,
+          41059379,
+          8586035,
+          4294083219,
+          4261583075,
+          197939,
+          1048691
+        ],
+        "avrHex": ":1000000005E013E020E0A0E0B1E0019F200D0A959B\n:0E001000E1F72C9325BB3C9123134FEF9895FD\n:00000001FF\n"
+      }
+    },
+    {
+      "id": "board",
+      "components": [],
+      "wires": [],
+      "probes": []
+    },
+    {
+      "id": "library",
+      "components": [],
+      "wires": [],
+      "probes": []
+    }
+  ],
+  "experiments": [],
+  "autoSave": false,
+  "session": {
+    "workspace": "soc",
+    "vddSlider": 1.8,
+    "drivePowerMW": 0,
+    "bay1Mode": "fridge",
+    "npuAttached": false,
+    "peelDepth": 0,
+    "sandboxOpen": false,
+    "activeBay": 3
+  },
+  "integrity": {
+    "payloadSHA256": "ce39fca243a7427018c71e460680bceb478415b5e75630ad98ef0a7adb3a4236",
+    "algorithm": "SHA-256",
+    "referenceLibraryLockedAt": "2026-12-04T10:06:54.000Z"
+  }
+}

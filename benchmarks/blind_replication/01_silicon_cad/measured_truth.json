@@ -1,0 +1,56 @@
+{
+  "schemaVersion": "ep-blind-truth/1",
+  "domain": "01_silicon_cad",
+  "evidenceClass": "REAL_HARDWARE_RAW_FILE",
+  "provenanceFiles": 8,
+  "summary": {
+    "sky130_nfet_w0p65_l0p25": {
+      "file": "sky130_nfet_w0p65_l0p25_idvg.mdm",
+      "totalRows": 222,
+      "vb0Rows": 74,
+      "maxAbsIdA": 0.0002302
+    },
+    "sky130_nfet_w1p00_l0p50": {
+      "file": "sky130_nfet_w1p00_l0p50_idvg.mdm",
+      "totalRows": 222,
+      "vb0Rows": 74,
+      "maxAbsIdA": 0.00079709
+    },
+    "sky130_pfet_w1p00_l0p50": {
+      "file": "sky130_pfet_w1p00_l0p50_idvg.mdm",
+      "totalRows": 222,
+      "vb0Rows": 74,
+      "maxAbsIdA": 0.000043578
+    },
+    "ihp_nmos_w5u0_l0u13_vbmin": {
+      "file": "ihp_nmos_w5u0_l0u13_idvd_vbmin_300K.mdm",
+      "totalRows": 140,
+      "vb0Rows": 0,
+      "maxAbsIdA": 0.0025696
+    },
+    "ihp_nmos_w10u0_l1u2_300k": {
+      "file": "ihp_nmos_w10u0_l1u2_idvg_300K.mdm",
+      "totalRows": 570,
+      "vb0Rows": 114,
+      "maxAbsIdA": 0.001648
+    },
+    "ihp_nmos_w10u0_l10u0_233k": {
+      "file": "ihp_nmos_w10u0_l10u0_idvg_233K.mdm",
+      "totalRows": 570,
+      "vb0Rows": 114,
+      "maxAbsIdA": 0.0003183
+    },
+    "ihp_nmos_w10u0_l10u0_300k": {
+      "file": "ihp_nmos_w10u0_l10u0_idvg_300K.mdm",
+      "totalRows": 570,
+      "vb0Rows": 114,
+      "maxAbsIdA": 0.00023224
+    },
+    "ihp_nmos_w10u0_l10u0_398k": {
+      "file": "ihp_nmos_w10u0_l10u0_idvg_398K.mdm",
+      "totalRows": 570,
+      "vb0Rows": 114,
+      "maxAbsIdA": 0.00015956
+    }
+  }
+}

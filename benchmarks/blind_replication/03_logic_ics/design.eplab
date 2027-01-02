@@ -1,0 +1,105 @@
+{
+  "format": "invention-lab/eplab-project/1",
+  "formatVersion": 1,
+  "createdAt": "2027-01-02T06:30:00.000Z",
+  "modifiedAt": "2027-01-02T06:30:00.000Z",
+  "name": "blind-d3-sky130-ro31-alu",
+  "workspaces": [
+    {
+      "id": "quantum",
+      "components": [],
+      "wires": [],
+      "probes": [],
+      "quantumCircuit": {
+        "pulses": {
+          "amplitude": 0.5,
+          "sigmaNs": 20,
+          "beta": -0.2
+        },
+        "modality": "fridge"
+      }
+    },
+    {
+      "id": "silicon",
+      "components": [],
+      "wires": [],
+      "probes": []
+    },
+    {
+      "id": "logic",
+      "components": [],
+      "wires": [],
+      "probes": [],
+      "logicCircuit": {
+        "family": "binary",
+        "customRadix": null,
+        "gates": [
+          {
+            "id": "G1",
+            "kind": "xor",
+            "x": -1,
+            "y": 0
+          },
+          {
+            "id": "G2",
+            "kind": "xor",
+            "x": 0,
+            "y": 0
+          },
+          {
+            "id": "G3",
+            "kind": "xor",
+            "x": 1,
+            "y": 0
+          }
+        ],
+        "wires": [],
+        "inputs": {
+          "a": 1,
+          "b": 0,
+          "c": 1,
+          "d": 1
+        },
+        "customIcs": [],
+        "instantiatedIcs": [],
+        "selectedIcId": null,
+        "alu": null
+      }
+    },
+    {
+      "id": "soc",
+      "components": [],
+      "wires": [],
+      "probes": []
+    },
+    {
+      "id": "board",
+      "components": [],
+      "wires": [],
+      "probes": []
+    },
+    {
+      "id": "library",
+      "components": [],
+      "wires": [],
+      "probes": []
+    }
+  ],
+  "experiments": [],
+  "autoSave": false,
+  "session": {
+    "workspace": "logic",
+    "vddSlider": 1.8,
+    "drivePowerMW": 0,
+    "bay1Mode": "fridge",
+    "npuAttached": false,
+    "peelDepth": 0,
+    "sandboxOpen": false,
+    "activeBay": 4
+  },
+  "integrity": {
+    "payloadSHA256": "e9696de6a7a43898439527b650e281eb4c8775c4fbabfc63d097fff403d31ea3",
+    "algorithm": "SHA-256",
+    "referenceLibraryLockedAt": "2026-12-04T10:06:54.000Z"
+  }
+}
