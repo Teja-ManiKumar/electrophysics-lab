@@ -202,6 +202,58 @@ def solve_maxwell_3d_scipy(g):
     return cap_f * 1e15
 
 
+def djordjevic_sarkar_dielectric(er_ref, tan_delta_ref, freq_hz):
+    """Causal Djordjevic-Sarkar wideband dielectric model matching `ep_em::tline`."""
+    if er_ref <= 1.0 or tan_delta_ref <= 0.0 or freq_hz <= 0.0:
+        return er_ref, tan_delta_ref
+    f_ref = 1.0e9
+    f_low = 1.0e3
+    f_high = 1.0e12
+    ln_band = math.log(f_high / f_low)
+    e_double_prime_ref = er_ref * tan_delta_ref
+    atan_span_ref = math.atan(f_high / f_ref) - math.atan(f_low / f_ref)
+    delta_er = max(0.0, e_double_prime_ref * ln_band / max(atan_span_ref, 1e-6))
+    er_inf = max(
+        1.0,
+        er_ref
+        - (delta_er / (2.0 * ln_band))
+        * math.log((f_high * f_high + f_ref * f_ref) / (f_low * f_low + f_ref * f_ref)),
+    )
+    er_f = max(
+        1.0,
+        er_inf
+        + (delta_er / (2.0 * ln_band))
+        * math.log((f_high * f_high + freq_hz * freq_hz) / (f_low * f_low + freq_hz * freq_hz)),
+    )
+    atan_span_f = math.atan(f_high / freq_hz) - math.atan(f_low / freq_hz)
+    e_double_prime_f = (delta_er / ln_band) * atan_span_f
+    tan_d_f = max(0.0, e_double_prime_f / er_f)
+    return er_f, tan_d_f
+
+
+def effective_dielectric_ref(req):
+    if (
+        req["kind"] == "microstrip"
+        and req["freqGhz"] > 0.0
+        and req["substrateEr"] > 1.0
+        and req["tanDelta"] > 0.0
+    ):
+        return djordjevic_sarkar_dielectric(
+            req["substrateEr"], req["tanDelta"], req["freqGhz"] * 1e9
+        )
+    return req["substrateEr"], req["tanDelta"]
+
+
+def max_substrate_er_rel_err(grid_diel, expected_er):
+    cell_er = np.asarray(grid_diel["cellEr"], dtype=np.float64)
+    if expected_er == 1.0:
+        return float(np.max(np.abs(cell_er - 1.0)))
+    diel_cells = cell_er[cell_er != 1.0]
+    if diel_cells.size == 0:
+        return float("inf")
+    return float(np.max(np.abs(diel_cells - expected_er)) / max(abs(expected_er), 1e-18))
+
+
 def rel_err(a, b):
     return abs(a - b) / max(abs(b), 1e-18)
 
@@ -233,20 +285,25 @@ def main():
     checks.append(("stratified_2d_vs_analytic", e_analytic, 1e-8))
     checks.append(("stratified_2d_vs_scipy_spsolve", e_scipy, 1e-8))
 
-    # 2. 50-ohm FR-4 microstrip
+    # 2. 50-ohm FR-4 microstrip (causal Djordjevic-Sarkar dispersion + sparse FVM parity)
     ms = p["microstrip50ohm"]
+    er_ms_ds, td_ms_ds = effective_dielectric_ref(ms["request"])
     c_ms = solve_maxwell_2d_scipy(ms["gridDiel"])
     c0_ms = solve_maxwell_2d_scipy(ms["gridVac"])
     l_ms = MU0 * EPS0 / c0_ms[0, 0]
     z0_ms = math.sqrt(l_ms / c_ms[0, 0])
     eps_ms = c_ms[0, 0] / c0_ms[0, 0]
     ep_ms = ms["epReport"]
+    checks.append(("microstrip_erAtFreq_vs_ds", rel_err(ep_ms["erAtFreq"], er_ms_ds), 1e-12))
+    checks.append(("microstrip_tanDelta_vs_ds", rel_err(ep_ms["effectiveTanDelta"], td_ms_ds), 1e-12))
+    checks.append(("microstrip_grid_er_vs_ds", max_substrate_er_rel_err(ms["gridDiel"], er_ms_ds), 1e-12))
     checks.append(("microstrip_C_vs_scipy", rel_err(ep_ms["capMatrixPfPerM"][0][0], c_ms[0, 0] * 1e12), 1e-6))
     checks.append(("microstrip_Z0_vs_scipy", rel_err(ep_ms["z0Ohm"], z0_ms), 1e-6))
     checks.append(("microstrip_epsEff_vs_scipy", rel_err(ep_ms["epsEff"], eps_ms), 1e-6))
 
     # 3. Coupled differential microstrip
     dm = p["diffMicrostrip"]
+    er_dm_ds, td_dm_ds = effective_dielectric_ref(dm["request"])
     c_dm = solve_maxwell_2d_scipy(dm["gridDiel"])
     c0_dm = solve_maxwell_2d_scipy(dm["gridVac"])
     l_dm = MU0 * EPS0 * np.linalg.inv(c0_dm)
@@ -257,6 +314,9 @@ def main():
     z_even = math.sqrt((l11 + l12) / (c11 + c12))
     z_odd = math.sqrt((l11 - l12) / (c11 - c12))
     ep_dm = dm["epReport"]
+    checks.append(("diff_microstrip_erAtFreq_vs_ds", rel_err(ep_dm["erAtFreq"], er_dm_ds), 1e-12))
+    checks.append(("diff_microstrip_tanDelta_vs_ds", rel_err(ep_dm["effectiveTanDelta"], td_dm_ds), 1e-12))
+    checks.append(("diff_microstrip_grid_er_vs_ds", max_substrate_er_rel_err(dm["gridDiel"], er_dm_ds), 1e-12))
     checks.append(("diff_microstrip_C11_vs_scipy", rel_err(ep_dm["capMatrixPfPerM"][0][0], c_dm[0, 0] * 1e12), 1e-6))
     checks.append(("diff_microstrip_C12_vs_scipy", rel_err(ep_dm["capMatrixPfPerM"][0][1], c_dm[0, 1] * 1e12), 1e-6))
     checks.append(("diff_microstrip_Zeven_vs_scipy", rel_err(ep_dm["zEvenOhm"], z_even), 1e-6))

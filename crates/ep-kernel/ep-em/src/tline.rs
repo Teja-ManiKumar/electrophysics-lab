@@ -142,7 +142,7 @@ pub fn djordjevic_sarkar_dielectric(er_ref: f64, tan_delta_ref: f64, freq_hz: f6
     let f_high = 1.0e12_f64;
     let ln_band = (f_high / f_low).ln();
     let e_double_prime_ref = er_ref * tan_delta_ref;
-    // Match imaginary part at f_ref: delta_er = (pi / 2) * e''(f_ref) * ln(f_high / f_low) / (atan(f_high/f_ref) - atan(f_low/f_ref))
+    // Match imaginary part at f_ref: delta_er = e''(f_ref) * ln(f_high / f_low) / (atan(f_high/f_ref) - atan(f_low/f_ref))
     let atan_span_ref = (f_high / f_ref).atan() - (f_low / f_ref).atan();
     let delta_er = (e_double_prime_ref * ln_band / atan_span_ref.max(1e-6)).max(0.0);
     let er_inf = (er_ref
@@ -157,6 +157,25 @@ pub fn djordjevic_sarkar_dielectric(er_ref: f64, tan_delta_ref: f64, freq_hz: f6
     let e_double_prime_f = (delta_er / ln_band) * atan_span_f;
     let tan_d_f = (e_double_prime_f / er_f).max(0.0);
     (er_f, tan_d_f)
+}
+
+/// Resolve the frequency-evaluated `(er, tan_delta)` used by both grid construction
+/// and transmission-line extraction so the solved mesh and reported loss parameters
+/// share a single source of truth.
+///
+/// Applies causal Djordjevic-Sarkar dispersion to `CrossSectionKind::Microstrip` when
+/// `freq_ghz > 0`, `substrate_er > 1`, and `tan_delta > 0`; other cross-sections remain
+/// quasi-static at `(substrate_er, tan_delta)`.
+pub fn effective_dielectric(req: &TransmissionLineRequest) -> (f64, f64) {
+    if req.kind == CrossSectionKind::Microstrip
+        && req.freq_ghz > 0.0
+        && req.substrate_er > 1.0
+        && req.tan_delta > 0.0
+    {
+        djordjevic_sarkar_dielectric(req.substrate_er, req.tan_delta, req.freq_ghz * 1e9)
+    } else {
+        (req.substrate_er, req.tan_delta)
+    }
 }
 
 /// Construct the exact (dielectric, vacuum) 2D FVM grids for a transmission line cross-section.
@@ -297,14 +316,15 @@ pub fn build_tline_grids(req: &TransmissionLineRequest) -> Result<(Grid2D, Grid2
     let nx = xs.len();
     let ny = ys.len();
 
+    let (er_eval, _) = effective_dielectric(req);
     let mut cell_er = vec![1.0; (nx - 1) * (ny - 1)];
     for cj in 0..(ny - 1) {
         let ym = 0.5 * (ys[cj] + ys[cj + 1]);
         let er = match req.kind {
-            CrossSectionKind::Stripline => req.substrate_er,
+            CrossSectionKind::Stripline => er_eval,
             _ => {
                 if ym < h {
-                    req.substrate_er
+                    er_eval
                 } else {
                     1.0
                 }
@@ -361,19 +381,8 @@ pub fn build_tline_grids(req: &TransmissionLineRequest) -> Result<(Grid2D, Grid2
 pub fn extract_transmission_line_2d(
     req: &TransmissionLineRequest,
 ) -> Result<TransmissionLineReport, String> {
-    let (er_eval, tan_delta_eval) = if req.kind == CrossSectionKind::Microstrip
-        && req.freq_ghz > 0.0
-        && req.substrate_er > 1.0
-        && req.tan_delta > 0.0
-    {
-        djordjevic_sarkar_dielectric(req.substrate_er, req.tan_delta, req.freq_ghz * 1e9)
-    } else {
-        (req.substrate_er, req.tan_delta)
-    };
-    let mut eff_req = req.clone();
-    eff_req.substrate_er = er_eval;
-    eff_req.tan_delta = tan_delta_eval;
-    let (grid_diel, grid_vac) = build_tline_grids(&eff_req)?;
+    let (grid_diel, grid_vac) = build_tline_grids(req)?;
+    let (er_eval, tan_delta_eval) = effective_dielectric(req);
     let w = req.trace_width_mm * 1e-3;
     let t = req.copper_thickness_mm * 1e-3;
     let nx = grid_diel.nx();

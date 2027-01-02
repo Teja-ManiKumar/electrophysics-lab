@@ -27,8 +27,8 @@ pub use solver_3d::{
     Grid3D, MaxwellCap3DReport, Transmon3DEmReport, Transmon3DEmRequest,
 };
 pub use tline::{
-    build_tline_grids, extract_transmission_line_2d, CrossSectionKind, TransmissionLineReport,
-    TransmissionLineRequest,
+    build_tline_grids, effective_dielectric, extract_transmission_line_2d, CrossSectionKind,
+    TransmissionLineReport, TransmissionLineRequest,
 };
 
 #[cfg(test)]
@@ -184,5 +184,63 @@ mod tests {
             base.c_interpad_ff,
             wider_gap.c_interpad_ff
         );
+    }
+
+    #[test]
+    fn tline_grids_share_effective_dielectric_with_solver_report() {
+        let cases = [
+            (CrossSectionKind::Microstrip, 4.4, 0.018, 5.0, true),
+            (
+                CrossSectionKind::DifferentialMicrostrip,
+                4.2,
+                0.015,
+                5.0,
+                false,
+            ),
+        ];
+        for (kind, er_ref, tan_delta, freq_ghz, expect_dispersed) in cases {
+            let req = TransmissionLineRequest {
+                kind,
+                trace_width_mm: 0.30,
+                copper_thickness_mm: 0.035,
+                substrate_height_mm: 0.20,
+                upper_height_mm: 0.20,
+                spacing_mm: 0.15,
+                substrate_er: er_ref,
+                tan_delta,
+                length_mm: 25.0,
+                freq_ghz,
+                grid_nx: 33,
+                grid_ny: 25,
+            };
+            let (grid_diel, grid_vac) = build_tline_grids(&req).expect("tline grids");
+            let rep = extract_transmission_line_2d(&req).expect("tline solve");
+            let (eff_er, eff_td) = effective_dielectric(&req);
+            assert!((rep.er_at_freq - eff_er).abs() <= 1e-12);
+            assert!((rep.effective_tan_delta - eff_td).abs() <= 1e-12);
+            if expect_dispersed {
+                assert!(
+                    (rep.er_at_freq - er_ref).abs() > 1e-3,
+                    "expected Djordjevic-Sarkar shift at {freq_ghz} GHz for {kind:?}"
+                );
+            } else {
+                assert!((rep.er_at_freq - er_ref).abs() <= 1e-12);
+            }
+            let diel_cells: Vec<f64> = grid_diel
+                .cell_er
+                .iter()
+                .copied()
+                .filter(|&v| v != 1.0)
+                .collect();
+            assert!(!diel_cells.is_empty());
+            for v in diel_cells {
+                assert!(
+                    (v - rep.er_at_freq).abs() <= 1e-12,
+                    "grid cell_er={v} drifted from report er_at_freq={} for {kind:?}",
+                    rep.er_at_freq
+                );
+            }
+            assert!(grid_vac.cell_er.iter().all(|&v| v == 1.0));
+        }
     }
 }

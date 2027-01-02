@@ -60,8 +60,29 @@ struct StratifiedCase {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct TlineRequestDump {
+    kind: CrossSectionKind,
+    substrate_er: f64,
+    tan_delta: f64,
+    freq_ghz: f64,
+}
+
+impl From<&TransmissionLineRequest> for TlineRequestDump {
+    fn from(r: &TransmissionLineRequest) -> Self {
+        Self {
+            kind: r.kind,
+            substrate_er: r.substrate_er,
+            tan_delta: r.tan_delta,
+            freq_ghz: r.freq_ghz,
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct TlineCase {
     name: String,
+    request: TlineRequestDump,
     grid_diel: Grid2DDump,
     grid_vac: Grid2DDump,
     ep_report: ep_em::TransmissionLineReport,
@@ -183,12 +204,14 @@ fn main() {
         },
         microstrip_50ohm: TlineCase {
             name: "microstrip_50ohm_fr4".into(),
+            request: TlineRequestDump::from(&ms_req),
             grid_diel: Grid2DDump::from(&ms_diel),
             grid_vac: Grid2DDump::from(&ms_vac),
             ep_report: ms_rep,
         },
         diff_microstrip: TlineCase {
             name: "diff_microstrip_fr4".into(),
+            request: TlineRequestDump::from(&diff_req),
             grid_diel: Grid2DDump::from(&diff_diel),
             grid_vac: Grid2DDump::from(&diff_vac),
             ep_report: diff_rep,
